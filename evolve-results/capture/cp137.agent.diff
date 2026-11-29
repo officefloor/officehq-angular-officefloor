@@ -1,0 +1,507 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 83fbb5ea..fa5a9d22 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -49,6 +49,8 @@ export interface Claim {
+   comments: string[];
+   /** The number of the bulk-settle batch that settled the claim; null when none did (settled one at a time, or not settled). */
+   batch?: number | null;
++  /** The lines, in the order added: `<label> <qty> x <unit>`; with lines, the amount is their total. */
++  lines?: string[];
+ }
+ 
+ /** A claim's tags, sorted; none for a claim without. */
+@@ -521,6 +523,21 @@ export class ClaimsStore {
+     }
+   }
+ 
++  /**
++   * Adds a line to a draft claim (label, whole quantity of at least 1, unit amount with two decimals); the
++   * claim's amount becomes its lines' total. The store refuses a claim that is not a draft, in a closed
++   * period, or locked by another user.
++   */
++  async addLine(id: number, line: { label: string; qty: string; unit: string }): Promise<void> {
++    const { sheetId, user } = this.context();
++    const claim = await this.send(
++      this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/lines`, { user, ...line }),
++    );
++    if (this.session.sheetId() === sheetId) {
++      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
++    }
++  }
++
+   /**
+    * Moves a draft, open or pending claim to another person (a steward only): it keeps its number and
+    * date, loses any figure a statement bound it to, and is listed as its new person's newest claim.
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 713454c9..5f7bd5db 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -85,7 +85,7 @@ import { TemplatesStore } from '../templates/templates-store';
+     @if (claims().length) {
+       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
+         <thead>
+-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
++          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (c of claims(); track c.id) {
+@@ -139,6 +139,26 @@ import { TemplatesStore } from '../templates/templates-store';
+                 <button type="button" data-testid="claim-comment-add" (click)="addComment(c)" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Add comment to claim of ' + c.amount + ' on ' + c.date">Comment</button>
+               </td>
++              <td>
++                @if (c.lines?.length) {
++                  <ol class="claim-log" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
++                    @for (line of c.lines; track $index) {
++                      <li data-testid="claim-lines-line">{{ line }}</li>
++                    }
++                  </ol>
++                }
++                <input data-testid="claim-line-label" size="8" [value]="lineField(c.id, 'label')"
++                  (input)="setLineField(c.id, 'label', $any($event.target).value)"
++                  [attr.aria-label]="'Label of new line on claim of ' + c.amount + ' on ' + c.date" />
++                <input data-testid="claim-line-qty" inputmode="numeric" size="3" [value]="lineField(c.id, 'qty')"
++                  (input)="setLineField(c.id, 'qty', $any($event.target).value)"
++                  [attr.aria-label]="'Quantity of new line on claim of ' + c.amount + ' on ' + c.date" />
++                <input data-testid="claim-line-unit" inputmode="decimal" size="6" [value]="lineField(c.id, 'unit')"
++                  (input)="setLineField(c.id, 'unit', $any($event.target).value)"
++                  [attr.aria-label]="'Unit amount of new line on claim of ' + c.amount + ' on ' + c.date" />
++                <button type="button" data-testid="claim-line-add" (click)="addLine(c)" [disabled]="changing() === c.id"
++                  [attr.aria-label]="'Add line to claim of ' + c.amount + ' on ' + c.date">Add line</button>
++              </td>
+               <td>
+                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+@@ -489,6 +509,47 @@ export class PersonClaims {
+     }
+   }
+ 
++  /** The line typed on each claim (label, quantity, unit amount), until it is added. */
++  protected readonly lineFields = signal<ReadonlyMap<number, { label: string; qty: string; unit: string }>>(new Map());
++
++  protected lineField(id: number, key: 'label' | 'qty' | 'unit'): string {
++    return this.lineFields().get(id)?.[key] ?? '';
++  }
++
++  protected setLineField(id: number, key: 'label' | 'qty' | 'unit', value: string): void {
++    this.setRowError(id, null);
++    this.lineFields.update((fields) => {
++      const next = new Map(fields);
++      next.set(id, { ...(next.get(id) ?? { label: '', qty: '', unit: '' }), [key]: value });
++      return next;
++    });
++  }
++
++  protected async addLine(claim: Claim): Promise<void> {
++    if (this.changing() === claim.id) return;
++    this.setRowError(claim.id, null);
++    this.changing.set(claim.id);
++    try {
++      const f = this.lineFields().get(claim.id) ?? { label: '', qty: '', unit: '' };
++      const label = f.label.trim();
++      const qty = f.qty.trim();
++      const unit = f.unit.trim();
++      if (!label) throw new Error("Enter the line's label.");
++      if (!/^\d{1,9}$/.test(qty) || Number(qty) < 1) throw new Error('Enter the quantity as a whole number of at least 1.');
++      if (!/^\d{1,13}(\.\d{1,2})?$/.test(unit)) throw new Error('Enter the unit amount with at most two decimals.');
++      await this.store.addLine(claim.id, { label, qty, unit });
++      this.lineFields.update((fields) => {
++        const next = new Map(fields);
++        next.delete(claim.id);
++        return next;
++      });
++    } catch (e) {
++      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
++    } finally {
++      this.changing.set(null);
++    }
++  }
++
+   protected async addProof(claim: Claim): Promise<void> {
+     if (this.changing() === claim.id) return;
+     this.setRowError(claim.id, null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index a4b48f04..52985597 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -17,6 +17,10 @@ public class ApplyClaim {
+         if (lockedBy != null && !lockedBy.equals(request.user())) {
+             throw new InvalidClaimException(ApplyLock.lockedRefusal(lockedBy));
+         }
++        if (repository.hasLines(claim.sheetId(), claim.id()) && request.amount().compareTo(claim.amount()) != 0) {
++            throw new InvalidClaimException("This claim has lines: its amount is their total, " + claim.amount().setScale(2).toPlainString()
++                    + ". Add a line to change it.");
++        }
+         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
+         RetiredPeople.refuse(repository, claim.sheetId(), claim.personId(), date);
+         Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyLine.java b/src/main/java/net/officefloor/hq/app/claim/ApplyLine.java
+new file mode 100644
+index 00000000..779654d8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyLine.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Adds the line to a draft claim not locked by another user, and gives the claim the amount of its lines
++ * (quantities times unit amounts added up). Adding a line counts as editing the claim.
++ */
++public class ApplyLine {
++    public void apply(@Val ValidLine request, @Val Claim claim, ClaimRepository repository,
++            Out<ClaimResponse> response) throws InvalidClaimException {
++        if (claim.status() != ClaimStatus.DRAFT) {
++            throw new InvalidClaimException("Only a draft claim can have lines added. This claim is "
++                    + claim.status().name().toLowerCase() + ".");
++        }
++        String lockedBy = repository.lockedBy(claim.sheetId(), claim.id());
++        if (lockedBy != null && !lockedBy.equals(request.user())) {
++            throw new InvalidClaimException(ApplyLock.lockedRefusal(lockedBy));
++        }
++        if (!repository.addLine(claim, request.label(), request.qty(), request.unit())) {
++            // Opened, settled or voided by someone else since it was read.
++            throw new InvalidClaimException(ApplyClaim.refusal(repository.find(claim.sheetId(), claim.id())
++                    .map(Claim::status).orElse(ClaimStatus.VOID)));
++        }
++        repository.markEdited(claim.sheetId(), claim.id(), request.user());
++        Claim lined = repository.find(claim.sheetId(), claim.id()).orElseThrow();
++        response.set(ClaimResponse.from(lined, repository)
++                .withLockedBy(repository.locksOf(claim.sheetId()).get(claim.id())));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 7d8fe948..df6b45c3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -798,6 +798,49 @@ public class ClaimRepository {
+         return out;
+     }
+ 
++    /**
++     * Adds the line to the draft claim and gives the claim the amount of its lines (quantities times unit
++     * amounts added up): false, writing nothing, when the claim is no longer a draft.
++     */
++    public boolean addLine(Claim claim, String label, int qty, BigDecimal unit) {
++        Integer drafts = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
++                Integer.class, claim.sheetId(), claim.id());
++        if (drafts == null || drafts == 0) return false;
++        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)",
++                claim.sheetId(), claim.id(), label, qty, unit);
++        BigDecimal total = jdbc.queryForObject("SELECT COALESCE(SUM(qty * unit), 0) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
++                BigDecimal.class, claim.sheetId(), claim.id());
++        return kept(jdbc.update("UPDATE claim SET amount = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
++                total.setScale(2), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
++    }
++
++    /** Whether the claim has lines. */
++    public boolean hasLines(String sheetId, long claimId) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
++                Integer.class, sheetId, claimId);
++        return n != null && n > 0;
++    }
++
++    /** The claim's lines, in the order added: <label> <qty> x <unit>. */
++    public List<String> linesOf(String sheetId, long claimId) {
++        return jdbc.query("SELECT label, qty, unit FROM claim_line WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
++                (rs, n) -> lineOf(rs), sheetId, claimId);
++    }
++
++    /** Every claim's lines on the sheet, by claim id, in the order added. */
++    public java.util.Map<Long, List<String>> linesOf(String sheetId) {
++        java.util.Map<Long, List<String>> out = new java.util.HashMap<>();
++        jdbc.query("SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
++                        .computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>()).add(lineOf(rs)),
++                sheetId);
++        return out;
++    }
++
++    private static String lineOf(java.sql.ResultSet rs) throws java.sql.SQLException {
++        return rs.getString("label") + " " + rs.getInt("qty") + " x " + rs.getBigDecimal("unit").setScale(2).toPlainString();
++    }
++
+     private static String commentLine(java.sql.ResultSet rs) throws java.sql.SQLException {
+         return rs.getString("written_by") + " on " + rs.getDate("written_on").toLocalDate() + ": " + rs.getString("body");
+     }
+@@ -834,7 +877,7 @@ public class ClaimRepository {
+                 (rs, n) -> new Object[] { rs.getLong(1), rs.getDate(2).toLocalDate() }, fromSheetId, personId);
+         for (Long id : ids) {
+             jdbc.update("DELETE FROM claim_history WHERE sheet_id = ? AND claim_id = ?", fromSheetId, id);
+-            for (String table : List.of("claim_log", "claim_comment", "claim_void")) {
++            for (String table : List.of("claim_log", "claim_comment", "claim_void", "claim_line")) {
+                 jdbc.update("UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, id);
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 85fdf8f4..cdde28ab 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -14,43 +14,52 @@ import java.util.List;
+  * and its external reference (null for none);
+  * and its tags, sorted and comma separated (null for none);
+  * and its comments, in the order written, one line each: <user> on <date>: <text>;
+- * and the number of the bulk-settle batch that settled it (null when it was not settled by one). */
++ * and the number of the bulk-settle batch that settled it (null when it was not settled by one);
++ * and its lines, in the order added, one each: <label> <qty> x <unit>. */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note,
+         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+         String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
+-        List<String> comments, Integer batch) {
++        List<String> comments, Integer batch, List<String> lines) {
+ 
+     /** The claim as locked by the user's open editor (null for none). */
+     public ClaimResponse withLockedBy(String by) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments, batch);
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments, batch, lines);
+     }
+ 
+     /** The claim with the last day it was reminded (null for never). */
+     public ClaimResponse withReminded(String on) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments, batch);
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments, batch, lines);
+     }
+ 
+     /** The claim with the number of the bulk-settle batch that settled it (null for none). */
+     public ClaimResponse withBatch(Integer settleBatch) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, settleBatch);
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, settleBatch, lines);
+     }
+ 
+     /** The claim with its comments (oldest first). */
+     public ClaimResponse withComments(List<String> lines) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+-                lines == null ? List.of() : lines, batch);
++                lines == null ? List.of() : lines, batch, this.lines);
+     }
+ 
+-    /** The claim with its status log and comments as the store holds them. */
++    /** The claim with its lines (in the order added). */
++    public ClaimResponse withLines(List<String> claimLines) {
++        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
++                claimLines == null ? List.of() : claimLines);
++    }
++
++    /** The claim with its status log, comments and lines as the store holds them. */
+     public static ClaimResponse from(Claim claim, ClaimRepository repository) {
+         java.time.LocalDate on = repository.remindedOn(claim.sheetId(), claim.id());
+         return from(claim, repository.logOf(claim.sheetId(), claim.id())).withReminded(on == null ? null : on.toString())
+                 .withComments(repository.commentsOf(claim.sheetId(), claim.id()))
+-                .withBatch(repository.batchOf(claim.sheetId(), claim.id()));
++                .withBatch(repository.batchOf(claim.sheetId(), claim.id()))
++                .withLines(repository.linesOf(claim.sheetId(), claim.id()));
+     }
+ 
+     /** The claim with no status log lines (as the audit reads it). */
+@@ -63,7 +72,7 @@ public record ClaimResponse(long id, long personId, String amount, String date,
+                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
+                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
+                 claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs(),
+-                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of(), null);
++                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of(), null, List.of());
+     }
+ 
+     private static String money(BigDecimal value) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/LineRequest.java b/src/main/java/net/officefloor/hq/app/claim/LineRequest.java
+new file mode 100644
+index 00000000..9a3de7d4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/LineRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Body of adding a line to a claim: the signed-in user, the line's label, quantity and unit amount. */
++public record LineRequest(String user, String label, String qty, String unit) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+index ecae6337..3d49f739 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -24,8 +24,9 @@ public class ListClaims {
+         var reminders = repository.remindersOf(id);
+         var comments = repository.commentsOf(id);
+         var batches = repository.batchesOf(id);
++        var lines = repository.linesOf(id);
+         response.send(repository.list(id).stream()
+-                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())))
++                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())))
+                 .toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/LoadClaimForLine.java b/src/main/java/net/officefloor/hq/app/claim/LoadClaimForLine.java
+new file mode 100644
+index 00000000..6e28e23c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/LoadClaimForLine.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Loads the claim to add a line to; a claim not on the sheet, or in a closed period, is refused. */
++public class LoadClaimForLine {
++    public void load(@PathVariable("claimId") String claimId, @Val ValidLine request,
++            ClaimRepository repository, PeriodRepository periods, Out<Claim> claim) throws InvalidClaimException {
++        long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
++        Claim found = repository.find(request.sheetId(), id)
++                .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet."));
++        ClosedPeriods.refuse(periods, request.sheetId(), found.dueBy());
++        claim.set(found);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordLineAdded.java b/src/main/java/net/officefloor/hq/app/claim/RecordLineAdded.java
+new file mode 100644
+index 00000000..2b6f7c85
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordLineAdded.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the added line in the audit file, with the claim's new amount, once every rule has let it through. */
++public class RecordLineAdded {
++    public void record(@Val ValidLine request, @Val ClaimResponse claim, ClaimRepository repository, Audit audit,
++            net.officefloor.hq.app.Rollup rollup) {
++        audit.record(ClaimAudit.line("CLAIM_LINE_ADDED", request.sheetId(), request.user(), claim, claim.number(),
++                repository) + " label=" + request.label() + " qty=" + request.qty() + " unit=" + request.unit().toPlainString());
++        rollup.record(request.sheetId(), request.user());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidLine.java b/src/main/java/net/officefloor/hq/app/claim/ValidLine.java
+new file mode 100644
+index 00000000..f330bc34
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidLine.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++
++/** A checked line to add to a claim: its label trimmed, a quantity of at least 1, a unit amount with two decimals. */
++public record ValidLine(String sheetId, String user, String label, int qty, BigDecimal unit) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateLine.java b/src/main/java/net/officefloor/hq/app/claim/ValidateLine.java
+new file mode 100644
+index 00000000..ad8d11d8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateLine.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.setting.ViewerGuard;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Checks a claim line before anything is written: not a viewer nor an archived sheet, a signed-in user, a
++ * loaded sheet, a label, a whole quantity of at least 1 and a unit amount with at most two decimals.
++ */
++public class ValidateLine {
++
++    private static final Pattern QTY = Pattern.compile("\\d{1,9}");
++
++    private static final Pattern UNIT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
++
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody LineRequest request,
++            SettingRepository viewerRoles, ClaimRepository repository, Out<ValidLine> body) throws InvalidClaimException {
++        ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidClaimException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidClaimException("Load the sheet first.");
++        }
++        String label = request.label() == null ? "" : request.label().trim();
++        String qty = request.qty() == null ? "" : request.qty().trim();
++        String unit = request.unit() == null ? "" : request.unit().trim();
++        if (label.isEmpty()) {
++            throw new InvalidClaimException("Enter the line's label.");
++        }
++        if (label.length() > 200) {
++            throw new InvalidClaimException("A line's label is at most 200 characters.");
++        }
++        if (!QTY.matcher(qty).matches() || Integer.parseInt(qty) < 1) {
++            throw new InvalidClaimException("Enter the quantity as a whole number of at least 1.");
++        }
++        if (!UNIT.matcher(unit).matches()) {
++            throw new InvalidClaimException("Enter the unit amount with at most two decimals.");
++        }
++        body.set(new ValidLine(id, by, label, Integer.parseInt(qty), new BigDecimal(unit).setScale(2)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 0a55eead..0b023d49 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -149,7 +149,7 @@ public class SheetCloner {
+                     corrects == null ? null : numbers.getOrDefault(corrects.toString(), corrects.toString()),
+                     splitFrom == null ? null : numbers.getOrDefault(splitFrom.toString(), splitFrom.toString()), copy);
+         }
+-        for (String table : List.of("claim_log", "claim_comment", "claim_void")) {
++        for (String table : List.of("claim_log", "claim_comment", "claim_void", "claim_line")) {
+             for (Map<String, Object> row : rows("SELECT * FROM " + table + " WHERE sheet_id = ?"
+                     + (table.equals("claim_void") ? " ORDER BY claim_id" : " ORDER BY id"), from)) {
+                 Long copy = claimIds.get(((Number) row.get("CLAIM_ID")).longValue());
+diff --git a/src/main/resources/db/migration/V69__claim_line.sql b/src/main/resources/db/migration/V69__claim_line.sql
+new file mode 100644
+index 00000000..9cbe430d
+--- /dev/null
++++ b/src/main/resources/db/migration/V69__claim_line.sql
+@@ -0,0 +1,11 @@
++-- The lines of a claim, in the order added (by id): a label, a whole quantity of at least 1 and a unit
++-- amount with two decimals. A claim with lines has the amount of its quantities times unit amounts added up.
++CREATE TABLE claim_line (
++    id       BIGINT         AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200)   NOT NULL REFERENCES sheet (id),
++    claim_id BIGINT         NOT NULL REFERENCES claim (id),
++    label    VARCHAR(200)   NOT NULL,
++    qty      INT            NOT NULL,
++    unit     DECIMAL(15, 2) NOT NULL
++);
++CREATE INDEX claim_line_claim ON claim_line (sheet_id, claim_id, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/lines.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/lines.POST.yml
+new file mode 100644
+index 00000000..91124f3e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/lines.POST.yml
+@@ -0,0 +1,21 @@
++# POST /api/sheets/{sheetId}/claims/{claimId}/lines — add a line to a draft claim; its amount becomes
++# the lines' quantities times unit amounts added up. Validate first, then load the claim and add the line.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateLine
++  govern: [ transaction ]
++  next: load
++load:
++  class: net.officefloor.hq.app.claim.LoadClaimForLine
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ApplyLine
++  govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a line that was added is recorded.
++audit:
++  class: net.officefloor.hq.app.claim.RecordLineAdded
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
