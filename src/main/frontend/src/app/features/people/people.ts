@@ -135,7 +135,7 @@ function csvField(v: string): string {
         <button type="button" data-testid="bulk-settle" (click)="bulkSettle()" [disabled]="bulkSettling()">
           Settle selected claims ({{ claims.selected().size }})
         </button>
-        <span>Last batch <strong data-testid="bulk-settle-batch">{{ session.lastBatch() ?? '' }}</strong></span>
+        <span>Last batch <strong data-testid="bulk-settle-batch">{{ lastBatch() ?? '' }}</strong></span>
         @if (bulkSettleResult(); as r) {
           <span role="status">Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
             refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong></span>
@@ -483,6 +483,16 @@ export class People {
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   /** The refusal of the last bulk settle, until the next one. */
   protected readonly bulkSettleError = signal<string | null>(null);
+  /**
+   * The number of the sheet's last bulk-settle batch, null for none: while an as-of date is set, the
+   * last of the batches made by then (the claims read as of that date carry only those).
+   */
+  protected readonly lastBatch = computed(() => {
+    if (this.session.asOf() === null) return this.session.lastBatch();
+    let last = 0;
+    for (const c of this.claims.claims()) if (c.batch != null && c.batch > last) last = c.batch;
+    return last || null;
+  });
   /** The person (by id, blank for none chosen) the selected claims move to. */
   protected readonly bulkReassignTo = signal('');
   /** Whether a bulk move is in flight. */

@@ -531,6 +531,18 @@ public class ClaimRepository {
         return out;
     }
 
+    /**
+     * The number of the bulk-settle batch that settled each such claim on the sheet, by claim id, as it
+     * stood at the end of the date: only the batches made on or before it.
+     */
+    public java.util.Map<Long, Integer> batchesAsOf(String sheetId, LocalDate date) {
+        java.util.Map<Long, Integer> out = new java.util.HashMap<>();
+        jdbc.query("SELECT id, settle_batch FROM claim WHERE sheet_id = ? AND settle_batch IS NOT NULL"
+                + " AND (settle_batch_on IS NULL OR settle_batch_on <= ?)",
+                rs -> { out.put(rs.getLong("id"), rs.getInt("settle_batch")); }, sheetId, java.sql.Date.valueOf(date));
+        return out;
+    }
+
     /** The number of the sheet's last bulk-settle batch; 0 when there has been none. */
     public int lastBatch(String sheetId) {
         List<Integer> found = jdbc.queryForList("SELECT last_settle_batch FROM sheet WHERE id = ?", Integer.class, sheetId);
@@ -545,7 +557,8 @@ public class ClaimRepository {
 
     /** Marks the claim as settled by the batch. */
     public void setBatch(String sheetId, long claimId, int batch) {
-        jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, claimId);
+        jdbc.update("UPDATE claim SET settle_batch = ?, settle_batch_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE sheet_id = ? AND id = ?", batch, sheetId, sheetId, claimId);
     }
 
     /** The last day the claim was reminded, or null when never reminded. */

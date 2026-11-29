@@ -119,6 +119,7 @@ public class SheetCloner {
             over.put("STATED_DUE", null);
             over.put("LOCKED_BY", null);
             over.put("SETTLE_BATCH", null);
+            over.put("SETTLE_BATCH_ON", null);
             claimIds.put(id(row), insert("claim", row, to, over, Set.of("LISTED")));
         }
         // each claim stands in its person's list where the original did

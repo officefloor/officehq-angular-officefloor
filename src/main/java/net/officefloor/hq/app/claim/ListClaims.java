@@ -6,7 +6,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
-/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks). */
+/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks, and only the settle batches made by then). */
 public class ListClaims {
     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
             ClaimRepository repository, ObjectResponse<List<ClaimResponse>> response) {
@@ -16,8 +16,9 @@ public class ListClaims {
             var logs = repository.logsAsOf(id, date);
             var comments = repository.commentsAsOf(id, date);
             var seqs = repository.addedSeqsOf(id);
+            var batches = repository.batchesAsOf(id, date);
             response.send(repository.listAsOf(id, date).stream()
-                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id())).withSeq(seqs.get(c.id()))).toList());
+                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withSeq(seqs.get(c.id()))).toList());
             return;
         }
         var logs = repository.logsOf(id);
