@@ -36,4 +36,12 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
     public boolean counts() {
         return status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED;
     }
+
+    /**
+     * Whether the claim counts in the live totals (claimed, due-total, the sheet's totals and a period's
+     * total) when its person is or is not on hold: a held person's open claims do not.
+     */
+    public boolean countsLive(boolean personHeld) {
+        return status == ClaimStatus.SETTLED || (status == ClaimStatus.OPEN && !personHeld);
+    }
 }

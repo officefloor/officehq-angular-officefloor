@@ -18,7 +18,7 @@ public class ApplyPerson {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
         Person edited = new Person(person.id(), person.sheetId(), request.name(), request.grade(),
-                person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(), person.retiredFrom());
+                person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(), person.retiredFrom(), person.held());
         boolean saved;
         try {
             saved = repository.update(edited, person.version());

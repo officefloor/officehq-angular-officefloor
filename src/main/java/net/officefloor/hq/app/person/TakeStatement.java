@@ -44,7 +44,7 @@ public class TakeStatement {
                 ? total.setScale(2).toPlainString()
                 : "n/a";
         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
-                person.statementCount() + 1, dueTotal, today, person.retiredFrom());
+                person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.held());
         people.recordStatement(stated);
         statement.set(new Statement(PersonResponse.from(stated), after, bound));
     }

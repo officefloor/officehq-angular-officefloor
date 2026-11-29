@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore, counts, figureCents } from '../claims/claims-store';
+import { ClaimsStore, countsLive, figureCents } from '../claims/claims-store';
 import { PeopleStore } from '../people/people-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
 import { DATE, PeriodsStore } from './periods-store';
@@ -94,13 +94,14 @@ export class Periods {
 
   /**
    * Each period's due-total with two decimals: the figures of the claims that count whose date falls
-   * in it (a claim with no figure is skipped).
+   * in it, leaving out a held person's open claims (a claim with no figure is skipped).
    */
   protected readonly dueTotal = computed(() => {
     const grades = new Map(this.people.people().map((p) => [p.id, p.grade]));
+    const held = this.claims.held();
     const totals = new Map<number, bigint>();
     for (const c of this.claims.claims()) {
-      if (!counts(c.status)) continue;
+      if (!countsLive(c, held)) continue;
       const period = this.store.periodOf(c.date);
       const grade = grades.get(c.personId);
       if (!period || grade === undefined) continue;

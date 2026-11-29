@@ -37,6 +37,14 @@ export function counts(status: ClaimStatus): boolean {
 }
 
 /**
+ * Whether a claim counts in the live totals (claimed, due-total, the sheet's totals, a period's
+ * total) when its person is or is not on hold: a held person's open claims do not.
+ */
+export function countsLive(claim: Claim, held: ReadonlySet<number>): boolean {
+  return claim.status === 'SETTLED' || (claim.status === 'OPEN' && !held.has(claim.personId));
+}
+
+/**
  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
  * otherwise its live due at the given rate (hundredths of a percent); null when it has none.
  */
@@ -88,10 +96,16 @@ export class ClaimsStore {
     return map;
   });
 
-  /** Each person's claimed, in cents: only open and settled claims count. */
+  /** The people on hold; the people store keeps it in step with the people it holds. */
+  readonly held = signal<ReadonlySet<number>>(new Set());
+
+  /** Each person's claimed, in cents: only open and settled claims count, and a held person's open claims do not. */
   readonly claimedCents = computed(() => {
     const map = new Map<number, number>();
-    for (const c of this.claims()) if (counts(c.status)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+    const held = this.held();
+    for (const c of this.claims()) {
+      if (countsLive(c, held)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+    }
     return map;
   });
 

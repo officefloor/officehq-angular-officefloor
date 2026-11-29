@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, ClaimsStore } from '../claims/claims-store';
@@ -23,6 +23,8 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from, yyyy-mm-dd; null when not retired. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: their open claims count in no live total while held. */
+  held: boolean;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -49,6 +51,11 @@ export class PeopleStore {
   readonly showRetired = signal(false);
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
   private loads = 0;
+
+  constructor() {
+    // the claims' totals leave out held people's open claims
+    effect(() => this.claims.held.set(new Set(this.people().filter((p) => p.held).map((p) => p.id))));
+  }
 
   /** Re-reads the people of a sheet from the store. */
   async load(sheetId: string): Promise<void> {
@@ -113,6 +120,15 @@ export class PeopleStore {
     const { sheetId, user } = this.context();
     const person = await this.send(
       this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/retire`, { user, from }),
+    );
+    this.replace(sheetId, person);
+  }
+
+  /** Puts the person on hold, or takes them off it when they are held. */
+  async toggleHold(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const person = await this.send(
+      this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/hold`, { user }),
     );
     this.replace(sheetId, person);
   }

@@ -16,9 +16,10 @@ public class PersonRepository {
             rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
             rs.getInt("statement_count"), rs.getString("stated_total"),
             rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate(),
-            rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate());
+            rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate(),
+            rs.getBoolean("held"));
 
-    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
+    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held";
 
     private final JdbcTemplate jdbc;
 
@@ -98,13 +99,18 @@ public class PersonRepository {
             ps.setString(4, by);
             return ps;
         }, keys);
-        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L, 0, null, null, null);
+        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L, 0, null, null, null, false);
     }
 
     /** Sets the date the person is retired from. */
     public void retire(String sheetId, long id, java.time.LocalDate from) {
         jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?",
                 java.sql.Date.valueOf(from), sheetId, id);
+    }
+
+    /** Puts the person on hold, or takes them off it. */
+    public void hold(String sheetId, long id, boolean held) {
+        jdbc.update("UPDATE person SET held = ? WHERE sheet_id = ? AND id = ?", held, sheetId, id);
     }
 
     /**

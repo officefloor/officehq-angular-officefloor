@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore, counts } from '../claims/claims-store';
+import { ClaimsStore, countsLive } from '../claims/claims-store';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
 import { GRADES, PeopleStore, Person, PersonConflict } from './people-store';
@@ -57,7 +57,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -71,6 +71,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
                 <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
                 <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
                 <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
+                <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -84,6 +85,9 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
                     <button type="button" data-testid="person-retire" (click)="retire(p)"
                       [disabled]="retiring() === p.id" [attr.aria-label]="'Retire ' + p.name">Retire</button>
                   </span>
+                  <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)"
+                    [disabled]="holding() === p.id" [attr.aria-pressed]="p.held"
+                    [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name">{{ p.held ? 'Release' : 'Hold' }}</button>
                   @if (rowErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
                   }
@@ -130,6 +134,8 @@ export class People {
   protected readonly stating = signal<number | null>(null);
   /** The person being retired. */
   protected readonly retiring = signal<number | null>(null);
+  /** The person being held or released. */
+  protected readonly holding = signal<number | null>(null);
   /** The retirement date typed on each person's row (blank for the sheet's today). */
   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
   /** The people listed: retired people only when "show retired" is on. */
@@ -144,20 +150,21 @@ export class People {
   });
 
   /**
-   * Each person's due-total in cents: the sum of the rounded figures of their claims that count (a
-   * settled claim's frozen figure, else the figure a statement bound it to, otherwise its live due;
-   * a claim with no figure is skipped). Absent (n/a) when the grade has no rate today, unless a
+   * Each person's due-total in cents: the sum of the rounded figures of their claims that count, a
+   * held person's open claims left out (a settled claim's frozen figure, else the figure a statement
+   * bound it to, otherwise its live due; a claim with no figure is skipped). Absent (n/a) when the grade has no rate today, unless a
    * settled or stated claim keeps a figure.
    */
   private readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
     const rates = this.rates.byGrade();
     const byPerson = this.claims.byPerson();
+    const held = this.claims.held();
     for (const p of this.store.people()) {
       let total = 0n;
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c.status)) continue;
+        if (!countsLive(c, held)) continue;
         if (c.settledDue !== null) {
           frozen = true;
           total += hundredths(c.settledDue);
@@ -197,6 +204,20 @@ export class People {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The statement could not be taken.');
     } finally {
       this.stating.set(null);
+    }
+  }
+
+  /** Puts the person on hold, or takes them off it; a refusal shows on their row. */
+  protected async toggleHold(person: Person): Promise<void> {
+    if (this.holding() === person.id) return;
+    this.setRowError(person.id, null);
+    this.holding.set(person.id);
+    try {
+      await this.store.toggleHold(person.id);
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The hold could not be changed.');
+    } finally {
+      this.holding.set(null);
     }
   }
 
