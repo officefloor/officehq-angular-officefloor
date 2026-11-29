@@ -1,0 +1,72 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index b3b924d4..0c52b491 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -95,9 +95,9 @@ export function counts(status: ClaimStatus): boolean {
+   return isOpenStatus(status) || status === 'SETTLED';
+ }
+ 
+-/** Whether a statement binds the claim's figure now: stated, and not pending (a pending claim shows its live figure). */
++/** Whether a statement binds the claim's figure now: stated (a pending claim is bound like any other that counts). */
+ export function isBound(claim: Claim): boolean {
+-  return claim.stated && claim.status !== 'PENDING';
++  return claim.stated;
+ }
+ 
+ /** A hold on a person: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to null for no end). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index 0d584d9b..bb67134e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
+  * editor) may not settle or approve
+  * it; voiding keeps it (a number is never given again); settling keeps it and fixes its due. A clerk
+  * settling a claim whose due is above the clerk limit leaves it PENDING instead: a steward then approves
+- * it (SETTLED, its due fixed then) or rejects it (back to OPEN, bound again by the last statement that
++ * it (SETTLED, its due fixed then) or rejects it (back to OPEN, still bound by the last statement that
+  * included it).
+  */
+ public class ApplyStatusChange {
+@@ -44,8 +44,8 @@ public class ApplyStatusChange {
+                     claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref(), claim.tags());
+             changed = changed.withSettledDue(repository.due(live));
+         } else if (to == ClaimStatus.SETTLED) {
+-            // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
+-            // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
++            // Settling fixes the due it shows now (a stated claim's bound figure, pending or not,
++            // else its due at the rate it has now); with no figure (n/a) it stays live.
+             // The late charge is frozen in with it.
+             changed = changed.withSettledDue(repository.due(claim));
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index a40a6ccb..bfeab6e8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -86,11 +86,11 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
+     }
+ 
+     /**
+-     * Whether a statement binds the claim's figure now: it is stated and not pending (a pending claim
+-     * shows its live figure, and is bound again if it is rejected back to open).
++     * Whether a statement binds the claim's figure now: it is stated (a pending claim is bound like any
++     * other claim that counts, and shows and totals the bound figure).
+      */
+     public boolean bound() {
+-        return stated && status != ClaimStatus.PENDING;
++        return stated;
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index b7454a79..f8c66d89 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -179,7 +179,7 @@ public class ClaimRepository {
+ 
+     /**
+      * The figure the claim shows and totals now: its settled due when settled with one, else the
+-     * figure a statement bound it to (not while pending), else its live due; null when it has none (n/a).
++     * figure a statement bound it to (pending or not), else its live due; null when it has none (n/a).
+      */
+     public BigDecimal figure(Claim claim) {
+         if (claim.settledDue() != null) return claim.settledDue();

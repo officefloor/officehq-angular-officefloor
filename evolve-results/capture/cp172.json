@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d38272997f9d0e91c581c73a6f8ae764243f9372",
+  "reset_sha": "",
+  "preagent_sha": "2a0a5ab3464370d98cbd8b5c4081d4128a351c73",
+  "prev_sha": "2a0a5ab3464370d98cbd8b5c4081d4128a351c73",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4733895999999999,
+    "input_tokens": 28,
+    "output_tokens": 3660,
+    "cache_read_tokens": 486028,
+    "cache_creation_tokens": 37859,
+    "num_turns": 14,
+    "duration_ms": 259754,
+    "duration_api_ms": 39661,
+    "model": "claude-opus-5-5",
+    "session_id": "65c9d86b-deb6-4f82-9639-40a0c213c738",
+    "stop_reason": "success",
+    "result_text": "A PENDING claim that a statement binds now shows and totals the bound figure, not its live one. I ran `bin/e2e` and all 4 Playwright tests passed. After that I changed one doc comment and didn't re-run the tests.\n\nThe app already stored the bound figure for a PENDING claim. It just ignored it, because the \"is this claim bound?\" check excluded PENDING claims. I removed that exception in two places:\n\n- **Server:** `Claim.bound()` in `src/main/java/net/officefloor/hq/app/claim/Claim.java` now returns `stated`. Everything that works out figures goes through this check: due, totals, rollups, statements and statements as of a date. So all of them now use the bound figure for PENDING claims.\n- **Front end:** `isBound()` in `src/main/frontend/src/app/features/claims/claims-store.ts` now returns `claim.stated`, so the screen matches the server.\n\nI also updated comments in `ApplyStatusChange.java` and `ClaimRepository.java` that described the old rule.\n\nOne effect beyond the display: when a steward approves a PENDING claim, it now settles at the bound figure rather than the live one. That follows from the request, since settling fixes whatever due the claim shows.\n\nNo stored data or schema change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4733895999999999,
+        "num_turns": 14,
+        "duration_ms": 259754,
+        "duration_api_ms": 39661,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
