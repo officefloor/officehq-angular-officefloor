@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks an add or edit of a person before anything is written: a loaded sheet, a signed-in user,
- * a name that is not blank and a grade of A, B or C. Publishes the request for the later steps.
+ * a name that is not blank (stored without surrounding spaces) and a grade of A, B or C. Publishes the request for the later steps.
  */
 public class ValidatePerson {
 
@@ -17,7 +17,7 @@ public class ValidatePerson {
             PersonRepository repository, Out<PersonRequest> body) throws InvalidPersonException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
-        String name = request == null || request.name() == null ? "" : request.name();
+        String name = request == null || request.name() == null ? "" : request.name().strip();
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidPersonException("Sign in first.");

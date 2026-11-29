@@ -98,7 +98,7 @@ export class People {
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
     this.error.set(null);
-    const values = { name: this.name(), grade: this.grade() };
+    const values = { name: this.name().trim(), grade: this.grade() };
     if (!values.name.trim()) {
       this.error.set('Enter a name.');
       return;

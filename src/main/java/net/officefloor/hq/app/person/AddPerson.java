@@ -2,12 +2,21 @@ package net.officefloor.hq.app.person;
 
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Adds the validated person to the end of the sheet's list. */
+/** Adds the validated person to the end of the sheet's list; a name already in use is refused. */
 public class AddPerson {
     public void add(@PathVariable("sheetId") String sheetId, @Val PersonRequest request,
-            PersonRepository repository, Out<Person> person) {
-        person.set(repository.insert(sheetId.trim(), request.name(), request.grade(), request.user()));
+            PersonRepository repository, Out<Person> person) throws InvalidPersonException {
+        String id = sheetId.trim();
+        if (repository.nameTaken(id, request.name(), null)) {
+            throw new InvalidPersonException(PersonNames.TAKEN);
+        }
+        try {
+            person.set(repository.insert(id, request.name(), request.grade(), request.user()));
+        } catch (DuplicateKeyException e) {
+            throw new InvalidPersonException(PersonNames.TAKEN);
+        }
     }
 }
