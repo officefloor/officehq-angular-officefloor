@@ -1,10 +1,6 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore, claimDueCents, countsLive } from '../claims/claims-store';
-import { Session } from '../../core/session';
-import { PeopleStore, gradeOn } from '../people/people-store';
-import { RatesStore, fixed2 } from '../rates/rates-store';
+import { Component, inject, signal } from '@angular/core';
 import { DATE, PeriodsStore } from './periods-store';
-import { SettingsStore } from '../settings/settings-store';
+import { DueTotals } from '../summary/due-totals';
 
 // The periods on the sheet: a form that adds one, and each period with the due-total of the claims
 // that count whose date falls in it.
@@ -55,7 +51,7 @@ import { SettingsStore } from '../settings/settings-store';
                 <th scope="row" data-testid="period-name">{{ p.name }}</th>
                 <td data-testid="period-from">{{ p.from }}</td>
                 <td data-testid="period-to">{{ p.to }}</td>
-                <td class="num" data-testid="period-due-total">{{ p.closed ? p.closedTotal : (dueTotal().get(p.id) ?? '0.00') }}</td>
+                <td class="num" data-testid="period-due-total">{{ totals.periodTotal(p) }}</td>
                 <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
                 <td>
                   @if (!p.closed) {
@@ -85,11 +81,6 @@ import { SettingsStore } from '../settings/settings-store';
 })
 export class Periods {
   protected readonly store = inject(PeriodsStore);
-  private readonly claims = inject(ClaimsStore);
-  private readonly people = inject(PeopleStore);
-  private readonly rates = inject(RatesStore);
-  private readonly settings = inject(SettingsStore);
-  private readonly session = inject(Session);
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -98,30 +89,7 @@ export class Periods {
   protected readonly closing = signal<number | null>(null);
   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
 
-  /**
-   * Each period's due-total with two decimals: the figures of the claims that count whose date falls
-   * in it, leaving out a held person's open claims (a claim with no figure is skipped).
-   */
-  protected readonly dueTotal = computed(() => {
-    const persons = new Map(this.people.people().map((p) => [p.id, p]));
-    const held = this.claims.held();
-    const floor = this.settings.floorCents();
-    const late = {
-      terms: Number(this.settings.terms()),
-      today: this.session.today(),
-      latePct: this.settings.lateHundredths(),
-    };
-    const totals = new Map<number, bigint>();
-    for (const c of this.claims.claims()) {
-      if (!countsLive(c, held)) continue;
-      const period = this.store.periodOf(c.date);
-      const person = persons.get(c.personId);
-      if (!period || person === undefined) continue;
-      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor, late);
-      if (figure !== null) totals.set(period.id, (totals.get(period.id) ?? 0n) + figure);
-    }
-    return new Map([...totals].map(([id, cents]) => [id, fixed2(cents)]));
-  });
+  protected readonly totals = inject(DueTotals);
 
   protected close(id: number): Promise<void> {
     return this.act(id, () => this.store.close(id));

@@ -6,6 +6,7 @@ import { QuickAdd } from './quick-add';
 import { GRADES, PeopleStore, Person, PersonConflict, gradeOn } from './people-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
+import { DueTotals } from '../summary/due-totals';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
 // and the list of everyone in the order they were added.
@@ -191,43 +192,9 @@ export class People {
     return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
   });
 
-  /** The sheet's terms, today and late percent: what a late charge follows. */
-  private readonly late = computed<LateTerms>(() => ({
-    terms: Number(this.settings.terms()),
-    today: this.session.today(),
-    latePct: this.settings.lateHundredths(),
-  }));
-
-  /**
-   * Each person's due-total in cents: the sum of the rounded figures of their claims that count, a
-   * held person's open claims left out (a settled claim's frozen figure, else the figure a statement
-   * bound it to, otherwise its live due; a claim with no figure is skipped). Absent (n/a) when the grade has no rate today, unless a
-   * settled or stated claim, or one priced under another grade in force on its date, keeps a figure.
-   */
-  private readonly dueCents = computed(() => {
-    const map = new Map<number, bigint>();
-    const rates = this.rates.byGrade();
-    const byPerson = this.claims.byPerson();
-    const held = this.claims.held();
-    const floor = this.settings.floorCents();
-    const late = this.late();
-    for (const p of this.store.people()) {
-      const today = gradeOn(p, this.session.today() ?? '');
-      let total = 0n;
-      let frozen = false;
-      for (const c of byPerson.get(p.id) ?? []) {
-        if (!countsLive(c, held)) continue;
-        if (c.settledDue !== null || (c.stated && c.statedDue !== null)) frozen = true;
-        const grade = gradeOn(p, c.date);
-        const due = claimDueCents(c, this.rates.rateOn(grade, c.date), floor, late);
-        if (due !== null) total += due;
-        // a claim priced under another grade, the one in force on its date, keeps its figure
-        if (due !== null && grade !== today) frozen = true;
-      }
-      if (rates.has(today) || frozen) map.set(p.id, total);
-    }
-    return map;
-  });
+  private readonly totals = inject(DueTotals);
+  private readonly late = this.totals.late;
+  private readonly dueCents = this.totals.dueCents;
 
   /**
    * Each person's overdue claims that count (open, the person not on hold, due-by before the sheet's

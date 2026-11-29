@@ -9,11 +9,12 @@ import { Rates } from '../rates/rates';
 import { RatesStore } from '../rates/rates-store';
 import { Settings } from '../settings/settings';
 import { SettingsStore } from '../settings/settings-store';
+import { Summary } from '../summary/summary';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Periods, Rates, Settings],
+  imports: [People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session" class="bar">
@@ -52,6 +53,7 @@ import { SettingsStore } from '../settings/settings-store';
         <app-rates />
         <app-periods />
         <app-people />
+        <app-summary />
       } @else {
         <p data-testid="sheet-none">Load a sheet to begin.</p>
       }
