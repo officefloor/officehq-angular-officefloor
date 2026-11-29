@@ -37,12 +37,48 @@ public final class PeriodCloser {
             }
         }
         total = total.setScale(2);
+        java.util.Map<Long, BigDecimal> carried = carried(period, today, holds, repository, claims);
         if (!repository.close(period, total, user, soft)) {
             throw new InvalidPeriodException("That period is already closed.");
         }
         perPerson.replaceAll((k, v) -> v.setScale(2));
-        repository.fixPersonTotals(period, perPerson);
-        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson, soft, period.cap());
+        repository.fixPersonTotals(period, perPerson, carried);
+        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson,
+                soft, period.cap(), carried);
+    }
+
+    /**
+     * Each person's carried figure for the period now (everyone on the sheet, 0.00 when nothing is
+     * carried): the due of the person's claims that count whose due-by falls in a period ending before
+     * this one starts and that were still OPEN or PENDING at the end of this period's last day, by the
+     * status log (a claim with no figure is skipped).
+     */
+    private static java.util.Map<Long, BigDecimal> carried(Period period, java.time.LocalDate today,
+            java.util.Map<Long, java.util.List<net.officefloor.hq.app.person.PersonHold>> holds,
+            PeriodRepository repository, ClaimRepository claims) {
+        java.util.Map<Long, BigDecimal> carried = new java.util.LinkedHashMap<>();
+        for (Long person : holds.keySet()) carried.put(person, BigDecimal.ZERO.setScale(2));
+        var periods = repository.list(period.sheetId());
+        var asOf = claims.statusesAsOf(period.sheetId(), period.to());
+        for (Claim claim : claims.list(period.sheetId())) {
+            Period own = null;
+            for (Period p : periods) {
+                if (!claim.dueBy().isBefore(p.from()) && !claim.dueBy().isAfter(p.to())) {
+                    own = p;
+                    break;
+                }
+            }
+            if (own == null || !own.to().isBefore(period.from())) continue;
+            var status = asOf.containsKey(claim.id()) ? asOf.get(claim.id()) : claim.status();
+            if (status == null || !status.isOpen()
+                    || !claim.countsAsOf(status, holds.getOrDefault(claim.personId(), java.util.List.of()), today)) {
+                continue;
+            }
+            BigDecimal figure = claims.due(claim);
+            if (figure != null) carried.merge(claim.personId(), figure, BigDecimal::add);
+        }
+        carried.replaceAll((k, v) -> v.setScale(2));
+        return carried;
     }
 
     /** The PERIOD_CLOSED (PERIOD_SOFT_CLOSED for a soft close) line of a period closed by the user. */

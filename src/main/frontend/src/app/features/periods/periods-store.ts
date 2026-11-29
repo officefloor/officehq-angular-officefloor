@@ -16,6 +16,8 @@ export interface Period {
   closedTotal: string | null;
   /** Each person's due-total for it fixed when it was closed, by person id; empty while open. */
   personTotals: Record<string, string>;
+  /** Each person's carried figure for it fixed when it was closed, by person id; empty while open. */
+  personCarried?: Record<string, string>;
   /** Whether a closed period is soft-closed: its figures are fixed, but its claims can still change. */
   soft: boolean;
   /** The most OPEN or PENDING claims one person may have in it; null for no cap. */

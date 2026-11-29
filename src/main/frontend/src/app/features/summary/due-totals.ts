@@ -430,8 +430,12 @@ export class DueTotals {
     return totals;
   });
 
-  /** A person's carried figure for a period with two decimals (0.00 when nothing is carried). */
+  /**
+   * A person's carried figure for a period with two decimals (0.00 when nothing is carried): fixed when it
+   * closed or soft-closed (0.00 for one added later), else live.
+   */
   personPeriodCarried(period: Period, personId: number): string {
+    if (period.closed) return period.personCarried?.[String(personId)] ?? '0.00';
     return fixed2(this.carriedPersonDue().get(period.id)?.get(personId) ?? 0n);
   }
 

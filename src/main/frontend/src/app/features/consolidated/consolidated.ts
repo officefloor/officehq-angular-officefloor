@@ -35,9 +35,9 @@ function cents(figure: string): bigint {
 
 // The consolidated figures over the active sheet and all its descendants (its children — the sheets
 // naming it as their parent — theirs, and so on): each sheet's people, due-total and overdue-total, as
-// that sheet shows them, added up. A sheet with no children shows its own figures. They are always the
-// figures as they stand now: while the screen shows the sheet as of a date, the active sheet's own figures
-// are read afresh as they stand now too.
+// that sheet shows them, added up. A sheet with no children shows its own figures. While the screen shows
+// the sheet as of a date, they are the figures as of that date: the tree as it stood at the end of that day
+// and every sheet of it (the active one too, read afresh) as it stood then, with that date as its today.
 @Component({
   selector: 'app-consolidated',
   imports: [FigurePipe],
@@ -64,7 +64,7 @@ export class Consolidated {
 
   /** The descendants' figures added up; null while they are being read. */
   private readonly below = signal<SheetFigures | null>(null);
-  /** The active sheet's own figures as they stand now, read while an as-of date is shown; null otherwise. */
+  /** The active sheet's own figures as of the date, read while an as-of date is shown; null otherwise. */
   private readonly self = signal<SheetFigures | null>(null);
   /** Counts reads, so a slow answer for a sheet loaded before never overwrites a newer one. */
   private reads = 0;
@@ -96,13 +96,13 @@ export class Consolidated {
     this.self.set(null);
     if (!sheetId) return;
     try {
+      // the screen's client asks for the tree as of the date shown, if any
       const sheets = await firstValueFrom(
         this.http.get<DescendantSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`),
       );
-      const today = this.session.sheetToday();
       const [self, ...all] = await Promise.all([
-        asOf !== null && today !== null ? this.figuresOf({ id: sheetId, today }) : Promise.resolve(null),
-        ...sheets.map((s) => this.figuresOf(s)),
+        asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf) : Promise.resolve(null),
+        ...sheets.map((s) => this.figuresOf(s, asOf)),
       ]);
       const sum: SheetFigures = { people: 0, due: 0n, overdue: 0n };
       for (const f of all) {
@@ -120,10 +120,11 @@ export class Consolidated {
   }
 
   /**
-   * A sheet's figures as that sheet shows them now: read into stores of its own (with an HTTP client of
-   * its own, so the as-of date shown on the screen does not apply) and worked out the same way.
+   * A sheet's figures as that sheet shows them now, or as of the date (with that date as its today) when
+   * one is given: read into stores of its own (with an HTTP client and session of its own) and worked out
+   * the same way.
    */
-  private async figuresOf(sheet: DescendantSheet): Promise<SheetFigures> {
+  private async figuresOf(sheet: DescendantSheet, asOf: string | null): Promise<SheetFigures> {
     const injector = createEnvironmentInjector(
       [
         provideHttpClient(withInterceptors([asOfInterceptor])),
@@ -135,8 +136,8 @@ export class Consolidated {
       const session = injector.get(Session);
       session.user.set(this.session.user());
       session.sheetId.set(sheet.id);
-      session.sheetToday.set(sheet.today);
-      session.asOf.set(null);
+      session.sheetToday.set(asOf ?? sheet.today);
+      session.asOf.set(asOf);
       const people = injector.get(PeopleStore);
       const claims = injector.get(ClaimsStore);
       await Promise.all([

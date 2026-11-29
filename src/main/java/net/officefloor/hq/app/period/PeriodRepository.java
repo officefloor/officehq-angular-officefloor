@@ -42,17 +42,48 @@ public class PeriodRepository {
                     totals.computeIfAbsent(rs.getLong(1), k -> new java.util.HashMap<>()).put(rs.getLong(2),
                             rs.getBigDecimal(3));
                 }, sheetId);
-        return periods.stream().map(p -> p.withPersonTotals(totals.getOrDefault(p.id(), java.util.Map.of()))).toList();
+        java.util.Map<Long, java.util.Map<Long, BigDecimal>> carried = carriedOf(sheetId);
+        return periods.stream().map(p -> p.withPersonTotals(totals.getOrDefault(p.id(), java.util.Map.of()))
+                .withPersonCarried(carried.getOrDefault(p.id(), java.util.Map.of()))).toList();
     }
 
-    /** Fixes each person's due-total for the period (just closed). */
-    public void fixPersonTotals(Period period, java.util.Map<Long, BigDecimal> totals) {
+    /** Each period's fixed carried figures on the sheet, by period id then person id. */
+    private java.util.Map<Long, java.util.Map<Long, BigDecimal>> carriedOf(String sheetId) {
+        java.util.Map<Long, java.util.Map<Long, BigDecimal>> carried = new java.util.HashMap<>();
+        jdbc.query("SELECT t.period_id, t.person_id, t.carried FROM period_person_carried t"
+                + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?", rs -> {
+                    carried.computeIfAbsent(rs.getLong(1), k -> new java.util.HashMap<>()).put(rs.getLong(2),
+                            rs.getBigDecimal(3));
+                }, sheetId);
+        return carried;
+    }
+
+    /** Fixes each person's due-total and carried figure for the period (just closed). */
+    public void fixPersonTotals(Period period, java.util.Map<Long, BigDecimal> totals,
+            java.util.Map<Long, BigDecimal> carried) {
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", period.id());
         for (var e : totals.entrySet()) {
             jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)", period.id(),
                     e.getKey(), e.getValue());
         }
+        jdbc.update("DELETE FROM period_person_carried WHERE period_id = ?", period.id());
+        for (var e : carried.entrySet()) {
+            jdbc.update("INSERT INTO period_person_carried (period_id, person_id, carried) VALUES (?, ?, ?)",
+                    period.id(), e.getKey(), e.getValue());
+        }
         logState(period.sheetId(), period.id());
+    }
+
+    /** Figures by person id from "<person id>=<figure>" pairs separated by commas. */
+    private static java.util.Map<Long, BigDecimal> parseFigures(String text) {
+        java.util.Map<Long, BigDecimal> figures = new java.util.HashMap<>();
+        if (text != null && !text.isEmpty()) {
+            for (String pair : text.split(",")) {
+                String[] kv = pair.split("=");
+                figures.put(Long.parseLong(kv[0]), new BigDecimal(kv[1]));
+            }
+        }
+        return figures;
     }
 
     /** Keeps the period's closed state as it stands now in its history, as made on the sheet's today. */
@@ -62,9 +93,15 @@ public class PeriodRepository {
             if (totals.length() > 0) totals.append(',');
             totals.append(rs.getLong(1)).append('=').append(rs.getBigDecimal(2).toPlainString());
         }, periodId);
-        jdbc.update("INSERT INTO period_log (sheet_id, period_id, closed, soft, closed_total, person_totals, made_on)"
-                + " SELECT p.sheet_id, p.id, p.closed, p.soft, p.closed_total, ?, s.today FROM period p"
-                + " JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ? AND p.id = ?", totals.toString(), sheetId, periodId);
+        StringBuilder carried = new StringBuilder();
+        jdbc.query("SELECT person_id, carried FROM period_person_carried WHERE period_id = ? ORDER BY person_id", rs -> {
+            if (carried.length() > 0) carried.append(',');
+            carried.append(rs.getLong(1)).append('=').append(rs.getBigDecimal(2).toPlainString());
+        }, periodId);
+        jdbc.update("INSERT INTO period_log (sheet_id, period_id, closed, soft, closed_total, person_totals, person_carried, made_on)"
+                + " SELECT p.sheet_id, p.id, p.closed, p.soft, p.closed_total, ?, ?, s.today FROM period p"
+                + " JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ? AND p.id = ?", totals.toString(),
+                carried.toString(), sheetId, periodId);
     }
 
     /**
@@ -73,18 +110,12 @@ public class PeriodRepository {
      */
     public List<Period> listAsOf(String sheetId, LocalDate date) {
         java.util.Map<Long, Period> latest = new java.util.HashMap<>();
-        jdbc.query("SELECT period_id, closed, soft, closed_total, person_totals FROM period_log WHERE sheet_id = ?"
-                + " AND made_on <= ? ORDER BY id", rs -> {
-                    java.util.Map<Long, BigDecimal> totals = new java.util.HashMap<>();
-                    String text = rs.getString("person_totals");
-                    if (text != null && !text.isEmpty()) {
-                        for (String pair : text.split(",")) {
-                            String[] kv = pair.split("=");
-                            totals.put(Long.parseLong(kv[0]), new BigDecimal(kv[1]));
-                        }
-                    }
+        jdbc.query("SELECT period_id, closed, soft, closed_total, person_totals, person_carried FROM period_log"
+                + " WHERE sheet_id = ? AND made_on <= ? ORDER BY id", rs -> {
                     latest.put(rs.getLong("period_id"), new Period(rs.getLong("period_id"), sheetId, null, null, null,
-                            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), totals, rs.getBoolean("soft"), null));
+                            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
+                            parseFigures(rs.getString("person_totals")), rs.getBoolean("soft"), null,
+                            parseFigures(rs.getString("person_carried"))));
                 }, sheetId, java.sql.Date.valueOf(date));
         java.util.Set<Long> logged = new java.util.HashSet<>(jdbc.queryForList(
                 "SELECT DISTINCT period_id FROM period_log WHERE sheet_id = ?", Long.class, sheetId));
@@ -95,18 +126,21 @@ public class PeriodRepository {
                 + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?", rs -> {
                     now.computeIfAbsent(rs.getLong(1), k -> new java.util.HashMap<>()).put(rs.getLong(2), rs.getBigDecimal(3));
                 }, sheetId);
+        java.util.Map<Long, java.util.Map<Long, BigDecimal>> carriedNow = carriedOf(sheetId);
         List<Period> out = new java.util.ArrayList<>();
         for (Period p : periods) {
             Period then = latest.get(p.id());
             if (then != null) {
                 out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), then.closed(), then.closedTotal(),
-                        then.closed() ? then.personTotals() : java.util.Map.of(), then.soft(), p.cap()));
+                        then.closed() ? then.personTotals() : java.util.Map.of(), then.soft(), p.cap(),
+                        then.closed() ? then.personCarried() : java.util.Map.of()));
             } else if (logged.contains(p.id())) {
                 // closed only after the date: open then
                 out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), false, null, java.util.Map.of(), false, p.cap()));
             } else {
                 // never closed since the history began: as it is now
-                out.add(p.withPersonTotals(now.getOrDefault(p.id(), java.util.Map.of())));
+                out.add(p.withPersonTotals(now.getOrDefault(p.id(), java.util.Map.of()))
+                        .withPersonCarried(carriedNow.getOrDefault(p.id(), java.util.Map.of())));
             }
         }
         return out;
@@ -176,6 +210,7 @@ public class PeriodRepository {
     /** Reopens the closed period, dropping its fixed due-total; false when it was not closed. */
     public boolean reopen(Period period, String by) {
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", period.id());
+        jdbc.update("DELETE FROM period_person_carried WHERE period_id = ?", period.id());
         boolean reopened = jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
                 + " WHERE sheet_id = ? AND id = ? AND closed", by, period.sheetId(), period.id()) == 1;
         if (reopened) logState(period.sheetId(), period.id());
