@@ -15,9 +15,10 @@ public class PersonRepository {
     private static final RowMapper<Person> ROW = (rs, n) -> new Person(rs.getLong("id"),
             rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
             rs.getInt("statement_count"), rs.getString("stated_total"),
-            rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate());
+            rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate(),
+            rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate());
 
-    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date";
+    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
 
     private final JdbcTemplate jdbc;
 
@@ -97,7 +98,13 @@ public class PersonRepository {
             ps.setString(4, by);
             return ps;
         }, keys);
-        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L, 0, null, null);
+        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L, 0, null, null, null);
+    }
+
+    /** Sets the date the person is retired from. */
+    public void retire(String sheetId, long id, java.time.LocalDate from) {
+        jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?",
+                java.sql.Date.valueOf(from), sheetId, id);
     }
 
     /**

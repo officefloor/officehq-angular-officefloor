@@ -45,13 +45,22 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
       <app-quick-add />
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
-      @if (store.people().length) {
+      <label class="toggle">
+        <input
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="store.showRetired()"
+          (change)="store.showRetired.set($any($event.target).checked)"
+        />
+        Show retired
+      </label>
+      @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
-            @for (p of store.people(); track p.id) {
+            @for (p of shown(); track p.id) {
               <tr [attr.data-testid]="'person-row-' + p.id" [class.editing]="p.id === editing()?.id">
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
@@ -60,11 +69,21 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
                 <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
                 <td data-testid="person-stated-total" class="num">{{ p.statedTotal ?? '' }}</td>
                 <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
+                <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
+                <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [disabled]="stating() === p.id" [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  <span class="retire">
+                    <label class="sr-only" [attr.for]="'person-retire-date-' + p.id">Retire {{ p.name }} from</label>
+                    <input [id]="'person-retire-date-' + p.id" data-testid="person-retire-date" placeholder="yyyy-mm-dd"
+                      [value]="retireDates().get(p.id) ?? ''"
+                      (input)="setRetireDate(p.id, $any($event.target).value)" />
+                    <button type="button" data-testid="person-retire" (click)="retire(p)"
+                      [disabled]="retiring() === p.id" [attr.aria-label]="'Retire ' + p.name">Retire</button>
+                  </span>
                   @if (rowErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
                   }
@@ -87,6 +106,9 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
     td.num { text-align: right; }
     td[data-testid='person-name'] { white-space: pre; }
     tr.editing { background: #fff8d6; }
+    .toggle { display: inline-flex; gap: 0.25rem; align-items: center; margin-top: 0.5rem; }
+    .retire { display: inline-flex; gap: 0.25rem; }
+    .retire input { width: 7rem; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `,
 })
@@ -106,6 +128,15 @@ export class People {
   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
+  /** The person being retired. */
+  protected readonly retiring = signal<number | null>(null);
+  /** The retirement date typed on each person's row (blank for the sheet's today). */
+  protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
+  /** The people listed: retired people only when "show retired" is on. */
+  protected readonly shown = computed(() => {
+    const people = this.store.people();
+    return this.store.showRetired() ? people : people.filter((p) => !p.retired);
+  });
   /** The person whose editor is open, while they are still on the sheet. */
   protected readonly editing = computed(() => {
     const id = this.editingId();
@@ -166,6 +197,30 @@ export class People {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The statement could not be taken.');
     } finally {
       this.stating.set(null);
+    }
+  }
+
+  protected setRetireDate(id: number, value: string): void {
+    this.setRowError(id, null);
+    this.retireDates.update((dates) => new Map(dates).set(id, value));
+  }
+
+  /** Retires the person from the typed date (blank for the sheet's today); a refusal shows on their row. */
+  protected async retire(person: Person): Promise<void> {
+    if (this.retiring() === person.id) return;
+    this.setRowError(person.id, null);
+    this.retiring.set(person.id);
+    try {
+      await this.store.retire(person.id, (this.retireDates().get(person.id) ?? '').trim());
+      this.retireDates.update((dates) => {
+        const next = new Map(dates);
+        next.delete(person.id);
+        return next;
+      });
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be retired.');
+    } finally {
+      this.retiring.set(null);
     }
   }
 

@@ -14,6 +14,7 @@ public class ApplyClaim {
             throw new InvalidClaimException(refusal(claim.status()));
         }
         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
+        RetiredPeople.refuse(repository, claim.sheetId(), claim.personId(), date);
         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
                 request.note(), claim.status(), claim.number(),
                 claim.settledDue(), claim.openedBy(), claim.stated(), claim.statedDue());

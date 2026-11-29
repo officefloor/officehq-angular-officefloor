@@ -19,6 +19,10 @@ export interface Person {
   statedTotal: string | null;
   /** The last statement's date (the sheet's today when taken), yyyy-mm-dd; null before any. */
   statementDate: string | null;
+  /** Whether a retirement date is set: the person counts as retired at once, whatever the date. */
+  retired: boolean;
+  /** The date the person is retired from, yyyy-mm-dd; null when not retired. */
+  retiredFrom: string | null;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -41,6 +45,8 @@ export class PeopleStore {
   private readonly claims = inject(ClaimsStore);
 
   readonly people = signal<Person[]>([]);
+  /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
+  readonly showRetired = signal(false);
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
   private loads = 0;
 
@@ -99,6 +105,15 @@ export class PeopleStore {
       const reason = body?.error;
       throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
     }
+    this.replace(sheetId, person);
+  }
+
+  /** Retires the person from the date (blank for the sheet's today). */
+  async retire(id: number, from: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const person = await this.send(
+      this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/retire`, { user, from }),
+    );
     this.replace(sheetId, person);
   }
 

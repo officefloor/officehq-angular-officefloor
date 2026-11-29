@@ -42,6 +42,14 @@ public class ClaimRepository {
     }
 
     /** The name of a person on the sheet. */
+    /** The date the person is retired from, or null when they are not retired. */
+    public LocalDate retiredFrom(String sheetId, long personId) {
+        List<LocalDate> found = jdbc.query("SELECT retired_from FROM person WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate(),
+                sheetId, personId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     public String personName(String sheetId, long personId) {
         return jdbc.queryForObject("SELECT name FROM person WHERE sheet_id = ? AND id = ?", String.class,
                 sheetId, personId);

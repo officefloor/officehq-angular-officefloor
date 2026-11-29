@@ -32,6 +32,9 @@ public class ValidateQuickAdd {
         var date = claims.today(claim.sheetId());
         ClosedPeriods.refuse(periods, claim.sheetId(), date);
         var existing = people.findByName(claim.sheetId(), person.name()).orElse(null);
+        if (existing != null) {
+            RetiredPeople.refuse(claims, claim.sheetId(), existing.id(), date);
+        }
         body.set(new ValidQuickAdd(person, claim, date, existing));
     }
 }
