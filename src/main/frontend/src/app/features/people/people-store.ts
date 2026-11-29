@@ -62,6 +62,25 @@ export class PeopleStore {
     if (this.session.sheetId() === sheetId) this.people.update((list) => [...list, person]);
   }
 
+  /**
+   * Quick-adds a draft claim of the amount, dated the sheet's today, for the named person; the store
+   * adds the person with grade A first when the name is not on the sheet. All or nothing.
+   */
+  async quickAdd(values: { name: string; amount: string }): Promise<void> {
+    const { sheetId, user } = this.context();
+    const added = await this.send(
+      this.http.post<{ person: Person; claim: Claim; personAdded: boolean }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/quick-claims`,
+        { user, ...values },
+      ),
+    );
+    if (this.session.sheetId() !== sheetId) return;
+    if (!this.people().some((p) => p.id === added.person.id)) {
+      this.people.update((list) => [...list, added.person]);
+    }
+    this.claims.added(added.claim);
+  }
+
   /** Saves an edit made from `version` of the person; refused with a PersonConflict when the
    *  stored person has moved on, after taking the stored values into the list. */
   async edit(id: number, version: number, values: PersonValues): Promise<void> {

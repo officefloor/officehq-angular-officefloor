@@ -7,7 +7,7 @@ package net.officefloor.hq.app.person;
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate) {
 
-    static PersonResponse from(Person person) {
+    public static PersonResponse from(Person person) {
         return new PersonResponse(person.id(), person.name(), person.grade(), person.version(),
                 person.statementCount(), person.statedTotal(),
                 person.statementDate() == null ? null : person.statementDate().toString());

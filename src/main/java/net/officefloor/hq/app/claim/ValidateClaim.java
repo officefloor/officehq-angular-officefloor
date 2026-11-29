@@ -20,6 +20,12 @@ public class ValidateClaim {
 
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
             ClaimRepository repository, Out<ValidClaim> body) throws InvalidClaimException {
+        body.set(check(sheetId, request, repository));
+    }
+
+    /** The checks of an add or edit of a claim, shared with the quick-add: the checked values. */
+    static ValidClaim check(String sheetId, ClaimRequest request, ClaimRepository repository)
+            throws InvalidClaimException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String amount = request == null || request.amount() == null ? "" : request.amount().trim();
@@ -48,6 +54,6 @@ public class ValidateClaim {
         if (note.length() > 1000) {
             throw new InvalidClaimException("A note can be at most 1000 characters.");
         }
-        body.set(new ValidClaim(id, by, new BigDecimal(amount).setScale(2), day, note));
+        return new ValidClaim(id, by, new BigDecimal(amount).setScale(2), day, note);
     }
 }

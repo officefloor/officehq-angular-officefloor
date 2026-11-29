@@ -79,6 +79,12 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
+    /** The person on the sheet with this name, compared without regard to case or surrounding spaces. */
+    public Optional<Person> findByName(String sheetId, String name) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = LOWER(?)", ROW,
+                sheetId, name.strip()).stream().findFirst();
+    }
+
     public Person insert(String sheetId, String name, String grade, String by) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {

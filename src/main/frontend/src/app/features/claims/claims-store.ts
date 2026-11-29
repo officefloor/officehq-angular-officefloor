@@ -144,6 +144,11 @@ export class ClaimsStore {
     }
   }
 
+  /** Takes in a claim the store has just added (by a quick-add), newest first. */
+  added(claim: Claim): void {
+    this.claims.update((list) => [claim, ...list]);
+  }
+
   /** Takes in a person's claims as the store holds them now (after a statement rebound them). */
   replacePerson(personId: number, claims: Claim[]): void {
     const byId = new Map(claims.map((c) => [c.id, c]));

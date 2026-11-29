@@ -1,0 +1,37 @@
+package net.officefloor.hq.app.person;
+
+import java.util.Set;
+
+/** The rules of a person's values, shared by the person form and the quick-add. */
+public final class PersonChecks {
+
+    private static final Set<String> GRADES = Set.of("A", "B", "C");
+
+    private PersonChecks() {
+    }
+
+    /** The checks of an add or edit of a person, shared with the quick-add: the checked values. */
+    public static PersonRequest check(String sheetId, PersonRequest request, PersonRepository repository)
+            throws InvalidPersonException {
+        String id = sheetId == null ? "" : sheetId.trim();
+        String by = request == null || request.user() == null ? "" : request.user().trim();
+        String name = request == null || request.name() == null ? "" : request.name().strip();
+        String grade = request == null || request.grade() == null ? "" : request.grade().trim();
+        if (by.isEmpty() || by.length() > 200) {
+            throw new InvalidPersonException("Sign in first.");
+        }
+        if (id.isEmpty() || !repository.sheetExists(id)) {
+            throw new InvalidPersonException("Load the sheet first.");
+        }
+        if (name.isBlank()) {
+            throw new InvalidPersonException("Enter a name.");
+        }
+        if (name.length() > 200) {
+            throw new InvalidPersonException("A name can be at most 200 characters.");
+        }
+        if (!GRADES.contains(grade)) {
+            throw new InvalidPersonException("Choose a grade of A, B or C.");
+        }
+        return new PersonRequest(by, name, grade, request == null ? null : request.version());
+    }
+}

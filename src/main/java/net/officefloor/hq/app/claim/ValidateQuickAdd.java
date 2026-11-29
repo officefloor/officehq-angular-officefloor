@@ -1,0 +1,37 @@
+package net.officefloor.hq.app.claim;
+
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.InvalidPersonException;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonRequest;
+import net.officefloor.hq.app.person.PersonChecks;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * Checks a quick-add before anything is written, by every rule of the person and claim forms: the
+ * person as added with grade A, and a claim of the amount dated the sheet's today with an empty note
+ * (refused inside a closed period). Finds the person already on the sheet by name, ignoring case and
+ * surrounding spaces.
+ */
+public class ValidateQuickAdd {
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
+            PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+            Out<ValidQuickAdd> body) throws InvalidClaimException {
+        String user = request == null ? null : request.user();
+        String name = request == null ? null : request.name();
+        String amount = request == null ? null : request.amount();
+        PersonRequest person;
+        try {
+            person = PersonChecks.check(sheetId, new PersonRequest(user, name, "A", null), people);
+        } catch (InvalidPersonException e) {
+            throw new InvalidClaimException(e.getMessage());
+        }
+        ValidClaim claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, "", ""), claims);
+        var date = claims.today(claim.sheetId());
+        ClosedPeriods.refuse(periods, claim.sheetId(), date);
+        var existing = people.findByName(claim.sheetId(), person.name()).orElse(null);
+        body.set(new ValidQuickAdd(person, claim, date, existing));
+    }
+}

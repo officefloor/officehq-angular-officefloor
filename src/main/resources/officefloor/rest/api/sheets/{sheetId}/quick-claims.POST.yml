@@ -1,0 +1,18 @@
+# POST /api/sheets/{sheetId}/quick-claims — quick-add: a draft claim of the amount, dated the sheet's
+# today, for the named person, adding them with grade A when they are not on the sheet.
+# Every rule of the person and claim forms is checked before anything is written.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateQuickAdd
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.claim.AddQuickClaim
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.claim.RecordQuickAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithQuickAdded

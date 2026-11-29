@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ClaimsStore, counts } from '../claims/claims-store';
 import { PersonClaims } from '../claims/person-claims';
+import { QuickAdd } from './quick-add';
 import { GRADES, PeopleStore, Person, PersonConflict } from './people-store';
 import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
 
@@ -8,7 +9,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
 // and the list of everyone in the order they were added.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims],
+  imports: [PersonClaims, QuickAdd],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -41,6 +42,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
       @if (error(); as err) {
         <p role="alert" class="error" data-testid="person-form-error">{{ err }}</p>
       }
+      <app-quick-add />
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       @if (store.people().length) {
