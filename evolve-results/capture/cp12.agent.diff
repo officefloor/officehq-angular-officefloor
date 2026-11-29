@@ -1,0 +1,92 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 66b217fa..ed0526c4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,8 +1,8 @@
+ import { Component, computed, inject, signal } from '@angular/core';
+-import { ClaimsStore } from '../claims/claims-store';
++import { ClaimsStore, counts } from '../claims/claims-store';
+ import { PersonClaims } from '../claims/person-claims';
+ import { GRADES, PeopleStore, Person } from './people-store';
+-import { NA, RatesStore, dueCents, fixed2 } from '../rates/rates-store';
++import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
+ 
+ // The people on the sheet: one form that adds a person, or edits one when its editor is open,
+ // and the list of everyone in the order they were added.
+@@ -96,14 +96,29 @@ export class People {
+     return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
+   });
+ 
+-  /** Each person's due-total in cents at the grade's rate in force today; absent when none is. */
++  /**
++   * Each person's due-total in cents: the sum of the rounded figures of their claims that count (a
++   * settled claim's frozen figure, otherwise its live due; a claim with no figure is skipped).
++   * Absent (n/a) when the grade has no rate today, unless a settled claim keeps a figure.
++   */
+   private readonly dueCents = computed(() => {
+     const map = new Map<number, bigint>();
+     const rates = this.rates.byGrade();
+-    const claimed = this.claims.claimedCents();
++    const byPerson = this.claims.byPerson();
+     for (const p of this.store.people()) {
+-      const rate = rates.get(p.grade);
+-      if (rate !== undefined) map.set(p.id, dueCents(BigInt(claimed.get(p.id) ?? 0), rate));
++      let total = 0n;
++      let frozen = false;
++      for (const c of byPerson.get(p.id) ?? []) {
++        if (!counts(c.status)) continue;
++        if (c.settledDue !== null) {
++          frozen = true;
++          total += hundredths(c.settledDue);
++          continue;
++        }
++        const rate = this.rates.rateOn(p.grade, c.date);
++        if (rate !== null) total += dueCents(hundredths(c.amount), rate);
++      }
++      if (rates.has(p.grade) || frozen) map.set(p.id, total);
+     }
+     return map;
+   });
+diff --git a/src/main/frontend/src/app/features/rates/rates-store.ts b/src/main/frontend/src/app/features/rates/rates-store.ts
+index 5476b9f1..2378dd17 100644
+--- a/src/main/frontend/src/app/features/rates/rates-store.ts
++++ b/src/main/frontend/src/app/features/rates/rates-store.ts
+@@ -33,10 +33,14 @@ export function fixed2(total: bigint): string {
+ 
+ /**
+  * The due on an amount in cents at a rate in hundredths of a percent, in cents: the amount times
+- * the rate divided by 100, rounded half up (away from zero) to whole cents.
++ * the rate divided by 100, rounded half to even to whole cents (1.025 -> 1.02, 1.035 -> 1.04).
+  */
+ export function dueCents(amountCents: bigint, rateHundredths: bigint): bigint {
+-  return (amountCents * rateHundredths + 5000n) / 10000n;
++  const product = amountCents * rateHundredths;
++  const q = product / 10000n;
++  const r = product % 10000n;
++  if (r > 5000n || (r === 5000n && q % 2n === 1n)) return q + 1n;
++  return q;
+ }
+ 
+ /** The rate for each grade on the active sheet, as the store holds them. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 25dfbf6a..b076246c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -94,7 +94,7 @@ public class ClaimRepository {
+     /**
+      * The due on the claim at its person's grade rate in force on the claim's date (the rate whose
+      * from-date is the latest on or before it; no from-date is the beginning of time): the amount
+-     * times the rate divided by 100, rounded half up to whole cents; null when no rate applies.
++     * times the rate divided by 100, rounded half to even to whole cents; null when no rate applies.
+      */
+     public BigDecimal currentDue(Claim claim) {
+         return jdbc.query("SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+@@ -102,7 +102,7 @@ public class ClaimRepository {
+                 + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                 (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(), claim.personId(), claim.date())
+                 .stream().findFirst()
+-                .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_UP))
++                .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN))
+                 .orElse(null);
+     }
+ 
