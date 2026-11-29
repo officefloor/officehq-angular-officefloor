@@ -13,8 +13,8 @@ import net.officefloor.plugin.variable.Val;
  * already the name or an alias of one person on the other sheet (as names are compared), they are merged
  * into that person, exactly as a merge does (not into a retired person). Otherwise their contact must not
  * be on the other sheet. Arriving as themselves, they arrive with their dated grades, terms, contact,
- * aliases and claims (each numbered claim numbered anew on the other sheet; statements and references
- * dropped) and leave this sheet entirely.
+ * aliases, statements and claims (each numbered claim numbered anew on the other sheet, keeping any
+ * figure a statement bound it to; references dropped) and leave this sheet entirely.
  */
 public class TransferPerson {
     public void transfer(@Val ValidTransfer request, @Val Person person, PersonRepository repository,

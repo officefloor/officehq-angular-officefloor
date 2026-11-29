@@ -803,14 +803,14 @@ public class ClaimRepository {
     }
 
     /**
-     * Moves every claim of one person to another, keeping their numbers and dates: each loses any figure
-     * a statement bound it to, and they are listed after the other's claims (as their newest), in the order
+     * Moves every claim of one person to another, keeping their numbers, dates and any figure a
+     * statement bound them to, and they are listed after the other's claims (as their newest), in the order
      * they were added.
      */
     public void moveAll(String sheetId, long fromPersonId, long toPersonId) {
         for (Long id : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 Long.class, sheetId, fromPersonId)) {
-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq"
+            jdbc.update("UPDATE claim SET person_id = ?, listed = NEXT VALUE FOR claim_listed_seq"
                     + " WHERE sheet_id = ? AND id = ?", toPersonId, sheetId, id);
             snapshot(sheetId, id);
         }
@@ -818,7 +818,7 @@ public class ClaimRepository {
 
     /**
      * Moves every claim of the person to the other sheet, with its status, dates, notes, tags, frozen
-     * figures, logs and comments: each loses any figure a statement bound it to, its reference and its
+     * figures, logs and comments and any figure a statement bound it to: each loses its reference and its
      * settle batch, and each claim that had a number is given the next number of the other sheet, in the
      * order the claims were opened (by the sheet's today when each was opened, then by the order they
      * were added). Their history begins anew on the other sheet.
@@ -838,7 +838,7 @@ public class ClaimRepository {
                 jdbc.update("UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, id);
             }
         }
-        jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ext_ref = NULL, settle_batch = NULL,"
+        jdbc.update("UPDATE claim SET sheet_id = ?, ext_ref = NULL, settle_batch = NULL,"
                 + " locked_by = NULL WHERE sheet_id = ? AND person_id = ?", toSheetId, fromSheetId, personId);
         for (Object[] claim : numbered) {
             String number = nextNumber(toSheetId, (LocalDate) claim[1]);

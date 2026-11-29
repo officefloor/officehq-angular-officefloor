@@ -6,7 +6,9 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Merges the loaded person into another on the sheet: neither may be retired, and a person cannot be
- * merged into themselves. The merged person's claims, aliases, patrons, patronage and pool memberships
+ * merged into themselves. The merged person's claims (each keeping any figure a statement bound it to),
+ * statements (counted with the other's; the other's last statement stays theirs, or having none becomes
+ * the merged person's), aliases, patrons, patronage and pool memberships
  * go to the other, the rest of what is kept about them is dropped, and they leave the sheet.
  */
 public class MergePerson {
