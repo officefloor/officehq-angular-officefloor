@@ -38,13 +38,13 @@ public class PlanRepository {
         }, sheetId);
     }
 
-    private static final String SELECT = "SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date,"
+    private static final String SELECT = "SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.month_day, p.end_date,"
             + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id%s) FROM plan p"
             + " JOIN person r ON r.id = p.person_id AND r.sheet_id = p.sheet_id WHERE p.sheet_id = ?";
 
     private static final RowMapper<Plan> ROW = (rs, n) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
-            rs.getBigDecimal(4).setScale(2), rs.getDate(5).toLocalDate(), rs.getInt(6), rs.getDate(7).toLocalDate(),
-            rs.getInt(8));
+            rs.getBigDecimal(4).setScale(2), rs.getDate(5).toLocalDate(), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class),
+            rs.getDate(8).toLocalDate(), rs.getInt(9));
 
     /** The plans of the people on the sheet, in the order they were added. */
     public List<Plan> list(String sheetId) {
@@ -63,20 +63,21 @@ public class PlanRepository {
     }
 
     /** Adds the plan to the person, made on the sheet's today. */
-    public Plan insert(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end, String by) {
+    public Plan insert(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day, LocalDate end, String by) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
-            var ps = con.prepareStatement("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date,"
-                    + " created_by, made_on) VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
+            var ps = con.prepareStatement("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date,"
+                    + " created_by, made_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
             ps.setDate(4, Date.valueOf(start));
-            ps.setInt(5, every);
-            ps.setDate(6, Date.valueOf(end));
-            ps.setString(7, by);
-            ps.setString(8, sheetId);
+            ps.setObject(5, every, java.sql.Types.INTEGER);
+            ps.setObject(6, day, java.sql.Types.INTEGER);
+            ps.setDate(7, Date.valueOf(end));
+            ps.setString(8, by);
+            ps.setString(9, sheetId);
             return ps;
         }, keys);
         return find(sheetId, keys.getKey().longValue());

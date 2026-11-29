@@ -11,8 +11,10 @@ export interface Plan {
   amount: string;
   /** yyyy-mm-dd */
   start: string;
-  /** Every how many days a claim is made. */
-  every: number;
+  /** Every how many days a claim is made; null for a monthly plan. */
+  every: number | null;
+  /** The day of the month a monthly plan's claims fall on (the month's last day when beyond it); null otherwise. */
+  day: number | null;
   /** yyyy-mm-dd */
   end: string;
   /** How many claims the plan has made so far. */
@@ -23,6 +25,8 @@ export interface PlanFields {
   amount: string;
   start: string;
   every: string;
+  /** The day of the month (1 to 31), instead of every. */
+  day: string;
   end: string;
 }
 

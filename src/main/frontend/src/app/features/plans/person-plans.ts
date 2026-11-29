@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { PlansStore } from './plans-store';
 
-// One person's plans: a form that adds a plan and the person's plans in the order they were added,
+// One person's plans: a form that adds a plan (every N days, or monthly on a day of the month) and the person's plans in the order they were added,
 // each with how many claims it has made so far.
 @Component({
   selector: 'app-person-plans',
@@ -16,6 +16,9 @@ import { PlansStore } from './plans-store';
       <label [for]="ids.every">Every (days)</label>
       <input [id]="ids.every" data-testid="plan-form-every" inputmode="numeric" size="4"
         [value]="every()" (input)="every.set($any($event.target).value); error.set(null)" />
+      <label [for]="ids.day">or monthly on day</label>
+      <input [id]="ids.day" data-testid="plan-form-day" inputmode="numeric" size="3"
+        [value]="day()" (input)="day.set($any($event.target).value); error.set(null)" />
       <label [for]="ids.end">End</label>
       <input [id]="ids.end" data-testid="plan-form-end" size="10" placeholder="yyyy-mm-dd"
         [value]="end()" (input)="end.set($any($event.target).value); error.set(null)" />
@@ -29,8 +32,12 @@ import { PlansStore } from './plans-store';
         @for (p of plans(); track p.id) {
           <li [attr.data-testid]="'plan-row-' + p.id">
             <span data-testid="plan-value">{{ p.amount }}</span> from
-            <span data-testid="plan-start">{{ p.start }}</span> every
-            <span data-testid="plan-every">{{ p.every }}</span> days to
+            <span data-testid="plan-start">{{ p.start }}</span>
+            @if (p.day !== null) {
+              monthly on day <span data-testid="plan-day">{{ p.day }}</span> to
+            } @else {
+              every <span data-testid="plan-every">{{ p.every }}</span> days to
+            }
             <span data-testid="plan-end">{{ p.end }}</span>; made
             <span data-testid="plan-generated">{{ p.generated }}</span>
           </li>
@@ -53,6 +60,7 @@ export class PersonPlans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -60,7 +68,7 @@ export class PersonPlans {
   private static next = 0;
   protected readonly ids = (() => {
     const n = PersonPlans.next++;
-    return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, end: `plan-end-${n}` };
+    return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, day: `plan-day-${n}`, end: `plan-end-${n}` };
   })();
 
   protected async submit(event: Event): Promise<void> {
@@ -69,10 +77,11 @@ export class PersonPlans {
     this.error.set(null);
     this.busy.set(true);
     try {
-      await this.store.add(this.personId(), { amount: this.amount(), start: this.start(), every: this.every(), end: this.end() });
+      await this.store.add(this.personId(), { amount: this.amount(), start: this.start(), every: this.every(), day: this.day(), end: this.end() });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
+      this.day.set('');
       this.end.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The plan could not be added.');
