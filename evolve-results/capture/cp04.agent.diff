@@ -1,0 +1,138 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6428e9d6..32294c15 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -98,7 +98,7 @@ export class People {
+   protected async submit(event: Event): Promise<void> {
+     event.preventDefault();
+     this.error.set(null);
+-    const values = { name: this.name(), grade: this.grade() };
++    const values = { name: this.name().trim(), grade: this.grade() };
+     if (!values.name.trim()) {
+       this.error.set('Enter a name.');
+       return;
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index 0d426124..607ae72d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -2,12 +2,21 @@ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
++import org.springframework.dao.DuplicateKeyException;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Adds the validated person to the end of the sheet's list. */
++/** Adds the validated person to the end of the sheet's list; a name already in use is refused. */
+ public class AddPerson {
+     public void add(@PathVariable("sheetId") String sheetId, @Val PersonRequest request,
+-            PersonRepository repository, Out<Person> person) {
+-        person.set(repository.insert(sheetId.trim(), request.name(), request.grade(), request.user()));
++            PersonRepository repository, Out<Person> person) throws InvalidPersonException {
++        String id = sheetId.trim();
++        if (repository.nameTaken(id, request.name(), null)) {
++            throw new InvalidPersonException(PersonNames.TAKEN);
++        }
++        try {
++            person.set(repository.insert(id, request.name(), request.grade(), request.user()));
++        } catch (DuplicateKeyException e) {
++            throw new InvalidPersonException(PersonNames.TAKEN);
++        }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index 8e40beaa..23eeef35 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -2,13 +2,21 @@ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
++import org.springframework.dao.DuplicateKeyException;
+ 
+-/** Gives the loaded person the edited values and saves them. */
++/** Gives the loaded person the edited values and saves them; a name already in use is refused. */
+ public class ApplyPerson {
+     public void apply(@Val PersonRequest request, @Val Person person, PersonRepository repository,
+-            Out<PersonResponse> response) {
++            Out<PersonResponse> response) throws InvalidPersonException {
++        if (repository.nameTaken(person.sheetId(), request.name(), person.id())) {
++            throw new InvalidPersonException(PersonNames.TAKEN);
++        }
+         Person edited = new Person(person.id(), person.sheetId(), request.name(), request.grade());
+-        repository.update(edited);
++        try {
++            repository.update(edited);
++        } catch (DuplicateKeyException e) {
++            throw new InvalidPersonException(PersonNames.TAKEN);
++        }
+         response.set(PersonResponse.from(edited));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonNames.java b/src/main/java/net/officefloor/hq/app/person/PersonNames.java
+new file mode 100644
+index 00000000..e024b7b7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonNames.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.person;
++
++/** The rule that a person's name is unique on the sheet, ignoring case and surrounding spaces. */
++final class PersonNames {
++    static final String TAKEN = "That name is already in use on this sheet.";
++
++    private PersonNames() {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index f1678353..76c39845 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -38,6 +38,14 @@ public class PersonRepository {
+                 sheetId, id).stream().findFirst();
+     }
+ 
++    /** Whether another person on the sheet has this name, compared without regard to case. */
++    public boolean nameTaken(String sheetId, String name, Long exceptId) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?",
++                Integer.class, sheetId, name.strip(), exceptId == null ? -1L : exceptId);
++        return n != null && n > 0;
++    }
++
+     public Person insert(String sheetId, String name, String grade, String by) {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index d6138e34..e0e419a8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Checks an add or edit of a person before anything is written: a loaded sheet, a signed-in user,
+- * a name that is not blank and a grade of A, B or C. Publishes the request for the later steps.
++ * a name that is not blank (stored without surrounding spaces) and a grade of A, B or C. Publishes the request for the later steps.
+  */
+ public class ValidatePerson {
+ 
+@@ -17,7 +17,7 @@ public class ValidatePerson {
+             PersonRepository repository, Out<PersonRequest> body) throws InvalidPersonException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         String by = request == null || request.user() == null ? "" : request.user().trim();
+-        String name = request == null || request.name() == null ? "" : request.name();
++        String name = request == null || request.name() == null ? "" : request.name().strip();
+         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
+         if (by.isEmpty() || by.length() > 200) {
+             throw new InvalidPersonException("Sign in first.");
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 00000000..9acbe128
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,5 @@
++-- A person's name is unique on the sheet, compared without regard to case. Names are stored
++-- without spaces before and after them; name_key is the comparable form the uniqueness is kept on.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(200) GENERATED ALWAYS AS (LOWER(name));
++CREATE UNIQUE INDEX person_sheet_name ON person (sheet_id, name_key);
