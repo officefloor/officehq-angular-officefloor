@@ -46,7 +46,7 @@ public class HoldPerson {
     }
 
     /** A typed date, or null when blank. */
-    private static LocalDate date(String value) throws InvalidSheetException {
+    static LocalDate date(String value) throws InvalidSheetException {
         String raw = value == null ? "" : value.trim();
         if (raw.isEmpty()) return null;
         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter the date as yyyy-mm-dd.");
