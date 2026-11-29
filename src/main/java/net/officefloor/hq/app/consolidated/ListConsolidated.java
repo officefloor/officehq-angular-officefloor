@@ -110,7 +110,10 @@ public class ListConsolidated {
             Rollup.Figures f = snapshot.people().get(p.id());
             String d = f == null ? "0.00" : f.due() == null ? null : f.due().setScale(2).toPlainString();
             String o = f == null ? "0.00" : f.overdue().setScale(2).toPlainString();
-            members.add(new ConsolidatedResponse.Member(names, d, o));
+            String st = f == null ? "0.00" : f.settledTotal().setScale(2).toPlainString();
+            String op = f == null ? "0.00" : f.openTotal().setScale(2).toPlainString();
+            String cu = f == null ? "0.00" : f.cutTotal().setScale(2).toPlainString();
+            members.add(new ConsolidatedResponse.Member(names, d, o, st, op, cu));
         }
         return new Figures(list.size(), snapshot, gradeDues, statusCounts, members);
     }

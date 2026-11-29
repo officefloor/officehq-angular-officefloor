@@ -34,10 +34,12 @@ public class Rollup {
     /**
      * A person's figures; due null when n/a; overdue the sum of the figures of their overdue claims;
      * settled the figures of their SETTLED claims that count and correct nothing (for the score); overdueCount how many of their claims that
-     * count are overdue.
+     * count are overdue; settledTotal the figures of their SETTLED claims that count (corrections included) and
+     * openTotal those of their other claims that count (the due-total before the cap, split in two); cutTotal
+     * their cut total (0.00 when none).
      */
     public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled,
-            int overdueCount) {
+            int overdueCount, BigDecimal settledTotal, BigDecimal openTotal, BigDecimal cutTotal) {
         /** The score: settled / 100, minus 5 per overdue claim, rounded half to even to a whole number. */
         public java.math.BigInteger score() {
             return settled.divide(HUNDRED).subtract(BigDecimal.valueOf(5L * overdueCount))
@@ -98,6 +100,7 @@ public class Rollup {
             BigDecimal due = ZERO;
             BigDecimal overdue = ZERO;
             BigDecimal settled = ZERO;
+            BigDecimal settledAll = ZERO;
             int overdueCount = 0;
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
@@ -117,6 +120,7 @@ public class Rollup {
                                 rounding(roundDate(c, dates), policy, modes));
                     }
                     due = due.add(part);
+                    if (c.status().equals("SETTLED")) settledAll = settledAll.add(part);
                     if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(part);
                     anyFigure = true;
                     continue;
@@ -136,6 +140,7 @@ public class Rollup {
                         return r == null ? null : new BigDecimal(r);
                     }, mode);
                     due = due.add(own);
+                    if (c.status().equals("SETTLED")) settledAll = settledAll.add(own);
                     if (isOverdue(c, late)) overdue = overdue.add(d);
                     // a correction does not count toward the score
                     if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(own);
@@ -146,7 +151,8 @@ public class Rollup {
             String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
             BigDecimal dueOrNa = rateToday == null && !anyFigure ? null
                     : capped(due, cap, cutTotals.getOrDefault(p.id(), ZERO));
-            figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue, settled, overdueCount));
+            figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue, settled, overdueCount,
+                    settledAll, due.subtract(settledAll), cutTotals.getOrDefault(p.id(), ZERO).setScale(2)));
             overdues.add(overdue);
             claimedTotal = claimedTotal.add(claimed);
             if (dueOrNa != null) dues.add(dueOrNa);

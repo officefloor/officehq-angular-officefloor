@@ -110,6 +110,10 @@ interface ConsolidatedMember {
   names: string[];
   due: string | null;
   overdue: string;
+  /** Settled-total, open-total and cut total (two decimals; absent from an older server: 0.00). */
+  settled?: string;
+  open?: string;
+  cut?: string;
 }
 
 /** The descendants' figures added up, with this sheet's own figures (see the consolidated endpoint; as of the as-of date while one is set). */
@@ -348,7 +352,10 @@ const PERSON_COLUMNS = [
         <p>Consolidated (this sheet and its descendants): people
           <strong data-testid="consolidated-people-count">{{ consolidatedPeople() }}</strong>,
           due total <strong data-testid="consolidated-due-total">{{ consolidatedDueTotal() }}</strong>,
-          overdue total <strong data-testid="consolidated-overdue-total">{{ consolidatedOverdueTotal() }}</strong></p>
+          overdue total <strong data-testid="consolidated-overdue-total">{{ consolidatedOverdueTotal() }}</strong>,
+          settled total <strong data-testid="consolidated-settled-total">{{ consolidatedSettledTotal() }}</strong>,
+          open total <strong data-testid="consolidated-open-total">{{ consolidatedOpenTotal() }}</strong>,
+          cut total <strong data-testid="consolidated-cut-total">{{ consolidatedCutTotal() }}</strong></p>
         <ul aria-label="Consolidated due total per grade">
           @for (g of consolidatedGrades(); track g.grade) {
             <li>Grade {{ g.grade }}: <strong [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</strong></li>
@@ -1516,6 +1523,9 @@ export class People {
           names: [p.name, ...(p.aliases ?? [])],
           due: this.dueOf(p) ?? null,
           overdue: this.overdueOf(p.id).cents,
+          settled: this.splitOf(p).settled,
+          open: this.splitOf(p).open,
+          cut: this.cutTotalOf(p.id),
         }));
     return [...own, ...(d.members ?? []).map(memberCents)];
   });
@@ -1528,6 +1538,18 @@ export class People {
   /** The overdue-totals of everyone in the tree, trimmed once of the highest and lowest when three or more. */
   protected readonly consolidatedOverdueTotal = computed(() =>
     money(trimmedSum(this.treeMembers().map((m) => m.overdue))),
+  );
+  /** The settled-totals of everyone in the tree, trimmed once of the highest and lowest when three or more. */
+  protected readonly consolidatedSettledTotal = computed(() =>
+    money(trimmedSum(this.treeMembers().map((m) => m.settled))),
+  );
+  /** The open-totals of everyone in the tree, trimmed once of the highest and lowest when three or more. */
+  protected readonly consolidatedOpenTotal = computed(() =>
+    money(trimmedSum(this.treeMembers().map((m) => m.open))),
+  );
+  /** The cut totals of everyone in the tree, trimmed once of the highest and lowest when three or more. */
+  protected readonly consolidatedCutTotal = computed(() =>
+    money(trimmedSum(this.treeMembers().map((m) => m.cut))),
   );
   /** Per grade: this sheet's due-total on it as the summary shows it, plus each descendant's. */
   protected readonly consolidatedGrades = computed(() => {
@@ -2882,27 +2904,27 @@ export class People {
     return [...totals.keys()].sort().map((month) => ({ month, dueTotal: money(totals.get(month) ?? 0) }));
   });
 
-  /** Everyone's settled-total added up (not trimmed). */
   private readonly poolsView = viewChild(Pools);
   /** Each person's cut total in cents across every pool they are a member of, by person id. */
   private readonly personCutTotals = computed(() => this.poolsView()?.personCutTotals() ?? new Map<number, number>());
-  /** The sheet's cut total in cents: everyone's cut totals added up. */
+  /** The sheet's cut total in cents: everyone's cut totals added up, trimmed of the highest and lowest when three or more. */
   protected readonly cutTotal = computed(() => {
     const totals = this.personCutTotals();
-    return this.people().reduce((sum, p) => sum + (totals.get(p.id) ?? 0), 0);
+    return trimmedSum(this.people().map((p) => totals.get(p.id) ?? 0));
   });
 
   protected cutTotalOf(id: number): number {
     return this.personCutTotals().get(id) ?? 0;
   }
 
+  /** Everyone's settled-total added up, trimmed of the highest and lowest when three or more. */
   protected readonly settledTotal = computed(() =>
-    money([...this.splitByPerson().values()].reduce((sum, s) => sum + s.settled, 0)),
+    money(trimmedSum([...this.splitByPerson().values()].map((s) => s.settled))),
   );
 
-  /** Everyone's open-total added up (not trimmed). */
+  /** Everyone's open-total added up, trimmed of the highest and lowest when three or more. */
   protected readonly openTotal = computed(() =>
-    money([...this.splitByPerson().values()].reduce((sum, s) => sum + s.open, 0)),
+    money(trimmedSum([...this.splitByPerson().values()].map((s) => s.open))),
   );
 
   /** A person's due-total before the cap (see {@link dueOf}). */
@@ -3805,8 +3827,22 @@ function divHalfEven(n: number, d: number): number {
 
 /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
 /** A consolidated member's figures in cents. */
-function memberCents(m: ConsolidatedMember): { names: string[]; due: number | null; overdue: number } {
-  return { names: m.names, due: m.due === null ? null : cents(m.due), overdue: cents(m.overdue) };
+function memberCents(m: ConsolidatedMember): {
+  names: string[];
+  due: number | null;
+  overdue: number;
+  settled: number;
+  open: number;
+  cut: number;
+} {
+  return {
+    names: m.names,
+    due: m.due === null ? null : cents(m.due),
+    overdue: cents(m.overdue),
+    settled: cents(m.settled ?? '0.00'),
+    open: cents(m.open ?? '0.00'),
+    cut: cents(m.cut ?? '0.00'),
+  };
 }
 
 /** How many people there are when those sharing a name or alias (as names are compared) are one. */

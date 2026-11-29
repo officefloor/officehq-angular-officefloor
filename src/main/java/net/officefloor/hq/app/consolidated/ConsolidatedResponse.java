@@ -21,7 +21,11 @@ public record ConsolidatedResponse(int peopleCount, String dueTotal, String over
         java.util.Map<String, Integer> selfStatusCounts,
         java.util.List<Member> members, java.util.List<Member> selfMembers, int overdueCount, int selfOverdueCount) {
 
-    /** A person: their name and aliases, due-total (null when n/a) and overdue-total (two decimals). */
-    public record Member(java.util.List<String> names, String due, String overdue) {
+    /**
+     * A person: their name and aliases, due-total (null when n/a) and overdue-total, settled-total, open-total
+     * and cut total (two decimals).
+     */
+    public record Member(java.util.List<String> names, String due, String overdue, String settled, String open,
+            String cut) {
     }
 }
