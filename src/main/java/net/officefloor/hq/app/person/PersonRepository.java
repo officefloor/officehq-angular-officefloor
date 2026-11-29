@@ -625,6 +625,33 @@ public class PersonRepository {
         logEdit(toSheetId, id, person.name(), person.terms(), person.contact());
     }
 
+    /**
+     * Moves the person to the other sheet by merging them into a person already there, then takes them off
+     * this sheet: their name and aliases become the other's aliases (a text the other sheet already holds
+     * as written is not added twice); their statements, holds, retirement, watchers, patron links both
+     * ways, pool memberships, grades, terms, contact and history are dropped. Their claims must have been
+     * moved to the other person before.
+     */
+    public void transferInto(String sheetId, Person person, String toSheetId, Person into, String by) {
+        long id = person.id();
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
+        jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
+        for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
+                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
+            jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+        }
+        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ? AND (alias = ?"
+                + " OR alias IN (SELECT o.alias FROM person_alias o WHERE o.sheet_id = ?))", sheetId, id, into.name(), toSheetId);
+        jdbc.update("UPDATE person_alias SET sheet_id = ?, person_id = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE sheet_id = ? AND person_id = ?", toSheetId, into.id(), toSheetId, sheetId, id);
+        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, id);
+        Integer held = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias = ?",
+                Integer.class, toSheetId, person.name().strip());
+        if (!person.name().strip().equals(into.name()) && (held == null || held == 0)) {
+            addAlias(toSheetId, into.id(), person.name(), by);
+        }
+    }
+
     /** Each person's place in the sheet's list, counting from 0, by their id. */
     public Map<Long, Integer> listOrder(String sheetId) {
         Map<Long, Integer> order = new HashMap<>();
