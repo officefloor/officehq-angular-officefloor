@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 0b50a5d1..c56b2c60 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -514,6 +514,7 @@ const PERSON_COLUMNS = [
+         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+         <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+         <button type="button" data-testid="export-tree" (click)="exportTree()">Export people of the tree (CSV)</button>
++        <button type="button" data-testid="export-policy" (click)="exportPolicy()">Export policy versions (CSV)</button>
+       </p>
+       <section aria-label="Selected claims">
+         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+@@ -2594,6 +2595,24 @@ export class People {
+     this.download(lines, `people-${this.session.sheet() ?? 'sheet'}.csv`);
+   }
+ 
++  /**
++   * Download the policy versions as CSV: a header line, then one line per version, oldest first, with
++   * its claim count and the due of its claims that count, added up, as the store works them out now.
++   */
++  protected async exportPolicy(): Promise<void> {
++    await this.session.settled();
++    const sheet = this.session.sheet();
++    if (sheet === null) return;
++    const versions = await firstValueFrom(
++      this.http.get<{ version: number; from: string | null; key: string; value: string; claims: number; dueTotal: string }[]>(
++        `/api/sheets/${encodeURIComponent(sheet)}/policy-export`,
++      ),
++    );
++    const lines = [['version', 'from', 'key', 'value', 'claims', 'due-total']];
++    for (const v of versions) lines.push([String(v.version), v.from ?? '', v.key, v.value, String(v.claims), v.dueTotal]);
++    this.download(lines, `policy-${sheet}.csv`);
++  }
++
+   /**
+    * Download the claims as CSV: a header line, then one line per claim, people in list order (retired
+    * people included) and each person's claims oldest first, with the figures as the claim rows show
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index f3e20b60..994d492a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -302,6 +302,32 @@ public class Rollup {
+         return d == null ? "n/a" : d.setScale(2).toPlainString();
+     }
+ 
++    /**
++     * Each claim's due as the screen shows it now, by claim id, for the claims that count in the live
++     * totals (see {@link #counts}); a claim with no figure (n/a) is left out.
++     */
++    public Map<Long, BigDecimal> countedDues(String sheetId) {
++        List<ClaimResponse> claimList = claims.list(sheetId);
++        Map<Long, PersonResponse> byId = new LinkedHashMap<>();
++        for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
++        LocalDate today = sheets.today(sheetId);
++        List<RateResponse> rateList = rates.effective(sheetId);
++        SettingRepository.Dated floor = settings.floors(sheetId);
++        Late late = late(sheetId);
++        LocalDate policy = settings.policyDate(sheetId, today);
++        SettingRepository.Dated modes = settings.roundings(sheetId);
++        Map<String, String> dates = datesByNumber(claimList);
++        Map<Long, BigDecimal> out = new LinkedHashMap<>();
++        for (ClaimResponse c : claimList) {
++            PersonResponse p = byId.get(c.personId());
++            if (p == null || !counts(c, p, today)) continue;
++            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
++                    rounding(roundDate(c, dates), policy, modes));
++            if (d != null) out.put(c.id(), d);
++        }
++        return out;
++    }
++
+     /** Audit the figures that moved since {@code before}: one ROLLUP per changed person, then TOTALS. */
+     public void report(String sheetId, String by, Snapshot before) {
+         Snapshot after = snapshot(sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ListPolicyExport.java b/src/main/java/net/officefloor/hq/app/setting/ListPolicyExport.java
+new file mode 100644
+index 00000000..d0cb3af0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ListPolicyExport.java
+@@ -0,0 +1,47 @@
++package net.officefloor.hq.app.setting;
++
++import java.math.BigDecimal;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * The sheet's policy versions for export, oldest first: each with its claim count and the due (as shown
++ * now) of its claims that count in the live totals, added up (two decimals).
++ */
++public class ListPolicyExport {
++
++    /** One exported policy version. */
++    public record PolicyExportLine(int version, String from, String key, String value, int claims, String dueTotal) {}
++
++    public void list(@PathVariable("sheetId") String sheetId, SettingRepository settings, ClaimRepository claims,
++            Rollup rollup, ObjectResponse<List<PolicyExportLine>> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        List<SettingRepository.PolicyVersion> versions = settings.policyVersions(id);
++        Map<Long, BigDecimal> dues = rollup.countedDues(id);
++        BigDecimal[] totals = new BigDecimal[versions.size() + 1];
++        java.util.Arrays.fill(totals, BigDecimal.ZERO);
++        for (ClaimResponse c : claims.list(id)) {
++            BigDecimal d = dues.get(c.id());
++            if (d == null) continue;
++            int v = 0;
++            for (SettingRepository.PolicyVersion pv : versions) if (pv.from() == null || pv.from().compareTo(c.date()) <= 0) v++;
++            totals[v] = totals[v].add(d);
++        }
++        List<PolicyExportLine> out = new ArrayList<>();
++        for (SettingRepository.PolicyVersion pv : versions) {
++            BigDecimal t = pv.version() < totals.length ? totals[pv.version()] : BigDecimal.ZERO;
++            out.add(new PolicyExportLine(pv.version(), pv.from(), pv.key(), pv.value(), pv.claims(),
++                    t.setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString()));
++        }
++        response.send(out);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-export.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-export.GET.yml
+new file mode 100644
+index 00000000..fa08e3df
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-export.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.setting.ListPolicyExport
++  govern: [ readonly-transaction ]

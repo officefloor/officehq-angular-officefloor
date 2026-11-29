@@ -1,0 +1,64 @@
+{
+  "checkpoint": 250,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp250_policy-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the policy versions as a CSV file: a header line\nversion,from,key,value,claims,due-total then one line per version with its claims' count and the\ndue of those that count, added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the policy versions as a CSV file: a header line\nversion,from,key,value,claims,due-total then one line per version with its claims' count and the\ndue of those that count, added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "729481e671e16b313590814854f0c4099c103e91",
+  "reset_sha": "",
+  "preagent_sha": "5a41ac8eff63d6e2cd192b43489897eb550bd362",
+  "prev_sha": "5a41ac8eff63d6e2cd192b43489897eb550bd362",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.435143,
+    "input_tokens": 74,
+    "output_tokens": 15678,
+    "cache_read_tokens": 2194915,
+    "cache_creation_tokens": 85288,
+    "num_turns": 37,
+    "duration_ms": 681142,
+    "duration_api_ms": 171361,
+    "model": "claude-opus-5-5",
+    "session_id": "66016ef6-7f0a-4191-823a-07256a98bcb9",
+    "stop_reason": "success",
+    "result_text": "I added the policy CSV export, and its own test (`policy export`) passes. But `bin/e2e` does not fully pass: 2 of the spec's 4 tests fail, on two runs in a row. Neither failing test uses the new button. Each fails on a separate existing feature, where what the test expects goes against what the app's code says the rules are.\n\n**What I built**\n- **Button:** \"Export policy versions (CSV)\" (`data-testid=\"export-policy\"`), next to the other export buttons in `features/people/people.ts`. It downloads `version,from,key,value,claims,due-total` plus one line per version, oldest first.\n- **Endpoint:** `GET /api/sheets/{sheetId}/policy-export`, in `setting/ListPolicyExport.java` with its YAML file. It takes the existing version list and claim counts and adds `dueTotal`.\n- **Due calculation:** a new `Rollup.countedDues(sheetId)` works out each claim's due the same way the rest of the screen does. Claims are matched to versions by the existing rule (the version in force on the claim's date).\n- **What gets added up:** I read \"the due of those that count\" as claims that count in the live totals (OPEN, PENDING or SETTLED, not deferred, not left out after retirement), skipping claims with no figure. The `claims` column is still the existing count of all claims that aren't deleted. The main test passes with this reading.\n\nNo storage or schema changes were needed.\n\n**The two failing tests**\n1. **`policy export scenario 2`, line 947:** the test expects user vic (role \"restricted\", with `perm-close` set to `clerk`) to be refused when soft-closing period 2026-04. The app allows it, because `SettingRepository.allowed()` says a restricted user \"acts as a clerk\" in every permission rule.\n2. **`policy export scenario 1`, line 736:** the test expects the pool cut for period 2026-02 to show 60.00 (and 40.00 / 50.00 for the other members). The app shows nothing. 2026-02 is closed automatically on 2026-04-03, and `PeriodRepository.fixCuts` then records the pools as they stood on 02-28. The pool wasn't created until 03-10, so there is nothing to show. The test seems to expect the cuts as they stand at the moment of closing instead.\n\nMaking these pass would mean changing period-close permissions and how pool cuts are recorded when a period closes. That is beyond this change request, and I'd be guessing at the intended rules. Do you want me to change either of them?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.435143,
+        "num_turns": 37,
+        "duration_ms": 681142,
+        "duration_api_ms": 171361,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp250.agent.jsonl",
+  "agent_diff_file": "cp250.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
