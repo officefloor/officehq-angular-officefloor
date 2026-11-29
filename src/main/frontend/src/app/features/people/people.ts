@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore } from '../claims/claims-store';
+import { ClaimsStore, claimDueCents } from '../claims/claims-store';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
@@ -11,6 +11,11 @@ import { SettingsStore } from '../settings/settings-store';
 import { DueTotals, addDays } from '../summary/due-totals';
 import { PeriodsStore } from '../periods/periods-store';
 import { PoolsStore } from '../pools/pools-store';
+
+/** A CSV field: quoted, with its quotes doubled, when it holds a comma, quote or line break. */
+function csvField(v: string): string {
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
 // and the list of everyone in the order they were added.
@@ -92,6 +97,7 @@ import { PoolsStore } from '../pools/pools-store';
         Show retired
       </label>
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+      <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
       <div class="inline bulk">
         <button type="button" data-testid="bulk-open" (click)="bulkOpen()" [disabled]="bulkOpening()">
           Open selected claims ({{ claims.selected().size }})
@@ -500,16 +506,47 @@ export class People {
    * in force today, the retired-from date or nothing, and the due-total as shown.
    */
   protected exportCsv(): void {
-    const field = (v: string) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of this.store.people()) {
-      lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueOf(p)].map(field).join(','));
+      lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueOf(p)].map(csvField).join(','));
     }
+    this.download(lines, `people-${this.session.sheetId() ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Downloads every claim on the sheet as CSV: people in list order, retired people included, each
+   * person's claims oldest first, with the number, date, amount, due, status and period as shown.
+   */
+  protected exportClaimsCsv(): void {
+    const lines = ['person,number,date,amount,due,status,period'];
+    const byPerson = this.claims.byPerson();
+    const late = this.totals.late();
+    for (const p of this.store.people()) {
+      for (const c of [...(byPerson.get(p.id) ?? [])].reverse()) {
+        const cents = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), this.settings.floorCentsOn(c.date), late);
+        lines.push(
+          [
+            p.name,
+            c.number == null ? '' : String(c.number),
+            c.date,
+            c.amount,
+            cents === null ? NA : fixed2(cents),
+            c.status,
+            this.periods.periodOf(c.dueBy)?.name ?? '',
+          ].map(csvField).join(','),
+        );
+      }
+    }
+    this.download(lines, `claims-${this.session.sheetId() ?? 'sheet'}.csv`);
+  }
+
+  /** Saves the lines, each ended by a line feed, as a CSV file of the given name. */
+  private download(lines: readonly string[], fileName: string): void {
     const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `people-${this.session.sheetId() ?? 'sheet'}.csv`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
