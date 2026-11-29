@@ -387,6 +387,8 @@ function csvField(v: string): string {
                       (input)="setTransferTarget(p.id, $any($event.target).value)" />
                     <button type="button" data-testid="person-transfer" (click)="transfer(p)"
                       [disabled]="transferring() === p.id" [attr.aria-label]="'Transfer ' + p.name">Transfer</button>
+                    <button type="button" data-testid="person-transfer-undo" (click)="transferUndo(p)"
+                      [disabled]="transferring() === p.id" [attr.aria-label]="'Undo the transfer of ' + p.name">Undo transfer</button>
                   </span>
                   @if (patronErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="person-patron-error">{{ err }}</p>
@@ -1158,6 +1160,20 @@ export class People {
       });
     } catch (e) {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be transferred.');
+    } finally {
+      this.transferring.set(null);
+    }
+  }
+
+  /** Undoes the transfer that brought the person here; a refusal shows on their row. */
+  protected async transferUndo(person: Person): Promise<void> {
+    if (this.transferring() === person.id) return;
+    this.setRowError(person.id, null);
+    this.transferring.set(person.id);
+    try {
+      await this.store.transferUndo(person.id);
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The transfer could not be undone.');
     } finally {
       this.transferring.set(null);
     }

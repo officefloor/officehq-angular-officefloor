@@ -72,7 +72,7 @@ public class TransferPerson {
         sheets.openOrCreate(to, request.user());
         Rollup.Figures departed = rollup.forget(request.sheetId(), current.id());
         claims.transferAll(request.sheetId(), current.id(), to);
-        repository.transfer(request.sheetId(), current, to);
+        repository.transfer(request.sheetId(), current, to, request.user());
         transferred.set(new Transferred(current.name(), departed, null));
     }
 }

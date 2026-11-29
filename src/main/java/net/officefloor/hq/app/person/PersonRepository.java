@@ -727,7 +727,7 @@ public class PersonRepository {
      * watchers, patron links both ways and pool memberships are dropped. They count as added on the other
      * sheet's today. Their claims must have been moved before.
      */
-    public void transfer(String sheetId, Person person, String toSheetId) {
+    public void transfer(String sheetId, Person person, String toSheetId, String by) {
         long id = person.id();
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
@@ -751,6 +751,8 @@ public class PersonRepository {
                 + " position = (SELECT COALESCE(MAX(p.position), 0) + 1 FROM person p WHERE p.sheet_id = ?)"
                 + " WHERE sheet_id = ? AND id = ?",
                 toSheetId, sheetId, toSheetId, toSheetId, sheetId, id);
+        jdbc.update("UPDATE person SET transferred_on = (SELECT today FROM sheet WHERE id = ?), transferred_by = ?"
+                + " WHERE sheet_id = ? AND id = ?", toSheetId, by, toSheetId, id);
         logEdit(toSheetId, id, person.name(), person.terms(), person.contact(), person.tags());
         jdbc.update("INSERT INTO person_statement_log (sheet_id, person_id, seq, due_total, stated_on, made_on)"
                 + " SELECT p.sheet_id, p.id, p.statement_count, p.stated_total, p.statement_date, s.today FROM person p"
@@ -845,6 +847,21 @@ public class PersonRepository {
                     ((Number) rows.get(i).get("ID")).longValue());
         }
         return to + 1;
+    }
+
+    /**
+     * How the person on the sheet arrived by transfer: the sheet they came from, the sheet's today they
+     * arrived on and who transferred them; null when they did not arrive by transfer.
+     */
+    public Arrival arrival(String sheetId, long id) {
+        List<Arrival> found = jdbc.query("SELECT origin, transferred_on, transferred_by FROM person"
+                + " WHERE sheet_id = ? AND id = ? AND origin IS NOT NULL AND transferred_on IS NOT NULL",
+                (rs, n) -> new Arrival(rs.getString(1), rs.getDate(2).toLocalDate(), rs.getString(3)), sheetId, id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** A transferred person's arrival: the sheet they came from, the day they arrived on and by whom. */
+    public record Arrival(String origin, java.time.LocalDate on, String by) {
     }
 
     /** The sheet each transferred person on the sheet came from, by their id (no entry for anyone else). */

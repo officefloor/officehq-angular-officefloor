@@ -1,0 +1,25 @@
+# POST /api/sheets/{sheetId}/people/{personId}/transfer-undo — the steward who transferred a person to this
+# sheet undoes it on the sheet's today they arrived: the person is transferred back to the sheet they came
+# from by exactly the transfer rules and audit lines, then this sheet records PERSON_TRANSFER_UNDONE.
+validate:
+  class: net.officefloor.hq.app.person.ValidateTransferUndo
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: transfer
+transfer:
+  class: net.officefloor.hq.app.person.TransferPerson
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonTransferred
+  govern: [ transaction ]
+  next: undone
+undone:
+  class: net.officefloor.hq.app.person.RecordPersonTransferUndone
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithTransferred

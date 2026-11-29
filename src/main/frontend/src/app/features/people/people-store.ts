@@ -360,6 +360,29 @@ export class PeopleStore {
     this.show(read);
   }
 
+  /**
+   * Undoes the transfer that brought the person to this sheet (the steward who made it, on the day they
+   * arrived): they go back to the sheet they came from, so the sheet is read again as after a transfer.
+   */
+  async transferUndo(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    await this.send(
+      this.http.post<{ name: string; to: string }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/transfer-undo`, { user },
+      ),
+    );
+    const load = ++this.loads;
+    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId)]);
+    const read = await this.read(sheetId);
+    if (load !== this.loads || this.session.sheetId() !== sheetId) return;
+    this.selected.update((selected) => {
+      const next = new Set(selected);
+      next.delete(id);
+      return next;
+    });
+    this.show(read);
+  }
+
   /** Swaps the person with the one above (up) or below (down) them in the list, then re-reads the list. */
   async move(id: number, direction: 'up' | 'down'): Promise<void> {
     const { sheetId, user } = this.context();
