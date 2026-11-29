@@ -1,0 +1,62 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { Observable, firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+
+export interface Period {
+  id: number;
+  name: string;
+  /** yyyy-mm-dd, inclusive. */
+  from: string;
+  /** yyyy-mm-dd, inclusive. */
+  to: string;
+}
+
+/** A date as yyyy-mm-dd. */
+export const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The periods on the active sheet, by from-date, as the store holds them. */
+@Injectable({ providedIn: 'root' })
+export class PeriodsStore {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+
+  readonly periods = signal<Period[]>([]);
+  private loads = 0;
+
+  /** The period whose dates contain the date (yyyy-mm-dd), or undefined when none does. */
+  periodOf(date: string): Period | undefined {
+    return this.periods().find((p) => p.from <= date && date <= p.to);
+  }
+
+  /** Re-reads the periods of a sheet from the store. */
+  async load(sheetId: string): Promise<void> {
+    const load = ++this.loads;
+    this.periods.set([]);
+    const periods = await firstValueFrom(
+      this.http.get<Period[]>(`/api/sheets/${encodeURIComponent(sheetId)}/periods`),
+    );
+    if (load === this.loads) this.periods.set(periods);
+  }
+
+  /** Adds a period (a blank from-date is the sheet's today); the store refuses a bad one. */
+  async add(name: string, from: string | null, to: string): Promise<void> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    let period: Period;
+    try {
+      period = await firstValueFrom(
+        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheetId)}/periods`, { user, name, from, to }),
+      );
+    } catch (e) {
+      const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
+      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
+    }
+    if (this.session.sheetId() === sheetId) {
+      this.periods.update((list) =>
+        [...list, period].sort((a, b) => a.from.localeCompare(b.from) || a.id - b.id),
+      );
+    }
+  }
+}

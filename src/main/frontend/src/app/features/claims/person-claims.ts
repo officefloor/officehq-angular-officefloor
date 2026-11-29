@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { AMOUNT, Claim, ClaimAction, ClaimsStore } from './claims-store';
 import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
+import { PeriodsStore } from '../periods/periods-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
@@ -42,7 +43,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -55,6 +56,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
               <td data-testid="claim-status">{{ c.status }}</td>
               <td data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</td>
               <td data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</td>
+              <td data-testid="claim-period">{{ periods.periodOf(c.date)?.name ?? '' }}</td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
@@ -94,6 +96,7 @@ export class PersonClaims {
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
   private readonly rates = inject(RatesStore);
+  protected readonly periods = inject(PeriodsStore);
   /** The person's grade: each claim's due uses the grade's rate in force on the claim's date. */
   readonly grade = input.required<string>();
 
