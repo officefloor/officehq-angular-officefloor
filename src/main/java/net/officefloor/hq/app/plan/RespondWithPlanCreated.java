@@ -7,7 +7,7 @@ import org.springframework.http.ResponseEntity;
 
 /** Responds 201 with the added plan. */
 public class RespondWithPlanCreated {
-    public void respond(@Val Plan plan, ObjectResponse<ResponseEntity<PlanResponse>> response) {
-        response.send(new ResponseEntity<>(PlanResponse.from(plan), HttpStatus.CREATED));
+    public void respond(@Val Plan plan, PlanRepository plans, ObjectResponse<ResponseEntity<PlanResponse>> response) {
+        response.send(new ResponseEntity<>(PlanResponse.from(plan, plans.today(plan.sheetId())), HttpStatus.CREATED));
     }
 }

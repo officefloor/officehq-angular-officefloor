@@ -13,6 +13,7 @@ public class ListPlans {
         String id = sheetId == null ? "" : sheetId.trim();
         var date = AsOfDate.parse(asOf);
         var plans = date == null ? repository.list(id) : repository.listAsOf(id, date);
-        response.send(plans.stream().map(PlanResponse::from).toList());
+        var today = plans.isEmpty() ? null : date != null ? date : repository.today(id);
+        response.send(plans.stream().map(p -> PlanResponse.from(p, today)).toList());
     }
 }

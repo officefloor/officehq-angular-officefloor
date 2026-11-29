@@ -10,7 +10,8 @@ public class RespondWithGenerated {
     public void respond(@Val ValidGenerate request, @Val GeneratedClaims generated, PlanRepository plans,
             ClaimRepository claims, ObjectResponse<GenerateResponse> response) {
         var made = generated.claims().stream().map(m -> ClaimResponse.from(m.claim(), claims)).toList();
+        var today = plans.today(request.sheetId());
         response.send(new GenerateResponse(made.size(), made,
-                plans.list(request.sheetId()).stream().map(PlanResponse::from).toList()));
+                plans.list(request.sheetId()).stream().map(p -> PlanResponse.from(p, today)).toList()));
     }
 }

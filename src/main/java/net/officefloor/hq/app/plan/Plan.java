@@ -26,4 +26,9 @@ public record Plan(long id, String sheetId, long personId, BigDecimal amount, Lo
         }
         return dates;
     }
+
+    /** The first five plan dates after the day and on or before the end, in date order. */
+    public List<LocalDate> nextDates(LocalDate after) {
+        return dates(end).stream().filter(d -> d.isAfter(after)).limit(5).toList();
+    }
 }

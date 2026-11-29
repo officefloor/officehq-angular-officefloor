@@ -2,7 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { PlansStore } from './plans-store';
 
 // One person's plans: a form that adds a plan (every N days, or monthly on a day of the month) and the person's plans in the order they were added,
-// each with how many claims it has made so far.
+// each with how many claims it has made so far and its next five dates after the sheet's today.
 @Component({
   selector: 'app-person-plans',
   template: `
@@ -39,7 +39,8 @@ import { PlansStore } from './plans-store';
               every <span data-testid="plan-every">{{ p.every }}</span> days to
             }
             <span data-testid="plan-end">{{ p.end }}</span>; made
-            <span data-testid="plan-generated">{{ p.generated }}</span>
+            <span data-testid="plan-generated">{{ p.generated }}</span>; next
+            <span data-testid="plan-next-dates">{{ p.next.join(', ') }}</span>
           </li>
         }
       </ul>
