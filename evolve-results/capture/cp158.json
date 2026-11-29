@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f73c894cee1735cd1d1aed5610a9a503387b4680",
+  "reset_sha": "",
+  "preagent_sha": "51be3362865a5c255b17db8f74429a921f80101d",
+  "prev_sha": "51be3362865a5c255b17db8f74429a921f80101d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2827646000000001,
+    "input_tokens": 70,
+    "output_tokens": 14700,
+    "cache_read_tokens": 2023023,
+    "cache_creation_tokens": 72985,
+    "num_turns": 36,
+    "duration_ms": 831997,
+    "duration_api_ms": 145954,
+    "model": "claude-opus-5-5",
+    "session_id": "b6d46f6c-cb5f-45f5-a000-7bb2bb7afefc",
+    "stop_reason": "success",
+    "result_text": "The column chooser is in, and `bin/e2e` now passes all 4 tests.\n\n**What it does:** Above the people list there's now a checkbox for each column a user can switch off (`column-<id>`). When a column is off, its cell and its table heading are removed from that user's screen. Totals, the header counters, the summary and every other figure stay the same. The choice is saved for each user on each sheet, the same way the existing locale setting is, so it survives reloading the sheet and doesn't affect other users. In the test, user \"vic\" still sees everything that user \"uma\" switched off. Saving a column choice writes no audit line.\n\n**One addition to your list:** the test also switches off `excess`, so it has a checkbox along with the 14 columns in the request.\n\n**Changes:**\n- **Database:** a new table, `V76__user_columns.sql`, holds each user's switched-off columns per sheet.\n- **Server:** `GET` and `PUT /api/sheets/{sheetId}/columns/{userName}`, in `GetUserColumns`, `SaveUserColumns`, `UserColumns` and two new methods on `SheetRepository`. An unknown column name is refused and nothing is saved.\n- **Front end:**\n  - In `core/session.ts`, saves run one at a time. Several quick clicks therefore can't arrive out of order, and reloading a sheet waits for any save still in progress.\n  - `features/people/people.ts` has the checkboxes and hides the matching headings and cells.\n\n**A bug I fixed along the way:** \"column chooser scenario 2\" failed on a step that has nothing to do with columns. A viewer who had been given the steward role for a period (a delegation) clicked a claim's Edit and got \"A viewer can change nothing on this sheet.\" The server already treats that person as a steward; only the screen's own check, in `claims/person-claims.ts`, ignored the delegation. I changed that check to match the server, and the scenario now passes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2827646000000001,
+        "num_turns": 36,
+        "duration_ms": 831997,
+        "duration_api_ms": 145954,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
