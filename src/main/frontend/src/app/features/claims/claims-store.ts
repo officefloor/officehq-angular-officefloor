@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { dueCents, flooredDueCents, hundredths } from '../rates/rates-store';
+import { dueCents, hundredths } from '../rates/rates-store';
 
 export interface Claim {
   id: number;
@@ -138,16 +138,14 @@ export function countsAsOf(
 
 /**
  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
- * otherwise its live due at the given rate (hundredths of a percent); null when it has none.
+ * otherwise its rate figure at the given rate (hundredths of a percent), with no floor (the floor is
+ * applied last, see claimDueCents); null when it has none.
  */
-export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigint, halfUp = false): bigint | null {
+export function figureCents(claim: Claim, rate: bigint | null, halfUp = false): bigint | null {
   if (claim.settledDue !== null) return hundredths(claim.settledDue);
   if (isBound(claim)) return claim.statedDue === null ? null : hundredths(claim.statedDue);
   if (rate === null) return null;
-  // A correction's due has no floor.
-  return isCorrection(claim)
-    ? dueCents(hundredths(claim.amount), rate, halfUp)
-    : flooredDueCents(hundredths(claim.amount), rate, floorCents, halfUp);
+  return dueCents(hundredths(claim.amount), rate, halfUp);
 }
 
 /** Whether a claim is overdue on the sheet's today: open and not deferred, with its due-by before today. */
@@ -220,10 +218,16 @@ function civilFromDays(z: number): string {
   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-/** What the claim is due in cents: its figure plus its late charge; null when it has no figure. */
+/**
+ * What the claim is due in cents: the greater of the floor in force on its date (in cents) and its
+ * figure plus its late charge, the floor applied last; a settled claim's figure is frozen, and a
+ * correction takes no floor and no charge; null when it has no figure.
+ */
 export function claimDueCents(claim: Claim, rate: bigint | null, floorCents: bigint, late: LateTerms): bigint | null {
-  const figure = figureCents(claim, rate, floorCents, late.halfUp(claim));
-  return figure === null ? null : figure + lateCents(claim, figure, late);
+  const figure = figureCents(claim, rate, late.halfUp(claim));
+  if (figure === null || claim.settledDue !== null || isCorrection(claim)) return figure;
+  const due = figure + lateCents(claim, figure, late);
+  return due < floorCents ? floorCents : due;
 }
 
 function daysFromCivil(y: number, m: number, d: number): number {

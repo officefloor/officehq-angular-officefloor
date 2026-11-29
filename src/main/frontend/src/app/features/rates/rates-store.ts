@@ -51,12 +51,6 @@ export function dueCents(amountCents: bigint, rateHundredths: bigint, halfUp = f
   return q;
 }
 
-/** The live due in cents: the due at the rate, but at least the floor (in cents). */
-export function flooredDueCents(amountCents: bigint, rateHundredths: bigint, floorCents: bigint, halfUp = false): bigint {
-  const due = dueCents(amountCents, rateHundredths, halfUp);
-  return due < floorCents ? floorCents : due;
-}
-
 /** The rate for each grade on the active sheet, as the store holds them. */
 @Injectable({ providedIn: 'root' })
 export class RatesStore {

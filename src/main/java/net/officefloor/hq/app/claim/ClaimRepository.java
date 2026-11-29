@@ -94,13 +94,16 @@ public class ClaimRepository {
     }
 
     /**
-     * What the claim is due now: its figure plus its late charge. A settled claim's settled due already
-     * holds the charge frozen in when it was settled; null when it has no figure (n/a).
+     * What the claim is due now: the greater of the floor in force on its date and its figure (the rate
+     * figure, or the figure a statement bound) plus its late charge, the floor applied last. A settled
+     * claim's settled due is frozen as it was settled; a correction takes no floor and no late charge;
+     * null when it has no figure (n/a).
      */
     public BigDecimal due(Claim claim) {
         BigDecimal figure = figure(claim);
         if (figure == null || claim.settledDue() != null) return figure;
-        return figure.add(lateCharge(claim, figure));
+        if (claim.isCorrection()) return figure;
+        return figure.add(lateCharge(claim, figure)).max(settings.floorOn(claim.sheetId(), claim.date()));
     }
 
     /**
@@ -321,8 +324,8 @@ public class ClaimRepository {
     /**
      * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
      * from-date is the latest on or before it; no from-date is the beginning of time; none after that rate's to-date): the amount
-     * times the rate divided by 100, rounded to whole cents as {@link #rounding} says, and at least the floor in force on the claim's date;
-     * null when no rate applies.
+     * times the rate divided by 100, rounded to whole cents as {@link #rounding} says (the rate figure, with no floor: {@link #due}
+     * applies the floor last); null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
         return jdbc.query("SELECT r.pct, r.to_date FROM rate r WHERE r.sheet_id = ? AND r.grade = ("
@@ -339,8 +342,7 @@ public class ClaimRepository {
                 claim.date())
                 .stream().filter(java.util.Objects::nonNull).findFirst()
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
-                // A correction's due has no floor.
-                .map(due -> claim.isCorrection() ? due : due.max(settings.floorOn(claim.sheetId(), claim.date())))
+                // The floor is applied last, in due(), after the late charge.
                 .orElse(null);
     }
 
