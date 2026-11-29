@@ -1,0 +1,21 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/lines — add a line to a draft claim; its amount becomes
+# the lines' quantities times unit amounts added up. Validate first, then load the claim and add the line.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateLine
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaimForLine
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyLine
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a line that was added is recorded.
+audit:
+  class: net.officefloor.hq.app.claim.RecordLineAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim

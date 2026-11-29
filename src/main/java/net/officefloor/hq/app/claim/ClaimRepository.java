@@ -798,6 +798,49 @@ public class ClaimRepository {
         return out;
     }
 
+    /**
+     * Adds the line to the draft claim and gives the claim the amount of its lines (quantities times unit
+     * amounts added up): false, writing nothing, when the claim is no longer a draft.
+     */
+    public boolean addLine(Claim claim, String label, int qty, BigDecimal unit) {
+        Integer drafts = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
+                Integer.class, claim.sheetId(), claim.id());
+        if (drafts == null || drafts == 0) return false;
+        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)",
+                claim.sheetId(), claim.id(), label, qty, unit);
+        BigDecimal total = jdbc.queryForObject("SELECT COALESCE(SUM(qty * unit), 0) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                BigDecimal.class, claim.sheetId(), claim.id());
+        return kept(jdbc.update("UPDATE claim SET amount = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
+                total.setScale(2), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
+    }
+
+    /** Whether the claim has lines. */
+    public boolean hasLines(String sheetId, long claimId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                Integer.class, sheetId, claimId);
+        return n != null && n > 0;
+    }
+
+    /** The claim's lines, in the order added: <label> <qty> x <unit>. */
+    public List<String> linesOf(String sheetId, long claimId) {
+        return jdbc.query("SELECT label, qty, unit FROM claim_line WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                (rs, n) -> lineOf(rs), sheetId, claimId);
+    }
+
+    /** Every claim's lines on the sheet, by claim id, in the order added. */
+    public java.util.Map<Long, List<String>> linesOf(String sheetId) {
+        java.util.Map<Long, List<String>> out = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>()).add(lineOf(rs)),
+                sheetId);
+        return out;
+    }
+
+    private static String lineOf(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return rs.getString("label") + " " + rs.getInt("qty") + " x " + rs.getBigDecimal("unit").setScale(2).toPlainString();
+    }
+
     private static String commentLine(java.sql.ResultSet rs) throws java.sql.SQLException {
         return rs.getString("written_by") + " on " + rs.getDate("written_on").toLocalDate() + ": " + rs.getString("body");
     }
@@ -834,7 +877,7 @@ public class ClaimRepository {
                 (rs, n) -> new Object[] { rs.getLong(1), rs.getDate(2).toLocalDate() }, fromSheetId, personId);
         for (Long id : ids) {
             jdbc.update("DELETE FROM claim_history WHERE sheet_id = ? AND claim_id = ?", fromSheetId, id);
-            for (String table : List.of("claim_log", "claim_comment", "claim_void")) {
+            for (String table : List.of("claim_log", "claim_comment", "claim_void", "claim_line")) {
                 jdbc.update("UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, id);
             }
         }

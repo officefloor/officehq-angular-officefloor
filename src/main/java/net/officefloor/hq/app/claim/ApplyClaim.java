@@ -17,6 +17,10 @@ public class ApplyClaim {
         if (lockedBy != null && !lockedBy.equals(request.user())) {
             throw new InvalidClaimException(ApplyLock.lockedRefusal(lockedBy));
         }
+        if (repository.hasLines(claim.sheetId(), claim.id()) && request.amount().compareTo(claim.amount()) != 0) {
+            throw new InvalidClaimException("This claim has lines: its amount is their total, " + claim.amount().setScale(2).toPlainString()
+                    + ". Add a line to change it.");
+        }
         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
         RetiredPeople.refuse(repository, claim.sheetId(), claim.personId(), date);
         Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects());

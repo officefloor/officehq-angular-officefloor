@@ -149,7 +149,7 @@ public class SheetCloner {
                     corrects == null ? null : numbers.getOrDefault(corrects.toString(), corrects.toString()),
                     splitFrom == null ? null : numbers.getOrDefault(splitFrom.toString(), splitFrom.toString()), copy);
         }
-        for (String table : List.of("claim_log", "claim_comment", "claim_void")) {
+        for (String table : List.of("claim_log", "claim_comment", "claim_void", "claim_line")) {
             for (Map<String, Object> row : rows("SELECT * FROM " + table + " WHERE sheet_id = ?"
                     + (table.equals("claim_void") ? " ORDER BY claim_id" : " ORDER BY id"), from)) {
                 Long copy = claimIds.get(((Number) row.get("CLAIM_ID")).longValue());

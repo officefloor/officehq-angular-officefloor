@@ -24,8 +24,9 @@ public class ListClaims {
         var reminders = repository.remindersOf(id);
         var comments = repository.commentsOf(id);
         var batches = repository.batchesOf(id);
+        var lines = repository.linesOf(id);
         response.send(repository.list(id).stream()
-                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())))
+                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())))
                 .toList());
     }
 }

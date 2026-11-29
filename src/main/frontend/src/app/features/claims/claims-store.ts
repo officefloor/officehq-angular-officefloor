@@ -49,6 +49,8 @@ export interface Claim {
   comments: string[];
   /** The number of the bulk-settle batch that settled the claim; null when none did (settled one at a time, or not settled). */
   batch?: number | null;
+  /** The lines, in the order added: `<label> <qty> x <unit>`; with lines, the amount is their total. */
+  lines?: string[];
 }
 
 /** A claim's tags, sorted; none for a claim without. */
@@ -515,6 +517,21 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/comments`, { user, text }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
+   * Adds a line to a draft claim (label, whole quantity of at least 1, unit amount with two decimals); the
+   * claim's amount becomes its lines' total. The store refuses a claim that is not a draft, in a closed
+   * period, or locked by another user.
+   */
+  async addLine(id: number, line: { label: string; qty: string; unit: string }): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/lines`, { user, ...line }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

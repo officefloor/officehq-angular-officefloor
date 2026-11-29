@@ -85,7 +85,7 @@ import { TemplatesStore } from '../templates/templates-store';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -138,6 +138,26 @@ import { TemplatesStore } from '../templates/templates-store';
                   [attr.aria-label]="'Comment on claim of ' + c.amount + ' on ' + c.date" />
                 <button type="button" data-testid="claim-comment-add" (click)="addComment(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Add comment to claim of ' + c.amount + ' on ' + c.date">Comment</button>
+              </td>
+              <td>
+                @if (c.lines?.length) {
+                  <ol class="claim-log" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+                    @for (line of c.lines; track $index) {
+                      <li data-testid="claim-lines-line">{{ line }}</li>
+                    }
+                  </ol>
+                }
+                <input data-testid="claim-line-label" size="8" [value]="lineField(c.id, 'label')"
+                  (input)="setLineField(c.id, 'label', $any($event.target).value)"
+                  [attr.aria-label]="'Label of new line on claim of ' + c.amount + ' on ' + c.date" />
+                <input data-testid="claim-line-qty" inputmode="numeric" size="3" [value]="lineField(c.id, 'qty')"
+                  (input)="setLineField(c.id, 'qty', $any($event.target).value)"
+                  [attr.aria-label]="'Quantity of new line on claim of ' + c.amount + ' on ' + c.date" />
+                <input data-testid="claim-line-unit" inputmode="decimal" size="6" [value]="lineField(c.id, 'unit')"
+                  (input)="setLineField(c.id, 'unit', $any($event.target).value)"
+                  [attr.aria-label]="'Unit amount of new line on claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-line-add" (click)="addLine(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Add line to claim of ' + c.amount + ' on ' + c.date">Add line</button>
               </td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
@@ -482,6 +502,47 @@ export class PersonClaims {
       if (!text) throw new Error('Enter the comment.');
       await this.store.addComment(claim.id, text);
       this.setCommentText(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The line typed on each claim (label, quantity, unit amount), until it is added. */
+  protected readonly lineFields = signal<ReadonlyMap<number, { label: string; qty: string; unit: string }>>(new Map());
+
+  protected lineField(id: number, key: 'label' | 'qty' | 'unit'): string {
+    return this.lineFields().get(id)?.[key] ?? '';
+  }
+
+  protected setLineField(id: number, key: 'label' | 'qty' | 'unit', value: string): void {
+    this.setRowError(id, null);
+    this.lineFields.update((fields) => {
+      const next = new Map(fields);
+      next.set(id, { ...(next.get(id) ?? { label: '', qty: '', unit: '' }), [key]: value });
+      return next;
+    });
+  }
+
+  protected async addLine(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const f = this.lineFields().get(claim.id) ?? { label: '', qty: '', unit: '' };
+      const label = f.label.trim();
+      const qty = f.qty.trim();
+      const unit = f.unit.trim();
+      if (!label) throw new Error("Enter the line's label.");
+      if (!/^\d{1,9}$/.test(qty) || Number(qty) < 1) throw new Error('Enter the quantity as a whole number of at least 1.');
+      if (!/^\d{1,13}(\.\d{1,2})?$/.test(unit)) throw new Error('Enter the unit amount with at most two decimals.');
+      await this.store.addLine(claim.id, { label, qty, unit });
+      this.lineFields.update((fields) => {
+        const next = new Map(fields);
+        next.delete(claim.id);
+        return next;
+      });
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
