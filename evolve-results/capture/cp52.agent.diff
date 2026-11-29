@@ -1,0 +1,158 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 74ffb453..1234b387 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -96,6 +96,43 @@ export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold
+   );
+ }
+ 
++/** A status log line: `<STATUS> by <user> on <date> due=<due>`. */
++const LOG_LINE = /^(DRAFT|OPEN|PENDING|SETTLED|VOID) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
++
++/**
++ * The status the claim had at the end of the day (yyyy-mm-dd), as its status log records it: the
++ * last line dated on or before it; null when its log begins after the day (it was added later). A
++ * claim with no log lines (stored before the log began) is taken to have had its status now.
++ */
++export function statusAsOf(claim: Claim, end: string): ClaimStatus | null {
++  if (!claim.log.length) return claim.status;
++  let status: ClaimStatus | null = null;
++  for (const line of claim.log) {
++    const m = LOG_LINE.exec(line);
++    if (m && m[2] <= end) status = m[1] as ClaimStatus;
++  }
++  return status;
++}
++
++/**
++ * Whether a claim counts in a period's due-total: by the status it had at the end of the period's
++ * last day (see statusAsOf), as countsLive says otherwise; a claim deferred on today, or one open then
++ * and dated within a hold of its person (unless bound), is left out.
++ */
++export function countsAsOf(
++  claim: Claim,
++  end: string,
++  held: ReadonlyMap<number, readonly Hold[]>,
++  today: string | null,
++): boolean {
++  const status = statusAsOf(claim, end);
++  if (status === null || isDeferred(claim, today)) return false;
++  return (
++    status === 'SETTLED' ||
++    (isOpenStatus(status) && (isBound(claim) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
++  );
++}
++
+ /**
+  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
+  * otherwise its live due at the given rate (hundredths of a percent); null when it has none.
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index ef0d3b88..60e2ae44 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { ClaimsStore, LateTerms, claimDueCents, countsLive, isBound, isOverdue, roundsHalfUp } from '../claims/claims-store';
++import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOverdue, roundsHalfUp } from '../claims/claims-store';
+ import { PeopleStore, gradeOn } from '../people/people-store';
+ import { Period, PeriodsStore } from '../periods/periods-store';
+ import { RatesStore, fixed2 } from '../rates/rates-store';
+@@ -130,7 +130,8 @@ export class DueTotals {
+ 
+   /**
+    * Each period's live due-total per person in cents (period id → person id → cents): the figures of
+-   * the person's claims that count whose date falls in it, leaving out open claims dated within a hold
++   * the person's claims whose date falls in it that count by the status each had at the end of the
++   * period's last day (at its due now; one added after then not at all), leaving out open claims dated within a hold
+    * of their person (a claim with no figure is skipped).
+    */
+   readonly periodPersonDue = computed(() => {
+@@ -140,10 +141,10 @@ export class DueTotals {
+     const late = this.late();
+     const totals = new Map<number, Map<number, bigint>>();
+     for (const c of this.claims.claims()) {
+-      if (!countsLive(c, held, late.today)) continue;
+       const period = this.periods.periodOf(c.date);
++      if (!period || !countsAsOf(c, period.to, held, late.today)) continue;
+       const person = persons.get(c.personId);
+-      if (!period || person === undefined) continue;
++      if (person === undefined) continue;
+       const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
+       if (figure === null) continue;
+       let byPerson = totals.get(period.id);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 26635847..9e26a3b3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -88,4 +88,16 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
+         return status == ClaimStatus.SETTLED
+                 || (status.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
+     }
++
++    /**
++     * Whether the claim counts in a period's due-total given the status it had at the end of the
++     * period's last day (null when it did not exist yet): as {@link #countsLive}, but by that status;
++     * a claim deferred on the sheet's today, or an open one dated within a hold, is still left out.
++     */
++    public boolean countsAsOf(ClaimStatus asOf, java.util.List<net.officefloor.hq.app.person.PersonHold> holds,
++            LocalDate today) {
++        if (asOf == null || deferredOn(today)) return false;
++        return asOf == ClaimStatus.SETTLED
++                || (asOf.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 08e3daad..a7690a52 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -251,6 +251,23 @@ public class ClaimRepository {
+         return logs;
+     }
+ 
++    /**
++     * Each logged claim's status at the end of the day, as its status log records it (the last line
++     * dated on or before it), by claim id; null for a claim whose log begins after the day (added later).
++     * Claims with no log lines (stored before the log began) are absent.
++     */
++    public java.util.Map<Long, ClaimStatus> statusesAsOf(String sheetId, LocalDate end) {
++        java.util.Map<Long, ClaimStatus> statuses = new java.util.HashMap<>();
++        jdbc.query("SELECT claim_id, status, log_date FROM claim_log WHERE sheet_id = ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
++                    long id = rs.getLong("claim_id");
++                    boolean inTime = !rs.getDate("log_date").toLocalDate().isAfter(end);
++                    if (inTime) statuses.put(id, ClaimStatus.valueOf(rs.getString("status")));
++                    else statuses.putIfAbsent(id, null);
++                }, sheetId);
++        return statuses;
++    }
++
+     private static String logLine(java.sql.ResultSet rs) throws java.sql.SQLException {
+         BigDecimal due = rs.getBigDecimal("due");
+         return rs.getString("status") + " by " + rs.getString("logged_by") + " on "
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 79c02172..0d1e1aa1 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -8,7 +8,8 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Closes the period, fixing its due-total now: the figures of the claims that count whose date falls
+- * in it, leaving out open claims dated within a hold of their person (unless a statement binds them) and claims deferred on the sheet's today (a claim with no figure is skipped).
++ * in it, each counted by the status its log records at the end of the period's last day (a claim added
++ * after then not at all) at its due now, leaving out open claims dated within a hold of their person (unless a statement binds them) and claims deferred on the sheet's today (a claim with no figure is skipped).
+  */
+ public class ClosePeriod {
+     public void close(@Val ValidClose request, PeriodRepository repository, ClaimRepository claims,
+@@ -20,8 +21,10 @@ public class ClosePeriod {
+         var today = claims.today(period.sheetId());
+         java.util.Map<Long, BigDecimal> perPerson = new java.util.LinkedHashMap<>();
+         for (var person : people.list(period.sheetId())) perPerson.put(person.id(), BigDecimal.ZERO.setScale(2));
++        var asOf = claims.statusesAsOf(period.sheetId(), period.to());
+         for (Claim claim : claims.list(period.sheetId())) {
+-            if (!claim.countsLive(holds.getOrDefault(claim.personId(), java.util.List.of()), today) || claim.date().isBefore(period.from()) || claim.date().isAfter(period.to())) {
++            var status = asOf.containsKey(claim.id()) ? asOf.get(claim.id()) : claim.status();
++            if (!claim.countsAsOf(status, holds.getOrDefault(claim.personId(), java.util.List.of()), today) || claim.date().isBefore(period.from()) || claim.date().isAfter(period.to())) {
+                 continue;
+             }
+             BigDecimal figure = claims.due(claim);
