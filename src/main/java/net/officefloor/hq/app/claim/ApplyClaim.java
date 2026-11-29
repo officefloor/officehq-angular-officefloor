@@ -13,6 +13,10 @@ public class ApplyClaim {
         if (claim.status() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException(refusal(claim.status()));
         }
+        String lockedBy = repository.lockedBy(claim.sheetId(), claim.id());
+        if (lockedBy != null && !lockedBy.equals(request.user())) {
+            throw new InvalidClaimException(ApplyLock.lockedRefusal(lockedBy));
+        }
         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
         RetiredPeople.refuse(repository, claim.sheetId(), claim.personId(), date);
         Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects());
@@ -25,6 +29,8 @@ public class ApplyClaim {
             throw new InvalidClaimException(refusal(repository.find(claim.sheetId(), claim.id())
                     .map(Claim::status).orElse(ClaimStatus.VOID)));
         }
+        // The save closes the editor: its lock is released.
+        repository.unlock(edited, request.user());
         response.set(ClaimResponse.from(edited, repository));
     }
 

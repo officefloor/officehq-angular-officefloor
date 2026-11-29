@@ -258,6 +258,41 @@ public class ClaimRepository {
                 claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1;
     }
 
+    /**
+     * Locks the claim for the user's open editor, only while it is a draft and not locked by another
+     * user (the user's own lock is taken again): whether the user holds the lock now.
+     */
+    public boolean lock(Claim claim, String user) {
+        return jdbc.update("UPDATE claim SET locked_by = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'"
+                + " AND (locked_by IS NULL OR locked_by = ?)", user, claim.sheetId(), claim.id(), user) == 1;
+    }
+
+    /** Releases the user's lock on the claim; another user's lock stays. */
+    public void unlock(Claim claim, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND id = ? AND locked_by = ?",
+                claim.sheetId(), claim.id(), user);
+    }
+
+    /** Releases every lock on the sheet's claims (the sheet's today changed). */
+    public void unlockAll(String sheetId) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL", sheetId);
+    }
+
+    /** The user whose open editor locks the claim; null when none does. */
+    public String lockedBy(String sheetId, long claimId) {
+        List<String> found = jdbc.queryForList("SELECT locked_by FROM claim WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, claimId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The user locking each locked claim on the sheet, by claim id. */
+    public java.util.Map<Long, String> locksOf(String sheetId) {
+        java.util.Map<Long, String> locks = new java.util.HashMap<>();
+        jdbc.query("SELECT id, locked_by FROM claim WHERE sheet_id = ? AND locked_by IS NOT NULL",
+                rs -> { locks.put(rs.getLong("id"), rs.getString("locked_by")); }, sheetId);
+        return locks;
+    }
+
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
     public boolean update(Claim claim) {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"

@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, claimDueCents, isDeferred, isOverdue } from './claims-store';
 import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
@@ -134,10 +134,13 @@ import { DueTotals } from '../summary/due-totals';
                 <button type="button" data-testid="claim-proof" (click)="addProof(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
                 @if (c.id === editing()?.id) {
-                  <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+                  <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
                 } @else {
                   <button type="button" data-testid="claim-edit" (click)="open(c)"
                     [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
+                }
+                @if (c.lockedBy && c.lockedBy !== session.user()) {
+                  <span class="locked">Being edited by {{ c.lockedBy }}</span>
                 }
                 @if (rowErrors().get(c.id); as err) {
                   <p role="alert" class="error" data-testid="claim-error">{{ err }}</p>
@@ -153,6 +156,7 @@ import { DueTotals } from '../summary/due-totals';
     .claim-log { margin: 0; padding-left: 1.2em; font-size: 0.85em; white-space: nowrap; }
     .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
     .error { color: #b00020; }
+    .locked { font-size: 0.85em; color: #555; }
     table { border-collapse: collapse; margin-top: 0.5rem; }
     th, td { text-align: left; padding: 0.15rem 0.5rem; border-bottom: 1px solid #ddd; }
     td.num { text-align: right; }
@@ -168,7 +172,7 @@ export class PersonClaims {
   private readonly rates = inject(RatesStore);
   private readonly settings = inject(SettingsStore);
   protected readonly periods = inject(PeriodsStore);
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   /** The person: each claim's due uses the rate, in force on the claim's date, of their grade in force on that date. */
   readonly person = input.required<Person>();
 
@@ -397,7 +401,33 @@ export class PersonClaims {
     });
   }
 
-  protected open(claim: Claim): void {
+  constructor() {
+    // Each load re-reads who locks what: an editor this user left open on one of the person's
+    // claims (still locked by them) opens again.
+    effect(() => {
+      this.store.loaded();
+      untracked(() => {
+        const me = this.session.user();
+        if (this.editingId() !== null || !me) return;
+        const mine = this.claims().find((c) => c.lockedBy === me && c.status === 'DRAFT');
+        if (mine) this.fill(mine);
+      });
+    });
+    // A new today releases every lock: an open editor closes.
+    let today: string | null | undefined;
+    effect(() => {
+      const now = this.session.today();
+      untracked(() => {
+        if (today !== undefined && today !== null && now !== today) {
+          this.store.unlockedAll();
+          this.reset();
+        }
+        today = now;
+      });
+    });
+  }
+
+  protected async open(claim: Claim): Promise<void> {
     this.setRowError(claim.id, null);
     if (claim.status !== 'DRAFT') {
       // Only a draft can be edited: to change an open claim, void it and add a new one.
@@ -405,12 +435,68 @@ export class PersonClaims {
         + '; to change it, void it and add a new one.');
       return;
     }
+    const period = this.periods.periodOf(claim.date);
+    if (period?.closed) {
+      this.setRowError(claim.id, 'Period ' + period.name + ' is closed: its claims cannot change.');
+      return;
+    }
+    const me = this.session.user();
+    if (claim.lockedBy && claim.lockedBy !== me) {
+      this.setRowError(claim.id, 'This claim is being edited by ' + claim.lockedBy + ': try again once they are done.');
+      return;
+    }
+    if (this.busy()) return;
+    // The form's save waits for the lock. What is typed meanwhile belongs to the editor: kept when the
+    // lock is granted, dropped when it is refused, so it is never added as a new claim.
+    const typed = this.formValues();
+    const was = this.editingId();
+    this.busy.set(true);
+    try {
+      await this.store.lock(claim.id);
+      if (was !== null && was !== claim.id) void this.store.unlock(was).catch(() => undefined);
+      const now = this.formValues();
+      this.fill(claim);
+      if (now.amount !== typed.amount) this.amount.set(now.amount);
+      if (now.date !== typed.date) this.date.set(now.date);
+      if (now.note !== typed.note) this.note.set(now.note);
+      if (now.corrects !== typed.corrects) this.corrects.set(now.corrects);
+    } catch (e) {
+      if (was === null) this.reset();
+      else {
+        // The editor open on another claim stays, with the values it had.
+        this.amount.set(typed.amount);
+        this.date.set(typed.date);
+        this.note.set(typed.note);
+        this.corrects.set(typed.corrects);
+      }
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The claim could not be opened.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private formValues(): { amount: string; date: string; note: string; corrects: string } {
+    return { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects() };
+  }
+
+  /** Fills the form with the claim's values: its editor is open. */
+  private fill(claim: Claim): void {
     this.editingId.set(claim.id);
     this.amount.set(claim.amount);
     this.date.set(claim.date);
     this.note.set(claim.note);
     this.corrects.set(claim.corrects ?? '');
     this.error.set(null);
+  }
+
+  /** Cancels the open editor: its lock is released. */
+  protected cancel(): void {
+    const id = this.editingId();
+    if (id !== null) {
+      this.setRowError(id, null);
+      void this.store.unlock(id).catch(() => undefined);
+    }
+    this.reset();
   }
 
   protected async submit(event: Event): Promise<void> {

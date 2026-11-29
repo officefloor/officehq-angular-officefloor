@@ -29,8 +29,13 @@ public class SetSheetToday {
         } catch (DateTimeParseException e) {
             throw new InvalidSheetException("Enter today's date as yyyy-mm-dd");
         }
+        LocalDate was = claims.sheetExists(id) ? repository.today(id) : null;
         if (!repository.setToday(id, today)) {
             throw new InvalidSheetException("Load the sheet first");
+        }
+        if (!today.equals(was)) {
+            // A new today closes every open claim editor: their locks are released.
+            claims.unlockAll(id);
         }
         autoClose(id, by, today, viewerRoles, periods, claims, people, audit);
         rollup.record(id, by);

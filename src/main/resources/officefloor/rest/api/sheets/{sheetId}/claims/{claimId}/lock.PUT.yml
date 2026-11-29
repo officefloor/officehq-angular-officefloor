@@ -1,0 +1,16 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/lock — open a claim's editor: lock it for other users.
+# Refused (and no lock taken) for a viewer, a claim that cannot be edited, or one locked by another user.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateLock
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaimForLock
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyLock
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim

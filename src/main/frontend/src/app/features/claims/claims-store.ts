@@ -35,6 +35,8 @@ export interface Claim {
   proofs: number;
   /** The number of the open claim this claim was split off; null for any other claim (the original shows nothing). */
   splitFrom: string | null;
+  /** The signed-in user whose open editor locks the claim for everyone else; null when none does. */
+  lockedBy: string | null;
 }
 
 /**
@@ -276,6 +278,8 @@ export class ClaimsStore {
   private readonly session = inject(Session);
 
   readonly claims = signal<Claim[]>([]);
+  /** Counts the loads that have answered: a claim's editor left open (locked by the user) is reopened then. */
+  readonly loaded = signal(0);
   /** The ids of the claims selected for a bulk action. */
   readonly selected = signal<ReadonlySet<number>>(new Set());
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
@@ -321,7 +325,36 @@ export class ClaimsStore {
     const claims = await firstValueFrom(
       this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`),
     );
-    if (load === this.loads) this.claims.set(claims);
+    if (load === this.loads) {
+      this.claims.set(claims);
+      this.loaded.update((n) => n + 1);
+    }
+  }
+
+  /**
+   * Opens a claim's editor: locks the claim for the user until the editor is saved or cancelled (or the
+   * sheet's today changes). The store refuses a claim that cannot be edited or that another user's editor locks.
+   */
+  async lock(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/lock`, { user }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Cancels a claim's editor: releases the user's lock on it (shown released at once). */
+  async unlock(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    this.claims.update((list) => list.map((c) => (c.id === id && c.lockedBy === user ? { ...c, lockedBy: null } : c)));
+    await this.send(this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/unlock`, { user }));
+  }
+
+  /** Shows every claim unlocked: a change of the sheet's today releases every lock. */
+  unlockedAll(): void {
+    this.claims.update((list) => list.map((c) => (c.lockedBy ? { ...c, lockedBy: null } : c)));
   }
 
   async add(personId: number, values: ClaimValues): Promise<void> {
