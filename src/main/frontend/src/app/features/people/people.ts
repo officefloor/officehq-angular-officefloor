@@ -157,7 +157,7 @@ import { PeriodsStore } from '../periods/periods-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -166,6 +166,7 @@ import { PeriodsStore } from '../periods/periods-store';
                   (change)="store.select(p.id, $any($event.target).checked); bulkGradeError.set(null)"
                   [attr.aria-label]="'Select ' + p.name" /></td>
                 <td data-testid="person-name">{{ p.name }}</td>
+                <td data-testid="person-aliases">{{ aliasesOf(p) }}</td>
                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
                 <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
@@ -234,6 +235,14 @@ import { PeriodsStore } from '../periods/periods-store';
                       </ul>
                     }
                   </span>
+                  <span class="alias">
+                    <label class="sr-only" [attr.for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
+                    <input [id]="'person-alias-input-' + p.id" data-testid="person-alias-input" placeholder="alias"
+                      [value]="aliasInputs().get(p.id) ?? ''"
+                      (input)="setAliasInput(p.id, $any($event.target).value)" />
+                    <button type="button" data-testid="person-alias-add" (click)="addAlias(p)"
+                      [disabled]="aliasing() === p.id" [attr.aria-label]="'Add alias for ' + p.name">Add alias</button>
+                  </span>
                   <span class="patron">
                     <label class="sr-only" [attr.for]="'person-patron-select-' + p.id">Patron for {{ p.name }}</label>
                     <select [id]="'person-patron-select-' + p.id" data-testid="person-patron-select"
@@ -274,7 +283,7 @@ import { PeriodsStore } from '../periods/periods-store';
     tr.editing { background: #fff8d6; }
     .bulk { margin-top: 0.5rem; }
     .toggle { display: inline-flex; gap: 0.25rem; align-items: center; margin-top: 0.5rem; }
-    .retire, .patron { display: inline-flex; gap: 0.25rem; }
+    .retire, .patron, .alias { display: inline-flex; gap: 0.25rem; }
     .retire input { width: 7rem; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `,
@@ -341,6 +350,10 @@ export class People {
   protected readonly holding = signal<number | null>(null);
   /** The hold dates typed on each person's row (blank from: the sheet's today; blank to: no end). */
   protected readonly holdDates = signal<ReadonlyMap<number, { from: string; to: string }>>(new Map());
+  /** The person being given an alias. */
+  protected readonly aliasing = signal<number | null>(null);
+  /** The alias typed on each person's row. */
+  protected readonly aliasInputs = signal<ReadonlyMap<number, string>>(new Map());
   /** The person naming a patron. */
   protected readonly patroning = signal<number | null>(null);
   /** The patron chosen on each person's row (a person's id, or blank). */
@@ -423,6 +436,40 @@ export class People {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  /** The person's aliases, sorted as names are compared, comma and space separated. */
+  protected aliasesOf(person: Person): string {
+    return (this.store.aliases().get(person.id) ?? []).join(', ');
+  }
+
+  protected setAliasInput(id: number, value: string): void {
+    this.setRowError(id, null);
+    this.aliasInputs.update((inputs) => new Map(inputs).set(id, value));
+  }
+
+  /** Gives the person the typed alias; a refusal shows on their row. */
+  protected async addAlias(person: Person): Promise<void> {
+    if (this.aliasing() === person.id) return;
+    this.setRowError(person.id, null);
+    const alias = (this.aliasInputs().get(person.id) ?? '').trim();
+    if (!alias) {
+      this.setRowError(person.id, 'Enter an alias.');
+      return;
+    }
+    this.aliasing.set(person.id);
+    try {
+      await this.store.addAlias(person.id, alias);
+      this.aliasInputs.update((inputs) => {
+        const next = new Map(inputs);
+        next.delete(person.id);
+        return next;
+      });
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The alias could not be added.');
+    } finally {
+      this.aliasing.set(null);
+    }
   }
 
   /** The person's patrons' names, sorted, comma and space separated. */

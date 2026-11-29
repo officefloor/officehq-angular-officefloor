@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/aliases — every person's aliases on the sheet, as person id/alias pairs.
+list:
+  class: net.officefloor.hq.app.person.ListAliases
+  govern: [ readonly-transaction ]

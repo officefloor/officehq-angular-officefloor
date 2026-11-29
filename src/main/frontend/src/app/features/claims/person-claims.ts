@@ -291,9 +291,14 @@ export class PersonClaims {
     return isOverdue(claim, this.session.today(), this.late().overdueFrom(claim));
   }
 
-  /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after it. */
+  /**
+   * Whether the row shows the claim as deferred: its deferred-until date is after the sheet's today.
+   * A deferral is shown even once the claim has left OPEN (voided while deferred); only an open one
+   * is held out of the totals (isDeferred).
+   */
   protected deferred(claim: Claim): boolean {
-    return isDeferred(claim, this.session.today());
+    const today = this.session.today();
+    return isDeferred(claim, today) || (claim.deferredUntil !== null && today !== null && today < claim.deferredUntil);
   }
 
   /** The date typed to defer each claim until, until the claim is deferred. */

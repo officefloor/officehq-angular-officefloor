@@ -246,18 +246,72 @@ public class PersonRepository {
                 sheetId, id).stream().findFirst().map(this::withGrades);
     }
 
-    /** Whether another person on the sheet has this name, compared without regard to case. */
+    /**
+     * Whether the name is in use on the sheet, compared without regard to case: another person's name,
+     * or anyone's alias (an alias shares the names' uniqueness).
+     */
     public boolean nameTaken(String sheetId, String name, Long exceptId) {
-        Integer n = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?",
-                Integer.class, sheetId, name.strip(), exceptId == null ? -1L : exceptId);
-        return n != null && n > 0;
+        return nameOrAliasTaken(sheetId, name, exceptId);
     }
 
-    /** The person on the sheet with this name, compared without regard to case or surrounding spaces. */
+    /** Whether the text equals, without regard to case, the name of a person (other than the one excepted) or any alias on the sheet. */
+    public boolean nameOrAliasTaken(String sheetId, String text, Long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?",
+                Integer.class, sheetId, text.strip(), exceptId == null ? -1L : exceptId);
+        if (n != null && n > 0) return true;
+        Integer a = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)",
+                Integer.class, sheetId, text.strip());
+        return a != null && a > 0;
+    }
+
+    /**
+     * The person on the sheet with this name, or with this alias, compared without regard to case or
+     * surrounding spaces.
+     */
     public Optional<Person> findByName(String sheetId, String name) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = LOWER(?)", ROW,
-                sheetId, name.strip()).stream().findFirst().map(this::withGrades);
+        Optional<Person> named = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = LOWER(?)", ROW,
+                sheetId, name.strip()).stream().findFirst();
+        if (named.isEmpty()) {
+            named = jdbc.query("SELECT " + COLUMNS.replaceAll("(^|, )", "$1p.") + " FROM person p JOIN person_alias a ON a.person_id = p.id"
+                    + " WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)", ROW, sheetId, name.strip()).stream().findFirst();
+        }
+        return named.map(this::withGrades);
+    }
+
+    /** Locks the sheet's row until the transaction ends, so changes to its names and aliases are made one after the other. */
+    public void lockSheet(String sheetId) {
+        jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", rs -> {
+        }, sheetId);
+    }
+
+    /** Orders as names are compared: without regard to case (then as written, so the order is stable). */
+    private static final java.util.Comparator<String> AS_NAMES = java.util.Comparator
+            .comparing((String s) -> s.toLowerCase(java.util.Locale.ROOT)).thenComparing(java.util.Comparator.naturalOrder());
+
+    /** Gives the person the alias (stored without surrounding spaces), as added on the sheet's today. */
+    public void addAlias(String sheetId, long personId, String alias, String by) {
+        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by, made_on)"
+                + " VALUES (?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))", sheetId, personId, alias.strip(), by, sheetId);
+    }
+
+    /** The person's aliases, sorted as names are compared. */
+    public List<String> aliases(String sheetId, long personId) {
+        List<String> out = new ArrayList<>(jdbc.queryForList(
+                "SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ?", String.class, sheetId, personId));
+        out.sort(AS_NAMES);
+        return out;
+    }
+
+    /** Every person's aliases on the sheet (those added while its today was on or before the date, when given), sorted as names are compared. */
+    public List<AliasLink> aliasLinks(String sheetId, java.time.LocalDate asOf) {
+        List<AliasLink> out = new ArrayList<>(asOf == null
+                ? jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?",
+                        (rs, n) -> new AliasLink(rs.getLong(1), rs.getString(2)), sheetId)
+                : jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ? AND made_on <= ?",
+                        (rs, n) -> new AliasLink(rs.getLong(1), rs.getString(2)), sheetId, java.sql.Date.valueOf(asOf)));
+        out.sort(java.util.Comparator.comparing(AliasLink::alias, AS_NAMES));
+        return out;
     }
 
     /** Whether another person on the sheet has this contact (null: none, never taken). */

@@ -1,0 +1,21 @@
+# POST /api/sheets/{sheetId}/people/{personId}/aliases — the person is given an alias, unique on the
+# sheet among the names and aliases, as names are compared.
+validate:
+  class: net.officefloor.hq.app.person.ValidateAlias
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.person.AddAlias
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonAliasAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithAliases

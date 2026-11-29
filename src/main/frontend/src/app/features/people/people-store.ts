@@ -83,6 +83,8 @@ export class PeopleStore {
   readonly people = signal<Person[]>([]);
   /** Each person's patrons' ids, by the person's id. */
   readonly patrons = signal<ReadonlyMap<number, readonly number[]>>(new Map());
+  /** Each person's aliases, sorted as names are compared, by the person's id. */
+  readonly aliases = signal<ReadonlyMap<number, readonly string[]>>(new Map());
   /** The ids of the people the signed-in user watches on the active sheet. */
   readonly watched = signal<ReadonlySet<number>>(new Set());
   /** The ids of the people selected for a bulk grade. */
@@ -107,9 +109,10 @@ export class PeopleStore {
     this.people.set([]);
     this.selected.set(new Set());
     this.patrons.set(new Map());
+    this.aliases.set(new Map());
     this.watched.set(new Set());
     const user = this.session.user();
-    const [people, links, watched] = await Promise.all([
+    const [people, links, watched, aliasLinks] = await Promise.all([
       firstValueFrom(this.http.get<Person[]>(`/api/sheets/${encodeURIComponent(sheetId)}/people`)),
       firstValueFrom(
         this.http.get<{ personId: number; patronId: number }[]>(`/api/sheets/${encodeURIComponent(sheetId)}/patrons`),
@@ -121,12 +124,18 @@ export class PeopleStore {
             ),
           )
         : Promise.resolve([] as number[]),
+      firstValueFrom(
+        this.http.get<{ personId: number; alias: string }[]>(`/api/sheets/${encodeURIComponent(sheetId)}/aliases`),
+      ),
     ]);
     if (load !== this.loads) return;
     const patrons = new Map<number, number[]>();
     for (const l of links) patrons.set(l.personId, [...(patrons.get(l.personId) ?? []), l.patronId]);
     this.people.set(people);
     this.patrons.set(patrons);
+    const aliases = new Map<number, string[]>();
+    for (const a of aliasLinks) aliases.set(a.personId, [...(aliases.get(a.personId) ?? []), a.alias]);
+    this.aliases.set(aliases);
     this.watched.set(new Set(watched));
   }
 
@@ -246,6 +255,20 @@ export class PeopleStore {
     );
     if (this.session.sheetId() === sheetId) {
       this.patrons.update((map) => new Map(map).set(added.personId, added.patronIds));
+    }
+  }
+
+  /** Gives the person an alias, unique on the sheet among the names and aliases. */
+  async addAlias(id: number, alias: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const added = await this.send(
+      this.http.post<{ personId: number; aliases: string[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/aliases`,
+        { user, alias },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.aliases.update((map) => new Map(map).set(added.personId, added.aliases));
     }
   }
 

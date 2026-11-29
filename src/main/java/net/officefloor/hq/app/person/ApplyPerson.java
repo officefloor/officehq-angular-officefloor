@@ -15,6 +15,7 @@ public class ApplyPerson {
         if (request.version() == null || request.version() != person.version()) {
             throw new PersonConflictException(PersonResponse.from(person));
         }
+        repository.lockSheet(person.sheetId()); // names and aliases are checked one change after the other
         if (repository.nameTaken(person.sheetId(), request.name(), person.id())) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
