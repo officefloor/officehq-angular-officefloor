@@ -25,7 +25,7 @@ export interface Claim {
   statedDue: string | null;
   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
   corrects: string | null;
-  /** yyyy-mm-dd: fixed when the claim was created, from the terms of its person's grade in force on its date. */
+  /** yyyy-mm-dd: fixed when the claim was created, the terms-th business day after its date (skipping weekends and the holidays on the sheet then). */
   dueBy: string;
   /** The status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];

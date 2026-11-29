@@ -48,7 +48,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="setFrom('floor', $any($event.target).value); floorTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-floor-current">{{ store.floor() }}</strong></span>
-        <label for="setting-terms">Terms in days (blank for 14)</label>
+        <label for="setting-terms">Terms in business days (blank for 14)</label>
         <input
           id="setting-terms"
           data-testid="setting-terms"
@@ -68,7 +68,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
         />
         <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
         @for (g of grades; track g) {
-          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in days (blank for the sheet's terms)</label>
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in business days (blank for the sheet's terms)</label>
           <input
             [id]="'setting-terms-' + g"
             [attr.data-testid]="'setting-terms-' + g"

@@ -45,7 +45,7 @@ import { PeriodsStore } from '../periods/periods-store';
           [value]="gradeFrom()"
           (input)="gradeFrom.set($any($event.target).value); error.set(null)"
         />
-        <label for="person-form-terms">Terms (days)</label>
+        <label for="person-form-terms">Terms (business days)</label>
         <input
           id="person-form-terms"
           inputmode="numeric"

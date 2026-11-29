@@ -80,7 +80,7 @@ export const LIMIT = /^\d{1,9}(\.\d{1,2})?$/;
 /** The floor a sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
 
-/** The terms a sheet starts with: a claim is due by its date plus these days. */
+/** The terms a sheet starts with: a claim is due on the this-many-th business day after its date. */
 export const DEFAULT_TERMS = '14';
 
 /** The late percent a sheet starts with. */

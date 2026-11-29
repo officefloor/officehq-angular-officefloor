@@ -240,29 +240,30 @@ public class ClaimRepository {
     }
 
     /**
-     * The due-by a claim of the person dated on the date would be fixed with: its date plus its terms,
-     * moved past the sheet's holidays (the next day that is not a holiday).
+     * The due-by a claim of the person dated on the date would be fixed with: the terms-th business day
+     * after its date (see {@link #businessDaysAfter}).
      */
     public LocalDate dueByOf(String sheetId, long personId, LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(termsOn(sheetId, personId, date)));
+        return businessDaysAfter(sheetId, date, termsOn(sheetId, personId, date));
     }
 
-    /** The date, or when it is a holiday on the sheet now, the first day after it that is not. */
-    private LocalDate pastHolidays(String sheetId, LocalDate date) {
+    /**
+     * The terms-th business day after the date: counting forward from the day after it, skipping every
+     * Saturday, Sunday and holiday on the sheet now. Terms of 0 leave the date itself.
+     */
+    private LocalDate businessDaysAfter(String sheetId, LocalDate date, int terms) {
         java.util.Set<LocalDate> holidays = java.util.Set.copyOf(jdbc.query(
-                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date >= ?",
+                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date > ?",
                 (rs, n) -> rs.getDate(1).toLocalDate(), sheetId, Date.valueOf(date)));
-        LocalDate day = date;
-        while (holidays.contains(day)) day = day.plusDays(1);
-        return day;
+        return BusinessDays.after(date, terms, holidays);
     }
 
     /**
      * The due-by a claim dated on the date would be fixed with for a person not on the sheet yet, added
-     * with the grade and no terms of their own: its date plus the grade's terms in force then.
+     * with the grade and no terms of their own: the grade's terms in force then, in business days.
      */
     public LocalDate dueByOfNew(String sheetId, String grade, LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(settings.gradeTermsOn(sheetId, grade, date)));
+        return businessDaysAfter(sheetId, date, settings.gradeTermsOn(sheetId, grade, date));
     }
 
     private String settingValue(String sheetId, String key) {
