@@ -3,6 +3,15 @@ import { Injectable, effect, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, ClaimsStore, Hold } from '../claims/claims-store';
+import { PoolsStore } from '../pools/pools-store';
+
+/** The people of a sheet as read from the store, with their patron links, the signed-in user's watches and the aliases. */
+interface PeopleRead {
+  people: Person[];
+  links: { personId: number; patronId: number }[];
+  watched: number[];
+  aliasLinks: { personId: number; alias: string }[];
+}
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
@@ -79,6 +88,7 @@ export class PeopleStore {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   private readonly claims = inject(ClaimsStore);
+  private readonly pools = inject(PoolsStore);
 
   readonly people = signal<Person[]>([]);
   /** Each person's patrons' ids, by the person's id. */
@@ -111,6 +121,13 @@ export class PeopleStore {
     this.patrons.set(new Map());
     this.aliases.set(new Map());
     this.watched.set(new Set());
+    const read = await this.read(sheetId);
+    if (load !== this.loads) return;
+    this.show(read);
+  }
+
+  /** Reads the people of a sheet, their patrons, the signed-in user's watches and the aliases from the store. */
+  private async read(sheetId: string): Promise<PeopleRead> {
     const user = this.session.user();
     const [people, links, watched, aliasLinks] = await Promise.all([
       firstValueFrom(this.http.get<Person[]>(`/api/sheets/${encodeURIComponent(sheetId)}/people`)),
@@ -128,7 +145,11 @@ export class PeopleStore {
         this.http.get<{ personId: number; alias: string }[]>(`/api/sheets/${encodeURIComponent(sheetId)}/aliases`),
       ),
     ]);
-    if (load !== this.loads) return;
+    return { people, links, watched, aliasLinks };
+  }
+
+  /** Shows what was read for the sheet. */
+  private show({ people, links, watched, aliasLinks }: PeopleRead): void {
     const patrons = new Map<number, number[]>();
     for (const l of links) patrons.set(l.personId, [...(patrons.get(l.personId) ?? []), l.patronId]);
     this.people.set(people);
@@ -215,6 +236,29 @@ export class PeopleStore {
       this.selected.set(new Set());
     }
     return result.changed;
+  }
+
+  /**
+   * Merges the person into another (a steward only): their claims and pool memberships move, so the
+   * claims and pools are read again before the people are, and the merged person leaves the list last.
+   */
+  async merge(id: number, intoId: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    await this.send(
+      this.http.post<{ from: string; into: string }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/merge`, { user, intoId },
+      ),
+    );
+    const load = ++this.loads;
+    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId)]);
+    const read = await this.read(sheetId);
+    if (load !== this.loads || this.session.sheetId() !== sheetId) return;
+    this.selected.update((selected) => {
+      const next = new Set(selected);
+      next.delete(id);
+      return next;
+    });
+    this.show(read);
   }
 
   /** Retires the person from the date (blank for the sheet's today). */

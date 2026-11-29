@@ -256,6 +256,19 @@ import { PeriodsStore } from '../periods/periods-store';
                     <button type="button" data-testid="person-patron-add" (click)="addPatron(p)"
                       [disabled]="patroning() === p.id" [attr.aria-label]="'Add patron for ' + p.name">Add patron</button>
                   </span>
+                  <span class="merge">
+                    <label class="sr-only" [attr.for]="'person-merge-into-' + p.id">Merge {{ p.name }} into</label>
+                    <select [id]="'person-merge-into-' + p.id" data-testid="person-merge-into"
+                      [value]="mergeChoices().get(p.id) ?? ''"
+                      (change)="setMergeChoice(p.id, $any($event.target).value)">
+                      <option value="">Merge into…</option>
+                      @for (c of store.people(); track c.id) {
+                        <option [value]="c.id">{{ c.name }}</option>
+                      }
+                    </select>
+                    <button type="button" data-testid="person-merge" (click)="merge(p)"
+                      [disabled]="merging() === p.id" [attr.aria-label]="'Merge ' + p.name">Merge</button>
+                  </span>
                   @if (patronErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="person-patron-error">{{ err }}</p>
                   }
@@ -283,7 +296,7 @@ import { PeriodsStore } from '../periods/periods-store';
     tr.editing { background: #fff8d6; }
     .bulk { margin-top: 0.5rem; }
     .toggle { display: inline-flex; gap: 0.25rem; align-items: center; margin-top: 0.5rem; }
-    .retire, .patron, .alias { display: inline-flex; gap: 0.25rem; }
+    .retire, .patron, .alias, .merge { display: inline-flex; gap: 0.25rem; }
     .retire input { width: 7rem; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `,
@@ -360,6 +373,10 @@ export class People {
   protected readonly patronChoices = signal<ReadonlyMap<number, string>>(new Map());
   /** The refusal of the last patron named on each person's row, until the next action on that row. */
   protected readonly patronErrors = signal<ReadonlyMap<number, string>>(new Map());
+  /** The person being merged into another. */
+  protected readonly merging = signal<number | null>(null);
+  /** The person chosen on each person's row to merge them into (a person's id, or blank). */
+  protected readonly mergeChoices = signal<ReadonlyMap<number, string>>(new Map());
   /** The retirement date typed on each person's row (blank for the sheet's today). */
   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
   /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
@@ -711,6 +728,35 @@ export class People {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be retired.');
     } finally {
       this.retiring.set(null);
+    }
+  }
+
+  protected setMergeChoice(id: number, value: string): void {
+    this.setRowError(id, null);
+    this.mergeChoices.update((choices) => new Map(choices).set(id, value));
+  }
+
+  /** Merges the person into the one chosen on their row; a refusal shows on their row. */
+  protected async merge(person: Person): Promise<void> {
+    if (this.merging() === person.id) return;
+    this.setRowError(person.id, null);
+    const choice = this.mergeChoices().get(person.id) ?? '';
+    if (!choice) {
+      this.setRowError(person.id, 'Choose the person to merge into.');
+      return;
+    }
+    this.merging.set(person.id);
+    try {
+      await this.store.merge(person.id, Number(choice));
+      this.mergeChoices.update((choices) => {
+        const next = new Map(choices);
+        next.delete(person.id);
+        return next;
+      });
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be merged.');
+    } finally {
+      this.merging.set(null);
     }
   }
 

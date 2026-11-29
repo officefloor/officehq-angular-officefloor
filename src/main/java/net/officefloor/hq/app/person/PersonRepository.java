@@ -431,4 +431,30 @@ public class PersonRepository {
         return jdbc.queryForList("SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? ORDER BY id",
                 Long.class, sheetId, user);
     }
+
+    /**
+     * Folds the merged person into the other, then takes them off the sheet: their name and aliases
+     * become the other's aliases; their patrons are added to the other's (not the other themselves, none
+     * named twice); anyone naming them as patron names the other instead (not themselves, none named
+     * twice); their statements, holds, watchers, grades, contact and history go with them. Their claims
+     * and pool memberships must have been moved before.
+     */
+    public void merge(String sheetId, Person from, Person into, String by) {
+        long f = from.id(), t = into.id();
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", t, sheetId, f);
+        // the merged person's patrons, kept in the order named (not the other, not one they name already)
+        jdbc.update("UPDATE person_patron SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND patron_id <> ?"
+                + " AND patron_id NOT IN (SELECT patron_id FROM person_patron WHERE person_id = ?)", t, sheetId, f, t, t);
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        // anyone naming the merged person names the other instead (not the other themselves, not twice)
+        jdbc.update("UPDATE person_patron SET patron_id = ? WHERE sheet_id = ? AND patron_id = ? AND person_id <> ?"
+                + " AND person_id NOT IN (SELECT person_id FROM person_patron WHERE patron_id = ?)", t, sheetId, f, t, t);
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheetId, f);
+        for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
+                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log")) {
+            jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        }
+        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
+        addAlias(sheetId, t, from.name(), by);
+    }
 }

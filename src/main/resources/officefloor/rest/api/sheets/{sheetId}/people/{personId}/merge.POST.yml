@@ -1,0 +1,21 @@
+# POST /api/sheets/{sheetId}/people/{personId}/merge — a steward merges the person into another on the
+# sheet (not themselves, and neither retired): the merged person leaves the sheet.
+validate:
+  class: net.officefloor.hq.app.person.ValidateMerge
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: merge
+merge:
+  class: net.officefloor.hq.app.person.MergePerson
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonMerged
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithMerged

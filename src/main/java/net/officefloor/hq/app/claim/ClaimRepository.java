@@ -755,4 +755,18 @@ public class ClaimRepository {
     private static String commentLine(java.sql.ResultSet rs) throws java.sql.SQLException {
         return rs.getString("written_by") + " on " + rs.getDate("written_on").toLocalDate() + ": " + rs.getString("body");
     }
+
+    /**
+     * Moves every claim of one person to another, keeping their numbers and dates: each loses any figure
+     * a statement bound it to, and they are listed after the other's claims (as their newest), in the order
+     * they were added.
+     */
+    public void moveAll(String sheetId, long fromPersonId, long toPersonId) {
+        for (Long id : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                Long.class, sheetId, fromPersonId)) {
+            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq"
+                    + " WHERE sheet_id = ? AND id = ?", toPersonId, sheetId, id);
+            snapshot(sheetId, id);
+        }
+    }
 }

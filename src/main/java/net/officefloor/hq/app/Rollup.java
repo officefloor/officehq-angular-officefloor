@@ -28,7 +28,8 @@ public class Rollup {
 
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
 
-    private record Figures(BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
+    /** A person's claimed, due-total (null for n/a) and overdue-total figures. */
+    public record Figures(BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
     }
 
     private final JdbcTemplate jdbc;
@@ -48,6 +49,26 @@ public class Rollup {
 
     /** Records the figures the change moved on the sheet, by the user. */
     public void record(String sheetId, String user) {
+        record(sheetId, user, List.of());
+    }
+
+    /**
+     * Drops the figures last reported for a person who is leaving the sheet, so their row can go: the
+     * figures dropped (null when none were reported), to be counted in the next record as they stood.
+     */
+    public Figures forget(String sheetId, long personId) {
+        List<Figures> found = jdbc.query("SELECT claimed, due_total, overdue_total FROM rollup WHERE sheet_id = ? AND person_id = ?",
+                (rs, n) -> new Figures(rs.getBigDecimal(1).setScale(2), money(rs.getBigDecimal(2)), rs.getBigDecimal(3).setScale(2)),
+                sheetId, personId);
+        jdbc.update("DELETE FROM rollup WHERE sheet_id = ? AND person_id = ?", sheetId, personId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * Records the figures the change moved on the sheet, by the user, counting in the sheet's figures
+     * before the change those of the people the change took off the sheet (dropped with forget).
+     */
+    public void record(String sheetId, String user, List<Figures> departed) {
         // Lock the sheet so concurrent changes report their figures one after the other.
         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
         Map<Long, Figures> before = new HashMap<>();
@@ -61,7 +82,9 @@ public class Rollup {
         BigDecimal claimedBefore = ZERO, claimedAfter = ZERO;
         List<BigDecimal> duesBefore = new ArrayList<>(), duesAfter = new ArrayList<>();
         List<BigDecimal> overduesBefore = new ArrayList<>(), overduesAfter = new ArrayList<>();
-        for (Figures f : before.values()) {
+        List<Figures> reported = new ArrayList<>(before.values());
+        reported.addAll(departed);
+        for (Figures f : reported) {
             claimedBefore = claimedBefore.add(f.claimed());
             if (f.due() != null) duesBefore.add(f.due());
             overduesBefore.add(f.overdue());

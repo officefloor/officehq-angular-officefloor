@@ -137,4 +137,17 @@ public class PoolRepository {
         for (int i = 0; i < members.size(); i++) out.add(members.get(i).withCut(cuts.get(i).toPlainString()));
         return out;
     }
+
+    /**
+     * Moves every pool membership of one person to another: where the other is a member already, the
+     * share is added to theirs.
+     */
+    public void moveMembers(long fromPersonId, long toPersonId) {
+        jdbc.update("UPDATE pool_member t SET share = share + (SELECT f.share FROM pool_member f WHERE f.pool_id = t.pool_id"
+                + " AND f.person_id = ?) WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM pool_member f WHERE f.pool_id = t.pool_id"
+                + " AND f.person_id = ?)", fromPersonId, toPersonId, fromPersonId);
+        jdbc.update("DELETE FROM pool_member WHERE person_id = ? AND pool_id IN (SELECT pool_id FROM pool_member WHERE person_id = ?)",
+                fromPersonId, toPersonId);
+        jdbc.update("UPDATE pool_member SET person_id = ? WHERE person_id = ?", toPersonId, fromPersonId);
+    }
 }
