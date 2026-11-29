@@ -231,6 +231,20 @@ export class PeopleStore {
     this.replace(sheetId, taken.person);
   }
 
+  /** Cancels the person's last statement: the claims it bound are live again. Stewards only. */
+  async cancelStatement(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const done = await this.send(
+      this.http.post<{ person: Person; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/statements/cancel`,
+        { user },
+      ),
+    );
+    if (this.session.sheetId() !== sheetId) return;
+    this.claims.replacePerson(id, done.claims);
+    this.replace(sheetId, done.person);
+  }
+
   private replace(sheetId: string, person: Person): void {
     if (this.session.sheetId() === sheetId) {
       this.people.update((list) => list.map((p) => (p.id === person.id ? person : p)));

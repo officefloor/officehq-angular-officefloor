@@ -137,6 +137,8 @@ import { PeriodsStore } from '../periods/periods-store';
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [disabled]="stating() === p.id" [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)"
+                    [disabled]="stating() === p.id" [attr.aria-label]="'Cancel last statement of ' + p.name">Cancel statement</button>
                   <button type="button" data-testid="person-watch" (click)="watch(p)"
                     [disabled]="watching() === p.id" [attr.aria-pressed]="store.watched().has(p.id)"
                     [attr.aria-label]="(store.watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name">
@@ -437,6 +439,20 @@ export class People {
       await this.store.statement(person.id);
     } catch (e) {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The statement could not be taken.');
+    } finally {
+      this.stating.set(null);
+    }
+  }
+
+  /** Cancels the person's last statement; a refusal shows on their row. */
+  protected async cancelStatement(person: Person): Promise<void> {
+    if (this.stating() === person.id) return;
+    this.setRowError(person.id, null);
+    this.stating.set(person.id);
+    try {
+      await this.store.cancelStatement(person.id);
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The statement could not be cancelled.');
     } finally {
       this.stating.set(null);
     }

@@ -1,0 +1,21 @@
+# POST /api/sheets/{sheetId}/people/{personId}/statements/cancel — a steward cancels the person's last
+# statement: the claims it bound are live again and the person shows the statement before it (or none).
+validate:
+  class: net.officefloor.hq.app.person.ValidateStatementCancel
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPersonForStatement
+  govern: [ transaction ]
+  next: cancel
+cancel:
+  class: net.officefloor.hq.app.person.CancelStatement
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordStatementCancelled
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithStatement

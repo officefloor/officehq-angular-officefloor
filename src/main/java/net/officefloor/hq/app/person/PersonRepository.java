@@ -101,6 +101,34 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ? AND id = ?",
                 person.statementCount(), person.statedTotal(), java.sql.Date.valueOf(person.statementDate()),
                 person.sheetId(), person.id());
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?",
+                person.sheetId(), person.id(), person.statementCount());
+        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, stated_on) VALUES (?, ?, ?, ?, ?)",
+                person.sheetId(), person.id(), person.statementCount(), person.statedTotal(),
+                java.sql.Date.valueOf(person.statementDate()));
+    }
+
+    /** A statement as kept in the history: its due-total (two decimals, or n/a) and date. */
+    public record StatedEntry(String dueTotal, java.time.LocalDate date) {
+    }
+
+    /** The person's statement with the number (1 for the first taken); null when none is kept. */
+    public StatedEntry statementAt(String sheetId, long personId, int seq) {
+        if (seq <= 0) return null;
+        return jdbc.query("SELECT due_total, stated_on FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq = ?",
+                (rs, n) -> new StatedEntry(rs.getString("due_total"),
+                        rs.getDate("stated_on") == null ? null : rs.getDate("stated_on").toLocalDate()),
+                sheetId, personId, seq).stream().findFirst().orElse(null);
+    }
+
+    /** Cancels the person's statement with the number: drops it from the history and puts the one before it back. */
+    public void cancelStatement(Person person, int cancelledSeq) {
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?",
+                person.sheetId(), person.id(), cancelledSeq);
+        jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ? AND id = ?",
+                person.statementCount(), person.statedTotal(),
+                person.statementDate() == null ? null : java.sql.Date.valueOf(person.statementDate()),
+                person.sheetId(), person.id());
     }
 
     /** The sheet's today. */
