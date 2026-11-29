@@ -1,0 +1,21 @@
+# POST /api/sheets/{sheetId}/people/{personId}/patrons — the person names another person on the
+# sheet as a patron (not themselves, and not one already named).
+validate:
+  class: net.officefloor.hq.app.person.ValidatePatron
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPersonForPatron
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.person.AddPatron
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordPatronAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPatrons

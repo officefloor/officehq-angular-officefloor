@@ -61,7 +61,7 @@ import { SettingsStore } from '../settings/settings-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -78,6 +78,8 @@ import { SettingsStore } from '../settings/settings-store';
                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
                 <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
                 <td data-testid="person-overdue-total" class="num">{{ overdueTotalOf(p) }}</td>
+                <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
+                <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -94,6 +96,22 @@ import { SettingsStore } from '../settings/settings-store';
                   <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)"
                     [disabled]="holding() === p.id" [attr.aria-pressed]="p.held"
                     [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name">{{ p.held ? 'Release' : 'Hold' }}</button>
+                  <span class="patron">
+                    <label class="sr-only" [attr.for]="'person-patron-select-' + p.id">Patron for {{ p.name }}</label>
+                    <select [id]="'person-patron-select-' + p.id" data-testid="person-patron-select"
+                      [value]="patronChoices().get(p.id) ?? ''"
+                      (change)="setPatronChoice(p.id, $any($event.target).value)">
+                      <option value="">Choose a patron</option>
+                      @for (c of patronOptionsOf(p); track c.id) {
+                        <option [value]="c.id">{{ c.name }}</option>
+                      }
+                    </select>
+                    <button type="button" data-testid="person-patron-add" (click)="addPatron(p)"
+                      [disabled]="patroning() === p.id" [attr.aria-label]="'Add patron for ' + p.name">Add patron</button>
+                  </span>
+                  @if (patronErrors().get(p.id); as err) {
+                    <p role="alert" class="error" data-testid="person-patron-error">{{ err }}</p>
+                  }
                   @if (rowErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
                   }
@@ -117,7 +135,7 @@ import { SettingsStore } from '../settings/settings-store';
     td[data-testid='person-name'] { white-space: pre; }
     tr.editing { background: #fff8d6; }
     .toggle { display: inline-flex; gap: 0.25rem; align-items: center; margin-top: 0.5rem; }
-    .retire { display: inline-flex; gap: 0.25rem; }
+    .retire, .patron { display: inline-flex; gap: 0.25rem; }
     .retire input { width: 7rem; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `,
@@ -144,6 +162,12 @@ export class People {
   protected readonly retiring = signal<number | null>(null);
   /** The person being held or released. */
   protected readonly holding = signal<number | null>(null);
+  /** The person naming a patron. */
+  protected readonly patroning = signal<number | null>(null);
+  /** The patron chosen on each person's row (a person's id, or blank). */
+  protected readonly patronChoices = signal<ReadonlyMap<number, string>>(new Map());
+  /** The refusal of the last patron named on each person's row, until the next action on that row. */
+  protected readonly patronErrors = signal<ReadonlyMap<number, string>>(new Map());
   /** The retirement date typed on each person's row (blank for the sheet's today). */
   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
   /** The people listed: retired people only when "show retired" is on. */
@@ -239,6 +263,70 @@ export class People {
     return due === undefined ? NA : fixed2(due);
   }
 
+  /** The person's patrons' names, sorted, comma and space separated. */
+  protected patronNamesOf(person: Person): string {
+    const byId = new Map(this.store.people().map((p) => [p.id, p.name]));
+    return (this.store.patrons().get(person.id) ?? [])
+      .map((id) => byId.get(id))
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join(', ');
+  }
+
+  /** The person's backing: their patrons' due-totals added up, skipping those that are n/a. */
+  protected backingOf(person: Person): string {
+    const due = this.dueCents();
+    let cents = 0n;
+    for (const id of this.store.patrons().get(person.id) ?? []) cents += due.get(id) ?? 0n;
+    return fixed2(cents);
+  }
+
+  /** Who the person may still name as a patron: anyone else on the sheet not already named. */
+  protected patronOptionsOf(person: Person): Person[] {
+    const named = new Set(this.store.patrons().get(person.id) ?? []);
+    return this.store.people().filter((p) => p.id !== person.id && !named.has(p.id));
+  }
+
+  protected setPatronChoice(id: number, value: string): void {
+    this.setPatronError(id, null);
+    this.setRowError(id, null);
+    this.patronChoices.update((choices) => new Map(choices).set(id, value));
+  }
+
+  /** Names the chosen person as the person's patron; a refusal shows on their row. */
+  protected async addPatron(person: Person): Promise<void> {
+    if (this.patroning() === person.id) return;
+    this.setPatronError(person.id, null);
+    this.setRowError(person.id, null);
+    const choice = this.patronChoices().get(person.id) ?? '';
+    if (!choice) {
+      this.setPatronError(person.id, 'Choose a patron.');
+      return;
+    }
+    this.patroning.set(person.id);
+    try {
+      await this.store.addPatron(person.id, Number(choice));
+      this.patronChoices.update((choices) => {
+        const next = new Map(choices);
+        next.delete(person.id);
+        return next;
+      });
+    } catch (e) {
+      this.setPatronError(person.id, e instanceof Error ? e.message : 'The patron could not be added.');
+    } finally {
+      this.patroning.set(null);
+    }
+  }
+
+  private setPatronError(id: number, error: string | null): void {
+    this.patronErrors.update((errors) => {
+      const next = new Map(errors);
+      if (error === null) next.delete(id);
+      else next.set(id, error);
+      return next;
+    });
+  }
+
   /** Takes a statement of the person; a refusal shows on their row. */
   protected async statement(person: Person): Promise<void> {
     if (this.stating() === person.id) return;
@@ -292,6 +380,7 @@ export class People {
   }
 
   private setRowError(id: number, error: string | null): void {
+    if (error === null && this.patronErrors().has(id)) this.setPatronError(id, null);
     this.rowErrors.update((errors) => {
       const next = new Map(errors);
       if (error === null) next.delete(id);

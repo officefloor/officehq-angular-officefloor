@@ -47,6 +47,8 @@ export class PeopleStore {
   private readonly claims = inject(ClaimsStore);
 
   readonly people = signal<Person[]>([]);
+  /** Each person's patrons' ids, by the person's id. */
+  readonly patrons = signal<ReadonlyMap<number, readonly number[]>>(new Map());
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
@@ -61,10 +63,18 @@ export class PeopleStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.people.set([]);
-    const people = await firstValueFrom(
-      this.http.get<Person[]>(`/api/sheets/${encodeURIComponent(sheetId)}/people`),
-    );
-    if (load === this.loads) this.people.set(people);
+    this.patrons.set(new Map());
+    const [people, links] = await Promise.all([
+      firstValueFrom(this.http.get<Person[]>(`/api/sheets/${encodeURIComponent(sheetId)}/people`)),
+      firstValueFrom(
+        this.http.get<{ personId: number; patronId: number }[]>(`/api/sheets/${encodeURIComponent(sheetId)}/patrons`),
+      ),
+    ]);
+    if (load !== this.loads) return;
+    const patrons = new Map<number, number[]>();
+    for (const l of links) patrons.set(l.personId, [...(patrons.get(l.personId) ?? []), l.patronId]);
+    this.people.set(people);
+    this.patrons.set(patrons);
   }
 
   async add(values: PersonValues): Promise<void> {
@@ -122,6 +132,20 @@ export class PeopleStore {
       this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/retire`, { user, from }),
     );
     this.replace(sheetId, person);
+  }
+
+  /** Names another person on the sheet as the person's patron. */
+  async addPatron(id: number, patronId: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const added = await this.send(
+      this.http.post<{ personId: number; patronIds: number[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/patrons`,
+        { user, patronId },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.patrons.update((map) => new Map(map).set(added.personId, added.patronIds));
+    }
   }
 
   /** Puts the person on hold, or takes them off it when they are held. */

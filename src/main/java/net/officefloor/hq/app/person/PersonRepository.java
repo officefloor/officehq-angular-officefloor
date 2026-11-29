@@ -121,4 +121,22 @@ public class PersonRepository {
         return jdbc.update("UPDATE person SET name = ?, grade = ?, version = ? WHERE sheet_id = ? AND id = ? AND version = ?",
                 person.name(), person.grade(), person.version(), person.sheetId(), person.id(), fromVersion) == 1;
     }
+
+    /** Every person's patrons on the sheet, in the order they were named. */
+    public List<PatronLink> patrons(String sheetId) {
+        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, person_id, patron_id",
+                (rs, n) -> new PatronLink(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
+    }
+
+    /** The ids of the person's patrons. */
+    public List<Long> patronIds(String sheetId, long personId) {
+        return jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
+                Long.class, sheetId, personId);
+    }
+
+    /** Names the patron for the person. */
+    public void addPatron(String sheetId, long personId, long patronId, String by) {
+        jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id, created_by) VALUES (?, ?, ?, ?)",
+                sheetId, personId, patronId, by);
+    }
 }

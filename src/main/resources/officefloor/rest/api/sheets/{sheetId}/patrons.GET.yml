@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/patrons — every person's patrons on the sheet, as person/patron id pairs.
+list:
+  class: net.officefloor.hq.app.person.ListPatrons
+  govern: [ readonly-transaction ]
