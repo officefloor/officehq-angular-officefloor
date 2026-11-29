@@ -8,7 +8,8 @@ public class RecordPersonAdded {
     public void record(@Val PersonRequest request, @Val Person person, Audit audit, net.officefloor.hq.app.Rollup rollup) {
         audit.record("PERSON_ADDED sheet=" + person.sheetId() + " by=" + request.user() + " name="
                 + person.name() + " grade=" + person.grade()
-                + (person.terms() == null ? "" : " terms=" + person.terms()));
+                + (person.terms() == null ? "" : " terms=" + person.terms())
+                + (person.contact() == null ? "" : " contact=" + person.contact()));
         rollup.record(person.sheetId(), request.user());
     }
 }

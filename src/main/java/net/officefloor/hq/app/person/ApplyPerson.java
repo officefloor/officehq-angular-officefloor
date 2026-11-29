@@ -7,7 +7,7 @@ import org.springframework.dao.DuplicateKeyException;
 
 /**
  * Gives the loaded person the edited values and saves them. An edit made from a version someone
- * else has since changed is refused, as is a name already in use.
+ * else has since changed is refused, as is a name or contact already in use.
  */
 public class ApplyPerson {
     public void apply(@Val PersonRequest request, @Val Person person, PersonRepository repository,
@@ -18,10 +18,16 @@ public class ApplyPerson {
         if (repository.nameTaken(person.sheetId(), request.name(), person.id())) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
+        // a contact not given (null, as from the bulk grade) keeps the stored one; blank clears it
+        String contact = request.contact() == null ? person.contact()
+                : request.contact().isEmpty() ? null : request.contact();
+        if (repository.contactTaken(person.sheetId(), contact, person.id())) {
+            throw new InvalidPersonException(PersonNames.CONTACT_TAKEN);
+        }
         Person renamed = new Person(person.id(), person.sheetId(), request.name(), person.grade(),
                 person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(),
                 person.retiredFrom(), person.holds(), person.grades(),
-                request.terms().isEmpty() ? null : Integer.valueOf(request.terms()));
+                request.terms().isEmpty() ? null : Integer.valueOf(request.terms()), contact);
         boolean saved;
         try {
             saved = repository.update(renamed, person.version());

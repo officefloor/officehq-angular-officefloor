@@ -9,7 +9,8 @@ public class RecordPersonEdited {
         String before = person.terms() == null ? "" : person.terms().toString();
         audit.record("PERSON_EDITED sheet=" + person.sheetId() + " by=" + request.user() + " name="
                 + edited.name() + " grade=" + edited.grade()
-                + (edited.terms().equals(before) ? "" : " terms=" + edited.terms()));
+                + (edited.terms().equals(before) ? "" : " terms=" + edited.terms())
+                + (edited.contact().equals(person.contact() == null ? "" : person.contact()) ? "" : " contact=" + edited.contact()));
         rollup.record(person.sheetId(), request.user());
     }
 }

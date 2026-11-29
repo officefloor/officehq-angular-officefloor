@@ -20,9 +20,9 @@ public class PersonRepository {
             rs.getInt("statement_count"), rs.getString("stated_total"),
             rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate(),
             rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate(),
-            List.of(), List.of(), (Integer) rs.getObject("terms"));
+            List.of(), List.of(), (Integer) rs.getObject("terms"), rs.getString("contact"));
 
-    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms";
+    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact";
 
     private final JdbcTemplate jdbc;
 
@@ -66,10 +66,10 @@ public class PersonRepository {
         if (people.isEmpty()) return people;
         Map<Long, Object[]> edits = new HashMap<>();
         java.util.Set<Long> edited = new java.util.HashSet<>();
-        jdbc.query("SELECT person_id, name, terms, made_on FROM person_edit_log WHERE sheet_id = ? ORDER BY id", rs -> {
+        jdbc.query("SELECT person_id, name, terms, made_on, contact FROM person_edit_log WHERE sheet_id = ? ORDER BY id", rs -> {
             long id = rs.getLong(1);
             edited.add(id);
-            if (!rs.getDate(4).toLocalDate().isAfter(date)) edits.put(id, new Object[] { rs.getString(2), rs.getObject(3) });
+            if (!rs.getDate(4).toLocalDate().isAfter(date)) edits.put(id, new Object[] { rs.getString(2), rs.getObject(3), rs.getString(5) });
         }, sheetId);
         Map<Long, Map<String, PersonGrade>> grades = new HashMap<>();
         jdbc.query("SELECT person_id, grade, from_date FROM person_grade_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id", rs -> {
@@ -98,9 +98,11 @@ public class PersonRepository {
         for (Person p : people) {
             String name = p.name();
             Integer terms = p.terms();
+            String contact = p.contact();
             if (edits.containsKey(p.id())) {
                 name = (String) edits.get(p.id())[0];
                 terms = (Integer) edits.get(p.id())[1];
+                contact = (String) edits.get(p.id())[2];
             } else if (edited.contains(p.id())) {
                 continue; // first saved after the date
             }
@@ -111,7 +113,7 @@ public class PersonRepository {
             StatedEntry st = stated.get(p.id());
             out.add(new Person(p.id(), sheetId, name, grade == null ? p.grade() : grade, p.version(),
                     st == null ? 0 : statedSeq.get(p.id()), st == null ? null : st.dueTotal(), st == null ? null : st.date(),
-                    retired.get(p.id()), holds.getOrDefault(p.id(), List.of()), dated, terms));
+                    retired.get(p.id()), holds.getOrDefault(p.id(), List.of()), dated, terms, contact));
         }
         return out;
     }
@@ -132,7 +134,7 @@ public class PersonRepository {
     private static Person dated(Person p, List<PersonGrade> grades, java.time.LocalDate today) {
         String grade = Person.gradeOn(grades, today);
         return new Person(p.id(), p.sheetId(), p.name(), grade == null ? p.grade() : grade, p.version(),
-                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.holds(), grades, p.terms());
+                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.holds(), grades, p.terms(), p.contact());
     }
 
     /** The person's dated grades, oldest first (the one with no from-date first). */
@@ -193,9 +195,9 @@ public class PersonRepository {
     }
 
     /** Logs the name and terms the person is saved with now, as made on the sheet's today. */
-    private void logEdit(String sheetId, long personId, String name, Integer terms) {
-        jdbc.update("INSERT INTO person_edit_log (sheet_id, person_id, name, terms, made_on)"
-                + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, personId, name, terms, sheetId);
+    private void logEdit(String sheetId, long personId, String name, Integer terms, String contact) {
+        jdbc.update("INSERT INTO person_edit_log (sheet_id, person_id, name, terms, made_on, contact)"
+                + " SELECT ?, ?, ?, ?, today, ? FROM sheet WHERE id = ?", sheetId, personId, name, terms, contact, sheetId);
     }
 
     /** A statement as kept in the history: its due-total (two decimals, or n/a) and date. */
@@ -258,12 +260,20 @@ public class PersonRepository {
                 sheetId, name.strip()).stream().findFirst().map(this::withGrades);
     }
 
-    public Person insert(String sheetId, String name, String grade, Integer terms, String by) {
+    /** Whether another person on the sheet has this contact (null: none, never taken). */
+    public boolean contactTaken(String sheetId, String contact, Long exceptId) {
+        if (contact == null) return false;
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?",
+                Integer.class, sheetId, contact, exceptId == null ? -1L : exceptId);
+        return n != null && n > 0;
+    }
+
+    public Person insert(String sheetId, String name, String grade, Integer terms, String contact, String by) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, created_by, terms, added_on)"
-                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
+                    "INSERT INTO person (sheet_id, name, grade, created_by, terms, added_on, contact)"
+                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?), ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
@@ -272,14 +282,15 @@ public class PersonRepository {
             if (terms == null) ps.setNull(5, java.sql.Types.INTEGER);
             else ps.setInt(5, terms);
             ps.setString(6, sheetId);
+            ps.setString(7, contact);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        logEdit(sheetId, id, name, terms);
+        logEdit(sheetId, id, name, terms, contact);
         // the grade a person is first given applies from the beginning of time
         recordGrade(sheetId, id, grade, null, by);
         return new Person(id, sheetId, name, grade, 0L, 0, null, null, null, List.of(),
-                List.of(new PersonGrade(grade, null)), terms);
+                List.of(new PersonGrade(grade, null)), terms, contact);
     }
 
     /** Sets the date the person is retired from. */
@@ -321,9 +332,9 @@ public class PersonRepository {
      * the edit was made from. Whether it was saved.
      */
     public boolean update(Person person, long fromVersion) {
-        boolean saved = jdbc.update("UPDATE person SET name = ?, version = ?, terms = ? WHERE sheet_id = ? AND id = ? AND version = ?",
-                person.name(), person.version(), person.terms(), person.sheetId(), person.id(), fromVersion) == 1;
-        if (saved) logEdit(person.sheetId(), person.id(), person.name(), person.terms());
+        boolean saved = jdbc.update("UPDATE person SET name = ?, version = ?, terms = ?, contact = ? WHERE sheet_id = ? AND id = ? AND version = ?",
+                person.name(), person.version(), person.terms(), person.contact(), person.sheetId(), person.id(), fromVersion) == 1;
+        if (saved) logEdit(person.sheetId(), person.id(), person.name(), person.terms(), person.contact());
         return saved;
     }
 

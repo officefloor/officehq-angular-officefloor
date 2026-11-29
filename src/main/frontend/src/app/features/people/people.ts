@@ -53,6 +53,13 @@ import { PeriodsStore } from '../periods/periods-store';
           [value]="terms()"
           (input)="terms.set($any($event.target).value); error.set(null)"
         />
+        <label for="person-form-contact">Contact</label>
+        <input
+          id="person-form-contact"
+          data-testid="person-form-contact"
+          [value]="contact()"
+          (input)="contact.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
         </button>
@@ -150,7 +157,7 @@ import { PeriodsStore } from '../periods/periods-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -161,6 +168,7 @@ import { PeriodsStore } from '../periods/periods-store';
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
                 <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
+                <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
                 <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
                 <td data-testid="person-settled-total" class="num">{{ settledOf(p) }}</td>
@@ -285,6 +293,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days on the form; blank for none. */
   protected readonly terms = signal('');
+  /** The person's contact on the form; blank for none. */
+  protected readonly contact = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly editingId = signal<number | null>(null);
@@ -675,6 +685,7 @@ export class People {
     this.grade.set(this.gradeToday(person));
     this.gradeFrom.set('');
     this.terms.set(person.terms ?? '');
+    this.contact.set(person.contact ?? '');
     this.error.set(null);
   }
 
@@ -686,7 +697,7 @@ export class People {
     event.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
-    const values = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim() };
+    const values = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() };
     if (!values.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -707,6 +718,7 @@ export class People {
         this.name.set(e.current.name);
         this.grade.set(this.gradeToday(e.current));
         this.terms.set(e.current.terms ?? '');
+        this.contact.set(e.current.contact ?? '');
       }
       this.error.set(message);
     } finally {
@@ -720,6 +732,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set(null);
   }
 

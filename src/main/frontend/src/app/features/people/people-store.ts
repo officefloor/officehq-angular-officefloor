@@ -51,6 +51,8 @@ export interface Person {
   holds: Hold[];
   /** The person's own terms in days; blank for none. */
   terms: string;
+  /** The person's contact (lower-cased); blank for none. */
+  contact: string;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -67,6 +69,8 @@ export interface PersonValues {
   gradeFrom: string;
   /** The person's own terms in whole days; blank for none. */
   terms: string;
+  /** The person's contact; blank for none. */
+  contact: string;
 }
 
 /** The people on the active sheet, in the order they were added, as the store holds them. */

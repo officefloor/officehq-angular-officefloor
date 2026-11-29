@@ -47,6 +47,10 @@ public final class PersonChecks {
             }
             terms = String.valueOf(Integer.parseInt(terms));
         }
-        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms);
+        String contact = request == null || request.contact() == null ? "" : request.contact().strip().toLowerCase(java.util.Locale.ROOT);
+        if (contact.length() > 200) {
+            throw new InvalidPersonException("A contact can be at most 200 characters.");
+        }
+        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms, contact);
     }
 }

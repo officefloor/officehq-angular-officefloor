@@ -39,14 +39,15 @@ public class ValidateBulkGrade {
                     .orElseThrow(() -> new InvalidPersonException("That person is not on this sheet."));
             // each change is checked exactly as the person form would check it
             checked = PersonChecks.check(id, new PersonRequest(request.user(), person.name(), request.grade(),
-                    person.version(), request.from(), person.terms() == null ? "" : person.terms().toString()),
+                    person.version(), request.from(), person.terms() == null ? "" : person.terms().toString(),
+                    person.contact()),
                     repository);
             people.add(person);
         }
         if (people.isEmpty()) {
             // still give the sign-in and sheet refusals first
             PersonChecks.check(id, new PersonRequest(request == null ? null : request.user(), "x",
-                    request == null ? null : request.grade(), null, request == null ? null : request.from(), ""),
+                    request == null ? null : request.grade(), null, request == null ? null : request.from(), "", null),
                     repository);
             throw new InvalidPersonException("Select the people to grade.");
         }

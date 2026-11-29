@@ -19,7 +19,7 @@ public class BulkGradePeople {
         List<PersonResponse> changed = new ArrayList<>();
         for (Person person : request.people()) {
             PersonRequest edit = new PersonRequest(request.user(), person.name(), request.grade(), person.version(),
-                    request.from(), person.terms() == null ? "" : person.terms().toString());
+                    request.from(), person.terms() == null ? "" : person.terms().toString(), person.contact());
             PersonResponse[] edited = new PersonResponse[1];
             apply.apply(edit, person, repository, value -> edited[0] = value);
             record.record(edit, person, edited[0], audit, rollup);
