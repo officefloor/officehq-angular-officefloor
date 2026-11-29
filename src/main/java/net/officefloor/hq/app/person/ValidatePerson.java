@@ -34,6 +34,6 @@ public class ValidatePerson {
         if (!GRADES.contains(grade)) {
             throw new InvalidPersonException("Choose a grade of A, B or C.");
         }
-        body.set(new PersonRequest(by, name, grade));
+        body.set(new PersonRequest(by, name, grade, request.version()));
     }
 }

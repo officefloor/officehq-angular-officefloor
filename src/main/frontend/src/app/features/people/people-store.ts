@@ -10,6 +10,15 @@ export interface Person {
   id: number;
   name: string;
   grade: Grade;
+  /** The version of the person as stored; an edit is made from it. */
+  version: number;
+}
+
+/** An edit refused because someone else changed the person first; carries the person as stored now. */
+export class PersonConflict extends Error {
+  constructor(message: string, readonly current: Person) {
+    super(message);
+  }
 }
 
 export interface PersonValues {
@@ -45,11 +54,28 @@ export class PeopleStore {
     if (this.session.sheetId() === sheetId) this.people.update((list) => [...list, person]);
   }
 
-  async edit(id: number, values: PersonValues): Promise<void> {
+  /** Saves an edit made from `version` of the person; refused with a PersonConflict when the
+   *  stored person has moved on, after taking the stored values into the list. */
+  async edit(id: number, version: number, values: PersonValues): Promise<void> {
     const { sheetId, user } = this.context();
-    const person = await this.send(
-      this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}`, { user, ...values }),
-    );
+    let person: Person;
+    try {
+      person = await firstValueFrom(
+        this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}`, { user, version, ...values }),
+      );
+    } catch (e) {
+      const body = e instanceof HttpErrorResponse ? (e.error as { error?: unknown; person?: Person } | null) : null;
+      if (e instanceof HttpErrorResponse && e.status === 409 && body?.person && typeof body.error === 'string') {
+        this.replace(sheetId, body.person);
+        throw new PersonConflict(body.error, body.person);
+      }
+      const reason = body?.error;
+      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
+    }
+    this.replace(sheetId, person);
+  }
+
+  private replace(sheetId: string, person: Person): void {
     if (this.session.sheetId() === sheetId) {
       this.people.update((list) => list.map((p) => (p.id === person.id ? person : p)));
     }

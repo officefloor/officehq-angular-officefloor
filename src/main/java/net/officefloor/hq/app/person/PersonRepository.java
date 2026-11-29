@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final RowMapper<Person> ROW = (rs, n) -> new Person(rs.getLong("id"),
-            rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"));
+            rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"));
 
     private final JdbcTemplate jdbc;
 
@@ -29,12 +29,12 @@ public class PersonRepository {
 
     /** The people on the sheet, in the order they were added. */
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", ROW,
+        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id", ROW,
                 sheetId);
     }
 
     public Optional<Person> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? AND id = ?", ROW,
+        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?", ROW,
                 sheetId, id).stream().findFirst();
     }
 
@@ -58,11 +58,15 @@ public class PersonRepository {
             ps.setString(4, by);
             return ps;
         }, keys);
-        return new Person(keys.getKey().longValue(), sheetId, name, grade);
+        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L);
     }
 
-    public void update(Person person) {
-        jdbc.update("UPDATE person SET name = ?, grade = ? WHERE sheet_id = ? AND id = ?", person.name(),
-                person.grade(), person.sheetId(), person.id());
+    /**
+     * Saves the person's values and version, only when the stored person is still at the version
+     * the edit was made from. Whether it was saved.
+     */
+    public boolean update(Person person, long fromVersion) {
+        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = ? WHERE sheet_id = ? AND id = ? AND version = ?",
+                person.name(), person.grade(), person.version(), person.sheetId(), person.id(), fromVersion) == 1;
     }
 }

@@ -92,6 +92,7 @@ export class Rates {
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.busy()) return;
     this.error.set(null);
     const pct = this.pct().trim();
     if (!pct) {

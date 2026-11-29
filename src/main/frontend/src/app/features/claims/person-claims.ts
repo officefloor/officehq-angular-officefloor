@@ -130,6 +130,7 @@ export class PersonClaims {
   }
 
   protected async change(claim: Claim, action: ClaimAction): Promise<void> {
+    if (this.changing() === claim.id) return;
     this.setRowError(claim.id, null);
     this.changing.set(claim.id);
     try {
@@ -161,6 +162,7 @@ export class PersonClaims {
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.busy()) return;
     this.error.set(null);
     const values = { amount: this.amount().trim(), date: this.date().trim(), note: this.note() };
     if (!values.amount) {

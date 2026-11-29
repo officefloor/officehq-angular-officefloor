@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ClaimsStore, counts } from '../claims/claims-store';
 import { PersonClaims } from '../claims/person-claims';
-import { GRADES, PeopleStore, Person } from './people-store';
+import { GRADES, PeopleStore, Person, PersonConflict } from './people-store';
 import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
@@ -90,6 +90,8 @@ export class People {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly editingId = signal<number | null>(null);
+  /** The version of the person the open editor loaded; a save is made from it. */
+  private readonly editingVersion = signal(0);
   /** The person whose editor is open, while they are still on the sheet. */
   protected readonly editing = computed(() => {
     const id = this.editingId();
@@ -133,6 +135,7 @@ export class People {
 
   protected open(person: Person): void {
     this.editingId.set(person.id);
+    this.editingVersion.set(person.version);
     this.name.set(person.name);
     this.grade.set(person.grade);
     this.error.set(null);
@@ -144,6 +147,7 @@ export class People {
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.busy()) return;
     this.error.set(null);
     const values = { name: this.name().trim(), grade: this.grade() };
     if (!values.name.trim()) {
@@ -153,10 +157,15 @@ export class People {
     this.busy.set(true);
     try {
       const editing = this.editing();
-      if (editing) await this.store.edit(editing.id, values);
+      if (editing) await this.store.edit(editing.id, this.editingVersion(), values);
       else await this.store.add(values);
       this.reset();
     } catch (e) {
+      if (e instanceof PersonConflict) {
+        // the form shows the stored values; opening the editor again edits from them
+        this.name.set(e.current.name);
+        this.grade.set(e.current.grade);
+      }
       this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.busy.set(false);
