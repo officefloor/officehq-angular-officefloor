@@ -1,0 +1,13 @@
+# POST /api/sheets/{sheetId}/bulk-retire — retires the selected people from a date together.
+# Each person, in list order (the order they were added), is retired exactly as the row's retire would.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkRetire
+  govern: [ transaction ]
+  next: retire
+# Retires each person in turn, recording its PERSON_RETIRED line (and the figures it moved) as it goes.
+retire:
+  class: net.officefloor.hq.app.person.BulkRetirePeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkRetired

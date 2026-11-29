@@ -153,6 +153,15 @@ import { PoolsStore } from '../pools/pools-store';
         </button>
         <span role="status">@if (bulkGraded() !== null) {Changed }<strong data-testid="bulk-graded">{{ bulkGraded() ?? '' }}</strong></span>
       </div>
+      <div class="inline bulk" role="group" aria-label="Retire selected people">
+        <label for="bulk-retire-date">Retire selected ({{ store.selected().size }}) from</label>
+        <input id="bulk-retire-date" type="date" data-testid="bulk-retire-date" [value]="bulkRetireFrom()"
+          (input)="bulkRetireFrom.set($any($event.target).value); bulkGradeError.set(null)" />
+        <button type="button" data-testid="bulk-retire" (click)="bulkRetire()" [disabled]="bulkRetiring()">
+          Retire
+        </button>
+        <span role="status">@if (bulkRetired() !== null) {Retired }<strong data-testid="bulk-retired">{{ bulkRetired() ?? '' }}</strong></span>
+      </div>
       @if (bulkGradeError(); as err) {
         <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
       }
@@ -372,6 +381,12 @@ export class People {
   protected readonly bulkGraded = signal<number | null>(null);
   /** The refusal of the last bulk grade, until the form changes or it is pressed again. */
   protected readonly bulkGradeError = signal<string | null>(null);
+  /** The date (blank for the sheet's today) of the bulk retire. */
+  protected readonly bulkRetireFrom = signal('');
+  /** Whether a bulk retire is in flight. */
+  protected readonly bulkRetiring = signal(false);
+  /** How many the last bulk retire retired; cleared while the next one runs. */
+  protected readonly bulkRetired = signal<number | null>(null);
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
   /** The person whose watch is being toggled. */
@@ -637,6 +652,22 @@ export class People {
       this.bulkGradeError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.bulkGrading.set(false);
+    }
+  }
+
+  /** Retires the selected people from the date and shows how many were retired. */
+  protected async bulkRetire(): Promise<void> {
+    if (this.bulkRetiring()) return;
+    this.bulkRetired.set(null);
+    this.bulkGradeError.set(null);
+    for (const id of this.store.selected()) this.setRowError(id, null);
+    this.bulkRetiring.set(true);
+    try {
+      this.bulkRetired.set(await this.store.bulkRetire(this.bulkRetireFrom().trim()));
+    } catch (e) {
+      this.bulkGradeError.set(e instanceof Error ? e.message : 'The people could not be retired.');
+    } finally {
+      this.bulkRetiring.set(false);
     }
   }
 

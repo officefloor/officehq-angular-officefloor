@@ -269,6 +269,26 @@ export class PeopleStore {
   }
 
   /**
+   * Retires the selected people from the date (blank for the sheet's today), each in list order
+   * exactly as the row's retire would; the number retired.
+   */
+  async bulkRetire(from: string): Promise<number> {
+    const { sheetId, user } = this.context();
+    const personIds = [...this.selected()];
+    const result = await this.send(
+      this.http.post<{ retired: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-retire`,
+        { user, personIds, from },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      for (const person of result.people) this.replace(sheetId, person);
+      this.selected.set(new Set());
+    }
+    return result.retired;
+  }
+
+  /**
    * Merges the person into another (a steward only): their claims and pool memberships move, so the
    * claims and pools are read again before the people are, and the merged person leaves the list last.
    */
