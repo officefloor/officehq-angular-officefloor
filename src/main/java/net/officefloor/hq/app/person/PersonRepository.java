@@ -470,4 +470,30 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         addAlias(sheetId, t, from.name(), by);
     }
+
+    /**
+     * Moves the person to the other sheet, then takes them off this one: their dated grades, terms,
+     * contact and aliases go with them; their statements (the count starts at 0), holds, retirement,
+     * watchers, patron links both ways and pool memberships are dropped. They count as added on the other
+     * sheet's today. Their claims must have been moved before.
+     */
+    public void transfer(String sheetId, Person person, String toSheetId) {
+        long id = person.id();
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
+        jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
+        for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
+                "person_grade_log", "person_edit_log", "person_retire_log")) {
+            jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+        }
+        jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheetId, sheetId, id);
+        jdbc.update("INSERT INTO person_grade_log (sheet_id, person_id, grade, from_date, made_on)"
+                + " SELECT g.sheet_id, g.person_id, g.grade, g.from_date, s.today FROM person_grade g JOIN sheet s ON s.id = g.sheet_id"
+                + " WHERE g.sheet_id = ? AND g.person_id = ? ORDER BY g.from_date NULLS FIRST", toSheetId, id);
+        jdbc.update("UPDATE person_alias SET sheet_id = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE sheet_id = ? AND person_id = ?", toSheetId, toSheetId, sheetId, id);
+        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+                + " version = version + 1, added_on = (SELECT today FROM sheet WHERE id = ?) WHERE sheet_id = ? AND id = ?",
+                toSheetId, toSheetId, sheetId, id);
+        logEdit(toSheetId, id, person.name(), person.terms(), person.contact());
+    }
 }

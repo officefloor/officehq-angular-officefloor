@@ -261,6 +261,29 @@ export class PeopleStore {
     this.show(read);
   }
 
+  /**
+   * Transfers the person to another sheet by its id (a steward only): they leave this sheet with their
+   * claims, patron links and pool memberships, so the claims and pools are read again before the people are.
+   */
+  async transfer(id: number, toSheet: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    await this.send(
+      this.http.post<{ name: string; to: string }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/transfer`, { user, toSheet },
+      ),
+    );
+    const load = ++this.loads;
+    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId)]);
+    const read = await this.read(sheetId);
+    if (load !== this.loads || this.session.sheetId() !== sheetId) return;
+    this.selected.update((selected) => {
+      const next = new Set(selected);
+      next.delete(id);
+      return next;
+    });
+    this.show(read);
+  }
+
   /** Retires the person from the date (blank for the sheet's today). */
   async retire(id: number, from: string): Promise<void> {
     const { sheetId, user } = this.context();

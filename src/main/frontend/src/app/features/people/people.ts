@@ -269,6 +269,14 @@ import { PeriodsStore } from '../periods/periods-store';
                     <button type="button" data-testid="person-merge" (click)="merge(p)"
                       [disabled]="merging() === p.id" [attr.aria-label]="'Merge ' + p.name">Merge</button>
                   </span>
+                  <span class="transfer">
+                    <label class="sr-only" [attr.for]="'person-transfer-to-' + p.id">Transfer {{ p.name }} to sheet</label>
+                    <input [id]="'person-transfer-to-' + p.id" data-testid="person-transfer-to" placeholder="sheet id"
+                      [value]="transferTargets().get(p.id) ?? ''"
+                      (input)="setTransferTarget(p.id, $any($event.target).value)" />
+                    <button type="button" data-testid="person-transfer" (click)="transfer(p)"
+                      [disabled]="transferring() === p.id" [attr.aria-label]="'Transfer ' + p.name">Transfer</button>
+                  </span>
                   @if (patronErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="person-patron-error">{{ err }}</p>
                   }
@@ -296,7 +304,8 @@ import { PeriodsStore } from '../periods/periods-store';
     tr.editing { background: #fff8d6; }
     .bulk { margin-top: 0.5rem; }
     .toggle { display: inline-flex; gap: 0.25rem; align-items: center; margin-top: 0.5rem; }
-    .retire, .patron, .alias, .merge { display: inline-flex; gap: 0.25rem; }
+    .retire, .patron, .alias, .merge, .transfer { display: inline-flex; gap: 0.25rem; }
+    .transfer input { width: 8rem; }
     .retire input { width: 7rem; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `,
@@ -377,6 +386,10 @@ export class People {
   protected readonly merging = signal<number | null>(null);
   /** The person chosen on each person's row to merge them into (a person's id, or blank). */
   protected readonly mergeChoices = signal<ReadonlyMap<number, string>>(new Map());
+  /** The person being transferred to another sheet. */
+  protected readonly transferring = signal<number | null>(null);
+  /** The sheet id typed on each person's row to transfer them to. */
+  protected readonly transferTargets = signal<ReadonlyMap<number, string>>(new Map());
   /** The retirement date typed on each person's row (blank for the sheet's today). */
   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
   /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
@@ -775,6 +788,35 @@ export class People {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be merged.');
     } finally {
       this.merging.set(null);
+    }
+  }
+
+  protected setTransferTarget(id: number, value: string): void {
+    this.setRowError(id, null);
+    this.transferTargets.update((targets) => new Map(targets).set(id, value));
+  }
+
+  /** Transfers the person to the sheet typed on their row; a refusal shows on their row. */
+  protected async transfer(person: Person): Promise<void> {
+    if (this.transferring() === person.id) return;
+    this.setRowError(person.id, null);
+    const target = (this.transferTargets().get(person.id) ?? '').trim();
+    if (!target) {
+      this.setRowError(person.id, 'Enter the id of the sheet to transfer to.');
+      return;
+    }
+    this.transferring.set(person.id);
+    try {
+      await this.store.transfer(person.id, target);
+      this.transferTargets.update((targets) => {
+        const next = new Map(targets);
+        next.delete(person.id);
+        return next;
+      });
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be transferred.');
+    } finally {
+      this.transferring.set(null);
     }
   }
 

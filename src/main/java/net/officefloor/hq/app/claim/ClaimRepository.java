@@ -762,4 +762,38 @@ public class ClaimRepository {
             snapshot(sheetId, id);
         }
     }
+
+    /**
+     * Moves every claim of the person to the other sheet, with its status, dates, notes, tags, frozen
+     * figures, logs and comments: each loses any figure a statement bound it to, its reference and its
+     * settle batch, and each claim that had a number is given the next number of the other sheet, in the
+     * order the claims were opened (by the sheet's today when each was opened, then by the order they
+     * were added). Their history begins anew on the other sheet.
+     */
+    public void transferAll(String fromSheetId, long personId, String toSheetId) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                Long.class, fromSheetId, personId);
+        if (ids.isEmpty()) return;
+        List<Object[]> numbered = jdbc.query("SELECT c.id, c.due_by, (SELECT MIN(l.log_date) FROM claim_log l"
+                + " WHERE l.sheet_id = c.sheet_id AND l.claim_id = c.id AND l.status = 'OPEN') AS opened_on"
+                + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? AND c.claim_number IS NOT NULL"
+                + " ORDER BY opened_on NULLS FIRST, c.id",
+                (rs, n) -> new Object[] { rs.getLong(1), rs.getDate(2).toLocalDate() }, fromSheetId, personId);
+        for (Long id : ids) {
+            jdbc.update("DELETE FROM claim_history WHERE sheet_id = ? AND claim_id = ?", fromSheetId, id);
+            for (String table : List.of("claim_log", "claim_comment", "claim_void")) {
+                jdbc.update("UPDATE " + table + " SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheetId, fromSheetId, id);
+            }
+        }
+        jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ext_ref = NULL, settle_batch = NULL,"
+                + " locked_by = NULL WHERE sheet_id = ? AND person_id = ?", toSheetId, fromSheetId, personId);
+        for (Object[] claim : numbered) {
+            String number = nextNumber(toSheetId, (LocalDate) claim[1]);
+            jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", number, toSheetId, claim[0]);
+        }
+        for (Long id : ids) {
+            snapshot(toSheetId, id);
+            recordTags(toSheetId, jdbc.queryForObject("SELECT tags FROM claim WHERE id = ?", String.class, id));
+        }
+    }
 }

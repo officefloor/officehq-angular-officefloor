@@ -1,0 +1,22 @@
+# POST /api/sheets/{sheetId}/people/{personId}/transfer — a steward transfers the person to another sheet
+# (not this one, not a retired person, and not over a name, alias or contact already there): the person
+# arrives there with their grades, terms, contact, aliases and claims, and leaves this sheet entirely.
+validate:
+  class: net.officefloor.hq.app.person.ValidateTransfer
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: transfer
+transfer:
+  class: net.officefloor.hq.app.person.TransferPerson
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonTransferred
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithTransferred

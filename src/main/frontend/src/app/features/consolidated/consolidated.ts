@@ -1,6 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { Component, EnvironmentInjector, computed, createEnvironmentInjector, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { asOfInterceptor } from '../../core/as-of-interceptor';
 import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
 import { PeopleStore, liveHolds } from '../people/people-store';
@@ -33,7 +34,9 @@ function cents(figure: string): bigint {
 
 // The consolidated figures over the active sheet and all its descendants (its children — the sheets
 // naming it as their parent — theirs, and so on): each sheet's people, due-total and overdue-total, as
-// that sheet shows them, added up. A sheet with no children shows its own figures.
+// that sheet shows them, added up. A sheet with no children shows its own figures. They are always the
+// figures as they stand now: while the screen shows the sheet as of a date, the active sheet's own figures
+// are read afresh as they stand now too.
 @Component({
   selector: 'app-consolidated',
   template: `
@@ -57,15 +60,19 @@ export class Consolidated {
 
   /** The descendants' figures added up; null while they are being read. */
   private readonly below = signal<SheetFigures | null>(null);
+  /** The active sheet's own figures as they stand now, read while an as-of date is shown; null otherwise. */
+  private readonly self = signal<SheetFigures | null>(null);
   /** Counts reads, so a slow answer for a sheet loaded before never overwrites a newer one. */
   private reads = 0;
 
   protected readonly figures = computed(() => {
     const below = this.below();
     if (below === null) return null;
-    const people = this.people.people().length + below.people;
-    const due = cents(this.totals.dueTotal()) + below.due;
-    const overdue = cents(this.totals.overdueTotals().total) + below.overdue;
+    const self = this.self();
+    if (self === null && this.session.asOf() !== null) return null;
+    const people = (self ? self.people : this.people.people().length) + below.people;
+    const due = (self ? self.due : cents(this.totals.dueTotal())) + below.due;
+    const overdue = (self ? self.overdue : cents(this.totals.overdueTotals().total)) + below.overdue;
     return { people, due: fixed2(due), overdue: fixed2(overdue) };
   });
 
@@ -82,28 +89,42 @@ export class Consolidated {
   private async read(sheetId: string | null, asOf: string | null): Promise<void> {
     const read = ++this.reads;
     this.below.set(null);
+    this.self.set(null);
     if (!sheetId) return;
     try {
       const sheets = await firstValueFrom(
         this.http.get<DescendantSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`),
       );
-      const all = await Promise.all(sheets.map((s) => this.figuresOf(s, asOf)));
+      const today = this.session.sheetToday();
+      const [self, ...all] = await Promise.all([
+        asOf !== null && today !== null ? this.figuresOf({ id: sheetId, today }) : Promise.resolve(null),
+        ...sheets.map((s) => this.figuresOf(s)),
+      ]);
       const sum: SheetFigures = { people: 0, due: 0n, overdue: 0n };
       for (const f of all) {
         sum.people += f.people;
         sum.due += f.due;
         sum.overdue += f.overdue;
       }
-      if (read === this.reads) this.below.set(sum);
+      if (read === this.reads) {
+        this.self.set(self);
+        this.below.set(sum);
+      }
     } catch {
       if (read === this.reads) this.below.set(null);
     }
   }
 
-  /** A sheet's figures as that sheet shows them: read into stores of its own and worked out the same way. */
-  private async figuresOf(sheet: DescendantSheet, asOf: string | null): Promise<SheetFigures> {
+  /**
+   * A sheet's figures as that sheet shows them now: read into stores of its own (with an HTTP client of
+   * its own, so the as-of date shown on the screen does not apply) and worked out the same way.
+   */
+  private async figuresOf(sheet: DescendantSheet): Promise<SheetFigures> {
     const injector = createEnvironmentInjector(
-      [Session, ClaimsStore, PoolsStore, PeopleStore, RatesStore, PeriodsStore, SettingsStore, DueTotals],
+      [
+        provideHttpClient(withInterceptors([asOfInterceptor])),
+        Session, ClaimsStore, PoolsStore, PeopleStore, RatesStore, PeriodsStore, SettingsStore, DueTotals,
+      ],
       this.injector,
     );
     try {
@@ -111,7 +132,7 @@ export class Consolidated {
       session.user.set(this.session.user());
       session.sheetId.set(sheet.id);
       session.sheetToday.set(sheet.today);
-      session.asOf.set(asOf);
+      session.asOf.set(null);
       const people = injector.get(PeopleStore);
       const claims = injector.get(ClaimsStore);
       await Promise.all([
