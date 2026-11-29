@@ -287,7 +287,7 @@ public class PersonRepository {
 
     /**
      * Every person's statement lines, one per statement still standing, as "<statement date> <due-total>",
-     * oldest first by date (in the order taken on the same date), those a merge or transfer brought over
+     * in the order taken (a statement taken as of an earlier date still listed after those taken before it), those a merge or transfer brought over
      * among them. When an as-of date is given, those standing at the end of the last change made while the
      * sheet's today was on or before it: as logged then, numbered up to the count the person had then.
      */
@@ -328,8 +328,7 @@ public class PersonRepository {
         Map<Long, List<String>> out = new HashMap<>();
         for (var e : standing.entrySet()) {
             out.put(e.getKey(), e.getValue().values().stream()
-                    .sorted(java.util.Comparator.comparing(Line::date, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
-                            .thenComparingInt(Line::seq))
+                    .sorted(java.util.Comparator.comparingInt(Line::seq))
                     .map(l -> l.date() + " " + (l.dueTotal() == null ? "n/a" : l.dueTotal())).toList());
         }
         return out;

@@ -3,6 +3,7 @@ import { PeopleStore } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
 import { FigurePipe } from '../../core/figure';
 import { Session } from '../../core/session';
+import { SettingsStore } from '../settings/settings-store';
 
 // The sheet's counters, shown at all times: people (retired included), claims per status, and the
 // sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) and their crew total (blank when no one with their name leads a crew) — each read from the same figures the summary and rollup show.
@@ -21,6 +22,11 @@ import { Session } from '../../core/session';
       <span>My overdue total <strong data-testid="my-overdue-total">{{ (totals.mine()?.overdue ?? '') | figure: figLocale() }}</strong></span>
       <span>My crew due total <strong data-testid="my-crew-due-total">{{ (totals.myCrewDue() ?? '') | figure: figLocale() }}</strong></span>
     </header>
+    <section aria-label="Steward dashboard" class="counters" data-testid="dash">
+      <span>Pending <strong data-testid="dash-pending-count">{{ dash()?.pending ?? '' }}</strong></span>
+      <span>In review <strong data-testid="dash-review-count">{{ dash()?.review ?? '' }}</strong></span>
+      <span>Overdue <strong data-testid="dash-overdue-count">{{ dash()?.overdue ?? '' }}</strong></span>
+    </section>
   `,
   styles: `
     .counters { display: flex; gap: 1.25rem; flex-wrap: wrap; padding: 0.5rem 0; border-bottom: 1px solid #ccc; margin-bottom: 0.5rem; }
@@ -29,8 +35,29 @@ import { Session } from '../../core/session';
 export class HeaderCounters {
   /** The signed-in user\'s locale: how figures are shown. */
   protected readonly figLocale = inject(Session).locale;
+  private readonly session = inject(Session);
+  private readonly settings = inject(SettingsStore);
   private readonly people = inject(PeopleStore);
   protected readonly totals = inject(DueTotals);
   /** Everyone on the sheet, retired people included. */
   protected readonly peopleCount = computed(() => this.people.people().length);
+
+  /**
+   * Whether the signed-in user acts as a steward on the sheet's today (the as-of date when one is set):
+   * the role set (as it stood then) is steward, or a delegation of the steward role holds that day.
+   */
+  private readonly isSteward = computed(() => {
+    const me = this.session.user();
+    const today = this.session.today();
+    if (!me || !today) return false;
+    if (this.settings.roles().some((r) => r.user === me && r.role === 'steward')) return true;
+    return this.settings.delegations().some((d) => d.user === me && d.from <= today && today <= d.to);
+  });
+
+  /** The steward's dashboard: PENDING and REVIEW claims and overdue claims that count; null for anyone else. */
+  protected readonly dash = computed(() => {
+    if (!this.isSteward()) return null;
+    const count = (s: string) => this.totals.byStatus().find((b) => b.status === s)?.count ?? 0;
+    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.totals.overdueTotals().count };
+  });
 }
