@@ -608,6 +608,28 @@ export class ClaimsStore {
   }
 
   /**
+   * Re-dates the selected claims together, each in list order by the rules of re-dating one claim;
+   * each that cannot be re-dated is left as it is. The selection is cleared once the store has answered.
+   */
+  async bulkRedate(date: string): Promise<{ redated: number; refused: number }> {
+    const { sheetId, user } = this.context();
+    const claimIds = [...this.selected()];
+    if (!claimIds.length) throw new Error('Select the claims to re-date.');
+    const result = await this.send(
+      this.http.post<{ redated: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-redate`,
+        { user, claimIds, date },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      const changed = new Map(result.claims.map((c) => [c.id, c]));
+      this.claims.update((list) => list.map((c) => changed.get(c.id) ?? c));
+      this.selected.set(new Set());
+    }
+    return { redated: result.redated, refused: result.refused };
+  }
+
+  /**
    * Settles the selected claims together, each in list order by the rules of settling one claim; a
    * claim left PENDING counts as settled, one that cannot be settled is left as it is. The selection
    * is cleared once the store has answered.

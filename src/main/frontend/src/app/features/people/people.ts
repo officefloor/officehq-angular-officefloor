@@ -163,6 +163,21 @@ function csvField(v: string): string {
       @if (bulkReassignError(); as err) {
         <p role="alert" class="error" data-testid="bulk-reassign-error">{{ err }}</p>
       }
+      <div class="inline bulk" role="group" aria-label="Re-date selected claims">
+        <label for="bulk-redate-date">Re-date selected claims to</label>
+        <input id="bulk-redate-date" type="date" data-testid="bulk-redate-date" [value]="bulkRedateDate()"
+          (input)="bulkRedateDate.set($any($event.target).value); bulkRedateError.set(null)" />
+        <button type="button" data-testid="bulk-redate" (click)="bulkRedate()" [disabled]="bulkRedating()">
+          Re-date selected claims
+        </button>
+        @if (bulkRedateResult(); as r) {
+          <span role="status">Re-dated <strong data-testid="bulk-redated">{{ r.redated }}</strong>,
+            refused <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong></span>
+        }
+      </div>
+      @if (bulkRedateError(); as err) {
+        <p role="alert" class="error" data-testid="bulk-redate-error">{{ err }}</p>
+      }
       <div class="inline bulk" role="group" aria-label="Grade selected people">
         <label for="bulk-grade">Grade selected ({{ store.selected().size }})</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
@@ -420,6 +435,14 @@ export class People {
   protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
   /** The refusal of the last bulk move, until the form changes or it is pressed again. */
   protected readonly bulkReassignError = signal<string | null>(null);
+  /** The new date the selected claims are re-dated to. */
+  protected readonly bulkRedateDate = signal('');
+  /** Whether a bulk re-date is in flight. */
+  protected readonly bulkRedating = signal(false);
+  /** How many the last bulk re-date re-dated and refused; cleared while the next one runs. */
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+  /** The refusal of the last bulk re-date, until the form changes or it is pressed again. */
+  protected readonly bulkRedateError = signal<string | null>(null);
   /** The grade and from-date (blank for the sheet's today) of the bulk grade. */
   protected readonly bulkGradeValue = signal<string>('A');
   protected readonly bulkGradeFrom = signal('');
@@ -803,6 +826,22 @@ export class People {
   }
 
   /** Moves the selected claims to the chosen person and shows how many were moved and refused. */
+  protected async bulkRedate(): Promise<void> {
+    if (this.bulkRedating()) return;
+    this.bulkRedateResult.set(null);
+    this.bulkRedateError.set(null);
+    this.bulkRedating.set(true);
+    try {
+      const date = this.bulkRedateDate();
+      if (!date) throw new Error('Enter the new date for the selected claims.');
+      this.bulkRedateResult.set(await this.claims.bulkRedate(date));
+    } catch (e) {
+      this.bulkRedateError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.bulkRedating.set(false);
+    }
+  }
+
   protected async bulkReassign(): Promise<void> {
     if (this.bulkReassigning()) return;
     this.bulkReassignResult.set(null);

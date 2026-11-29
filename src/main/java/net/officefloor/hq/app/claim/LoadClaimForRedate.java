@@ -15,9 +15,15 @@ public class LoadClaimForRedate {
         long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
         Claim found = repository.find(request.sheetId(), id)
                 .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet."));
+        refuse(request, found, repository, periods);
+        claim.set(found);
+    }
+
+    /** Refuses a claim whose due-by falls in a closed period, or a new date after its person's retirement. */
+    static void refuse(ValidRedate request, Claim found, ClaimRepository repository,
+            net.officefloor.hq.app.period.PeriodRepository periods) throws InvalidClaimException {
         // A re-date leaves the due-by as it was fixed: the claim stays in its period.
         ClosedPeriods.refuse(periods, request.sheetId(), found.dueBy());
         RetiredPeople.refuse(repository, request.sheetId(), found.personId(), request.date());
-        claim.set(found);
     }
 }

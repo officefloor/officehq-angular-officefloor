@@ -1,0 +1,14 @@
+# POST /api/sheets/{sheetId}/bulk-redate — re-dates the selected claims together. Each claim is re-dated in
+# list order (people in the order they were added, newest claim first within a person) by exactly the rules
+# of re-dating one claim; one that cannot be re-dated is left as it is and counted as refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkRedate
+  govern: [ transaction ]
+  next: redate
+# Re-dates each claim in turn, recording its audit lines (and the figures it moved) as it goes.
+redate:
+  class: net.officefloor.hq.app.claim.BulkRedateClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkRedated
