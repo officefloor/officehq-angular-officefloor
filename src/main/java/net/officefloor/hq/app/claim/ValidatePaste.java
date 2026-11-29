@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * named person on the sheet (matched as names are compared), the amount, the date (blank for the
  * sheet's today) and the note, refused inside a closed period or after the person's retirement.
  * A line is name,amount,date,note; the note may hold commas and may be absent. Blank lines are skipped.
+ * A note ending in " #<reference>" gives the claim that external reference (not part of the note); a
+ * reference already used on the sheet, or by another line of the paste, refuses the whole paste.
  */
 public class ValidatePaste {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
@@ -22,6 +24,7 @@ public class ValidatePaste {
         String user = request == null ? null : request.user();
         String text = request == null || request.text() == null ? "" : request.text();
         List<ValidPaste.Line> lines = new ArrayList<>();
+        java.util.Set<String> refs = new java.util.HashSet<>();
         String[] raw = text.split("\\r?\\n|\\r", -1);
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;
@@ -30,10 +33,16 @@ public class ValidatePaste {
             String name = f[0].strip();
             String amount = f.length > 1 ? f[1] : "";
             String date = f.length > 2 ? f[2] : "";
-            String note = f.length > 3 ? f[3] : "";
+            String note = f.length > 3 ? f[3].strip() : "";
+            String ref = "";
+            int hash = note.lastIndexOf(" #");
+            if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
+                ref = note.substring(hash + 2).strip();
+                note = note.substring(0, hash);
+            }
             ValidClaim claim;
             try {
-                claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, date, note, ""), claims);
+                claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, date, note, "", ref), claims);
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException(at + e.getMessage());
             }
@@ -43,6 +52,10 @@ public class ValidatePaste {
             var person = people.findByName(claim.sheetId(), name).orElse(null);
             if (person == null) {
                 throw new InvalidClaimException(at + name + " is not on this sheet.");
+            }
+            if (claim.ref() != null && (!refs.add(claim.ref().toLowerCase(java.util.Locale.ROOT))
+                    || claims.refUsed(claim.sheetId(), claim.ref(), null))) {
+                throw new InvalidClaimException(at + References.message(claim.ref()));
             }
             var day = claim.date() != null ? claim.date() : claims.entryDate(claim.sheetId());
             try {

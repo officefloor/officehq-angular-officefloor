@@ -36,6 +36,7 @@ public class ValidateClaim {
         String date = request == null || request.date() == null ? "" : request.date().trim();
         String note = request == null || request.note() == null ? "" : request.note().strip();
         String corrects = request == null || request.corrects() == null ? "" : request.corrects().trim();
+        String ref = request == null || request.ref() == null ? "" : request.ref().strip();
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidClaimException("Sign in first.");
         }
@@ -75,6 +76,9 @@ public class ValidateClaim {
         if (note.length() > 1000) {
             throw new InvalidClaimException("A note can be at most 1000 characters.");
         }
-        return new ValidClaim(id, by, value, day, note, number);
+        if (ref.length() > 200) {
+            throw new InvalidClaimException("A reference can be at most 200 characters.");
+        }
+        return new ValidClaim(id, by, value, day, note, number, ref.isEmpty() ? null : ref);
     }
 }

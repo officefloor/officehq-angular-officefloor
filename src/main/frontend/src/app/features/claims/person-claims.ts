@@ -45,6 +45,14 @@ import { DueTotals } from '../summary/due-totals';
         [value]="corrects()"
         (input)="corrects.set($any($event.target).value); error.set(null)"
       />
+      <label [for]="ids.ref">Reference</label>
+      <input
+        [id]="ids.ref"
+        data-testid="claim-form-ref"
+        size="10"
+        [value]="ref()"
+        (input)="ref.set($any($event.target).value); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -55,7 +63,7 @@ import { DueTotals } from '../summary/due-totals';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -70,6 +78,7 @@ import { DueTotals } from '../summary/due-totals';
               <td data-testid="claim-date">{{ c.date }}</td>
               <td data-testid="claim-note">{{ c.note }}</td>
               <td data-testid="claim-corrects" class="num">{{ c.corrects ?? '' }}</td>
+              <td data-testid="claim-ref">{{ c.ref ?? '' }}</td>
               <td data-testid="claim-due" class="num">{{ due(c) }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
               <td>
@@ -190,11 +199,13 @@ export class PersonClaims {
     date: `claim-date-${crypto.randomUUID()}`,
     note: `claim-note-${crypto.randomUUID()}`,
     corrects: `claim-corrects-${crypto.randomUUID()}`,
+    ref: `claim-ref-${crypto.randomUUID()}`,
   };
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly editingId = signal<number | null>(null);
@@ -361,7 +372,7 @@ export class PersonClaims {
       if (amount.startsWith('-') && !claim.corrects) {
         throw new Error('A negative amount is a correction: name the number of the settled claim it corrects.');
       }
-      await this.store.edit(claim.id, { amount, date: claim.date, note: claim.note, corrects: claim.corrects ?? '' });
+      await this.store.edit(claim.id, { amount, date: claim.date, note: claim.note, corrects: claim.corrects ?? '', ref: claim.ref ?? '' });
       this.setInlineAmount(claim.id, '');
       // The save released this user's lock: an editor open on the claim closes.
       if (this.editingId() === claim.id) this.reset();
@@ -521,6 +532,7 @@ export class PersonClaims {
       if (now.date !== typed.date) this.date.set(now.date);
       if (now.note !== typed.note) this.note.set(now.note);
       if (now.corrects !== typed.corrects) this.corrects.set(now.corrects);
+      if (now.ref !== typed.ref) this.ref.set(now.ref);
     } catch (e) {
       if (was === null) this.reset();
       else {
@@ -529,6 +541,7 @@ export class PersonClaims {
         this.date.set(typed.date);
         this.note.set(typed.note);
         this.corrects.set(typed.corrects);
+        this.ref.set(typed.ref);
       }
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The claim could not be opened.');
     } finally {
@@ -536,8 +549,8 @@ export class PersonClaims {
     }
   }
 
-  private formValues(): { amount: string; date: string; note: string; corrects: string } {
-    return { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects() };
+  private formValues(): { amount: string; date: string; note: string; corrects: string; ref: string } {
+    return { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects(), ref: this.ref() };
   }
 
   /** Fills the form with the claim's values: its editor is open. */
@@ -547,6 +560,7 @@ export class PersonClaims {
     this.date.set(claim.date);
     this.note.set(claim.note);
     this.corrects.set(claim.corrects ?? '');
+    this.ref.set(claim.ref ?? '');
     this.error.set(null);
   }
 
@@ -569,6 +583,7 @@ export class PersonClaims {
       date: this.date().trim(),
       note: this.note(),
       corrects: this.corrects().trim(),
+      ref: this.ref().trim(),
     };
     if (!values.amount) {
       this.error.set('Enter an amount.');
@@ -605,6 +620,7 @@ export class PersonClaims {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set(null);
   }
 }

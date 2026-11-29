@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
@@ -24,7 +24,7 @@ public class ClaimRepository {
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
             rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(),
-            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"));
+            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"), rs.getString("ext_ref"));
 
     private final JdbcTemplate jdbc;
     private final net.officefloor.hq.app.setting.SettingRepository settings;
@@ -90,9 +90,9 @@ public class ClaimRepository {
     public void snapshot(String sheetId, long claimId) {
         jdbc.update("INSERT INTO claim_history (sheet_id, claim_id, made_on, person_id, amount, claim_date, note, status,"
                 + " claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs,"
-                + " split_from, late_entry) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
+                + " split_from, late_entry, ext_ref) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
                 + " c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by,"
-                + " c.deferred_until, c.proofs, c.split_from, c.late_entry FROM claim c JOIN sheet s ON s.id = c.sheet_id"
+                + " c.deferred_until, c.proofs, c.split_from, c.late_entry, c.ext_ref FROM claim c JOIN sheet s ON s.id = c.sheet_id"
                 + " WHERE c.sheet_id = ? AND c.id = ?", sheetId, claimId);
     }
 
@@ -111,7 +111,7 @@ public class ClaimRepository {
         java.util.Map<Long, Claim> out = new java.util.LinkedHashMap<>();
         java.util.Set<Long> logged = new java.util.HashSet<>();
         jdbc.query("SELECT claim_id AS id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due,"
-                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, made_on"
+                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, made_on"
                 + " FROM claim_history WHERE sheet_id = ? ORDER BY id",
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     long id = rs.getLong("id");
@@ -300,7 +300,7 @@ public class ClaimRepository {
     }
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
-            String corrects) {
+            String corrects, String ref) {
         LocalDate dueBy = dueByOf(sheetId, personId, date);
         // A claim belongs to the period its due-by falls in.
         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
@@ -309,8 +309,8 @@ public class ClaimRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -322,11 +322,13 @@ public class ClaimRepository {
             else ps.setString(7, corrects);
             ps.setDate(8, Date.valueOf(dueBy));
             ps.setBoolean(9, late);
+            if (ref == null) ps.setNull(10, java.sql.Types.VARCHAR);
+            else ps.setString(10, ref);
             return ps;
         }, keys);
         snapshot(sheetId, keys.getKey().longValue());
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects, dueBy, null, 0, null, late);
+                corrects, dueBy, null, 0, null, late, ref);
     }
 
     /**
@@ -335,11 +337,11 @@ public class ClaimRepository {
      */
     public Claim insertSplit(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
             String splitFrom) {
-        Claim added = insert(sheetId, personId, amount, date, note, by, null);
+        Claim added = insert(sheetId, personId, amount, date, note, by, null, null);
         jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
         snapshot(sheetId, added.id());
         return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
-                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry());
+                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry(), null);
     }
 
     /**
@@ -438,11 +440,18 @@ public class ClaimRepository {
                 claim.status().name(), Date.valueOf(day)) == 1;
     }
 
+    /** Whether a claim on the sheet other than the one with the id (null for none) carries the reference, compared without regard to case. */
+    public boolean refUsed(String sheetId, String ref, Long exceptId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ext_ref) = LOWER(?) AND id <> ?",
+                Integer.class, sheetId, ref, exceptId == null ? -1L : exceptId);
+        return n != null && n > 0;
+    }
+
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
     public boolean update(Claim claim) {
-        return kept(jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"
+        return kept(jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ? WHERE sheet_id = ? AND id = ?"
                 + " AND status = 'DRAFT'",
-                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
+                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.ref(), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
     }
 
     /**

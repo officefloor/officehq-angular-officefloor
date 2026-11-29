@@ -29,7 +29,7 @@ public class ValidateQuickAdd {
         } catch (InvalidPersonException e) {
             throw new InvalidClaimException(e.getMessage());
         }
-        ValidClaim claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, "", "", ""), claims);
+        ValidClaim claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, "", "", "", ""), claims);
         var date = claims.entryDate(claim.sheetId());
         var existing = people.findByName(claim.sheetId(), person.name()).orElse(null);
         ClosedPeriods.refuse(periods, claim.sheetId(), existing != null

@@ -11,7 +11,7 @@ public class AddPastedClaims {
         List<Claim> list = new ArrayList<>();
         for (var line : request.lines()) {
             var c = line.claim();
-            var claim = claims.insert(c.sheetId(), line.person().id(), c.amount(), line.date(), c.note(), c.user(), null);
+            var claim = claims.insert(c.sheetId(), line.person().id(), c.amount(), line.date(), c.note(), c.user(), null, c.ref());
             claims.log(claim, c.user());
             list.add(claim);
         }

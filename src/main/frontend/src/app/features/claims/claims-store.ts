@@ -41,6 +41,8 @@ export interface Claim {
   lateEntry: boolean;
   /** yyyy-mm-dd: the last day a reminder was written for the claim; null when never reminded. */
   reminded: string | null;
+  /** The external reference, unique on the sheet without regard to case; null for none. */
+  ref: string | null;
 }
 
 /**
@@ -261,6 +263,8 @@ export interface ClaimValues {
   note: string;
   /** The number of the settled claim a correction corrects; blank for none. */
   corrects: string;
+  /** The external reference; blank for none. */
+  ref: string;
 }
 
 /** An amount with at most two decimals; a negative one is a correction. */
