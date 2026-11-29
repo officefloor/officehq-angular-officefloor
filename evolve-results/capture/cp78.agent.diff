@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 93f718c6..bbd570b8 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -127,7 +127,7 @@ import { PeriodsStore } from '../periods/periods-store';
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of shown(); track p.id) {
+@@ -153,6 +153,9 @@ import { PeriodsStore } from '../periods/periods-store';
+                 <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
+                 <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
+                 <td data-testid="person-excess" class="num">{{ excessOf(p) }}</td>
++                <td data-testid="person-aged-0-30" class="num">{{ agedOf(p).d30 }}</td>
++                <td data-testid="person-aged-31-60" class="num">{{ agedOf(p).d60 }}</td>
++                <td data-testid="person-aged-61" class="num">{{ agedOf(p).d61 }}</td>
+                 @for (per of periods.periods(); track per.id) {
+                   <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ totals.personPeriodTotal(per, p.id) }}</td>
+                 }
+@@ -337,6 +340,12 @@ export class People {
+     return fixed2(this.totals.excessCents().get(person.id) ?? 0n);
+   }
+ 
++  /** The due of the person's open and pending claims that count, by age: 0–30, 31–60 and 61+ days. */
++  protected agedOf(person: Person): { d30: string; d60: string; d61: string } {
++    const b = this.totals.aged().get(person.id);
++    return { d30: fixed2(b?.d30 ?? 0n), d60: fixed2(b?.d60 ?? 0n), d61: fixed2(b?.d61 ?? 0n) };
++  }
++
+   protected dueOf(person: Person): string {
+     const due = this.dueCents().get(person.id);
+     return due === undefined ? NA : fixed2(due);
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 40ec357c..603ba83b 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -151,6 +151,35 @@ export class DueTotals {
+     return map;
+   });
+ 
++  /**
++   * Each person's due in cents of their open and pending claims that count, split by the claim's age on the
++   * sheet's today (days from its date): 0 to 30, 31 to 60, 61 or more; one dated after today is 0 to 30.
++   * A claim with no figure adds nothing.
++   */
++  readonly aged = computed(() => {
++    const map = new Map<number, { d30: bigint; d60: bigint; d61: bigint }>();
++    const byPerson = this.claims.byPerson();
++    const held = this.claims.held();
++    const floor = (date: string) => this.settings.floorCentsOn(date);
++    const late = this.late();
++    const { today } = late;
++    const since30 = today ? addDays(today, -30) : '';
++    const since60 = today ? addDays(today, -60) : '';
++    for (const p of this.people.people()) {
++      const b = { d30: 0n, d60: 0n, d61: 0n };
++      for (const c of byPerson.get(p.id) ?? []) {
++        if (!isOpenStatus(c.status) || !countsLive(c, held, today)) continue;
++        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor(c.date), late);
++        if (figure === null) continue;
++        if (!today || c.date >= since30) b.d30 += figure;
++        else if (c.date >= since60) b.d60 += figure;
++        else b.d61 += figure;
++      }
++      map.set(p.id, b);
++    }
++    return map;
++  });
++
+   /**
+    * The sheet's overdue count and overdue-total, over everyone on it (the total trimmed of the single
+    * highest and lowest person's figure when there are three or more people).
