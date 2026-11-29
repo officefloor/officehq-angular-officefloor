@@ -1,0 +1,620 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 6e2dabfa..7ab096ba 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -37,6 +37,8 @@ export interface Claim {
+   splitFrom: string | null;
+   /** The signed-in user whose open editor locks the claim for everyone else; null when none does. */
+   lockedBy: string | null;
++  /** Whether it was added while the period its date falls in was soft-closed. */
++  lateEntry: boolean;
+ }
+ 
+ /**
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 4daeadae..4763f961 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -55,7 +55,7 @@ import { DueTotals } from '../summary/due-totals';
+     @if (claims().length) {
+       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
+         <thead>
+-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
++          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (c of claims(); track c.id) {
+@@ -90,6 +90,7 @@ import { DueTotals } from '../summary/due-totals';
+               <td data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</td>
+               <td data-testid="claim-proofs">{{ c.proofs ?? 0 }}</td>
+               <td data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</td>
++              <td data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</td>
+               <td>
+                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+@@ -436,7 +437,7 @@ export class PersonClaims {
+       return;
+     }
+     const period = this.periods.periodOf(claim.date);
+-    if (period?.closed) {
++    if (period?.closed && !period.soft) {
+       this.setRowError(claim.id, 'Period ' + period.name + ' is closed: its claims cannot change.');
+       return;
+     }
+diff --git a/src/main/frontend/src/app/features/periods/periods-store.ts b/src/main/frontend/src/app/features/periods/periods-store.ts
+index 15d3ef94..5d1d9fdb 100644
+--- a/src/main/frontend/src/app/features/periods/periods-store.ts
++++ b/src/main/frontend/src/app/features/periods/periods-store.ts
+@@ -16,6 +16,8 @@ export interface Period {
+   closedTotal: string | null;
+   /** Each person's due-total for it fixed when it was closed, by person id; empty while open. */
+   personTotals: Record<string, string>;
++  /** Whether a closed period is soft-closed: its figures are fixed, but its claims can still change. */
++  soft: boolean;
+ }
+ 
+ /** A date as yyyy-mm-dd. */
+@@ -100,12 +102,17 @@ export class PeriodsStore {
+     return this.change(id, 'close');
+   }
+ 
++  /** Soft-closes an open period, fixing its figures while its claims stay open to change. */
++  softClose(id: number): Promise<void> {
++    return this.change(id, 'soft-close');
++  }
++
+   /** Reopens a closed period, making its due-total live again; the store refuses all but a steward. */
+   reopen(id: number): Promise<void> {
+     return this.change(id, 'reopen');
+   }
+ 
+-  private async change(id: number, action: 'close' | 'reopen'): Promise<void> {
++  private async change(id: number, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
+     const sheetId = this.session.sheetId();
+     const user = this.session.user();
+     if (!sheetId || !user) throw new Error('Load a sheet first.');
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index ad59613f..27635548 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -81,12 +81,14 @@ import { DueTotals } from '../summary/due-totals';
+                 <td data-testid="period-from">{{ p.from }}</td>
+                 <td data-testid="period-to">{{ p.to }}</td>
+                 <td class="num" data-testid="period-due-total">{{ totals.periodTotal(p) }}</td>
+-                <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
++                <td data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</td>
+                 <td>
+-                  @if (!p.closed) {
++                  @if (!p.closed || p.soft) {
+                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
+                       [attr.aria-label]="'Close period ' + p.name">Close</button>
+                   }
++                  <button type="button" data-testid="period-soft-close" (click)="softClose(p.id)" [disabled]="closing() === p.id"
++                    [attr.aria-label]="'Soft-close period ' + p.name">Soft close</button>
+                   <button type="button" data-testid="period-reopen" (click)="reopen(p.id)" [disabled]="closing() === p.id"
+                     [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
+                   @if (rowErrors().get(p.id); as err) {
+@@ -160,6 +162,10 @@ export class Periods {
+     return this.act(id, () => this.store.close(id));
+   }
+ 
++  protected softClose(id: number): Promise<void> {
++    return this.act(id, () => this.store.softClose(id));
++  }
++
+   protected reopen(id: number): Promise<void> {
+     return this.act(id, () => this.store.reopen(id));
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 17e1a4b0..68a76fbe 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -23,7 +23,7 @@ public class ApplyClaim {
+         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
+                 request.note(), claim.status(), claim.number(),
+                 claim.settledDue(), claim.openedBy(), claim.stated(), claim.statedDue(), request.corrects(),
+-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
++                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry());
+         if (!repository.update(edited)) {
+             // Opened, settled or voided by someone else since it was read.
+             throw new InvalidClaimException(refusal(repository.find(claim.sheetId(), claim.id())
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index f6be77a3..5ba12385 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -92,7 +92,7 @@ public class ApplyStatusChange {
+             // statement: today's rates, grades, floor and late charge.
+             Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
+                     claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
+-                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom());
++                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry());
+             changed = changed.withSettledDue(repository.due(live));
+         } else if (to == ClaimStatus.SETTLED) {
+             // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 710d9fa3..54fe4896 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -15,56 +15,57 @@ import java.time.LocalDate;
+  * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
+  * statement leaves it unbound; from that day on it is an open claim like any other. Proofs is the number
+  * of proofs added to it. Split-from is the number of the open claim it was split off (null for any other).
++ * Late entry says it was added while the period its date falls in was soft-closed.
+  */
+ public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
+         ClaimStatus status, String number, BigDecimal settledDue, String openedBy, boolean stated,
+-        BigDecimal statedDue, String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs, String splitFrom) {
++        BigDecimal statedDue, String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs, String splitFrom, boolean lateEntry) {
+ 
+     Claim withStatus(ClaimStatus to, String number) {
+-        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
++        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
+     }
+ 
+     Claim withSettledDue(BigDecimal due) {
+-        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
++        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
+     }
+ 
+     Claim withOpenedBy(String by) {
+-        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
++        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
+     }
+ 
+     /** The claim moved to another person, unbound from any statement. */
+     Claim withPerson(long to) {
+-        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom);
++        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
+     }
+ 
+     /** The claim bound by a statement to a figure (null for n/a), or unbound when not stated. */
+     public Claim withStated(boolean bound, BigDecimal due) {
+         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, bound,
+-                bound ? due : null, corrects, dueBy, deferredUntil, proofs, splitFrom);
++                bound ? due : null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
+     }
+ 
+     /** The claim deferred until the date; it keeps what a statement bound it to (a deferred claim counts in no total). */
+     Claim withDeferredUntil(LocalDate until) {
+         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, until, proofs, splitFrom);
++                corrects, dueBy, until, proofs, splitFrom, lateEntry);
+     }
+ 
+     /** The claim re-dated to the date with the number; its due-by and what a statement bound it to stay. */
+     Claim withDate(LocalDate to, String newNumber) {
+         return new Claim(id, sheetId, personId, amount, to, note, status, newNumber, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, deferredUntil, proofs, splitFrom);
++                corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
+     }
+ 
+     /** The claim with one more proof. */
+     Claim withProofAdded() {
+         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, deferredUntil, proofs + 1, splitFrom);
++                corrects, dueBy, deferredUntil, proofs + 1, splitFrom, lateEntry);
+     }
+ 
+     /** The claim with the amount, unbound from any statement (what a split leaves it). */
+     Claim withAmountUnbound(BigDecimal to) {
+         return new Claim(id, sheetId, personId, to, date, note, status, number, settledDue, openedBy, false, null,
+-                corrects, dueBy, deferredUntil, proofs, splitFrom);
++                corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
+     }
+ 
+     /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 8cc058f8..013c6168 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from";
++    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry";
+ 
+     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
+             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
+@@ -24,7 +24,7 @@ public class ClaimRepository {
+             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
+             rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
+             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(),
+-            rs.getInt("proofs"), rs.getString("split_from"));
++            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"));
+ 
+     private final JdbcTemplate jdbc;
+     private final net.officefloor.hq.app.setting.SettingRepository settings;
+@@ -190,11 +190,14 @@ public class ClaimRepository {
+     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
+             String corrects) {
+         LocalDate dueBy = date.plusDays(termsOn(sheetId, personId, date));
++        Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
++                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, date, date);
++        boolean late = soft != null && soft > 0;
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             var ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by)"
+-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry)"
++                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     new String[] { "id" });
+             ps.setString(1, sheetId);
+             ps.setLong(2, personId);
+@@ -205,10 +208,11 @@ public class ClaimRepository {
+             if (corrects == null) ps.setNull(7, java.sql.Types.VARCHAR);
+             else ps.setString(7, corrects);
+             ps.setDate(8, Date.valueOf(dueBy));
++            ps.setBoolean(9, late);
+             return ps;
+         }, keys);
+         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
+-                corrects, dueBy, null, 0, null);
++                corrects, dueBy, null, 0, null, late);
+     }
+ 
+     /**
+@@ -220,7 +224,7 @@ public class ClaimRepository {
+         Claim added = insert(sheetId, personId, amount, date, note, by, null);
+         jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
+         return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
+-                null, null, added.dueBy(), null, 0, splitFrom);
++                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 14509532..03f56dda 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -8,15 +8,16 @@ import java.util.List;
+  * whether a statement binds it and the figure it binds it to (null when not stated, or bound with no figure);
+  * the number of the settled claim a correction corrects (null for any other claim); and its due-by, yyyy-mm-dd, fixed when it was created;
+  * and its status log, oldest first, one line per status it has had; and the date it was deferred until, yyyy-mm-dd (null when never deferred);
+- * and the number of the open claim it was split off (null for any other claim); and the user whose open editor locks it (null for none). */
++ * and the number of the open claim it was split off (null for any other claim); and the user whose open editor locks it (null for none);
++ * and whether it is a late entry (added while its period was soft-closed). */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note,
+         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+-        String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy) {
++        String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry) {
+ 
+     /** The claim as locked by the user's open editor (null for none). */
+     public ClaimResponse withLockedBy(String by) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by);
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry);
+     }
+ 
+     /** The claim with its status log as the store holds it. */
+@@ -34,7 +35,7 @@ public record ClaimResponse(long id, long personId, String amount, String date,
+                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
+                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
+                 claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs(),
+-                claim.splitFrom(), null);
++                claim.splitFrom(), null, claim.lateEntry());
+     }
+ 
+     private static String money(BigDecimal value) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+index 8343d7a9..cf893e86 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+@@ -7,6 +7,7 @@ import net.officefloor.plugin.variable.Val;
+ public class RecordClaimAdded {
+     public void record(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record(ClaimAudit.line("CLAIM_ADDED", request, ClaimResponse.from(claim), repository));
++        if (claim.lateEntry()) audit.record(ClaimAudit.line("LATE_ENTRY", request, ClaimResponse.from(claim), repository));
+         rollup.record(request.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordPasted.java b/src/main/java/net/officefloor/hq/app/claim/RecordPasted.java
+index effc9df5..1ee9e6fd 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordPasted.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordPasted.java
+@@ -11,6 +11,9 @@ public class RecordPasted {
+         for (int i = 0; i < request.lines().size(); i++) {
+             var c = request.lines().get(i).claim();
+             audit.record(ClaimAudit.line("CLAIM_ADDED", c, ClaimResponse.from(added.claims().get(i)), repository));
++            if (added.claims().get(i).lateEntry()) {
++                audit.record(ClaimAudit.line("LATE_ENTRY", c, ClaimResponse.from(added.claims().get(i)), repository));
++            }
+             rollup.record(c.sheetId(), c.user());
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordQuickAdded.java b/src/main/java/net/officefloor/hq/app/claim/RecordQuickAdded.java
+index e8441cf1..f8f6876e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordQuickAdded.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordQuickAdded.java
+@@ -18,6 +18,9 @@ public class RecordQuickAdded {
+             rollup.record(c.sheetId(), c.user());
+         }
+         audit.record(ClaimAudit.line("CLAIM_ADDED", c, ClaimResponse.from(added.claim()), repository));
++        if (added.claim().lateEntry()) {
++            audit.record(ClaimAudit.line("LATE_ENTRY", c, ClaimResponse.from(added.claim()), repository));
++        }
+         rollup.record(c.sheetId(), c.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 872774ad..033cc621 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -13,6 +13,6 @@ public class ClosePeriod {
+     public void close(@Val ValidClose request, PeriodRepository repository, ClaimRepository claims,
+             net.officefloor.hq.app.person.PersonRepository people,
+             Out<Period> closed) throws InvalidPeriodException {
+-        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people));
++        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people, request.soft()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index b8e47dd5..deff1337 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -6,13 +6,14 @@ import java.time.LocalDate;
+ /**
+  * A period on a sheet, as stored: its name and its from and to dates, both inclusive. Closed says it
+  * is closed; its closed total is the due-total fixed when it was closed (null while open); its person totals
+- * are each person's due-total for it fixed then, by person id (empty while open).
++ * are each person's due-total for it fixed then, by person id (empty while open). Soft says a closed
++ * period is soft-closed: its figures are fixed but claims dated inside it can still change.
+  */
+ public record Period(long id, String sheetId, String name, LocalDate from, LocalDate to, boolean closed,
+-        BigDecimal closedTotal, java.util.Map<Long, BigDecimal> personTotals) {
++        BigDecimal closedTotal, java.util.Map<Long, BigDecimal> personTotals, boolean soft) {
+ 
+     /** The period with each person's fixed due-total (empty while open). */
+     public Period withPersonTotals(java.util.Map<Long, BigDecimal> totals) {
+-        return new Period(id, sheetId, name, from, to, closed, closedTotal, totals);
++        return new Period(id, sheetId, name, from, to, closed, closedTotal, totals, soft);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index ee7294b6..90ca86b4 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -12,6 +12,12 @@ public final class PeriodCloser {
+     /** Closes the open period now as the user, fixing its due-totals; the closed period. */
+     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
+             net.officefloor.hq.app.person.PersonRepository people) throws InvalidPeriodException {
++        return closeNow(period, user, repository, claims, people, false);
++    }
++
++    /** Closes (soft when soft) the period now as the user, fixing its due-totals; the closed period. */
++    public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
++            net.officefloor.hq.app.person.PersonRepository people, boolean soft) throws InvalidPeriodException {
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         var holds = people.holdsBySheet(period.sheetId());
+         var today = claims.today(period.sheetId());
+@@ -30,17 +36,17 @@ public final class PeriodCloser {
+             }
+         }
+         total = total.setScale(2);
+-        if (!repository.close(period, total, user)) {
++        if (!repository.close(period, total, user, soft)) {
+             throw new InvalidPeriodException("That period is already closed.");
+         }
+         perPerson.replaceAll((k, v) -> v.setScale(2));
+         repository.fixPersonTotals(period, perPerson);
+-        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson);
++        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson, soft);
+     }
+ 
+-    /** The PERIOD_CLOSED line of a period closed by the user. */
++    /** The PERIOD_CLOSED (PERIOD_SOFT_CLOSED for a soft close) line of a period closed by the user. */
+     public static String line(Period period, String user) {
+-        return "PERIOD_CLOSED sheet=" + period.sheetId() + " by=" + user + " period="
++        return (period.soft() ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + period.sheetId() + " by=" + user + " period="
+                 + period.name() + " total=" + period.closedTotal().toPlainString();
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 4fbf0261..5b975344 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -15,9 +15,9 @@ public class PeriodRepository {
+ 
+     private static final RowMapper<Period> ROW = (rs, n) -> new Period(rs.getLong("id"), rs.getString("sheet_id"),
+             rs.getString("name"), rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
+-            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), java.util.Map.of());
++            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), java.util.Map.of(), rs.getBoolean("soft"));
+ 
+-    private static final String COLUMNS = "id, sheet_id, name, from_date, to_date, closed, closed_total";
++    private static final String COLUMNS = "id, sheet_id, name, from_date, to_date, closed, closed_total, soft";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -46,6 +46,7 @@ public class PeriodRepository {
+ 
+     /** Fixes each person's due-total for the period (just closed). */
+     public void fixPersonTotals(Period period, java.util.Map<Long, BigDecimal> totals) {
++        jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", period.id());
+         for (var e : totals.entrySet()) {
+             jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)", period.id(),
+                     e.getKey(), e.getValue());
+@@ -79,7 +80,7 @@ public class PeriodRepository {
+             ps.setString(5, by);
+             return ps;
+         }, keys);
+-        return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null, java.util.Map.of());
++        return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null, java.util.Map.of(), false);
+     }
+ 
+     /** The period on the sheet with the id. */
+@@ -88,22 +89,26 @@ public class PeriodRepository {
+                 .stream().findFirst();
+     }
+ 
+-    /** The closed period on the sheet whose dates contain the date, if any. */
++    /** The (fully, not soft) closed period on the sheet whose dates contain the date, if any. */
+     public Optional<Period> closedOn(String sheetId, LocalDate date) {
+-        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND closed"
++        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND closed AND NOT soft"
+                 + " AND from_date <= ? AND to_date >= ?", ROW, sheetId, date, date).stream().findFirst();
+     }
+ 
+-    /** Closes the period with its due-total fixed; false when it was already closed. */
+-    public boolean close(Period period, BigDecimal total, String by) {
+-        return jdbc.update("UPDATE period SET closed = TRUE, closed_total = ?, closed_by = ?"
+-                + " WHERE sheet_id = ? AND id = ? AND NOT closed", total, by, period.sheetId(), period.id()) == 1;
++    /**
++     * Closes (or soft-closes) the period with its due-total fixed; false when it was already closed
++     * (a soft-closed period can still be closed, fixing its figures afresh, but not soft-closed again).
++     */
++    public boolean close(Period period, BigDecimal total, String by, boolean soft) {
++        return jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, closed_by = ?"
++                + " WHERE sheet_id = ? AND id = ? AND (NOT closed OR (soft AND NOT ?))", soft, total, by,
++                period.sheetId(), period.id(), soft) == 1;
+     }
+ 
+     /** Reopens the closed period, dropping its fixed due-total; false when it was not closed. */
+     public boolean reopen(Period period, String by) {
+         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", period.id());
+-        return jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
++        return jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
+                 + " WHERE sheet_id = ? AND id = ? AND closed", by, period.sheetId(), period.id()) == 1;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+index 1bb684ab..1bc4260b 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+@@ -3,15 +3,15 @@ package net.officefloor.hq.app.period;
+ /**
+  * A period as the screen sees it: its name, its from and to dates as yyyy-mm-dd, whether it is closed
+  * and, when closed, the due-total fixed then (two decimals; null while open) and each person's
+- * due-total for it fixed then, by person id (empty while open).
++ * due-total for it fixed then, by person id (empty while open), and whether a closed period is soft-closed.
+  */
+ public record PeriodResponse(long id, String name, String from, String to, boolean closed, String closedTotal,
+-        java.util.Map<String, String> personTotals) {
++        java.util.Map<String, String> personTotals, boolean soft) {
+ 
+     static PeriodResponse from(Period period) {
+         return new PeriodResponse(period.id(), period.name(), period.from().toString(), period.to().toString(),
+                 period.closed(), period.closedTotal() == null ? null : period.closedTotal().setScale(2).toPlainString(),
+-                personTotals(period));
++                personTotals(period), period.soft());
+     }
+ 
+     private static java.util.Map<String, String> personTotals(Period period) {
+diff --git a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+index 6c75c1ea..8c6db8fc 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+@@ -11,6 +11,6 @@ public class ReopenPeriod {
+         if (!repository.reopen(period, request.user())) {
+             throw new InvalidPeriodException("That period is not closed.");
+         }
+-        reopened.set(new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), false, null, java.util.Map.of()));
++        reopened.set(new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidClose.java b/src/main/java/net/officefloor/hq/app/period/ValidClose.java
+index b6cb8023..c95af571 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidClose.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidClose.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.period;
+ 
+-/** A checked close of a period: who closes it and the open period to close. */
+-public record ValidClose(String user, Period period) {
++/** A checked close of a period: who closes it and the period to close, and whether the close is soft. */
++public record ValidClose(String user, Period period, boolean soft) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidateClose.java b/src/main/java/net/officefloor/hq/app/period/ValidateClose.java
+index 0565d9e6..dcf3fafa 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidateClose.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidateClose.java
+@@ -8,13 +8,20 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * Checks a close of a period before anything is written: a signed-in user, a loaded sheet (locked so
+  * a close and claim changes are taken one at a time), a user whose role may close (the sheet's
+- * permission matrix), a period on the sheet that is not yet closed.
++ * permission matrix), a period on the sheet that is not yet closed (a soft-closed one may be closed).
+  */
+ public class ValidateClose {
+     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("periodId") String periodId,
+             @RequestBody CloseRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles, PeriodRepository repository, SettingRepository settings,
+             Out<ValidClose> close)
+             throws InvalidPeriodException {
++        close.set(check(sheetId, periodId, request, viewerRoles, repository, settings, false));
++    }
++
++    /** The checked close (soft when soft): a soft close needs an open period, a close one not fully closed. */
++    static ValidClose check(String sheetId, String periodId, CloseRequest request,
++            net.officefloor.hq.app.setting.SettingRepository viewerRoles, PeriodRepository repository,
++            SettingRepository settings, boolean soft) throws InvalidPeriodException {
+         net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidPeriodException::new);
+         String id = sheetId == null ? "" : sheetId.trim();
+         String by = request == null || request.user() == null ? "" : request.user().trim();
+@@ -35,9 +42,10 @@ public class ValidateClose {
+         if (!settings.allows(id, by, "close")) {
+             throw new InvalidPeriodException(settings.refusal(id, "close", "close a period"));
+         }
+-        if (found.closed()) {
+-            throw new InvalidPeriodException("That period is already closed.");
++        if (found.closed() && (soft || !found.soft())) {
++            throw new InvalidPeriodException(found.soft() ? "That period is already soft-closed."
++                    : "That period is already closed.");
+         }
+-        close.set(new ValidClose(by, found));
++        return new ValidClose(by, found, soft);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidateSoftClose.java b/src/main/java/net/officefloor/hq/app/period/ValidateSoftClose.java
+new file mode 100644
+index 00000000..8156d58c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ValidateSoftClose.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.period;
++
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a soft close of a period before anything is written: as a close, but the period must be open. */
++public class ValidateSoftClose {
++    public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("periodId") String periodId,
++            @RequestBody CloseRequest request, SettingRepository viewerRoles, PeriodRepository repository,
++            Out<ValidClose> close) throws InvalidPeriodException {
++        close.set(ValidateClose.check(sheetId, periodId, request, viewerRoles, repository, viewerRoles, true));
++    }
++}
+diff --git a/src/main/resources/db/migration/V42__period_soft_close.sql b/src/main/resources/db/migration/V42__period_soft_close.sql
+new file mode 100644
+index 00000000..83710f6f
+--- /dev/null
++++ b/src/main/resources/db/migration/V42__period_soft_close.sql
+@@ -0,0 +1,5 @@
++-- A period can be soft-closed: closed with soft set. Its due-total and each person's figure for it
++-- are fixed as for a close, but claims dated inside it can still change. A claim added while its
++-- period is soft-closed is a late entry.
++ALTER TABLE period ADD COLUMN soft BOOLEAN NOT NULL DEFAULT FALSE;
++ALTER TABLE claim ADD COLUMN late_entry BOOLEAN NOT NULL DEFAULT FALSE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/soft-close.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/soft-close.PUT.yml
+new file mode 100644
+index 00000000..d8287a82
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodId}/soft-close.PUT.yml
+@@ -0,0 +1,16 @@
++# PUT /api/sheets/{sheetId}/periods/{periodId}/soft-close — soft-close a period: its figures fixed, its claims still open to change.
++validate:
++  class: net.officefloor.hq.app.period.ValidateSoftClose
++  govern: [ transaction ]
++  next: close
++close:
++  class: net.officefloor.hq.app.period.ClosePeriod
++  govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.period.RecordPeriodClosed
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.period.RespondWithPeriod
