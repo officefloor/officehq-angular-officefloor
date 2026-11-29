@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d841f27f6ac3114ea79356f0ec70584a9201f81c",
+  "reset_sha": "",
+  "preagent_sha": "adfb01d570646e212f7117930c0292dde2bb59bc",
+  "prev_sha": "adfb01d570646e212f7117930c0292dde2bb59bc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9338681999999999,
+    "input_tokens": 52,
+    "output_tokens": 9312,
+    "cache_read_tokens": 1210341,
+    "cache_creation_tokens": 63169,
+    "num_turns": 26,
+    "duration_ms": 513098,
+    "duration_api_ms": 94195,
+    "model": "claude-opus-5-5",
+    "session_id": "fa0a9205-4820-426f-877d-ddf9b9de633a",
+    "stop_reason": "success",
+    "result_text": "All 4 tests in `e2e/specs/acceptance.spec.ts` now pass under `bin/e2e`.\n\n**The exports needed no code change.** The people, claims and pools exports are built in the browser from the same data the screen shows. While an as-of date is set, that data is already read as of the date, so all three files came out with the as-of figures. The main \"as of exports\" test passed on the first run, before I changed anything.\n\n**What I fixed:** on that first run, scenario 3 failed on something else. With the as-of date set to 2026-04-02, \"Last batch\" (`bulk-settle-batch`) still showed `1`, a bulk settle made on 2026-06-14. The app didn't record when a batch was made, so it couldn't hide later ones. The fix:\n\n- **Data:** new migration `V78__settle_batch_on.sql` adds `claim.settle_batch_on`, the sheet's today when a batch settled the claim. Claims settled by a batch before this change get 0001-01-01, which is how the app's other history tables treat older data.\n- **Server:**\n  - `ClaimRepository.setBatch` now stores that date.\n  - A new `batchesAsOf` method returns only the batches made on or before the as-of date, and `ListClaims` uses it for the as-of claim list.\n  - `SheetCloner` clears the new column when it copies claims, as it already does for the batch number.\n- **Front end:** in `features/people/people.ts`, \"Last batch\" shows the store's value when no as-of date is set. While one is set, it shows the highest batch number among the claims read as of that date.\n\n**One limit:** while an as-of date is set, \"Last batch\" is worked out from the claims that carry a batch number. If none of a batch's claims are in the as-of list, the batch won't count. That shouldn't happen in normal use.\n\nNo audit records were added or changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9338681999999999,
+        "num_turns": 26,
+        "duration_ms": 513098,
+        "duration_api_ms": 94195,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

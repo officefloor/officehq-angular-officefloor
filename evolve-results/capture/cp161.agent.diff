@@ -1,0 +1,110 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index df0b867a..7c6325e6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -135,7 +135,7 @@ function csvField(v: string): string {
+         <button type="button" data-testid="bulk-settle" (click)="bulkSettle()" [disabled]="bulkSettling()">
+           Settle selected claims ({{ claims.selected().size }})
+         </button>
+-        <span>Last batch <strong data-testid="bulk-settle-batch">{{ session.lastBatch() ?? '' }}</strong></span>
++        <span>Last batch <strong data-testid="bulk-settle-batch">{{ lastBatch() ?? '' }}</strong></span>
+         @if (bulkSettleResult(); as r) {
+           <span role="status">Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
+             refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong></span>
+@@ -483,6 +483,16 @@ export class People {
+   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+   /** The refusal of the last bulk settle, until the next one. */
+   protected readonly bulkSettleError = signal<string | null>(null);
++  /**
++   * The number of the sheet's last bulk-settle batch, null for none: while an as-of date is set, the
++   * last of the batches made by then (the claims read as of that date carry only those).
++   */
++  protected readonly lastBatch = computed(() => {
++    if (this.session.asOf() === null) return this.session.lastBatch();
++    let last = 0;
++    for (const c of this.claims.claims()) if (c.batch != null && c.batch > last) last = c.batch;
++    return last || null;
++  });
+   /** The person (by id, blank for none chosen) the selected claims move to. */
+   protected readonly bulkReassignTo = signal('');
+   /** Whether a bulk move is in flight. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 8edefae2..0ac28296 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -531,6 +531,18 @@ public class ClaimRepository {
+         return out;
+     }
+ 
++    /**
++     * The number of the bulk-settle batch that settled each such claim on the sheet, by claim id, as it
++     * stood at the end of the date: only the batches made on or before it.
++     */
++    public java.util.Map<Long, Integer> batchesAsOf(String sheetId, LocalDate date) {
++        java.util.Map<Long, Integer> out = new java.util.HashMap<>();
++        jdbc.query("SELECT id, settle_batch FROM claim WHERE sheet_id = ? AND settle_batch IS NOT NULL"
++                + " AND (settle_batch_on IS NULL OR settle_batch_on <= ?)",
++                rs -> { out.put(rs.getLong("id"), rs.getInt("settle_batch")); }, sheetId, java.sql.Date.valueOf(date));
++        return out;
++    }
++
+     /** The number of the sheet's last bulk-settle batch; 0 when there has been none. */
+     public int lastBatch(String sheetId) {
+         List<Integer> found = jdbc.queryForList("SELECT last_settle_batch FROM sheet WHERE id = ?", Integer.class, sheetId);
+@@ -545,7 +557,8 @@ public class ClaimRepository {
+ 
+     /** Marks the claim as settled by the batch. */
+     public void setBatch(String sheetId, long claimId, int batch) {
+-        jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, claimId);
++        jdbc.update("UPDATE claim SET settle_batch = ?, settle_batch_on = (SELECT today FROM sheet WHERE id = ?)"
++                + " WHERE sheet_id = ? AND id = ?", batch, sheetId, sheetId, claimId);
+     }
+ 
+     /** The last day the claim was reminded, or null when never reminded. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+index d996475a..23677476 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -6,7 +6,7 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks). */
++/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks, and only the settle batches made by then). */
+ public class ListClaims {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+             ClaimRepository repository, ObjectResponse<List<ClaimResponse>> response) {
+@@ -16,8 +16,9 @@ public class ListClaims {
+             var logs = repository.logsAsOf(id, date);
+             var comments = repository.commentsAsOf(id, date);
+             var seqs = repository.addedSeqsOf(id);
++            var batches = repository.batchesAsOf(id, date);
+             response.send(repository.listAsOf(id, date).stream()
+-                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id())).withSeq(seqs.get(c.id()))).toList());
++                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withSeq(seqs.get(c.id()))).toList());
+             return;
+         }
+         var logs = repository.logsOf(id);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 4fdb9d40..825c664c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -119,6 +119,7 @@ public class SheetCloner {
+             over.put("STATED_DUE", null);
+             over.put("LOCKED_BY", null);
+             over.put("SETTLE_BATCH", null);
++            over.put("SETTLE_BATCH_ON", null);
+             claimIds.put(id(row), insert("claim", row, to, over, Set.of("LISTED")));
+         }
+         // each claim stands in its person's list where the original did
+diff --git a/src/main/resources/db/migration/V78__settle_batch_on.sql b/src/main/resources/db/migration/V78__settle_batch_on.sql
+new file mode 100644
+index 00000000..3750e7f0
+--- /dev/null
++++ b/src/main/resources/db/migration/V78__settle_batch_on.sql
+@@ -0,0 +1,5 @@
++-- The sheet's today on which the bulk-settle batch that settled a claim was made (null while no batch
++-- settled it), so the as-of view shows only the batches made on or before its date. A claim settled by
++-- a batch before this was kept counts as settled at the beginning of time (0001-01-01).
++ALTER TABLE claim ADD COLUMN settle_batch_on DATE;
++UPDATE claim SET settle_batch_on = DATE '0001-01-01' WHERE settle_batch IS NOT NULL;
