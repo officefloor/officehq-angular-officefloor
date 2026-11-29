@@ -1,0 +1,794 @@
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index 2e20497f..6760cc0e 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -221,13 +221,13 @@ export class PeopleStore {
+     this.replace(sheetId, person);
+   }
+ 
+-  /** Takes a statement of the person: their due-total now, binding their counting claims to their figures. */
+-  async statement(id: number): Promise<void> {
++  /** Takes a statement of the person: their due-total now (or as of the date, when one is given), binding their counting claims to their figures. */
++  async statement(id: number, asOf = ''): Promise<void> {
+     const { sheetId, user } = this.context();
+     const taken = await this.send(
+       this.http.post<{ person: Person; claims: Claim[] }>(
+         `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/statements`,
+-        { user },
++        { user, asOf },
+       ),
+     );
+     if (this.session.sheetId() !== sheetId) return;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 2600fa2a..e7eebd6c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -135,6 +135,10 @@ import { PeriodsStore } from '../periods/periods-store';
+                 <td>
+                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
+                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
++                  <label class="sr-only" [attr.for]="'person-statement-asof-' + p.id">Statement of {{ p.name }} as of</label>
++                  <input [id]="'person-statement-asof-' + p.id" data-testid="person-statement-asof" placeholder="yyyy-mm-dd"
++                    [value]="statementDates().get(p.id) ?? ''"
++                    (input)="setStatementDate(p.id, $any($event.target).value)" />
+                   <button type="button" data-testid="person-statement" (click)="statement(p)"
+                     [disabled]="stating() === p.id" [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                   <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)"
+@@ -266,6 +270,8 @@ export class People {
+   protected readonly patronErrors = signal<ReadonlyMap<number, string>>(new Map());
+   /** The retirement date typed on each person's row (blank for the sheet's today). */
+   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
++  /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
++  protected readonly statementDates = signal<ReadonlyMap<number, string>>(new Map());
+   /** The people listed: retired people only when "show retired" is on. */
+   protected readonly shown = computed(() => {
+     const people = this.store.people();
+@@ -436,10 +442,15 @@ export class People {
+     this.setRowError(person.id, null);
+     this.stating.set(person.id);
+     try {
+-      await this.store.statement(person.id);
++      await this.store.statement(person.id, (this.statementDates().get(person.id) ?? '').trim());
+     } catch (e) {
+       this.setRowError(person.id, e instanceof Error ? e.message : 'The statement could not be taken.');
+     } finally {
++      this.statementDates.update((dates) => {
++        const next = new Map(dates);
++        next.delete(person.id);
++        return next;
++      });
+       this.stating.set(null);
+     }
+   }
+@@ -486,6 +497,11 @@ export class People {
+     }
+   }
+ 
++  protected setStatementDate(id: number, value: string): void {
++    this.setRowError(id, null);
++    this.statementDates.update((dates) => new Map(dates).set(id, value));
++  }
++
+   protected setRetireDate(id: number, value: string): void {
+     this.setRowError(id, null);
+     this.retireDates.update((dates) => new Map(dates).set(id, value));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 013c6168..fa14377f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -77,10 +77,52 @@ public class ClaimRepository {
+                 ROW, sheetId, personId);
+     }
+ 
++    /**
++     * Keeps the claim as it stands now in its history, as made on the sheet's today: what a statement
++     * taken as of a date reads it back from.
++     */
++    public void snapshot(String sheetId, long claimId) {
++        jdbc.update("INSERT INTO claim_history (sheet_id, claim_id, made_on, person_id, amount, claim_date, note, status,"
++                + " claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs,"
++                + " split_from, late_entry) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
++                + " c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by,"
++                + " c.deferred_until, c.proofs, c.split_from, c.late_entry FROM claim c JOIN sheet s ON s.id = c.sheet_id"
++                + " WHERE c.sheet_id = ? AND c.id = ?", sheetId, claimId);
++    }
++
++    /** Keeps the claim in its history when the change went through; whether it did. */
++    private boolean kept(boolean changed, String sheetId, long claimId) {
++        if (changed) snapshot(sheetId, claimId);
++        return changed;
++    }
++
++    /**
++     * Each claim on the sheet as it stood at the end of the last change made to it while the sheet's
++     * today was on or before the date, by claim id. A claim whose history begins after the date (not
++     * added yet) is absent; one with no history at all stands as it is now.
++     */
++    public java.util.Map<Long, Claim> asOf(String sheetId, LocalDate date) {
++        java.util.Map<Long, Claim> out = new java.util.LinkedHashMap<>();
++        java.util.Set<Long> logged = new java.util.HashSet<>();
++        jdbc.query("SELECT claim_id AS id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due,"
++                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, made_on"
++                + " FROM claim_history WHERE sheet_id = ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
++                    long id = rs.getLong("id");
++                    logged.add(id);
++                    if (!rs.getDate("made_on").toLocalDate().isAfter(date)) out.put(id, ROW.mapRow(rs, 0));
++                }, sheetId);
++        for (Claim c : list(sheetId)) {
++            if (!logged.contains(c.id())) out.put(c.id(), c);
++        }
++        return out;
++    }
++
+     /** Binds the claim to its stated figure, or unbinds it. */
+     public void updateStated(Claim claim) {
+         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE sheet_id = ? AND id = ?",
+                 claim.stated(), claim.statedDue(), claim.sheetId(), claim.id());
++        snapshot(claim.sheetId(), claim.id());
+     }
+ 
+     /**
+@@ -211,6 +253,7 @@ public class ClaimRepository {
+             ps.setBoolean(9, late);
+             return ps;
+         }, keys);
++        snapshot(sheetId, keys.getKey().longValue());
+         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
+                 corrects, dueBy, null, 0, null, late);
+     }
+@@ -223,6 +266,7 @@ public class ClaimRepository {
+             String splitFrom) {
+         Claim added = insert(sheetId, personId, amount, date, note, by, null);
+         jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
++        snapshot(sheetId, added.id());
+         return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
+                 null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry());
+     }
+@@ -232,8 +276,8 @@ public class ClaimRepository {
+      * with the amount it was read with: whether it was split.
+      */
+     public boolean split(Claim claim, BigDecimal from) {
+-        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
+-                + " AND status = 'OPEN' AND amount = ?", claim.amount(), claim.sheetId(), claim.id(), from) == 1;
++        return kept(jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
++                + " AND status = 'OPEN' AND amount = ?", claim.amount(), claim.sheetId(), claim.id(), from) == 1, claim.sheetId(), claim.id());
+     }
+ 
+     /**
+@@ -242,9 +286,9 @@ public class ClaimRepository {
+      * claim. Whether it was moved.
+      */
+     public boolean reassign(Claim claim, long toPersonId) {
+-        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
++        return kept(jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                 + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND person_id = ? AND status = ?",
+-                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1;
++                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1, claim.sheetId(), claim.id());
+     }
+ 
+     /**
+@@ -252,14 +296,14 @@ public class ClaimRepository {
+      * is still open: whether it was deferred.
+      */
+     public boolean defer(Claim claim) {
+-        return jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ?"
+-                + " AND status = 'OPEN'", Date.valueOf(claim.deferredUntil()), claim.sheetId(), claim.id()) == 1;
++        return kept(jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ?"
++                + " AND status = 'OPEN'", Date.valueOf(claim.deferredUntil()), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
+     }
+ 
+     /** Adds a proof to the claim, only while it is still in the status it was read with: whether it was added. */
+     public boolean addProof(Claim claim) {
+-        return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status = ? AND proofs = ?",
+-                claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1;
++        return kept(jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status = ? AND proofs = ?",
++                claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1, claim.sheetId(), claim.id());
+     }
+ 
+     /**
+@@ -299,9 +343,9 @@ public class ClaimRepository {
+ 
+     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
+     public boolean update(Claim claim) {
+-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"
++        return kept(jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"
+                 + " AND status = 'DRAFT'",
+-                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.sheetId(), claim.id()) == 1;
++                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
+     }
+ 
+     /**
+@@ -362,9 +406,9 @@ public class ClaimRepository {
+ 
+     /** Moves the claim to its status, only if it is still in the status it was read with. */
+     public boolean updateStatus(Claim claim, ClaimStatus from) {
+-        return jdbc.update(
++        return kept(jdbc.update(
+                 "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+-                claim.status().name(), claim.number(), claim.settledDue(), claim.sheetId(), claim.id(), from.name()) == 1;
++                claim.status().name(), claim.number(), claim.settledDue(), claim.sheetId(), claim.id(), from.name()) == 1, claim.sheetId(), claim.id());
+     }
+ 
+     /**
+@@ -404,10 +448,10 @@ public class ClaimRepository {
+      * with the number it was read with: whether it was re-dated.
+      */
+     public boolean redate(Claim claim, Claim was) {
+-        return jdbc.update("UPDATE claim SET claim_date = ?, claim_number = ? WHERE sheet_id = ? AND id = ?"
++        return kept(jdbc.update("UPDATE claim SET claim_date = ?, claim_number = ? WHERE sheet_id = ? AND id = ?"
+                 + " AND status = ? AND claim_date = ? AND claim_number IS NOT DISTINCT FROM ?",
+                 Date.valueOf(claim.date()), claim.number(), claim.sheetId(), claim.id(), was.status().name(),
+-                Date.valueOf(was.date()), was.number()) == 1;
++                Date.valueOf(was.date()), was.number()) == 1, claim.sheetId(), claim.id());
+     }
+ 
+     /** Whether per-period numbering is on: the period-numbering-from setting is a date on or before the sheet's today. */
+@@ -426,6 +470,7 @@ public class ClaimRepository {
+     public void updateNumber(Claim claim) {
+         jdbc.update("UPDATE claim SET claim_number = ?, opened_by = ? WHERE sheet_id = ? AND id = ?",
+                 claim.number(), claim.openedBy(), claim.sheetId(), claim.id());
++        snapshot(claim.sheetId(), claim.id());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index eac2e314..9cb1a283 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -85,6 +85,8 @@ public class PersonRepository {
+             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by) VALUES (?, ?, ?, ?, ?)",
+                     sheetId, personId, grade, from, by);
+         }
++        jdbc.update("INSERT INTO person_grade_log (sheet_id, person_id, grade, from_date, made_on)"
++                + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, personId, grade, from, sheetId);
+     }
+ 
+     /**
+@@ -171,7 +173,8 @@ public class PersonRepository {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             var ps = con.prepareStatement(
+-                    "INSERT INTO person (sheet_id, name, grade, created_by, terms) VALUES (?, ?, ?, ?, ?)",
++                    "INSERT INTO person (sheet_id, name, grade, created_by, terms, added_on)"
++                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
+                     new String[] { "id" });
+             ps.setString(1, sheetId);
+             ps.setString(2, name);
+@@ -179,6 +182,7 @@ public class PersonRepository {
+             ps.setString(4, by);
+             if (terms == null) ps.setNull(5, java.sql.Types.INTEGER);
+             else ps.setInt(5, terms);
++            ps.setString(6, sheetId);
+             return ps;
+         }, keys);
+         long id = keys.getKey().longValue();
+@@ -192,13 +196,16 @@ public class PersonRepository {
+     public void retire(String sheetId, long id, java.time.LocalDate from) {
+         jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?",
+                 java.sql.Date.valueOf(from), sheetId, id);
++        jdbc.update("INSERT INTO person_retire_log (sheet_id, person_id, retired_from, made_on)"
++                + " SELECT ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, id, java.sql.Date.valueOf(from), sheetId);
+     }
+ 
+     /** Adds a hold to the person, keeping their other holds. */
+     public void addHold(String sheetId, long personId, PersonHold hold, String by) {
+-        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by) VALUES (?, ?, ?, ?, ?)",
++        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by, made_on)"
++                + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
+                 sheetId, personId, java.sql.Date.valueOf(hold.from()),
+-                hold.to() == null ? null : java.sql.Date.valueOf(hold.to()), by);
++                hold.to() == null ? null : java.sql.Date.valueOf(hold.to()), by, sheetId);
+     }
+ 
+     /** The person's holds, oldest first. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordStatement.java b/src/main/java/net/officefloor/hq/app/person/RecordStatement.java
+index e1faef32..ec8505e7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RecordStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/RecordStatement.java
+@@ -8,7 +8,7 @@ public class RecordStatement {
+     public void record(@Val ValidStatement request, @Val Statement statement, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("STATEMENT sheet=" + request.sheetId() + " by=" + request.user() + " name="
+                 + statement.person().name() + " due-total=" + statement.person().statedTotal() + " claims="
+-                + statement.bound());
++                + statement.bound() + (request.asOf() == null ? "" : " asof=" + request.asOf()));
+         rollup.record(request.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+new file mode 100644
+index 00000000..4747affc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+@@ -0,0 +1,202 @@
++package net.officefloor.hq.app.person;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.time.LocalDate;
++import java.time.temporal.ChronoUnit;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.setting.SettingRepository;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.core.RowCallbackHandler;
++import org.springframework.stereotype.Repository;
++
++/**
++ * Works out a statement of a person as of a date: the sheet as it stood at the end of the last change
++ * made while its today was on or before that date (the claims, their statuses and what earlier
++ * statements bound them to, the rates, the person's grades, holds and retirement, the settings), with
++ * that date standing in for the sheet's today in every figure.
++ */
++@Repository
++public class StatementAsOf {
++
++    /** What the statement as of the date comes to: its due-total (two decimals or n/a) and each claim it binds, with its figure. */
++    public record Result(String dueTotal, Map<Long, BigDecimal> bound) {
++    }
++
++    private record DatedRate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
++    }
++
++    private final JdbcTemplate jdbc;
++    private final ClaimRepository claims;
++    private final SettingRepository settings;
++
++    public StatementAsOf(JdbcTemplate jdbc, ClaimRepository claims, SettingRepository settings) {
++        this.jdbc = jdbc;
++        this.claims = claims;
++        this.settings = settings;
++    }
++
++    /** Whether the person was on the sheet at the end of the date (added while its today was on or before it). */
++    public boolean existed(String sheetId, long personId, LocalDate date) {
++        List<java.sql.Date> added = jdbc.queryForList("SELECT added_on FROM person WHERE sheet_id = ? AND id = ?",
++                java.sql.Date.class, sheetId, personId);
++        return !added.isEmpty() && (added.get(0) == null || !added.get(0).toLocalDate().isAfter(date));
++    }
++
++    /** The statement of the person as of the date. */
++    public Result take(Person person, LocalDate date) {
++        String sheetId = person.sheetId();
++        java.sql.Date d = java.sql.Date.valueOf(date);
++
++        // the person's grades, holds and retirement as they stood then
++        Map<LocalDate, String> gradeByFrom = new LinkedHashMap<>();
++        boolean[] beginning = { false };
++        String[] beginningGrade = { null };
++        jdbc.query("SELECT grade, from_date FROM person_grade_log WHERE sheet_id = ? AND person_id = ? AND made_on <= ? ORDER BY id",
++                (RowCallbackHandler) rs -> {
++                    LocalDate from = rs.getObject(2, LocalDate.class);
++                    if (from == null) {
++                        beginning[0] = true;
++                        beginningGrade[0] = rs.getString(1);
++                    } else {
++                        gradeByFrom.put(from, rs.getString(1));
++                    }
++                }, sheetId, person.id(), d);
++        List<PersonGrade> grades = new ArrayList<>();
++        if (beginning[0]) grades.add(new PersonGrade(beginningGrade[0], null));
++        gradeByFrom.forEach((from, g) -> grades.add(new PersonGrade(g, from)));
++        if (grades.isEmpty()) grades.addAll(person.grades());
++
++        List<PersonHold> holds = jdbc.query("SELECT from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ?"
++                + " AND made_on <= ? ORDER BY id", (rs, n) -> new PersonHold(rs.getObject(1, LocalDate.class),
++                        rs.getObject(2, LocalDate.class)), sheetId, person.id(), d);
++        List<LocalDate> retired = jdbc.query("SELECT retired_from FROM person_retire_log WHERE sheet_id = ? AND person_id = ?"
++                + " AND made_on <= ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY", (rs, n) -> rs.getObject(1, LocalDate.class),
++                sheetId, person.id(), d);
++        LocalDate retiredFrom = retired.isEmpty() ? null : retired.get(0);
++
++        // the rates as they stood then: the latest set of each grade and from-date
++        Map<String, DatedRate> rateByKey = new LinkedHashMap<>();
++        jdbc.query("SELECT grade, pct, from_date, to_date FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
++                (RowCallbackHandler) rs -> {
++                    DatedRate r = new DatedRate(rs.getString(1), rs.getBigDecimal(2), rs.getObject(3, LocalDate.class),
++                            rs.getObject(4, LocalDate.class));
++                    rateByKey.put(r.grade() + "|" + r.from(), r);
++                }, sheetId, d);
++        List<DatedRate> rates = new ArrayList<>(rateByKey.values());
++
++        Map<Long, Claim> then = claims.asOf(sheetId, date);
++        String policy = settings.settingAsOf(sheetId, SettingRepository.POLICY_DATE, date);
++        LocalDate policyDate = policy == null || policy.isEmpty() ? date : LocalDate.parse(policy);
++        Figures figures = new Figures(sheetId, date, grades, rates, then, policyDate);
++
++        String grade = Person.gradeOn(grades, date);
++        if (grade == null) grade = person.grade();
++        List<PersonHold> live = Person.liveHolds(holds, retiredFrom, date);
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        boolean fixed = false;
++        Map<Long, BigDecimal> bound = new HashMap<>();
++        for (Claim claim : then.values()) {
++            if (claim.personId() != person.id() || !claim.countsLive(live, date)) continue;
++            BigDecimal figure = figures.figure(claim);
++            if (figure != null) total = total.add(figures.due(claim, figure));
++            if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
++            if (figure != null && !grade.equals(Person.gradeOn(grades, claim.date()))) fixed = true;
++            if (figure != null && !claim.date().isAfter(date)) fixed = true;
++            bound.put(claim.id(), figure);
++        }
++        String capValue = settings.settingOnAsOf(sheetId, SettingRepository.CAP, date, date);
++        BigDecimal cap = capValue == null || capValue.isEmpty() ? null : new BigDecimal(capValue).setScale(2);
++        String dueTotal = fixed || figures.hasRateOn(grade, date)
++                ? SettingRepository.capped(total.setScale(2), cap).toPlainString()
++                : "n/a";
++        return new Result(dueTotal, bound);
++    }
++
++    /** The figures of claims as they stood on the as-of date, that date standing in for the sheet's today. */
++    private final class Figures {
++        private final String sheetId;
++        private final LocalDate today;
++        private final List<PersonGrade> grades;
++        private final List<DatedRate> rates;
++        private final Map<Long, Claim> then;
++        private final LocalDate policyDate;
++
++        Figures(String sheetId, LocalDate today, List<PersonGrade> grades, List<DatedRate> rates, Map<Long, Claim> then,
++                LocalDate policyDate) {
++            this.sheetId = sheetId;
++            this.today = today;
++            this.grades = grades;
++            this.rates = rates;
++            this.then = then;
++            this.policyDate = policyDate;
++        }
++
++        /** The rate of the grade that applies on the date (the latest from-date on or before it); null for none. */
++        private DatedRate rateOn(String grade, LocalDate date) {
++            DatedRate best = null;
++            for (DatedRate r : rates) {
++                if (!r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) continue;
++                if (best == null || best.from() == null || (r.from() != null && r.from().isAfter(best.from()))) best = r;
++            }
++            return best;
++        }
++
++        boolean hasRateOn(String grade, LocalDate date) {
++            DatedRate r = rateOn(grade, date);
++            return r != null && (r.to() == null || !r.to().isBefore(date));
++        }
++
++        BigDecimal figure(Claim claim) {
++            if (claim.settledDue() != null) return claim.settledDue();
++            if (claim.bound()) return claim.statedDue();
++            String grade = Person.gradeOn(grades, claim.date());
++            DatedRate r = grade == null ? null : rateOn(grade, claim.date());
++            if (r == null || (r.to() != null && r.to().isBefore(claim.date()))) return null;
++            return claim.amount().multiply(r.pct()).movePointLeft(2).setScale(2, rounding(claim));
++        }
++
++        BigDecimal due(Claim claim, BigDecimal figure) {
++            if (figure == null || claim.settledDue() != null || claim.isCorrection()) return figure;
++            String floor = settings.settingOnAsOf(sheetId, SettingRepository.FLOOR, claim.date(), today);
++            BigDecimal min = new BigDecimal(floor == null || floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR : floor).setScale(2);
++            return figure.add(lateCharge(claim, figure)).max(min);
++        }
++
++        private BigDecimal lateCharge(Claim claim, BigDecimal figure) {
++            BigDecimal zero = BigDecimal.ZERO.setScale(2);
++            if (!claim.status().isOpen() || claim.isCorrection() || claim.deferredOn(today)) return zero;
++            long days = ChronoUnit.DAYS.between(claim.dueBy(), today);
++            long periods = days > 0 ? days / 30 : 0;
++            RoundingMode mode = rounding(claim);
++            BigDecimal total = zero;
++            for (long n = 1; n <= periods; n++) {
++                String v = settings.settingOnAsOf(sheetId, SettingRepository.LATE_PCT, claim.dueBy().plusDays(30 * n), today);
++                BigDecimal pct = new BigDecimal(v == null || v.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT : v);
++                if (pct.signum() == 0) continue;
++                total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
++            }
++            return total;
++        }
++
++        private RoundingMode rounding(Claim claim) {
++            LocalDate by = claim.date();
++            if (claim.isCorrection() && claim.corrects() != null) {
++                Claim corrected = null;
++                for (Claim c : then.values()) {
++                    if (c.personId() == claim.personId() && claim.corrects().equals(c.number())
++                            && c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED
++                            && (corrected == null || c.id() < corrected.id())) corrected = c;
++                }
++                if (corrected != null) by = corrected.date();
++            }
++            return by.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/StatementRequest.java b/src/main/java/net/officefloor/hq/app/person/StatementRequest.java
+index 841c0b29..e60575cd 100644
+--- a/src/main/java/net/officefloor/hq/app/person/StatementRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/StatementRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** Body of a statement of a person: the signed-in user. */
+-public record StatementRequest(String user) {
++/** Body of a statement of a person: the signed-in user and the date it is taken as of (blank: now). */
++public record StatementRequest(String user, String asOf) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index 4d5598a9..ae410cca 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -17,8 +17,13 @@ import net.officefloor.plugin.variable.Val;
+  * statement on the person with the sheet's today.
+  */
+ public class TakeStatement {
+-    public void take(@Val Person person, ClaimRepository claims, PersonRepository people,
+-            net.officefloor.hq.app.setting.SettingRepository settings, Out<Statement> statement) {
++    public void take(@Val Person person, @Val ValidStatement request, ClaimRepository claims, PersonRepository people,
++            net.officefloor.hq.app.setting.SettingRepository settings, StatementAsOf asOf, Out<Statement> statement)
++            throws InvalidPersonException {
++        if (request.asOf() != null) {
++            takeAsOf(person, request.asOf(), claims, people, asOf, statement);
++            return;
++        }
+         var today = people.today(person.sheetId());
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         boolean fixed = false;
+@@ -59,4 +64,35 @@ public class TakeStatement {
+         people.recordStatement(stated);
+         statement.set(new Statement(PersonResponse.from(stated), after, bound));
+     }
++
++    /**
++     * Takes the statement as of the date: binds the person's claims that counted at the end of that
++     * date to their figures as they stood then (see {@link StatementAsOf}), unbinds the rest, and
++     * records the statement with that date. A person not yet on the sheet then is refused.
++     */
++    private static void takeAsOf(Person person, java.time.LocalDate date, ClaimRepository claims, PersonRepository people,
++            StatementAsOf asOf, Out<Statement> statement) throws InvalidPersonException {
++        if (!asOf.existed(person.sheetId(), person.id(), date)) {
++            throw new InvalidPersonException(person.name() + " was not on the sheet on " + date + ".");
++        }
++        StatementAsOf.Result result = asOf.take(person, date);
++        int bound = 0;
++        List<ClaimResponse> after = new ArrayList<>();
++        for (Claim claim : claims.listOfPerson(person.sheetId(), person.id())) {
++            Claim changed;
++            if (result.bound().containsKey(claim.id())) {
++                changed = claim.withStated(true, result.bound().get(claim.id()));
++                bound++;
++            } else {
++                changed = claim.withStated(false, null);
++            }
++            claims.updateStated(changed);
++            after.add(ClaimResponse.from(changed, claims));
++        }
++        Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
++                person.statementCount() + 1, result.dueTotal(), date, person.retiredFrom(), person.holds(), person.grades(),
++                person.terms());
++        people.recordStatement(stated);
++        statement.set(new Statement(PersonResponse.from(stated), after, bound));
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidStatement.java b/src/main/java/net/officefloor/hq/app/person/ValidStatement.java
+index 4d97e685..66a1eb18 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidStatement.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** A checked statement of a person. */
+-public record ValidStatement(String sheetId, String user) {
++/** A checked statement of a person: taken as of the date, or now (null). */
++public record ValidStatement(String sheetId, String user, java.time.LocalDate asOf) {
++
++    public ValidStatement(String sheetId, String user) {
++        this(sheetId, user, null);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java b/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java
+index f6b77176..9863633d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java
+@@ -4,7 +4,10 @@ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Checks a statement before anything is written: a loaded sheet and a signed-in user. */
++/**
++ * Checks a statement before anything is written: a loaded sheet, a signed-in user and, when it is
++ * taken as of a date, a date (yyyy-mm-dd) on or before the sheet's today.
++ */
+ public class ValidateStatement {
+     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatementRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
+             PersonRepository repository, Out<ValidStatement> body) throws InvalidPersonException {
+@@ -17,6 +20,18 @@ public class ValidateStatement {
+         if (id.isEmpty() || !repository.sheetExists(id)) {
+             throw new InvalidPersonException("Load the sheet first.");
+         }
+-        body.set(new ValidStatement(id, by));
++        String asOfText = request == null || request.asOf() == null ? "" : request.asOf().trim();
++        java.time.LocalDate asOf = null;
++        if (!asOfText.isEmpty()) {
++            try {
++                asOf = java.time.LocalDate.parse(asOfText);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidPersonException("Enter the statement date as yyyy-mm-dd.");
++            }
++            if (asOf.isAfter(repository.today(id))) {
++                throw new InvalidPersonException("A statement cannot be taken as of a date after the sheet's today.");
++            }
++        }
++        body.set(new ValidStatement(id, by, asOf));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index 1426a553..3eaafdb4 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -44,6 +44,8 @@ public class RateRepository {
+             jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, set_by) VALUES (?, ?, ?, ?, ?, ?)",
+                     sheetId, grade, pct, from, to, by);
+         }
++        jdbc.update("INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on)"
++                + " SELECT ?, ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, grade, pct, from, to, sheetId);
+         return new Rate(sheetId, grade, pct, from, to);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index b626f398..5d78da3c 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -236,6 +236,35 @@ public class SettingRepository {
+             jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, setting_value, set_by) VALUES (?, ?, ?, ?)",
+                     sheetId, key, value, by);
+         }
++        jdbc.update("INSERT INTO sheet_setting_log (sheet_id, setting_key, setting_value, made_on)"
++                + " SELECT ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, key, value, sheetId);
++    }
++
++    /**
++     * An undated setting's value as it stood at the end of the last save of it made while the sheet's
++     * today was on or before the date; null when none was.
++     */
++    public String settingAsOf(String sheetId, String key, LocalDate date) {
++        List<String> found = jdbc.queryForList("SELECT setting_value FROM sheet_setting_log WHERE sheet_id = ?"
++                + " AND setting_key = ? AND made_on <= ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY",
++                String.class, sheetId, key, java.sql.Date.valueOf(date));
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /**
++     * A dated setting's value in force on the day, counting only what was recorded while the sheet's
++     * today was on or before the as-of date (the latest recording of each from-date); null for none.
++     */
++    public String settingOnAsOf(String sheetId, String key, LocalDate day, LocalDate asOf) {
++        Map<LocalDate, String> byFrom = new java.util.HashMap<>();
++        jdbc.query("SELECT from_date, setting_value FROM sheet_setting_dated_log WHERE sheet_id = ? AND setting_key = ?"
++                + " AND made_on <= ? ORDER BY id", (org.springframework.jdbc.core.RowCallbackHandler) rs ->
++                byFrom.put(rs.getDate(1).toLocalDate(), rs.getString(2)), sheetId, key, java.sql.Date.valueOf(asOf));
++        LocalDate best = null;
++        for (LocalDate from : byFrom.keySet()) {
++            if (!from.isAfter(day) && (best == null || from.isAfter(best))) best = from;
++        }
++        return best == null ? null : byFrom.get(best);
+     }
+ 
+     /** Records a dated setting's value from the date, replacing a value already recorded from that date. */
+@@ -247,6 +276,8 @@ public class SettingRepository {
+             jdbc.update("INSERT INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_value, set_by)"
+                     + " VALUES (?, ?, ?, ?, ?)", sheetId, key, d, value, by);
+         }
++        jdbc.update("INSERT INTO sheet_setting_dated_log (sheet_id, setting_key, from_date, setting_value, made_on)"
++                + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, key, d, value, sheetId);
+     }
+ 
+     /** The sheet's clerk limit in force on its today, or null for no limit. */
+diff --git a/src/main/resources/db/migration/V44__history_made_on.sql b/src/main/resources/db/migration/V44__history_made_on.sql
+new file mode 100644
+index 00000000..d520bb41
+--- /dev/null
++++ b/src/main/resources/db/migration/V44__history_made_on.sql
+@@ -0,0 +1,101 @@
++-- History for a statement taken as of a date: every change below is kept with "made on", the sheet's
++-- today when it was made. A statement as of a date counts every change made on or before that date
++-- (the latest one of each thing, by id), and none made later. Anything stored before this history
++-- began counts as made at the beginning of time (0001-01-01).
++
++-- The day a person was added (the sheet's today then).
++ALTER TABLE person ADD COLUMN added_on DATE DEFAULT DATE '0001-01-01' NOT NULL;
++
++-- The day a hold was added (holds are only ever added).
++ALTER TABLE person_hold ADD COLUMN made_on DATE DEFAULT DATE '0001-01-01' NOT NULL;
++
++-- Each retirement date set on a person, in the order set.
++CREATE TABLE person_retire_log (
++    id           BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id     VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id    BIGINT       NOT NULL REFERENCES person (id),
++    retired_from DATE         NOT NULL,
++    made_on      DATE         NOT NULL
++);
++CREATE INDEX person_retire_log_sheet ON person_retire_log (sheet_id, person_id, id);
++INSERT INTO person_retire_log (sheet_id, person_id, retired_from, made_on)
++    SELECT sheet_id, id, retired_from, DATE '0001-01-01' FROM person WHERE retired_from IS NOT NULL;
++
++-- Each grade recorded for a person from a from-date (null: the beginning of time), in the order recorded.
++CREATE TABLE person_grade_log (
++    id        BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    grade     CHAR(1)      NOT NULL,
++    from_date DATE,
++    made_on   DATE         NOT NULL
++);
++CREATE INDEX person_grade_log_sheet ON person_grade_log (sheet_id, person_id, id);
++INSERT INTO person_grade_log (sheet_id, person_id, grade, from_date, made_on)
++    SELECT sheet_id, person_id, grade, from_date, DATE '0001-01-01' FROM person_grade;
++
++-- Each rate set for a grade from a from-date (null: the beginning of time), in the order set.
++CREATE TABLE rate_log (
++    id        BIGINT        GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id  VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    grade     CHAR(1)       NOT NULL,
++    pct       DECIMAL(9, 2) NOT NULL,
++    from_date DATE,
++    to_date   DATE,
++    made_on   DATE          NOT NULL
++);
++CREATE INDEX rate_log_sheet ON rate_log (sheet_id, id);
++INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on)
++    SELECT sheet_id, grade, pct, from_date, to_date, DATE '0001-01-01' FROM rate;
++
++-- Each value saved for an undated setting, in the order saved (dated settings are recorded from the
++-- sheet's today, so their from-date is the day they were made).
++CREATE TABLE sheet_setting_log (
++    id            BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id      VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    setting_key   VARCHAR(50)  NOT NULL,
++    setting_value VARCHAR(200),
++    made_on       DATE         NOT NULL
++);
++CREATE INDEX sheet_setting_log_sheet ON sheet_setting_log (sheet_id, setting_key, id);
++INSERT INTO sheet_setting_log (sheet_id, setting_key, setting_value, made_on)
++    SELECT sheet_id, setting_key, setting_value, DATE '0001-01-01' FROM sheet_setting;
++
++-- A claim as it stood after each change to it, in the order made. A claim with no line here (stored
++-- before the history began) stands as it is now on every date.
++CREATE TABLE claim_history (
++    id             BIGINT         GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id       VARCHAR(200)   NOT NULL REFERENCES sheet (id),
++    claim_id       BIGINT         NOT NULL REFERENCES claim (id),
++    made_on        DATE           NOT NULL,
++    person_id      BIGINT         NOT NULL,
++    amount         DECIMAL(15, 2) NOT NULL,
++    claim_date     DATE           NOT NULL,
++    note           VARCHAR(1000)  NOT NULL,
++    status         VARCHAR(10)    NOT NULL,
++    claim_number   VARCHAR(230),
++    settled_due    DECIMAL(14, 2),
++    opened_by      VARCHAR(200),
++    stated         BOOLEAN        NOT NULL,
++    stated_due     DECIMAL(14, 2),
++    corrects       VARCHAR(230),
++    due_by         DATE           NOT NULL,
++    deferred_until DATE,
++    proofs         INT            NOT NULL,
++    split_from     VARCHAR(200),
++    late_entry     BOOLEAN        NOT NULL
++);
++CREATE INDEX claim_history_sheet ON claim_history (sheet_id, id);
++
++-- Each value recorded for a dated setting from a from-date, in the order recorded.
++CREATE TABLE sheet_setting_dated_log (
++    id            BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id      VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    setting_key   VARCHAR(50)  NOT NULL,
++    from_date     DATE         NOT NULL,
++    setting_value VARCHAR(200),
++    made_on       DATE         NOT NULL
++);
++CREATE INDEX sheet_setting_dated_log_sheet ON sheet_setting_dated_log (sheet_id, setting_key, id);
++INSERT INTO sheet_setting_dated_log (sheet_id, setting_key, from_date, setting_value, made_on)
++    SELECT sheet_id, setting_key, from_date, setting_value, DATE '0001-01-01' FROM sheet_setting_dated;
