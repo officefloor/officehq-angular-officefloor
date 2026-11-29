@@ -51,6 +51,8 @@ public class ValidateSettings {
         boolean setGrace = keys.contains(SettingRepository.GRACE_DAYS);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
+        String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
+        boolean setAlert = keys.contains(SettingRepository.ALERT_THRESHOLD);
         String parent = request == null || request.parent() == null ? "" : request.parent().trim();
         boolean setParent = keys.contains(SettingRepository.PARENT);
         String fiscal = request == null || request.fiscalStartMonth() == null ? "" : request.fiscalStartMonth().trim();
@@ -93,6 +95,9 @@ public class ValidateSettings {
         }
         if (setPot && !pot.isEmpty() && !MONEY.matcher(pot).matches()) {
             throw new InvalidSettingException("Enter a pot of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
+        if (setAlert && !alert.isEmpty() && !MONEY.matcher(alert).matches()) {
+            throw new InvalidSettingException("Enter an alert threshold of 0.00 or more, with at most two decimals, or leave it blank for off.");
         }
         if (setParent && !parent.isEmpty()) {
             if (parent.equals(id)) {
@@ -193,7 +198,8 @@ public class ValidateSettings {
                 setPot, setPot ? (pot.isEmpty() ? "" : new BigDecimal(pot).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null,
                 setParent, setParent ? parent : null,
                 setFiscal, setFiscal ? (fiscal.isEmpty() ? String.valueOf(SettingRepository.DEFAULT_FISCAL_START_MONTH)
-                        : String.valueOf(Integer.parseInt(fiscal))) : null));
+                        : String.valueOf(Integer.parseInt(fiscal))) : null,
+                setAlert, setAlert ? (alert.isEmpty() ? "" : new BigDecimal(alert).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null));
     }
 
     private static boolean isDate(String value) {

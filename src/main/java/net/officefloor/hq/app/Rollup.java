@@ -20,7 +20,8 @@ import org.springframework.stereotype.Service;
  * due-total or overdue-total changed (people in the order they were added; a new person counts as changed), then a
  * TOTALS line when the sheet's claimed-total, due-total or overdue-total changed (the due-total and overdue-total
  * leave out the single highest and single lowest person's figure when three or more people have one). The figures last reported are kept
- * in the rollup table, so the change is compared against them. Call it last in every change, after the
+ * in the rollup table, so the change is compared against them. Then, while the sheet has an alert threshold,
+ * one ALERT line per person (in list order) whose due-total went from at or below it (or none) to above it. Call it last in every change, after the
  * change's own audit lines, within the change's transaction.
  */
 @Service
@@ -91,6 +92,8 @@ public class Rollup {
                 }, sheetId);
         var today = people.today(sheetId);
         BigDecimal cap = settings.cap(sheetId);
+        BigDecimal threshold = settings.alertThreshold(sheetId);
+        List<String> alerts = new ArrayList<>();
         BigDecimal claimedBefore = ZERO, claimedAfter = ZERO;
         List<BigDecimal> duesBefore = new ArrayList<>(), duesAfter = new ArrayList<>();
         List<BigDecimal> overduesBefore = new ArrayList<>(), overduesAfter = new ArrayList<>();
@@ -107,6 +110,12 @@ public class Rollup {
             if (now.due() != null) duesAfter.add(now.due());
             overduesAfter.add(now.overdue());
             Figures was = before.get(person.id());
+            // a due-total that crosses the alert threshold from at or below it (or none) to above it
+            if (threshold != null && now.due() != null && now.due().compareTo(threshold) > 0
+                    && (was == null || was.due() == null || was.due().compareTo(threshold) <= 0)) {
+                alerts.add("ALERT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total="
+                        + now.due().toPlainString());
+            }
             if (!always && was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())
                     && was.overdue().compareTo(now.overdue()) == 0) {
                 continue;
@@ -128,6 +137,7 @@ public class Rollup {
             audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
                     + " due-total=" + dueAfter.toPlainString() + " overdue-total=" + overdueAfter.toPlainString());
         }
+        alerts.forEach(audit::record);
     }
 
     /**

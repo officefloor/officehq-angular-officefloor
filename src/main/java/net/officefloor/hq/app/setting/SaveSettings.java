@@ -28,6 +28,9 @@ public class SaveSettings {
         if (settings.setPot()) {
             repository.setSetting(settings.sheetId(), SettingRepository.POT, settings.pot(), settings.by());
         }
+        if (settings.setAlertThreshold()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.ALERT_THRESHOLD, settings.alertThreshold(), settings.by());
+        }
         if (settings.setParent()) {
             repository.setSetting(settings.sheetId(), SettingRepository.PARENT, settings.parent(), settings.by());
         }

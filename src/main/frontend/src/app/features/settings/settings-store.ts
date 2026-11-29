@@ -33,6 +33,8 @@ interface SettingsResponse {
   entryDate?: string;
   /** Two decimals: the pot shared out among a balanced pool's members; blank for none. */
   pot?: string;
+  /** Two decimals: a person whose due-total crosses above it writes an ALERT; blank for off. */
+  alertThreshold?: string;
   /** The parent sheet id whose rates this sheet falls back on; blank for none. */
   parent?: string;
   /** The month (1 to 12) a fiscal year starts in; 1 unless set. */
@@ -106,6 +108,8 @@ export interface SettingsChange {
   entryDate?: string | null;
   /** Two decimals; null or blank for none. */
   pot?: string | null;
+  /** Two decimals; null or blank for off. */
+  alertThreshold?: string | null;
   /** A sheet id; null or blank for none. */
   parent?: string | null;
   /** 1 to 12; null or blank for 1. */
@@ -182,6 +186,8 @@ export class SettingsStore {
   readonly entryDate = signal<string>('');
   /** The pot as set (two decimals): shared out among a balanced pool's members; blank for none. */
   readonly pot = signal<string>('');
+  /** The alert threshold as set (two decimals); blank for off. */
+  readonly alertThreshold = signal<string>('');
   /** The parent sheet id as set: a grade with no rate in force falls back on its rates; blank for none. */
   readonly parent = signal<string>('');
   /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
@@ -238,6 +244,7 @@ export class SettingsStore {
     this.policyDate.set('');
     this.entryDate.set('');
     this.pot.set('');
+    this.alertThreshold.set('');
     this.parent.set('');
     this.fiscalStartMonth.set(1);
     this.periodNumberingFrom.set('');
@@ -292,6 +299,7 @@ export class SettingsStore {
     if ('policyDate' in change) keys.push('policy-date');
     if ('entryDate' in change) keys.push('entry-date');
     if ('pot' in change) keys.push('pot');
+    if ('alertThreshold' in change) keys.push('alert-threshold');
     if ('parent' in change) keys.push('parent');
     if ('fiscalStartMonth' in change) keys.push('fiscal-start-month');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
@@ -325,6 +333,7 @@ export class SettingsStore {
         policyDate: change.policyDate ?? null,
         entryDate: change.entryDate ?? null,
         pot: change.pot ?? null,
+        alertThreshold: change.alertThreshold ?? null,
         parent: change.parent ?? null,
         fiscalStartMonth: change.fiscalStartMonth ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
@@ -348,6 +357,7 @@ export class SettingsStore {
     this.policyDate.set(s.policyDate ?? '');
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
+    this.alertThreshold.set(s.alertThreshold ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');

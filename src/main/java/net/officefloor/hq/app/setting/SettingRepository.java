@@ -36,6 +36,8 @@ public class SettingRepository {
     public static final String GRACE_DAYS = "grace-days";
     /** The pot shared out among a balanced pool's members (two decimals, not dated); blank for none. */
     public static final String POT = "pot";
+    /** The due-total above which a person crossing it writes an ALERT (two decimals, not dated); blank for off. */
+    public static final String ALERT_THRESHOLD = "alert-threshold";
     /** The sheet whose rates this sheet falls back on (a sheet id, not dated); blank for none. */
     public static final String PARENT = "parent";
     /** The month (1 to 12, not dated) a fiscal year starts in; 1 unless set. */
@@ -406,6 +408,12 @@ public class SettingRepository {
     /** The sheet's cap in force on its today: the most a person's due-total may be, or null for none. */
     public BigDecimal cap(String sheetId) {
         String v = setting(sheetId, CAP);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The sheet's alert threshold (two decimals), or null when off. */
+    public BigDecimal alertThreshold(String sheetId) {
+        String v = setting(sheetId, ALERT_THRESHOLD);
         return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
     }
 

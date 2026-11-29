@@ -143,6 +143,17 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (focus)="potTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-pot-current">{{ store.pot() }}</strong></span>
+        <label for="setting-alert-threshold">Alert threshold: a person whose due-total rises above it is alerted (blank for off)</label>
+        <input
+          id="setting-alert-threshold"
+          data-testid="setting-alert-threshold"
+          inputmode="decimal"
+          size="10"
+          [value]="alertThreshold()"
+          (input)="alertThreshold.set($any($event.target).value); alertTouched.set(true); settingsError.set(null)"
+          (focus)="alertTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-alert-threshold-current">{{ store.alertThreshold() }}</strong></span>
         <label for="setting-parent">Parent sheet: its rates apply to a grade with none in force here (blank for none)</label>
         <input
           id="setting-parent"
@@ -427,6 +438,9 @@ export class Settings {
   /** Shows the pot in force until edited; focusing the field marks it for the save, so clearing it is a change. */
   protected readonly pot = linkedSignal(() => this.store.pot());
   protected readonly potTouched = signal(false);
+  /** Shows the alert threshold in force until edited; focusing the field marks it for the save. */
+  protected readonly alertThreshold = linkedSignal(() => this.store.alertThreshold());
+  protected readonly alertTouched = signal(false);
   /** Shows the parent sheet as set until edited; focusing the field marks it for the save, so clearing it is a change. */
   protected readonly parent = linkedSignal(() => this.store.parent());
   protected readonly parentTouched = signal(false);
@@ -561,6 +575,14 @@ export class Settings {
       }
       change.pot = pot || null;
     }
+    if (this.alertTouched()) {
+      const alert = this.alertThreshold().trim();
+      if (alert && !LIMIT.test(alert)) {
+        this.settingsError.set('Enter an alert threshold of 0.00 or more, with at most two decimals, or leave it blank for off.');
+        return;
+      }
+      change.alertThreshold = alert || null;
+    }
     if (this.parentTouched()) {
       change.parent = this.parent().trim() || null;
     }
@@ -635,7 +657,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -657,6 +679,7 @@ export class Settings {
         if (sheetId) await this.rates.loadInherited(sheetId).catch(() => undefined);
       }
       this.potTouched.set(false);
+      this.alertTouched.set(false);
       this.parentTouched.set(false);
       this.fiscalTouched.set(false);
       this.numberingTouched.set(false);

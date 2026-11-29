@@ -68,6 +68,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.POT + " value=" + settings.pot());
         }
+        if (settings.setAlertThreshold()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.ALERT_THRESHOLD + " value=" + settings.alertThreshold());
+        }
         if (settings.setParent()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.PARENT + " value=" + settings.parent());

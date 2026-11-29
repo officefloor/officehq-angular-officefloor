@@ -7,7 +7,8 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, List<SettingRepository.DatedValue>> history, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations,
-        String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth) {
+        String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth,
+        String alertThreshold) {
     static SettingsResponse of(String sheetId, SettingRepository repository) {
         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
@@ -17,7 +18,8 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 repository.setting(sheetId, SettingRepository.PROOF_THRESHOLD), repository.perms(sheetId), repository.graceDays(sheetId),
                 repository.delegations(sheetId), repository.setting(sheetId, SettingRepository.NOTE_THRESHOLD),
                 repository.entryDate(sheetId), nonNull(repository.setting(sheetId, SettingRepository.POT)),
-                repository.parent(sheetId), repository.fiscalStartMonth(sheetId));
+                repository.parent(sheetId), repository.fiscalStartMonth(sheetId),
+                nonNull(repository.setting(sheetId, SettingRepository.ALERT_THRESHOLD)));
     }
 
     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
@@ -40,7 +42,8 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 v.apply(SettingRepository.CAP), repository.historyAsOf(sheetId, date), v.apply(SettingRepository.PROOF_THRESHOLD),
                 perms, or.apply(SettingRepository.GRACE_DAYS, ""), repository.delegationsAsOf(sheetId, date),
                 v.apply(SettingRepository.NOTE_THRESHOLD), or.apply(SettingRepository.ENTRY_DATE, ""),
-                or.apply(SettingRepository.POT, ""), repository.parent(sheetId), repository.fiscalStartMonth(sheetId));
+                or.apply(SettingRepository.POT, ""), repository.parent(sheetId), repository.fiscalStartMonth(sheetId),
+                or.apply(SettingRepository.ALERT_THRESHOLD, ""));
     }
 
     private static String nonNull(String v) {
