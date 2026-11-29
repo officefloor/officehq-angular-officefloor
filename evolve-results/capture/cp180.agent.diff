@@ -1,0 +1,137 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 3f5664eb..b419c31f 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -25,7 +25,7 @@ export interface Claim {
+   statedDue: string | null;
+   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
+   corrects: string | null;
+-  /** yyyy-mm-dd: fixed when the claim was created, the terms-th business day after its date (skipping weekends and the holidays on the sheet then). */
++  /** yyyy-mm-dd: fixed when the claim was created, the terms-th business day after its date, by the terms in force on the day it was created (skipping weekends and the holidays on the sheet then). */
+   dueBy: string;
+   /** The status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
+   log: string[];
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index da0f5c6d..29b82c65 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -353,7 +353,7 @@ export class PersonClaims {
+   /** Whether a claim is late in review (in REVIEW past the sheet's review SLA). */
+   protected readonly reviewLate = inject(DueTotals).reviewLate;
+ 
+-  /** The claim's due-by: fixed when it was created, from the terms of its person's grade in force on its date. */
++  /** The claim's due-by: fixed when it was created, from the terms in force on the day it was created (its person's own, their grade's that day, else the sheet's). */
+   protected dueByOf(claim: Claim): string {
+     return claim.dueBy;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index bfeab6e8..fd9a26d3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -10,7 +10,8 @@ import java.time.LocalDate;
+  * Stated says the person's last statement bound it; its stated due is the figure it was bound to
+  * (null when it had none then, n/a). Corrects is the number of the settled claim of the same person a
+  * correction (a claim with a negative amount) corrects; null for any other claim. Its due-by is fixed
+- * when it is created, from the terms of its person's grade in force on its date, and never moves.
++ * when it is created, from the terms in force on the day it is created (the sheet's today then): its
++ * person's own, else those of the grade they had that day, else the sheet's; it never moves.
+  * Deferred-until is the date an open claim was deferred to (null when never deferred): until the
+  * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
+  * statement leaves it unbound; from that day on it is an open claim like any other. Proofs is the number
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index c51d6e7d..0f2cc70f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -319,11 +319,12 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * The due-by a claim of the person dated on the date would be fixed with: the terms-th business day
+-     * after its date (see {@link #businessDaysAfter}).
++     * The due-by a claim of the person dated on the date would be fixed with if created now: the terms in
++     * force on the sheet's today (the day it is created), counted in business days after its date (see
++     * {@link #businessDaysAfter}).
+      */
+     public LocalDate dueByOf(String sheetId, long personId, LocalDate date) {
+-        return businessDaysAfter(sheetId, date, termsOn(sheetId, personId, date));
++        return businessDaysAfter(sheetId, date, termsOn(sheetId, personId, today(sheetId)));
+     }
+ 
+     /**
+@@ -343,15 +344,15 @@ public class ClaimRepository {
+      * holidays on the sheet now. A claim whose due-by moves is kept in its history.
+      */
+     public void refixDueBys(String sheetId, LocalDate holiday) {
+-        record Fix(long id, long personId, LocalDate date, LocalDate dueBy, Integer terms) {
++        record Fix(long id, long personId, LocalDate date, LocalDate dueBy, Integer terms, LocalDate createdOn) {
+         }
+-        List<Fix> fixes = jdbc.query("SELECT id, person_id, claim_date, due_by, fixed_terms FROM claim WHERE sheet_id = ?"
++        List<Fix> fixes = jdbc.query("SELECT id, person_id, claim_date, due_by, fixed_terms, created_on FROM claim WHERE sheet_id = ?"
+                 + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ? ORDER BY id",
+                 (rs, n) -> new Fix(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
+-                        (Integer) rs.getObject(5)),
++                        (Integer) rs.getObject(5), rs.getDate(6) == null ? rs.getDate(3).toLocalDate() : rs.getDate(6).toLocalDate()),
+                 sheetId, Date.valueOf(holiday));
+         for (Fix fix : fixes) {
+-            int terms = fix.terms() != null ? fix.terms() : termsOn(sheetId, fix.personId(), fix.date());
++            int terms = fix.terms() != null ? fix.terms() : termsOn(sheetId, fix.personId(), fix.createdOn());
+             LocalDate dueBy = businessDaysAfter(sheetId, fix.date(), terms);
+             if (dueBy.equals(fix.dueBy())) continue;
+             jdbc.update("UPDATE claim SET due_by = ? WHERE sheet_id = ? AND id = ?", Date.valueOf(dueBy), sheetId, fix.id());
+@@ -361,10 +362,11 @@ public class ClaimRepository {
+ 
+     /**
+      * The due-by a claim dated on the date would be fixed with for a person not on the sheet yet, added
+-     * with the grade and no terms of their own: the grade's terms in force then, in business days.
++     * with the grade and no terms of their own: the grade's terms in force on the sheet's today (the day it
++     * is created), in business days after its date.
+      */
+     public LocalDate dueByOfNew(String sheetId, String grade, LocalDate date) {
+-        return businessDaysAfter(sheetId, date, settings.gradeTermsOn(sheetId, grade, date));
++        return businessDaysAfter(sheetId, date, settings.gradeTermsOn(sheetId, grade, today(sheetId)));
+     }
+ 
+     private String settingValue(String sheetId, String key) {
+@@ -404,7 +406,9 @@ public class ClaimRepository {
+ 
+     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
+             String corrects, String ref, String tags) {
+-        int terms = termsOn(sheetId, personId, date);
++        // the terms in force on the day the claim is created (the sheet's today), not on its date
++        LocalDate createdOn = today(sheetId);
++        int terms = termsOn(sheetId, personId, createdOn);
+         LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
+         // A claim belongs to the period its due-by falls in.
+         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
+@@ -413,8 +417,8 @@ public class ClaimRepository {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             var ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref, tags, fixed_terms)"
+-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref, tags, fixed_terms, created_on)"
++                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     new String[] { "id" });
+             ps.setString(1, sheetId);
+             ps.setLong(2, personId);
+@@ -431,6 +435,7 @@ public class ClaimRepository {
+             if (tags == null) ps.setNull(11, java.sql.Types.VARCHAR);
+             else ps.setString(11, tags);
+             ps.setInt(12, terms);
++            ps.setDate(13, Date.valueOf(createdOn));
+             return ps;
+         }, keys);
+         snapshot(sheetId, keys.getKey().longValue());
+diff --git a/src/main/resources/db/migration/V89__claim_created_on.sql b/src/main/resources/db/migration/V89__claim_created_on.sql
+new file mode 100644
+index 00000000..416184bd
+--- /dev/null
++++ b/src/main/resources/db/migration/V89__claim_created_on.sql
+@@ -0,0 +1,7 @@
++-- A claim keeps the day it was created (the sheet's today then): the terms that fix its due-by are those in
++-- force on that day (the person's own, those of the grade they had that day, else the sheet's). Claims already
++-- stored take the earliest day their history was kept on, else their date.
++ALTER TABLE claim ADD COLUMN created_on DATE;
++UPDATE claim c SET created_on = COALESCE(
++    (SELECT MIN(h.made_on) FROM claim_history h WHERE h.claim_id = c.id AND h.made_on > DATE '0001-01-01'),
++    c.claim_date);
