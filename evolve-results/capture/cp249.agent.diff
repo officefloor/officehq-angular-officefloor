@@ -1,0 +1,166 @@
+diff --git a/e2e.log b/e2e.log
+index 493e8c78..b993bbb7 100644
+--- a/e2e.log
++++ b/e2e.log
+@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
+ 
+ Running 4 tests using 1 worker
+ 
+-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › rate withdraw › rate withdraw (17.2s)
+-  ✓  2 [chromium] › acceptance.spec.ts:98:7 › rate withdraw › rate withdraw scenario 1 (44.8s)
+-  ✓  3 [chromium] › acceptance.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 (38.3s)
+-  ✓  4 [chromium] › acceptance.spec.ts:1174:7 › rate withdraw › rate withdraw scenario 3 (43.2s)
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › policy viewer › policy viewer (13.4s)
++  ✓  2 [chromium] › acceptance.spec.ts:65:7 › policy viewer › policy viewer scenario 1 (25.5s)
++  ✓  3 [chromium] › acceptance.spec.ts:722:7 › policy viewer › policy viewer scenario 2 (26.4s)
++  ✓  4 [chromium] › acceptance.spec.ts:1271:7 › policy viewer › policy viewer scenario 3 (29.1s)
+ 
+-  Slow test file: [chromium] › acceptance.spec.ts (2.4m)
++  Slow test file: [chromium] › acceptance.spec.ts (1.6m)
+   Consider splitting slow test files to speed up parallel execution
+-  4 passed (2.5m)
++  4 passed (1.6m)
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 610f47a9..1baf5e85 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -9,6 +9,15 @@ export interface RoleAssignment {
+   role: string;
+ }
+ 
++/** One policy version: its number, from-date (yyyy-mm-dd; null: none, in force from the start), key, value and its claim count. */
++interface PolicyVersionLine {
++  version: number;
++  from: string | null;
++  key: string;
++  value: string;
++  claims: number;
++}
++
+ interface SettingsResponse {
+   roles: RoleAssignment[];
+   /** Two decimals; null when there is no limit. */
+@@ -545,6 +554,14 @@ function errorText(err: unknown, fallback: string): string {
+       </form>
+       <p>Policy version (every change to the rounding mode, floor, cap, terms, late percent or clerk limit is a new one):
+         <span data-testid="policy-version">{{ session.policyVersion() }}</span></p>
++      <button type="button" data-testid="policy-show" (click)="showPolicy()">Show policy versions</button>
++      @if (policyLines(); as lines) {
++        <ul aria-label="Policy versions, oldest first: version, from-date, setting, claims on it">
++          @for (l of lines; track l.version) {
++            <li data-testid="policy-line">{{ l.version }} {{ l.from ?? 'start' }} {{ l.key }}={{ l.value }} {{ l.claims }}</li>
++          }
++        </ul>
++      }
+       <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ session.clerkLimit() ?? '' }}</span></p>
+       @for (g of grades; track g) {
+         <p>Clerk limit in force for grade {{ g }} (blank: none, the sheet's applies):
+@@ -727,6 +744,9 @@ export class Settings {
+   protected readonly settingsError = signal<string | null>(null);
+   protected readonly settingsBusy = signal(false);
+   private fetches = 0;
++  /** The policy versions last shown (null: not shown, or being re-read). */
++  protected readonly policyLines = signal<PolicyVersionLine[] | null>(null);
++  private policyFetches = 0;
+ 
+   constructor() {
+     // Re-read the settings whenever a sheet is (re-)loaded.
+@@ -738,6 +758,8 @@ export class Settings {
+         this.session.dated.set({});
+         this.session.policyVersions.set([]);
+         this.session.policyDateSet.set(null);
++        this.policyLines.set(null);
++        this.policyFetches++;
+         this.numberingFrom.set(null);
+         this.entryDate.set(null);
+         this.perms.set({});
+@@ -823,6 +845,20 @@ export class Settings {
+     this.settingsError.set(null);
+   }
+ 
++  /** Re-read and show the policy versions, oldest first, each with how many claims are on it. */
++  protected async showPolicy(): Promise<void> {
++    const sheet = this.session.sheet();
++    const n = ++this.policyFetches;
++    this.policyLines.set(null);
++    if (!sheet) return;
++    try {
++      const lines = await firstValueFrom(this.http.get<PolicyVersionLine[]>(`${this.url(sheet)}/policy-versions`));
++      if (n === this.policyFetches) this.policyLines.set(lines);
++    } catch {
++      if (n === this.policyFetches) this.policyLines.set([]);
++    }
++  }
++
+   private url(sheet: string): string {
+     return `/api/sheets/${encodeURIComponent(sheet)}`;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ListPolicyVersions.java b/src/main/java/net/officefloor/hq/app/setting/ListPolicyVersions.java
+new file mode 100644
+index 00000000..581e7224
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ListPolicyVersions.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.List;
++
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** The sheet's policy versions, oldest first, each with how many claims it is the policy version of. */
++public class ListPolicyVersions {
++    public void list(@PathVariable("sheetId") String sheetId, SettingRepository settings,
++            ObjectResponse<List<SettingRepository.PolicyVersion>> response) throws InvalidSheetException {
++        response.send(settings.policyVersions(SheetIds.id(sheetId)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index baa619d1..19b71bd0 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -205,6 +205,33 @@ public class SettingRepository {
+                 (rs, n) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate().toString(), sheetId);
+     }
+ 
++    /** One policy version: its number, from-date (yyyy-mm-dd; null: none, in force always), key, value and how many claims it is the policy version of. */
++    public record PolicyVersion(int version, String from, String key, String value, int claims) {}
++
++    /**
++     * Every policy version, oldest first, with how many of the sheet's claims (all but DELETED) it is
++     * the policy version of: a claim's is the count of versions whose from-date is on or before its date (or none).
++     */
++    public List<PolicyVersion> policyVersions(String sheetId) {
++        List<String[]> rows = jdbc.query("SELECT version_no, from_date, setting_key, setting_val FROM policy_version WHERE sheet_id = ? ORDER BY version_no",
++                (rs, n) -> new String[] { String.valueOf(rs.getInt(1)),
++                        rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate().toString(), rs.getString(3), rs.getString(4) }, sheetId);
++        List<String> dates = jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ? AND status <> 'DELETED'",
++                (rs, n) -> rs.getDate(1).toLocalDate().toString(), sheetId);
++        int[] counts = new int[rows.size() + 1];
++        for (String d : dates) {
++            int v = 0;
++            for (String[] r : rows) if (r[1] == null || r[1].compareTo(d) <= 0) v++;
++            counts[v]++;
++        }
++        List<PolicyVersion> out = new java.util.ArrayList<>();
++        for (String[] r : rows) {
++            int v = Integer.parseInt(r[0]);
++            out.add(new PolicyVersion(v, r[1], r[2], r[3] == null ? "" : r[3], v < counts.length ? counts[v] : 0));
++        }
++        return out;
++    }
++
+     /** Every dated setting's recorded values, by key, earliest first. */
+     public java.util.Map<String, List<DatedValue>> datedValues(String sheetId) {
+         java.util.Map<String, List<DatedValue>> m = new java.util.TreeMap<>();
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+new file mode 100644
+index 00000000..74af5aea
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.setting.ListPolicyVersions
++  govern: [ readonly-transaction ]
