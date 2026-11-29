@@ -211,6 +211,8 @@ public class ClaimRepository {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         // A correction never takes a late charge.
         if (figure == null || !claim.status().isOpen() || claim.isCorrection()) return zero;
+        // A waived claim bears no late charge.
+        if (waivedOn(claim.sheetId(), claim.id()) != null) return zero;
         LocalDate today = today(claim.sheetId());
         // A deferred claim is not overdue.
         if (claim.deferredOn(today)) return zero;
@@ -594,6 +596,31 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET reminded_on = ? WHERE sheet_id = ? AND id = ? AND status = ?"
                 + " AND (reminded_on IS NULL OR reminded_on <> ?)", Date.valueOf(day), claim.sheetId(), claim.id(),
                 claim.status().name(), Date.valueOf(day)) == 1;
+    }
+
+    /** The day the claim's late charge was waived, or null when it was never waived. */
+    public LocalDate waivedOn(String sheetId, long claimId) {
+        List<LocalDate> found = jdbc.query("SELECT waived_on FROM claim WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> rs.getDate("waived_on") == null ? null : rs.getDate("waived_on").toLocalDate(),
+                sheetId, claimId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The ids of every claim on the sheet whose late charge is waived (by the date, when given; null for now). */
+    public java.util.Set<Long> waivedOf(String sheetId, LocalDate by) {
+        return new java.util.HashSet<>(by == null
+                ? jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND waived_on IS NOT NULL", Long.class, sheetId)
+                : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND waived_on <= ?", Long.class, sheetId,
+                        Date.valueOf(by)));
+    }
+
+    /**
+     * Waives the claim's late charge on the day, only while it is still in the status it was read with and
+     * not yet waived: whether it was waived.
+     */
+    public boolean waive(Claim claim, LocalDate day) {
+        return jdbc.update("UPDATE claim SET waived_on = ? WHERE sheet_id = ? AND id = ? AND status = ? AND waived_on IS NULL",
+                Date.valueOf(day), claim.sheetId(), claim.id(), claim.status().name()) == 1;
     }
 
     /** Escalates the claim, only when it was never escalated before: whether it was escalated now. */

@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -122,6 +122,7 @@ import { FigurePipe } from '../../core/figure';
               <td data-testid="claim-period">{{ periods.periodOf(c.dueBy)?.name ?? '' }}</td>
               <td data-testid="claim-due-by">{{ dueByOf(c) }}</td>
               <td data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</td>
+              <td data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</td>
               <td data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</td>
               <td data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</td>
               <td data-testid="claim-proofs">{{ c.proofs ?? 0 }}</td>
@@ -233,6 +234,8 @@ import { FigurePipe } from '../../core/figure';
                   [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
                 <button type="button" data-testid="claim-remind" (click)="remind(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
+                <button type="button" data-testid="claim-waive" (click)="waive(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
                 <input data-testid="claim-inline-amount" inputmode="decimal" size="6" [value]="inlineAmounts().get(c.id) ?? ''"
                   (input)="setInlineAmount(c.id, $any($event.target).value)"
                   [attr.aria-label]="'New amount for claim of ' + c.amount + ' on ' + c.date" />
@@ -494,6 +497,19 @@ export class PersonClaims {
     this.changing.set(claim.id);
     try {
       await this.store.remind(claim.id);
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  protected async waive(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      await this.store.waive(claim.id);
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

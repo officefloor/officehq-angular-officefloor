@@ -53,6 +53,8 @@ export interface Claim {
   batch?: number | null;
   /** The lines, in the order added: `<label> <qty> x <unit>`; with lines, the amount is their total. */
   lines?: string[];
+  /** Whether a steward waived its late charge: it bears none from then on. */
+  waived?: boolean;
 }
 
 /** A claim's tags, sorted; none for a claim without. */
@@ -243,6 +245,7 @@ export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms):
   if (figure === null || claim.settledDue !== null || late.today === null || !isOpenStatus(claim.status)) return 0n;
   if (isCorrection(claim)) return 0n; // a correction never takes a late charge
   if (isDeferred(claim, late.today)) return 0n; // a deferred claim is not overdue
+  if (claim.waived) return 0n; // a waived claim bears no late charge
   const [y, m, d] = late.overdueFrom(claim).split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const overdueDays = daysFromCivil(ty, tm, td) - daysFromCivil(y, m, d);
@@ -520,6 +523,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/remind`, { user }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Waives the late charge of an open or pending claim, once; only a steward may, and the store refuses any other. */
+  async waive(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/waive`, { user }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

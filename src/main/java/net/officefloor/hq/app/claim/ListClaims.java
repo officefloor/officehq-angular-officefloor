@@ -20,8 +20,9 @@ public class ListClaims {
             // a reminder is made on the sheet's today: one made by the date shows
             var reminders = repository.remindersOf(id);
             reminders.values().removeIf(on -> java.time.LocalDate.parse(on).isAfter(date));
+            var waived = repository.waivedOf(id, date);
             response.send(repository.listAsOf(id, date).stream()
-                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withSeq(seqs.get(c.id()))).toList());
+                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withSeq(seqs.get(c.id())).withWaived(waived.contains(c.id()))).toList());
             return;
         }
         var logs = repository.logsOf(id);
@@ -31,8 +32,9 @@ public class ListClaims {
         var batches = repository.batchesOf(id);
         var lines = repository.linesOf(id);
         var seqs = repository.addedSeqsOf(id);
+        var waived = repository.waivedOf(id, null);
         response.send(repository.list(id).stream()
-                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())).withSeq(seqs.get(c.id())))
+                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())).withSeq(seqs.get(c.id())).withWaived(waived.contains(c.id())))
                 .toList());
     }
 }

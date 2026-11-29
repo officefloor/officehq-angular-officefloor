@@ -179,6 +179,9 @@ public class StatementAsOf {
         private BigDecimal lateCharge(Claim claim, BigDecimal figure) {
             BigDecimal zero = BigDecimal.ZERO.setScale(2);
             if (!claim.status().isOpen() || claim.isCorrection() || claim.deferredOn(today)) return zero;
+            // a claim waived by then bears no late charge
+            LocalDate waived = claims.waivedOn(sheetId, claim.id());
+            if (waived != null && !waived.isAfter(today)) return zero;
             // counted from the due-by plus the grace days, in force on its date, of its person's grade then
             String grade = Person.gradeOn(grades, claim.date());
             String g = grade == null ? null
