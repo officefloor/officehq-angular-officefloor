@@ -186,6 +186,8 @@ export class ClaimsStore {
   private readonly session = inject(Session);
 
   readonly claims = signal<Claim[]>([]);
+  /** The ids of the claims selected for a bulk action. */
+  readonly selected = signal<ReadonlySet<number>>(new Set());
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
   private loads = 0;
 
@@ -224,6 +226,7 @@ export class ClaimsStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.claims.set([]);
+    this.selected.set(new Set());
     const claims = await firstValueFrom(
       this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`),
     );
@@ -260,6 +263,38 @@ export class ClaimsStore {
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
     }
+  }
+
+  /** Selects or unselects a claim for a bulk action. */
+  select(id: number, on: boolean): void {
+    this.selected.update((set) => {
+      const next = new Set(set);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /**
+   * Opens the selected claims together: each that can be opened is opened and numbered in list
+   * order; each that cannot is left as it is. The selection is cleared once the store has answered.
+   */
+  async bulkOpen(): Promise<{ opened: number; refused: number }> {
+    const { sheetId, user } = this.context();
+    const claimIds = [...this.selected()];
+    if (!claimIds.length) throw new Error('Select the claims to open.');
+    const result = await this.send(
+      this.http.post<{ opened: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-open`,
+        { user, claimIds },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      const byId = new Map(result.claims.map((c) => [c.id, c]));
+      this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
+      this.selected.set(new Set());
+    }
+    return { opened: result.opened, refused: result.refused };
   }
 
   /** Takes in a claim the store has just added (by a quick-add), newest first. */

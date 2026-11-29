@@ -56,11 +56,16 @@ import { DueTotals } from '../summary/due-totals';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
             <tr [attr.data-testid]="'claim-row-' + c.id" [class.editing]="c.id === editing()?.id">
+              <td>
+                <input type="checkbox" data-testid="claim-select" [checked]="store.selected().has(c.id)"
+                  (change)="store.select(c.id, $any($event.target).checked)"
+                  [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date" />
+              </td>
               <td data-testid="claim-number" class="num">{{ c.number ?? '' }}</td>
               <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
               <td data-testid="claim-date">{{ c.date }}</td>
@@ -108,7 +113,7 @@ import { DueTotals } from '../summary/due-totals';
   `,
 })
 export class PersonClaims {
-  private readonly store = inject(ClaimsStore);
+  protected readonly store = inject(ClaimsStore);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
   private readonly rates = inject(RatesStore);

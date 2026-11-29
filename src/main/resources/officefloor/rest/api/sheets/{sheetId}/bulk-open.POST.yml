@@ -1,0 +1,14 @@
+# POST /api/sheets/{sheetId}/bulk-open — opens the selected claims together. Each claim that can be
+# opened is opened and numbered in list order (people in the order they were added, newest claim first
+# within a person); each that cannot is left as it is and counted as refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkOpen
+  govern: [ transaction ]
+  next: open
+# Opens each claim in turn, recording its audit lines (and the figures it moved) as it goes.
+open:
+  class: net.officefloor.hq.app.claim.BulkOpenClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkOpened

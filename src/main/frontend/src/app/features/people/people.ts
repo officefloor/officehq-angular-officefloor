@@ -68,6 +68,18 @@ import { DueTotals } from '../summary/due-totals';
         Show retired
       </label>
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+      <div class="inline bulk">
+        <button type="button" data-testid="bulk-open" (click)="bulkOpen()" [disabled]="bulkOpening()">
+          Open selected claims ({{ claims.selected().size }})
+        </button>
+        @if (bulkOpenResult(); as r) {
+          <span role="status">Opened <strong data-testid="bulk-opened">{{ r.opened }}</strong>,
+            refused <strong data-testid="bulk-refused">{{ r.refused }}</strong></span>
+        }
+      </div>
+      @if (bulkOpenError(); as err) {
+        <p role="alert" class="error" data-testid="bulk-open-error">{{ err }}</p>
+      }
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
@@ -144,6 +156,7 @@ import { DueTotals } from '../summary/due-totals';
     td.num { text-align: right; }
     td[data-testid='person-name'] { white-space: pre; }
     tr.editing { background: #fff8d6; }
+    .bulk { margin-top: 0.5rem; }
     .toggle { display: inline-flex; gap: 0.25rem; align-items: center; margin-top: 0.5rem; }
     .retire, .patron { display: inline-flex; gap: 0.25rem; }
     .retire input { width: 7rem; }
@@ -168,6 +181,12 @@ export class People {
   private readonly editingVersion = signal(0);
   /** The refusal of the last action on each person's row, until the next action on that row. */
   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
+  /** Whether a bulk open is in flight. */
+  protected readonly bulkOpening = signal(false);
+  /** How many the last bulk open opened and refused; cleared while the next one runs. */
+  protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
+  /** The refusal of the last bulk open, until the next one. */
+  protected readonly bulkOpenError = signal<string | null>(null);
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
   /** The person being retired. */
@@ -331,6 +350,21 @@ export class People {
   }
 
   /** Takes a statement of the person; a refusal shows on their row. */
+  /** Opens the selected claims together and shows how many were opened and refused. */
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkOpening()) return;
+    this.bulkOpenResult.set(null);
+    this.bulkOpenError.set(null);
+    this.bulkOpening.set(true);
+    try {
+      this.bulkOpenResult.set(await this.claims.bulkOpen());
+    } catch (e) {
+      this.bulkOpenError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.bulkOpening.set(false);
+    }
+  }
+
   protected async statement(person: Person): Promise<void> {
     if (this.stating() === person.id) return;
     this.setRowError(person.id, null);

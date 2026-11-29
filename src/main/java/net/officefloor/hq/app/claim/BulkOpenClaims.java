@@ -1,0 +1,49 @@
+package net.officefloor.hq.app.claim;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+
+/**
+ * Opens each selected claim that can be opened, in list order: people in the order they were added
+ * (by id), newest claim first within a person. A claim that cannot be opened (not on the sheet, not a
+ * draft, or dated in a closed period) is left as it is and counted as refused. Each opening takes the
+ * sheet's next number and is recorded as a single opening would be: its CLAIM_OPENED line, then the
+ * figures it moved.
+ */
+public class BulkOpenClaims {
+    public void open(@Val ValidBulkOpen request, ClaimRepository repository, PeriodRepository periods,
+            Audit audit, Rollup rollup, Out<BulkOpened> result) {
+        List<Claim> found = new ArrayList<>();
+        int refused = 0;
+        for (long id : request.claimIds()) {
+            var claim = repository.find(request.sheetId(), id);
+            if (claim.isPresent()) found.add(claim.get());
+            else refused++;
+        }
+        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Claim::id, Comparator.reverseOrder()));
+        List<ClaimResponse> opened = new ArrayList<>();
+        for (Claim claim : found) {
+            if (!ClaimStatus.Action.OPEN.allowedFrom(claim.status())
+                    || periods.closedOn(request.sheetId(), claim.date()).isPresent()
+                    || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
+                refused++;
+                continue;
+            }
+            Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId()))
+                    .withOpenedBy(request.user());
+            repository.updateNumber(changed);
+            ClaimResponse response = ClaimResponse.from(changed);
+            audit.record(ClaimAudit.line(ClaimStatus.Action.OPEN.event, request.sheetId(), request.user(), response,
+                    changed.number(), repository));
+            rollup.record(request.sheetId(), request.user());
+            opened.add(response);
+        }
+        result.set(new BulkOpened(opened.size(), refused, opened));
+    }
+}
