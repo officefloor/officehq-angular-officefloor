@@ -275,6 +275,13 @@ public class ClaimRepository {
                 claim.sheetId(), claim.id(), claim.status().name(), by, Date.valueOf(today(claim.sheetId())), due);
     }
 
+    /** The sheet's today on which the claim was last settled, as its status log records it; null when never. */
+    public LocalDate settledOn(String sheetId, long claimId) {
+        List<Date> dates = jdbc.queryForList("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
+                + " AND status = 'SETTLED' ORDER BY id DESC", Date.class, sheetId, claimId);
+        return dates.isEmpty() ? null : dates.get(0).toLocalDate();
+    }
+
     /** The claim's status log lines, oldest first: {@code <STATUS> by <user> on <date> due=<due>}. */
     public List<String> logOf(String sheetId, long claimId) {
         return jdbc.query("SELECT status, logged_by, log_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? ORDER BY id",

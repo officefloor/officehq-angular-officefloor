@@ -51,6 +51,19 @@ public class ApplyStatusChange {
             // Four eyes: whoever opened a claim needs someone else to settle it.
             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
         }
+        if (action == ClaimStatus.Action.VOID && claim.status() == ClaimStatus.SETTLED) {
+            // A steward may void a settled claim within 7 days of its settlement (its status log's
+            // SETTLED date) by the sheet's today; its frozen figure leaves every total.
+            if (!steward) {
+                throw new InvalidClaimException("Only a steward can void a settled claim.");
+            }
+            java.time.LocalDate settledOn = repository.settledOn(claim.sheetId(), claim.id());
+            java.time.LocalDate today = repository.today(claim.sheetId());
+            if (settledOn == null || today.isAfter(settledOn.plusDays(7))) {
+                throw new InvalidClaimException("A settled claim can be voided only within 7 days of its settlement"
+                        + (settledOn == null ? "." : " (" + settledOn + ")."));
+            }
+        }
         if (action == ClaimStatus.Action.RESETTLE && !steward) {
             throw new InvalidClaimException("Only a steward can re-settle a settled claim.");
         }
@@ -97,7 +110,8 @@ public class ApplyStatusChange {
             repository.updateNumber(changed);
         }
         repository.log(changed, request.user());
-        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue()));
+        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
+                claim.status() == ClaimStatus.SETTLED));
         response.set(ClaimResponse.from(changed, repository));
     }
 }

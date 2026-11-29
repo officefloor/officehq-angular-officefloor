@@ -16,6 +16,8 @@ public class RecordStatusChanged {
             tail = " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue());
         } else if (action == ClaimStatus.Action.RESETTLE) {
             tail = resettlement.tail();
+        } else if (action == ClaimStatus.Action.VOID && resettlement.wasSettled()) {
+            tail = resettlement.reversedTail();
         } else if (action == ClaimStatus.Action.REJECT) {
             tail = " reason=" + request.reason();
         }

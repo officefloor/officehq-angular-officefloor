@@ -51,8 +51,9 @@ export function isCorrection(claim: Claim): boolean {
 }
 
 /**
- * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk settling a
- * claim above the clerk limit leaves it PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
+ * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID; a steward may also
+ * void a SETTLED claim within 7 days of its settlement. A clerk settling a claim above the clerk limit
+ * leaves it PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
  */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
