@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 3e507812..c341ad06 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -165,6 +165,31 @@ export class DueTotals {
+     return [...cents.keys()].sort().map((tag) => ({ tag, due: fixed2(cents.get(tag)!) }));
+   });
+ 
++  /**
++   * Per calendar month (yyyy-mm) any claim on the sheet is dated in, sorted: the due in cents of the
++   * claims dated in it that count (as each person's due-total counts them; a claim with no figure, or of
++   * a person whose due-total is n/a, adds nothing).
++   */
++  readonly byMonth = computed(() => {
++    const cents = new Map<string, bigint>();
++    const persons = new Map(this.people.people().map((p) => [p.id, p]));
++    const split = this.splitCents();
++    const held = this.claims.held();
++    const floor = (date: string) => this.settings.floorCentsOn(date);
++    const late = this.late();
++    for (const c of this.claims.claims()) {
++      const month = c.date.slice(0, 7);
++      if (!cents.has(month)) cents.set(month, 0n);
++      if (!countsLive(c, held, late.today)) continue;
++      const person = persons.get(c.personId);
++      if (!person || !split.get(person.id)?.counted) continue;
++      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
++      if (due === null) continue;
++      cents.set(month, cents.get(month)! + due);
++    }
++    return [...cents.keys()].sort().map((month) => ({ month, due: fixed2(cents.get(month)!) }));
++  });
++
+   /** Everyone's settled-total added up (not trimmed). */
+   readonly settledTotal = computed(() => {
+     let sum = 0n;
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index e21f1265..d267bab2 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -52,6 +52,19 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+             }
+           </tbody>
+         </table>
++        <table aria-label="By month">
++          <thead><tr><th scope="col">Month</th><th scope="col">Due total</th></tr></thead>
++          <tbody>
++            @for (m of byMonth(); track m.month) {
++              <tr>
++                <th scope="row">{{ m.month }}</th>
++                <td class="num" [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.due }}</td>
++              </tr>
++            } @empty {
++              <tr><td colspan="2">No claims.</td></tr>
++            }
++          </tbody>
++        </table>
+         <table aria-label="By status">
+           <thead><tr><th scope="col">Status</th><th scope="col">Claims</th></tr></thead>
+           <tbody>
+@@ -121,6 +134,9 @@ export class Summary {
+   /** Per tag ever used on the sheet: the due of the claims that count which carry it. */
+   protected readonly byTag = this.totals.byTag;
+ 
++  /** Per calendar month any claim is dated in: the due of the claims dated in it that count. */
++  protected readonly byMonth = this.totals.byMonth;
++
+   /** Per status: how many claims on the sheet have it. */
+   protected readonly byStatus = this.totals.byStatus;
+ }
