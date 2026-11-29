@@ -17,6 +17,6 @@ public class OpenSheet {
             throw new InvalidSheetException("Sign in first");
         }
         repository.openOrCreate(id, by);
-        sheet.set(new SheetResponse(id));
+        sheet.set(new SheetResponse(id, repository.today(id).toString()));
     }
 }

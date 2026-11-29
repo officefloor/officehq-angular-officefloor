@@ -25,6 +25,18 @@ import { Session } from '../../core/session';
       @if (session.sheetId(); as sheet) {
         <section aria-label="Sheet">
           <h1>Sheet <span data-testid="sheet-current-id">{{ sheet }}</span></h1>
+          <form (submit)="saveToday($event)" class="inline" aria-label="Sheet today">
+            <span>Today <strong data-testid="sheet-today">{{ session.today() }}</strong></span>
+            <label for="sheet-today-input">Change today</label>
+            <input
+              id="sheet-today-input"
+              type="date"
+              data-testid="sheet-today-input"
+              [value]="todayInput()"
+              (input)="todayInput.set($any($event.target).value); sheetError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
+          </form>
         </section>
       } @else {
         <p data-testid="sheet-none">Load a sheet to begin.</p>
@@ -58,6 +70,7 @@ export class Home {
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
+  protected readonly todayInput = signal('');
 
   protected signIn(event: Event): void {
     event.preventDefault();
@@ -73,6 +86,19 @@ export class Home {
       await this.session.loadSheet(this.sheetInput());
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async saveToday(event: Event): Promise<void> {
+    event.preventDefault();
+    this.sheetError.set(null);
+    this.loading.set(true);
+    try {
+      await this.session.setToday(this.todayInput());
+    } catch (e) {
+      this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : "The sheet's today could not be changed.");
     } finally {
       this.loading.set(false);
     }
