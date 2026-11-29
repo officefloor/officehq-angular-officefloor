@@ -1,0 +1,515 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index e7e4a3cf..fcffa254 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -104,6 +104,19 @@ export class Session {
+     if (this.sheetId() === sheet.id) this.apply(sheet);
+   }
+ 
++  /** Clones the active sheet (a steward only) to a sheet id never used; the id it was cloned to. */
++  async cloneTo(toSheet: string): Promise<string> {
++    const sheetId = this.sheetId();
++    const user = this.user();
++    if (!sheetId || !user) throw new Error('Load a sheet first.');
++    const to = toSheet.trim();
++    if (!to) throw new Error('Enter the id of the sheet to clone to.');
++    const cloned = await firstValueFrom(
++      this.http.post<{ clonedTo: string }>(`/api/sheets/${encodeURIComponent(sheetId)}/clone`, { user, toSheet: to }),
++    );
++    return cloned.clonedTo;
++  }
++
+   private apply(sheet: SheetResponse): void {
+     this.sheetToday.set(sheet.today);
+     this.archivedNow.set(sheet.archived);
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 12e9a66c..93311356 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -93,6 +93,17 @@ function errorText(e: unknown, fallback: string): string {
+             <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
+             <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
+           </div>
++          <form (submit)="cloneSheet($event)" class="inline" aria-label="Clone sheet">
++            <label for="sheet-clone-to">Clone to sheet id</label>
++            <input
++              id="sheet-clone-to"
++              data-testid="sheet-clone-to"
++              [value]="cloneInput()"
++              (input)="cloneInput.set($any($event.target).value); sheetError.set(null)"
++            />
++            <button type="submit" data-testid="sheet-clone" [disabled]="loading()">Clone sheet</button>
++            <span>Last clone made <strong data-testid="sheet-cloned-to">{{ clonedTo() ?? '' }}</strong></span>
++          </form>
+         </section>
+         <app-settings />
+         <app-rates />
+@@ -148,6 +159,9 @@ export class Home {
+   protected readonly todayInput = signal('');
+   protected readonly asOfInput = signal('');
+   protected readonly asOfError = signal<string | null>(null);
++  protected readonly cloneInput = signal('');
++  /** The id the active sheet was last cloned to from this screen; null for none. */
++  protected readonly clonedTo = signal<string | null>(null);
+ 
+   protected signIn(event: Event): void {
+     event.preventDefault();
+@@ -161,7 +175,9 @@ export class Home {
+     this.sheetError.set(null);
+     this.loading.set(true);
+     try {
++      const before = this.session.sheetId();
+       await this.session.loadSheet(this.sheetInput());
++      if (this.session.sheetId() !== before) this.clonedTo.set(null);
+       await this.reloadAll();
+     } catch (e) {
+       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
+@@ -223,6 +239,21 @@ export class Home {
+     }
+   }
+ 
++  protected async cloneSheet(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.loading()) return;
++    this.sheetError.set(null);
++    this.clonedTo.set(null);
++    this.loading.set(true);
++    try {
++      this.clonedTo.set(await this.session.cloneTo(this.cloneInput()));
++    } catch (e) {
++      this.sheetError.set(errorText(e, 'The sheet could not be cloned.'));
++    } finally {
++      this.loading.set(false);
++    }
++  }
++
+   protected async saveToday(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.loading()) return;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index db2d8f31..92f4cac2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -69,6 +69,18 @@ public class Rollup {
+      * before the change those of the people the change took off the sheet (dropped with forget).
+      */
+     public void record(String sheetId, String user, List<Figures> departed) {
++        record(sheetId, user, departed, false);
++    }
++
++    /**
++     * Reports every person's figures and the sheet's totals whatever they were before: for a sheet whose
++     * contents arrived all at once (a clone), so its first lines state where it stands.
++     */
++    public void recordAll(String sheetId, String user) {
++        record(sheetId, user, List.of(), true);
++    }
++
++    private void record(String sheetId, String user, List<Figures> departed, boolean always) {
+         // Lock the sheet so concurrent changes report their figures one after the other.
+         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
+         Map<Long, Figures> before = new HashMap<>();
+@@ -95,7 +107,7 @@ public class Rollup {
+             if (now.due() != null) duesAfter.add(now.due());
+             overduesAfter.add(now.overdue());
+             Figures was = before.get(person.id());
+-            if (was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())
++            if (!always && was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())
+                     && was.overdue().compareTo(now.overdue()) == 0) {
+                 continue;
+             }
+@@ -111,7 +123,7 @@ public class Rollup {
+         }
+         BigDecimal dueBefore = trimmedSum(duesBefore), dueAfter = trimmedSum(duesAfter);
+         BigDecimal overdueBefore = trimmedSum(overduesBefore), overdueAfter = trimmedSum(overduesAfter);
+-        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0
++        if (always || claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0
+                 || overdueBefore.compareTo(overdueAfter) != 0) {
+             audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
+                     + " due-total=" + dueAfter.toPlainString() + " overdue-total=" + overdueAfter.toPlainString());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneRequest.java b/src/main/java/net/officefloor/hq/app/sheet/CloneRequest.java
+new file mode 100644
+index 00000000..56188c64
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of a sheet clone: the signed-in user and the id of the sheet to clone this one to. */
++public record CloneRequest(String user, String toSheet) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneResponse.java b/src/main/java/net/officefloor/hq/app/sheet/CloneResponse.java
+new file mode 100644
+index 00000000..9aff209c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The clone made: the id of the sheet this one was cloned to. */
++public record CloneResponse(String clonedTo) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+new file mode 100644
+index 00000000..16629f71
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Copies the sheet to the never-used sheet id (see {@link SheetCloner}). */
++public class CloneSheet {
++    public void cloneSheet(@Val ValidClone request, SheetCloner cloner, Out<CloneResponse> cloned)
++            throws InvalidSheetException {
++        if (!cloner.cloneTo(request.sheetId(), request.toSheetId(), request.user())) {
++            throw new InvalidSheetException("Sheet " + request.toSheetId()
++                    + " is already in use: a sheet can only be cloned to one never used.");
++        }
++        cloned.set(new CloneResponse(request.toSheetId()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RecordSheetCloned.java b/src/main/java/net/officefloor/hq/app/sheet/RecordSheetCloned.java
+new file mode 100644
+index 00000000..5911c6df
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RecordSheetCloned.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Records the clone once every rule has let it through: SHEET_CLONE_MADE on this sheet, and on the clone
++ * SHEET_CLONED followed by the figures of every person on it and its totals.
++ */
++public class RecordSheetCloned {
++    public void record(@Val ValidClone request, Audit audit, Rollup rollup) {
++        audit.record("SHEET_CLONE_MADE sheet=" + request.sheetId() + " by=" + request.user() + " to=" + request.toSheetId());
++        audit.record("SHEET_CLONED sheet=" + request.toSheetId() + " by=" + request.user() + " from=" + request.sheetId());
++        rollup.recordAll(request.toSheetId(), request.user());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithClone.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithClone.java
+new file mode 100644
+index 00000000..e3b45198
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithClone.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with the clone made. */
++public class RespondWithClone {
++    public void respond(@Val CloneResponse cloned, ObjectResponse<CloneResponse> response) {
++        response.send(cloned);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+new file mode 100644
+index 00000000..0a55eead
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -0,0 +1,215 @@
++package net.officefloor.hq.app.sheet;
++
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.support.GeneratedKeyHolder;
++import org.springframework.stereotype.Repository;
++
++/**
++ * Copies a sheet to a sheet id never used. The clone gets the sheet's today, settings, roles, rates,
++ * holidays, void reasons, templates, people (grades, terms, contacts, aliases, holds, retirements,
++ * patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes, logs, comments and
++ * tags). Claims that carry a number are numbered afresh by the clone's own numbering, in the order the
++ * originals were opened (by the sheet's today when each was opened, then by the order they were added to the
++ * clone: person by person in the order the people were added, each person's claims in the order they were added);
++ * the numbers a correction or a split names follow them. Statements, watches, delegations, settle batches,
++ * editor locks and the figures last reported are not copied.
++ */
++@Repository
++public class SheetCloner {
++
++    private final JdbcTemplate jdbc;
++    private final ClaimRepository claims;
++
++    public SheetCloner(JdbcTemplate jdbc, ClaimRepository claims) {
++        this.jdbc = jdbc;
++        this.claims = claims;
++    }
++
++    /** Clones the sheet to the other id, by the user; false (nothing written) when that id is in use. */
++    public boolean cloneTo(String from, String to, String by) {
++        // hold this sheet still while it is read
++        jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", rs -> {
++        }, from);
++        LocalDate today = jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, from).toLocalDate();
++        int created = jdbc.update(
++                "MERGE INTO sheet s USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(200)), CAST(? AS DATE))) v(id, created_by, today)"
++                        + " ON s.id = v.id"
++                        + " WHEN NOT MATCHED THEN INSERT (id, created_by, today) VALUES (v.id, v.created_by, v.today)",
++                to, by, Date.valueOf(today));
++        if (created == 0) return false;
++
++        // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates (and their history)
++        for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_setting_log", "sheet_setting_dated_log",
++                "sheet_role", "sheet_role_log", "rate", "rate_log", "holiday", "void_reason", "claim_template")) {
++            copy(table, from, to, Map.of());
++        }
++
++        // people, with ids given afresh
++        Map<Long, Long> people = new HashMap<>();
++        for (Map<String, Object> row : rows("SELECT * FROM person WHERE sheet_id = ? ORDER BY id", from)) {
++            Map<String, Object> over = new HashMap<>();
++            over.put("STATEMENT_COUNT", 0);
++            over.put("STATED_TOTAL", null);
++            over.put("STATEMENT_DATE", null);
++            people.put(id(row), insert("person", row, to, over, Set.of("NAME_KEY")));
++        }
++        for (String table : List.of("person_grade", "person_grade_log", "person_edit_log", "person_hold", "person_retire_log",
++                "person_retirement", "person_alias")) {
++            for (Map<String, Object> row : rows("SELECT * FROM " + table + " WHERE sheet_id = ? ORDER BY "
++                    + (table.equals("person_grade") ? "person_id" : "id"), from)) {
++                Long person = people.get(((Number) row.get("PERSON_ID")).longValue());
++                if (person == null) continue;
++                insert(table, row, to, Map.of("PERSON_ID", person), Set.of("ALIAS_KEY"));
++            }
++        }
++        for (Map<String, Object> row : rows("SELECT * FROM person_patron WHERE sheet_id = ? ORDER BY named_seq", from)) {
++            Long person = people.get(((Number) row.get("PERSON_ID")).longValue());
++            Long patron = people.get(((Number) row.get("PATRON_ID")).longValue());
++            if (person == null || patron == null) continue;
++            insert("person_patron", row, to, Map.of("PERSON_ID", person, "PATRON_ID", patron), Set.of("NAMED_SEQ"));
++        }
++
++        // periods, all open
++        for (Map<String, Object> row : rows("SELECT * FROM period WHERE sheet_id = ? ORDER BY id", from)) {
++            Map<String, Object> over = new HashMap<>();
++            over.put("CLOSED", false);
++            over.put("SOFT", false);
++            over.put("CLOSED_TOTAL", null);
++            over.put("CLOSED_BY", null);
++            over.put("REOPENED_BY", null);
++            insert("period", row, to, over, Set.of("NAME_KEY"));
++        }
++
++        // pools, then their members (a person or another pool)
++        Map<Long, Long> pools = new HashMap<>();
++        for (Map<String, Object> row : rows("SELECT * FROM pool WHERE sheet_id = ? ORDER BY id", from)) {
++            pools.put(id(row), insert("pool", row, to, Map.of(), Set.of()));
++        }
++        for (Map<String, Object> row : rows("SELECT m.* FROM pool_member m JOIN pool p ON p.id = m.pool_id"
++                + " WHERE p.sheet_id = ? ORDER BY m.id", from)) {
++            Map<String, Object> over = new HashMap<>();
++            over.put("POOL_ID", pools.get(((Number) row.get("POOL_ID")).longValue()));
++            Object person = row.get("PERSON_ID");
++            Object member = row.get("MEMBER_POOL_ID");
++            over.put("PERSON_ID", person == null ? null : people.get(((Number) person).longValue()));
++            over.put("MEMBER_POOL_ID", member == null ? null : pools.get(((Number) member).longValue()));
++            if (person != null && over.get("PERSON_ID") == null) continue;
++            insertRow("pool_member", row, over, Set.of("ID"));
++        }
++
++        // claims, with ids given afresh and no number yet, added person by person in the order the people were added
++        Map<Long, Long> claimIds = new HashMap<>();
++        for (Map<String, Object> row : rows("SELECT * FROM claim WHERE sheet_id = ? ORDER BY person_id, id", from)) {
++            Long person = people.get(((Number) row.get("PERSON_ID")).longValue());
++            if (person == null) continue;
++            Map<String, Object> over = new HashMap<>();
++            over.put("PERSON_ID", person);
++            over.put("CLAIM_NUMBER", null);
++            over.put("STATED", false);
++            over.put("STATED_DUE", null);
++            over.put("LOCKED_BY", null);
++            over.put("SETTLE_BATCH", null);
++            claimIds.put(id(row), insert("claim", row, to, over, Set.of("LISTED")));
++        }
++        // each claim stands in its person's list where the original did
++        for (Long original : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? ORDER BY listed, id", Long.class, from)) {
++            Long copy = claimIds.get(original);
++            if (copy != null) jdbc.update("UPDATE claim SET listed = NEXT VALUE FOR claim_listed_seq WHERE id = ?", copy);
++        }
++        // numbers afresh, in the order the originals were opened, then by the order they were added to the clone
++        Map<String, String> numbers = new HashMap<>();
++        List<Object[]> numbered = jdbc.query("SELECT c.id, c.due_by, c.claim_number, (SELECT MIN(l.log_date) FROM claim_log l"
++                + " WHERE l.sheet_id = c.sheet_id AND l.claim_id = c.id AND l.status = 'OPEN') AS opened_on"
++                + " FROM claim c WHERE c.sheet_id = ? AND c.claim_number IS NOT NULL ORDER BY opened_on NULLS FIRST, c.person_id, c.id",
++                (rs, n) -> new Object[] { rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getString(3) }, from);
++        for (Object[] claim : numbered) {
++            Long copy = claimIds.get((Long) claim[0]);
++            if (copy == null) continue;
++            String number = claims.nextNumber(to, (LocalDate) claim[1]);
++            jdbc.update("UPDATE claim SET claim_number = ? WHERE id = ?", number, copy);
++            numbers.put((String) claim[2], number);
++        }
++        for (Map<String, Object> row : rows("SELECT id, corrects, split_from FROM claim WHERE sheet_id = ?"
++                + " AND (corrects IS NOT NULL OR split_from IS NOT NULL)", from)) {
++            Long copy = claimIds.get(id(row));
++            if (copy == null) continue;
++            Object corrects = row.get("CORRECTS");
++            Object splitFrom = row.get("SPLIT_FROM");
++            jdbc.update("UPDATE claim SET corrects = ?, split_from = ? WHERE id = ?",
++                    corrects == null ? null : numbers.getOrDefault(corrects.toString(), corrects.toString()),
++                    splitFrom == null ? null : numbers.getOrDefault(splitFrom.toString(), splitFrom.toString()), copy);
++        }
++        for (String table : List.of("claim_log", "claim_comment", "claim_void")) {
++            for (Map<String, Object> row : rows("SELECT * FROM " + table + " WHERE sheet_id = ?"
++                    + (table.equals("claim_void") ? " ORDER BY claim_id" : " ORDER BY id"), from)) {
++                Long copy = claimIds.get(((Number) row.get("CLAIM_ID")).longValue());
++                if (copy == null) continue;
++                insert(table, row, to, Map.of("CLAIM_ID", copy), Set.of());
++            }
++        }
++        copy("sheet_tag", from, to, Map.of());
++        // the clone's claims stand in its history as they are now
++        List<Long> copies = new ArrayList<>(claimIds.values());
++        copies.sort(null);
++        for (Long copy : copies) claims.snapshot(to, copy);
++        return true;
++    }
++
++    private List<Map<String, Object>> rows(String sql, Object... args) {
++        return jdbc.queryForList(sql, args);
++    }
++
++    private static long id(Map<String, Object> row) {
++        return ((Number) row.get("ID")).longValue();
++    }
++
++    /** Copies every row of the table on the sheet to the other sheet, as is but for the overrides (ids given afresh). */
++    private void copy(String table, String from, String to, Map<String, Object> over) {
++        boolean hasId = !rows("SELECT column_name FROM information_schema.columns WHERE table_name = ? AND column_name = 'ID'",
++                table.toUpperCase()).isEmpty();
++        for (Map<String, Object> row : rows("SELECT * FROM " + table + " WHERE sheet_id = ?" + (hasId ? " ORDER BY id" : ""), from)) {
++            insert(table, row, to, over, Set.of());
++        }
++    }
++
++    /** Inserts the row on the other sheet with the overrides, leaving out its id and the skipped columns; the new id (or null). */
++    private Long insert(String table, Map<String, Object> row, String to, Map<String, Object> over, Set<String> skip) {
++        Map<String, Object> values = new HashMap<>(over);
++        values.put("SHEET_ID", to);
++        Set<String> left = new java.util.HashSet<>(skip);
++        left.add("ID");
++        return insertRow(table, row, values, left);
++    }
++
++    private Long insertRow(String table, Map<String, Object> row, Map<String, Object> over, Set<String> skip) {
++        List<String> columns = new ArrayList<>();
++        List<Object> values = new ArrayList<>();
++        for (Map.Entry<String, Object> e : row.entrySet()) {
++            String column = e.getKey().toUpperCase();
++            if (skip.contains(column)) continue;
++            columns.add(column);
++            values.add(over.containsKey(column) ? over.get(column) : e.getValue());
++        }
++        String sql = "INSERT INTO " + table + " (" + String.join(", ", columns) + ") VALUES ("
++                + String.join(", ", java.util.Collections.nCopies(columns.size(), "?")) + ")";
++        boolean hasId = row.containsKey("ID");
++        GeneratedKeyHolder keys = new GeneratedKeyHolder();
++        jdbc.update(con -> {
++            PreparedStatement ps = hasId ? con.prepareStatement(sql, new String[] { "ID" })
++                    : con.prepareStatement(sql, Statement.NO_GENERATED_KEYS);
++            for (int i = 0; i < values.size(); i++) ps.setObject(i + 1, values.get(i));
++            return ps;
++        }, keys);
++        return hasId && keys.getKey() != null ? keys.getKey().longValue() : null;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidClone.java b/src/main/java/net/officefloor/hq/app/sheet/ValidClone.java
+new file mode 100644
+index 00000000..2fb698fc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidClone.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A clone that passed its checks: this sheet, the steward cloning it and the (never used) sheet to clone it to. */
++public record ValidClone(String sheetId, String user, String toSheetId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateClone.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateClone.java
+new file mode 100644
+index 00000000..4100d2dd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateClone.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.setting.ViewerGuard;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Checks a clone before anything is written: a loaded sheet, a signed-in steward, and the id of another
++ * sheet that was never used (a sheet that exists, even empty, is refused).
++ */
++public class ValidateClone {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody CloneRequest request,
++            SettingRepository settings, Out<ValidClone> body) throws InvalidSheetException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        String to = request == null || request.toSheet() == null ? "" : request.toSheet().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidSheetException("Sign in first.");
++        }
++        if (id.isEmpty() || !settings.sheetExists(id)) {
++            throw new InvalidSheetException("Load the sheet first.");
++        }
++        ViewerGuard.refuse(settings, id, by, InvalidSheetException::new);
++        if (!SettingRepository.STEWARD.equals(settings.roleOf(id, by))) {
++            throw new InvalidSheetException("Only a steward can clone the sheet.");
++        }
++        if (to.isEmpty()) {
++            throw new InvalidSheetException("Enter the id of the sheet to clone to.");
++        }
++        if (to.length() > 200) {
++            throw new InvalidSheetException("Enter a sheet id of at most 200 characters.");
++        }
++        if (to.equals(id) || settings.sheetExists(to)) {
++            throw new InvalidSheetException("Sheet " + to + " is already in use: a sheet can only be cloned to one never used.");
++        }
++        body.set(new ValidClone(id, by, to));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/clone.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/clone.POST.yml
+new file mode 100644
+index 00000000..efece97c
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/clone.POST.yml
+@@ -0,0 +1,18 @@
++# POST /api/sheets/{sheetId}/clone — a steward clones the sheet to a sheet id never used: the clone gets
++# this sheet's today, settings, roles, rates, holidays, void reasons, templates, people, pools, periods (all
++# open) and claims (numbered afresh); statements are not copied.
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateClone
++  govern: [ transaction ]
++  next: clone
++clone:
++  class: net.officefloor.hq.app.sheet.CloneSheet
++  govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.sheet.RecordSheetCloned
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithClone
