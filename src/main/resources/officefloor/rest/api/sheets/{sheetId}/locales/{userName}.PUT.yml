@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/locales/{userName} — save the user's locale (no audit line).
+save:
+  class: net.officefloor.hq.app.sheet.SaveUserLocale
+  govern: [ transaction ]

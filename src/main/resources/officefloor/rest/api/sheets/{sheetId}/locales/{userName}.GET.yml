@@ -1,0 +1,3 @@
+# GET /api/sheets/{sheetId}/locales/{userName} — the user's locale (en unless chosen).
+service:
+  class: net.officefloor.hq.app.sheet.GetUserLocale

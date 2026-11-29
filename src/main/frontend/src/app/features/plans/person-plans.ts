@@ -1,10 +1,13 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { PlansStore } from './plans-store';
+import { FigurePipe } from '../../core/figure';
+import { Session } from '../../core/session';
 
 // One person's plans: a form that adds a plan (every N days, or monthly on a day of the month) and the person's plans in the order they were added,
 // each with how many claims it has made so far and its next five dates after the sheet's today.
 @Component({
   selector: 'app-person-plans',
+  imports: [FigurePipe],
   template: `
     <form (submit)="submit($event)" class="inline" [attr.aria-label]="'Add plan for ' + personName()">
       <label [for]="ids.amount">Plan amount</label>
@@ -31,7 +34,7 @@ import { PlansStore } from './plans-store';
       <ul class="plans" [attr.aria-label]="'Plans of ' + personName()">
         @for (p of plans(); track p.id) {
           <li [attr.data-testid]="'plan-row-' + p.id">
-            <span data-testid="plan-value">{{ p.amount }}</span> from
+            <span data-testid="plan-value">{{ (p.amount) | figure: figLocale() }}</span> from
             <span data-testid="plan-start">{{ p.start }}</span>
             @if (p.day !== null) {
               monthly on day <span data-testid="plan-day">{{ p.day }}</span> to
@@ -53,6 +56,8 @@ import { PlansStore } from './plans-store';
   `,
 })
 export class PersonPlans {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   private readonly store = inject(PlansStore);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();

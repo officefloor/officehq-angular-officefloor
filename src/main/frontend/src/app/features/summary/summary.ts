@@ -5,10 +5,12 @@ import { PeriodsStore } from '../periods/periods-store';
 import { fixed2 } from '../rates/rates-store';
 import { DueTotals } from './due-totals';
 import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+import { FigurePipe } from '../../core/figure';
 
 // The sheet at a glance: per grade, per period and per status, worked out from what the list shows.
 @Component({
   selector: 'app-summary',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="summary-heading">
       <h2 id="summary-heading">Summary</h2>
@@ -20,7 +22,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
               <tr>
                 <th scope="row">{{ g.grade }}</th>
                 <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
-                <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.due }}</td>
+                <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ (g.due) | figure: figLocale() }}</td>
                 <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
               </tr>
             }
@@ -32,8 +34,8 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
             @for (p of byPeriod(); track p.id) {
               <tr>
                 <th scope="row">{{ p.name }}</th>
-                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
-                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
+                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ (p.due) | figure: figLocale() }}</td>
+                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ (p.change) | figure: figLocale() }}</td>
               </tr>
             } @empty {
               <tr><td colspan="3">No periods.</td></tr>
@@ -46,7 +48,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
             @for (t of byTag(); track t.tag) {
               <tr>
                 <th scope="row">{{ t.tag }}</th>
-                <td class="num" [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.due }}</td>
+                <td class="num" [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ (t.due) | figure: figLocale() }}</td>
               </tr>
             } @empty {
               <tr><td colspan="2">No tags.</td></tr>
@@ -59,7 +61,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
             @for (m of byMonth(); track m.month) {
               <tr>
                 <th scope="row">{{ m.month }}</th>
-                <td class="num" [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.due }}</td>
+                <td class="num" [attr.data-testid]="'month-' + m.month + '-due-total'">{{ (m.due) | figure: figLocale() }}</td>
               </tr>
             } @empty {
               <tr><td colspan="2">No claims.</td></tr>
@@ -101,7 +103,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
             @for (p of classicByPeriod(); track p.id) {
               <tr>
                 <th scope="row">{{ p.name }}</th>
-                <td class="num" [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.due }}</td>
+                <td class="num" [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ (p.due) | figure: figLocale() }}</td>
               </tr>
             } @empty {
               <tr><td colspan="2">No periods.</td></tr>
@@ -112,7 +114,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
           <tbody>
             <tr>
               <th scope="row">Sheet due total</th>
-              <td class="num" data-testid="classic-due-total">{{ classicDueTotal() }}</td>
+              <td class="num" data-testid="classic-due-total">{{ (classicDueTotal()) | figure: figLocale() }}</td>
             </tr>
           </tbody>
         </table>
@@ -127,6 +129,8 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
   `,
 })
 export class Summary {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   private readonly session = inject(Session);
   private readonly people = inject(PeopleStore);
   private readonly periods = inject(PeriodsStore);

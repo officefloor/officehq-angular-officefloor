@@ -1,9 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { TemplatesStore } from './templates-store';
+import { FigurePipe } from '../../core/figure';
+import { Session } from '../../core/session';
 
 // The sheet's claim templates: a form that saves one (a name saved again replaces it) and the list.
 @Component({
   selector: 'app-templates',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="templates-heading">
       <h2 id="templates-heading">Claim templates</h2>
@@ -31,7 +34,7 @@ import { TemplatesStore } from './templates-store';
             @for (t of store.templates(); track t.name) {
               <tr [attr.data-testid]="'template-row-' + t.name">
                 <td data-testid="template-name">{{ t.name }}</td>
-                <td data-testid="template-amount" class="num">{{ t.amount }}</td>
+                <td data-testid="template-amount" class="num">{{ (t.amount) | figure: figLocale() }}</td>
                 <td data-testid="template-note">{{ t.note }}</td>
               </tr>
             }
@@ -49,6 +52,8 @@ import { TemplatesStore } from './templates-store';
   `,
 })
 export class Templates {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(TemplatesStore);
   protected readonly name = signal('');
   protected readonly amount = signal('');

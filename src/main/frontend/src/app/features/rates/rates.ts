@@ -5,12 +5,14 @@ import { SettingsStore } from '../settings/settings-store';
 import { DueTotals } from '../summary/due-totals';
 import { FROM, PCT, RatesStore, fixed2, hundredths } from './rates-store';
 import { ImportRates } from './import-rates';
+import { FigurePipe } from '../../core/figure';
+import { Session } from '../../core/session';
 
 // The rates for each grade: a form that sets one (optionally from a date), every rate set, and each
 // grade's rate in force on the sheet's today. A rate may also carry a to-date it applies through.
 @Component({
   selector: 'app-rates',
-  imports: [ImportRates],
+  imports: [FigurePipe, ImportRates],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -88,7 +90,7 @@ import { ImportRates } from './import-rates';
       @if (previewResult(); as r) {
         <p aria-live="polite">
           Claims that would change: <span data-testid="rate-preview-count">{{ r.count }}</span>;
-          difference in due: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
+          difference in due: <span data-testid="rate-preview-diff">{{ (r.diff) | figure: figLocale() }}</span>
         </p>
       }
       <table aria-label="Rate in force today by grade">
@@ -99,7 +101,7 @@ import { ImportRates } from './import-rates';
           @for (g of grades; track g) {
             <tr>
               <th scope="row">{{ g }}</th>
-              <td class="num" [attr.data-testid]="'rate-current-' + g">{{ store.current(g) }}</td>
+              <td class="num" [attr.data-testid]="'rate-current-' + g">{{ (store.current(g)) | figure: figLocale() }}</td>
             </tr>
           }
         </tbody>
@@ -114,7 +116,7 @@ import { ImportRates } from './import-rates';
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'always' }}</td>
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
-              <td class="num" data-testid="rate-pct">{{ r.pct }}</td>
+              <td class="num" data-testid="rate-pct">{{ (r.pct) | figure: figLocale() }}</td>
               <td class="num" data-testid="rate-version">{{ r.version }}</td>
             </tr>
           }
@@ -131,6 +133,8 @@ import { ImportRates } from './import-rates';
   `,
 })
 export class Rates {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(RatesStore);
   protected readonly grades = GRADES;
   protected readonly grade = signal<string>('A');

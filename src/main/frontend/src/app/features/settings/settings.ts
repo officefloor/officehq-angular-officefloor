@@ -3,12 +3,14 @@ import { Session } from '../../core/session';
 import { PoolsStore } from '../pools/pools-store';
 import { RatesStore } from '../rates/rates-store';
 import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, ROUNDING_MODES, SettingsChange, SettingsStore } from './settings-store';
+import { FigurePipe } from '../../core/figure';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
 // the floor, the terms (days from a claim's date to its due-by), each grade's own terms
 // and the role each user name has (clerk unless set to steward or viewer).
 @Component({
   selector: 'app-settings',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -31,7 +33,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['clerk-limit'] ?? ''"
           (input)="setFrom('clerk-limit', $any($event.target).value); limitTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-clerk-limit-current">{{ store.clerkLimit() ?? '' }}</strong></span>
+        <span>In force: <strong data-testid="setting-clerk-limit-current">{{ (store.clerkLimit() ?? '') | figure: figLocale() }}</strong></span>
         <label for="setting-floor">Floor (least live due; blank for 1.00)</label>
         <input
           id="setting-floor"
@@ -50,7 +52,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['floor'] ?? ''"
           (input)="setFrom('floor', $any($event.target).value); floorTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-floor-current">{{ store.floor() }}</strong></span>
+        <span>In force: <strong data-testid="setting-floor-current">{{ (store.floor()) | figure: figLocale() }}</strong></span>
         <label for="setting-terms">Terms in business days (blank for 14)</label>
         <input
           id="setting-terms"
@@ -69,7 +71,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['terms'] ?? ''"
           (input)="setFrom('terms', $any($event.target).value); termsTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
+        <span>In force: <strong data-testid="setting-terms-current">{{ (store.terms()) | figure: figLocale() }}</strong></span>
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in business days (blank for the sheet's terms)</label>
           <input
@@ -89,7 +91,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
             [value]="froms()['terms-' + g] ?? ''"
             (input)="setFrom('terms-' + g, $any($event.target).value); touchGradeTerms(g)"
           />
-          <span>In force: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ store.gradeTerms()[g] ?? '' }}</strong></span>
+          <span>In force: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ (store.gradeTerms()[g] ?? '') | figure: figLocale() }}</strong></span>
         }
         <label for="setting-late-pct">Late percent per 30 days overdue (blank for 0.00)</label>
         <input
@@ -109,7 +111,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['late-pct'] ?? ''"
           (input)="setFrom('late-pct', $any($event.target).value); lateTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-late-pct-current">{{ store.latePct() }}</strong></span>
+        <span>In force: <strong data-testid="setting-late-pct-current">{{ (store.latePct()) | figure: figLocale() }}</strong></span>
         <label for="setting-policy-date">Rounding policy date (blank for today)</label>
         <input
           id="setting-policy-date"
@@ -120,7 +122,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="policyDate.set($any($event.target).value); policyTouched.set(true); settingsError.set(null)"
           (focus)="policyTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-policy-date-current">{{ store.policyDate() }}</strong></span>
+        <span>In force: <strong data-testid="setting-policy-date-current">{{ (store.policyDate()) | figure: figLocale() }}</strong></span>
         <label for="setting-entry-date">Entry date: the default date of a new claim (blank for off, the sheet's today)</label>
         <input
           id="setting-entry-date"
@@ -131,7 +133,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="entryDate.set($any($event.target).value); entryTouched.set(true); settingsError.set(null)"
           (focus)="entryTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-entry-date-current">{{ store.entryDate() }}</strong></span>
+        <span>In force: <strong data-testid="setting-entry-date-current">{{ (store.entryDate()) | figure: figLocale() }}</strong></span>
         <label for="setting-pot">Pot: shared out among a balanced pool's members (blank for none)</label>
         <input
           id="setting-pot"
@@ -142,7 +144,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="pot.set($any($event.target).value); potTouched.set(true); settingsError.set(null)"
           (focus)="potTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-pot-current">{{ store.pot() }}</strong></span>
+        <span>In force: <strong data-testid="setting-pot-current">{{ (store.pot()) | figure: figLocale() }}</strong></span>
         <label for="setting-alert-threshold">Alert threshold: a person whose due-total rises above it is alerted (blank for off)</label>
         <input
           id="setting-alert-threshold"
@@ -153,7 +155,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="alertThreshold.set($any($event.target).value); alertTouched.set(true); settingsError.set(null)"
           (focus)="alertTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-alert-threshold-current">{{ store.alertThreshold() }}</strong></span>
+        <span>In force: <strong data-testid="setting-alert-threshold-current">{{ (store.alertThreshold()) | figure: figLocale() }}</strong></span>
         <label for="setting-parent">Parent sheet: its rates apply to a grade with none in force here (blank for none)</label>
         <input
           id="setting-parent"
@@ -163,7 +165,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="parent.set($any($event.target).value); parentTouched.set(true); settingsError.set(null)"
           (focus)="parentTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-parent-current">{{ store.parent() }}</strong></span>
+        <span>In force: <strong data-testid="setting-parent-current">{{ (store.parent()) | figure: figLocale() }}</strong></span>
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12, blank for 1)</label>
         <input
           id="setting-fiscal-start-month"
@@ -174,7 +176,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="fiscalStartMonth.set($any($event.target).value); fiscalTouched.set(true); settingsError.set(null)"
           (focus)="fiscalTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-fiscal-start-month-current">{{ store.fiscalStartMonth() }}</strong></span>
+        <span>In force: <strong data-testid="setting-fiscal-start-month-current">{{ (store.fiscalStartMonth()) | figure: figLocale() }}</strong></span>
         <label for="setting-period-numbering-from">Number claims per period from (blank for off)</label>
         <input
           id="setting-period-numbering-from"
@@ -185,7 +187,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="numberingFrom.set($any($event.target).value); numberingTouched.set(true); settingsError.set(null)"
           (focus)="numberingTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ store.periodNumberingFrom() }}</strong></span>
+        <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ (store.periodNumberingFrom()) | figure: figLocale() }}</strong></span>
         <label for="setting-grace-days">Grace days before a period closes itself (blank for off)</label>
         <input
           id="setting-grace-days"
@@ -196,7 +198,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="graceDays.set($any($event.target).value); graceTouched.set(true); settingsError.set(null)"
           (focus)="graceTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-grace-days-current">{{ store.graceDays() }}</strong></span>
+        <span>In force: <strong data-testid="setting-grace-days-current">{{ (store.graceDays()) | figure: figLocale() }}</strong></span>
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} after a claim's due-by (blank for none)</label>
           <input
@@ -216,7 +218,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
             [value]="froms()['grace-' + g] ?? ''"
             (input)="setFrom('grace-' + g, $any($event.target).value); touchGradeGrace(g)"
           />
-          <span>In force: <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ store.gradeGrace()[g] ?? '' }}</strong></span>
+          <span>In force: <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ (store.gradeGrace()[g] ?? '') | figure: figLocale() }}</strong></span>
         }
         <label for="setting-cap">Cap on a person's due-total (blank for none)</label>
         <input
@@ -237,7 +239,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['cap'] ?? ''"
           (input)="setFrom('cap', $any($event.target).value); capTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-cap-current">{{ store.cap() ?? '' }}</strong></span>
+        <span>In force: <strong data-testid="setting-cap-current">{{ (store.cap() ?? '') | figure: figLocale() }}</strong></span>
         <label for="setting-proof-threshold">Proof threshold: a claim due above it needs a proof (blank for none)</label>
         <input
           id="setting-proof-threshold"
@@ -257,7 +259,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', $any($event.target).value); proofTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-proof-threshold-current">{{ store.proofThreshold() ?? '' }}</strong></span>
+        <span>In force: <strong data-testid="setting-proof-threshold-current">{{ (store.proofThreshold() ?? '') | figure: figLocale() }}</strong></span>
         @for (g of grades; track g) {
           <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank for the sheet's)</label>
           <input
@@ -278,7 +280,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
             [value]="froms()['proof-threshold-' + g] ?? ''"
             (input)="setFrom('proof-threshold-' + g, $any($event.target).value); touchGradeProof(g)"
           />
-          <span>In force: <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ store.gradeProof()[g] ?? '' }}</strong></span>
+          <span>In force: <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ (store.gradeProof()[g] ?? '') | figure: figLocale() }}</strong></span>
         }
         <label for="setting-note-threshold">Note threshold: a claim due above it needs a note to be opened (blank for none)</label>
         <input
@@ -299,7 +301,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['note-threshold'] ?? ''"
           (input)="setFrom('note-threshold', $any($event.target).value); noteTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-note-threshold-current">{{ store.noteThreshold() ?? '' }}</strong></span>
+        <span>In force: <strong data-testid="setting-note-threshold-current">{{ (store.noteThreshold() ?? '') | figure: figLocale() }}</strong></span>
         <label for="setting-review-threshold">Review threshold: a claim due above it goes to review when opened (blank for none)</label>
         <input
           id="setting-review-threshold"
@@ -319,7 +321,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['review-threshold'] ?? ''"
           (input)="setFrom('review-threshold', $any($event.target).value); reviewTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-review-threshold-current">{{ store.reviewThreshold() ?? '' }}</strong></span>
+        <span>In force: <strong data-testid="setting-review-threshold-current">{{ (store.reviewThreshold() ?? '') | figure: figLocale() }}</strong></span>
         <label for="setting-rounding">Rounding mode: half-up or half-even (blank for none: the policy date decides)</label>
         <input
           id="setting-rounding"
@@ -338,7 +340,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="froms()['rounding'] ?? ''"
           (input)="setFrom('rounding', $any($event.target).value); roundingTouched.set(true)"
         />
-        <span>In force: <strong data-testid="setting-rounding-current">{{ store.rounding() }}</strong></span>
+        <span>In force: <strong data-testid="setting-rounding-current">{{ (store.rounding()) | figure: figLocale() }}</strong></span>
         <fieldset class="inline">
           <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -351,7 +353,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
               (input)="setPerm(a, $any($event.target).value)"
               (focus)="touchPerm(a)"
             />
-            <span>In force: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ store.perms()['perm-' + a] ?? '' }}</strong></span>
+            <span>In force: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ (store.perms()['perm-' + a] ?? '') | figure: figLocale() }}</strong></span>
           }
         </fieldset>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
@@ -444,6 +446,8 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
   `,
 })
 export class Settings {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(SettingsStore);
   private readonly pools = inject(PoolsStore);
   private readonly rates = inject(RatesStore);

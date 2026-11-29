@@ -20,7 +20,8 @@ import net.officefloor.plugin.variable.Val;
  */
 public class GeneratePlanClaims {
     public void generate(@Val ValidGenerate request, PlanRepository plans, ClaimRepository claims,
-            PeriodRepository periods, Out<GeneratedClaims> generated) {
+            PeriodRepository periods, net.officefloor.hq.app.setting.SettingRepository settings,
+            Out<GeneratedClaims> generated) throws InvalidPlanException {
         plans.lockSheet(request.sheetId());
         LocalDate today = plans.today(request.sheetId());
         List<GeneratedClaims.Made> made = new ArrayList<>();
@@ -38,6 +39,8 @@ public class GeneratePlanClaims {
                 } catch (InvalidClaimException e) {
                     continue;
                 }
+                // A viewer, or anyone on an archived sheet, may make nothing: refused before the first write.
+                net.officefloor.hq.app.setting.ViewerGuard.refuse(settings, request.sheetId(), request.user(), InvalidPlanException::new);
                 var added = claims.insert(request.sheetId(), plan.personId(), claim.amount(), day, claim.note(),
                         claim.user(), null, null, null);
                 claims.log(added, claim.user());

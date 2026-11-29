@@ -12,6 +12,7 @@ import { DueTotals, addDays } from '../summary/due-totals';
 import { PeriodsStore } from '../periods/periods-store';
 import { PoolsStore } from '../pools/pools-store';
 import { PersonPlans } from '../plans/person-plans';
+import { FigurePipe } from '../../core/figure';
 
 const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
 type SortKey = (typeof SORT_KEYS)[number];
@@ -25,7 +26,7 @@ function csvField(v: string): string {
 // and the list of everyone in the order they were added.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans],
+  imports: [FigurePipe, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -91,13 +92,13 @@ function csvField(v: string): string {
       <app-quick-add />
       <app-import-people />
       <app-paste-claims />
-      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
-      <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
-      <p>Settled total <strong data-testid="rollup-settled-total">{{ totals.settledTotal() }}</strong></p>
-      <p>Open total <strong data-testid="rollup-open-total">{{ totals.openTotal() }}</strong></p>
+      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ (claims.total()) | figure: figLocale() }}</strong></p>
+      <p>Due total <strong data-testid="rollup-due-total">{{ (dueTotal()) | figure: figLocale() }}</strong></p>
+      <p>Settled total <strong data-testid="rollup-settled-total">{{ (totals.settledTotal()) | figure: figLocale() }}</strong></p>
+      <p>Open total <strong data-testid="rollup-open-total">{{ (totals.openTotal()) | figure: figLocale() }}</strong></p>
       <p>Overdue <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong>
-        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
-      <p>Cut total <strong data-testid="rollup-cut-total">{{ pools.sheetCutTotal() }}</strong></p>
+        totalling <strong data-testid="rollup-overdue-total">{{ (overdueTotals().total) | figure: figLocale() }}</strong></p>
+      <p>Cut total <strong data-testid="rollup-cut-total">{{ (pools.sheetCutTotal()) | figure: figLocale() }}</strong></p>
       <label class="toggle">
         <input
           type="checkbox"
@@ -225,13 +226,13 @@ function csvField(v: string): string {
                 <td data-testid="person-tags">{{ shownTags(p) }}</td>
                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
                 <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
-                <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
-                <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
-                <td data-testid="person-settled-total" class="num">{{ settledOf(p) }}</td>
-                <td data-testid="person-open-total" class="num">{{ openOf(p) }}</td>
-                <td data-testid="person-cut-total" class="num">{{ pools.cutTotalOf(p.id) }}</td>
+                <td data-testid="person-claimed" class="num">{{ (claims.claimed(p.id)) | figure: figLocale() }}</td>
+                <td data-testid="person-due-total" class="num">{{ (dueOf(p)) | figure: figLocale() }}</td>
+                <td data-testid="person-settled-total" class="num">{{ (settledOf(p)) | figure: figLocale() }}</td>
+                <td data-testid="person-open-total" class="num">{{ (openOf(p)) | figure: figLocale() }}</td>
+                <td data-testid="person-cut-total" class="num">{{ (pools.cutTotalOf(p.id)) | figure: figLocale() }}</td>
                 <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
-                <td data-testid="person-stated-total" class="num">{{ p.statedTotal ?? '' }}</td>
+                <td data-testid="person-stated-total" class="num">{{ (p.statedTotal ?? '') | figure: figLocale() }}</td>
                 <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
                 <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
                 <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
@@ -248,16 +249,16 @@ function csvField(v: string): string {
                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
                 <td data-testid="person-active">{{ totals.active().has(p.id) ? 'yes' : 'no' }}</td>
                 <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
-                <td data-testid="person-overdue-total" class="num">{{ overdueTotalOf(p) }}</td>
+                <td data-testid="person-overdue-total" class="num">{{ (overdueTotalOf(p)) | figure: figLocale() }}</td>
                 <td data-testid="person-watched">{{ store.watched().has(p.id) ? 'yes' : 'no' }}</td>
                 <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
-                <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
-                <td data-testid="person-excess" class="num">{{ excessOf(p) }}</td>
-                <td data-testid="person-aged-0-30" class="num">{{ agedOf(p).d30 }}</td>
-                <td data-testid="person-aged-31-60" class="num">{{ agedOf(p).d60 }}</td>
-                <td data-testid="person-aged-61" class="num">{{ agedOf(p).d61 }}</td>
+                <td data-testid="person-backing" class="num">{{ (backingOf(p)) | figure: figLocale() }}</td>
+                <td data-testid="person-excess" class="num">{{ (excessOf(p)) | figure: figLocale() }}</td>
+                <td data-testid="person-aged-0-30" class="num">{{ (agedOf(p).d30) | figure: figLocale() }}</td>
+                <td data-testid="person-aged-31-60" class="num">{{ (agedOf(p).d60) | figure: figLocale() }}</td>
+                <td data-testid="person-aged-61" class="num">{{ (agedOf(p).d61) | figure: figLocale() }}</td>
                 @for (per of periods.periods(); track per.id) {
-                  <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ totals.personPeriodTotal(per, p.id) }}</td>
+                  <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ (totals.personPeriodTotal(per, p.id)) | figure: figLocale() }}</td>
                 }
                 <td>
                   <button type="button" data-testid="person-move-up" (click)="move(p, 'up')"
@@ -395,6 +396,8 @@ function csvField(v: string): string {
   `,
 })
 export class People {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(PeopleStore);
   protected readonly claims = inject(ClaimsStore);
   protected readonly pools = inject(PoolsStore);

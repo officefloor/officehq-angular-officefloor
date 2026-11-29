@@ -8,11 +8,13 @@ import { PeopleStore, Person, gradeOn } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
 import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 import { TemplatesStore } from '../templates/templates-store';
+import { FigurePipe } from '../../core/figure';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
 @Component({
   selector: 'app-person-claims',
+  imports: [FigurePipe],
   template: `
     <form (submit)="submit($event)" class="inline" [attr.aria-label]="(editing() ? 'Edit claim of ' : 'Add claim for ') + personName()">
       <label [for]="ids.amount">Amount</label>
@@ -96,13 +98,13 @@ import { TemplatesStore } from '../templates/templates-store';
                   [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date" />
               </td>
               <td data-testid="claim-number" class="num">{{ c.number ?? '' }}</td>
-              <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
+              <td data-testid="claim-amount" class="num">{{ (c.amount) | figure: figLocale() }}</td>
               <td data-testid="claim-date">{{ c.date }}</td>
               <td data-testid="claim-note">{{ c.note }}</td>
               <td data-testid="claim-corrects" class="num">{{ c.corrects ?? '' }}</td>
               <td data-testid="claim-ref">{{ c.ref ?? '' }}</td>
               <td data-testid="claim-tags">{{ shownTags(c) }}</td>
-              <td data-testid="claim-due" class="num">{{ due(c) }}</td>
+              <td data-testid="claim-due" class="num">{{ (due(c)) | figure: figLocale() }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
               <td data-testid="claim-batch" class="num">{{ c.batch ?? '' }}</td>
               <td>
@@ -257,6 +259,8 @@ import { TemplatesStore } from '../templates/templates-store';
   `,
 })
 export class PersonClaims {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(ClaimsStore);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();

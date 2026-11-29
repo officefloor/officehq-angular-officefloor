@@ -39,6 +39,8 @@ export class Session {
   readonly today = computed(() => this.asOf() ?? this.sheetToday());
   /** The number of the active sheet's last bulk-settle batch; null when there has been none. */
   readonly lastBatch = signal<number | null>(null);
+  /** The signed-in user's locale on the active sheet: how figures are shown to them (en unless chosen). */
+  readonly locale = signal<string>('en');
   private readonly archivedNow = signal(false);
   private readonly archivedOn = signal<string | null>(null);
   /** Whether the active sheet is archived (as of the as-of date, while one is set). */
@@ -65,8 +67,27 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}`, { user }),
     );
+    const chosen = await firstValueFrom(
+      this.http.get<{ locale: string }>(`/api/sheets/${encodeURIComponent(sheet.id)}/locales/${encodeURIComponent(user)}`),
+    );
     this.sheetId.set(sheet.id);
     this.apply(sheet);
+    this.locale.set(chosen.locale || 'en');
+  }
+
+  /** Saves the signed-in user's locale (en or de); no audit line. */
+  async saveLocale(locale: string): Promise<void> {
+    const sheetId = this.sheetId();
+    const user = this.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    if (locale !== 'en' && locale !== 'de') throw new Error('Choose en or de.');
+    const saved = await firstValueFrom(
+      this.http.put<{ locale: string }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/locales/${encodeURIComponent(user)}`,
+        { locale },
+      ),
+    );
+    if (this.sheetId() === sheetId && this.user() === user) this.locale.set(saved.locale);
   }
 
   /** Shows the sheet as of the date (yyyy-mm-dd), or as it is now for null. */

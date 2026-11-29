@@ -1,27 +1,30 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { PeopleStore } from '../people/people-store';
 import { MemberChoice, Pool, PoolMember, PoolsStore } from './pools-store';
+import { FigurePipe } from '../../core/figure';
+import { Session } from '../../core/session';
 
 // One pool: its total share and balance, its members with their shares, and a form adding a member.
 @Component({
   selector: 'app-pool-row',
+  imports: [FigurePipe],
   template: `
     @let p = pool();
     <div [attr.data-testid]="'pool-row-' + p.name" class="pool">
       <h3>{{ p.name }}</h3>
       <p>
-        Total share <strong data-testid="pool-total-share">{{ p.totalShare }}</strong>
+        Total share <strong data-testid="pool-total-share">{{ (p.totalShare) | figure: figLocale() }}</strong>
         · Balanced <strong data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</strong>
       </p>
       <ul [attr.aria-label]="'Members of ' + p.name">
         @for (m of p.members; track memberKey(m)) {
           <li [attr.data-testid]="'pool-member-' + p.name + '-' + memberKey(m)">
             @if (m.memberPoolId !== null) { Pool }
-            {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
+            {{ m.name }} <span data-testid="pool-share">{{ (m.share) | figure: figLocale() }}</span>%
             @if (m.retired) { (retired) }
             @if (m.from || m.to) { · {{ m.from || '…' }} to {{ m.to || '…' }} }
             @if (!m.current) { (not current) }
-            · Cut <span data-testid="pool-cut">{{ m.cut }}</span>
+            · Cut <span data-testid="pool-cut">{{ (m.cut) | figure: figLocale() }}</span>
           </li>
         }
       </ul>
@@ -82,6 +85,8 @@ import { MemberChoice, Pool, PoolMember, PoolsStore } from './pools-store';
   `,
 })
 export class PoolRow {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   readonly pool = input.required<Pool>();
   protected readonly people = inject(PeopleStore);
   protected readonly store = inject(PoolsStore);

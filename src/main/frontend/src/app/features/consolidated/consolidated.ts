@@ -10,6 +10,7 @@ import { PoolsStore } from '../pools/pools-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { DueTotals } from '../summary/due-totals';
+import { FigurePipe } from '../../core/figure';
 
 /** A sheet below the active one, as the store holds it. */
 interface DescendantSheet {
@@ -39,11 +40,12 @@ function cents(figure: string): bigint {
 // are read afresh as they stand now too.
 @Component({
   selector: 'app-consolidated',
+  imports: [FigurePipe],
   template: `
     <section aria-label="Consolidated figures" class="consolidated" data-testid="consolidated">
       <span>Consolidated people <strong data-testid="consolidated-people-count">{{ figures()?.people ?? '' }}</strong></span>
-      <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ figures()?.due ?? '' }}</strong></span>
-      <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ figures()?.overdue ?? '' }}</strong></span>
+      <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ (figures()?.due ?? '') | figure: figLocale() }}</strong></span>
+      <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ (figures()?.overdue ?? '') | figure: figLocale() }}</strong></span>
     </section>
   `,
   styles: `
@@ -51,6 +53,8 @@ function cents(figure: string): bigint {
   `,
 })
 export class Consolidated {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   private readonly http = inject(HttpClient);
   private readonly injector = inject(EnvironmentInjector);
   private readonly session = inject(Session);

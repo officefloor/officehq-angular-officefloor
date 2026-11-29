@@ -2,11 +2,14 @@ import { Component, inject, signal } from '@angular/core';
 import { DATE, PeriodsStore } from './periods-store';
 import { DueTotals } from '../summary/due-totals';
 import { SettingsStore } from '../settings/settings-store';
+import { FigurePipe } from '../../core/figure';
+import { Session } from '../../core/session';
 
 // The periods on the sheet: a form that adds one, and each period with the due-total of the claims
 // that count whose date falls in it.
 @Component({
   selector: 'app-periods',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -103,10 +106,10 @@ import { SettingsStore } from '../settings/settings-store';
                 <th scope="row" data-testid="period-name">{{ p.name }}</th>
                 <td data-testid="period-from">{{ p.from }}</td>
                 <td data-testid="period-to">{{ p.to }}</td>
-                <td class="num" data-testid="period-due-total">{{ totals.periodTotal(p) }}</td>
+                <td class="num" data-testid="period-due-total">{{ (totals.periodTotal(p)) | figure: figLocale() }}</td>
                 <td data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</td>
                 <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
-                <td class="num" data-testid="period-cap">{{ p.cap ?? '' }}</td>
+                <td class="num" data-testid="period-cap">{{ (p.cap ?? '') | figure: figLocale() }}</td>
                 <td>
                   @if (!p.closed || p.soft) {
                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
@@ -136,6 +139,8 @@ import { SettingsStore } from '../settings/settings-store';
   `,
 })
 export class Periods {
+  /** The signed-in user\'s locale: how figures are shown. */
+  protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(PeriodsStore);
   protected readonly name = signal('');
   protected readonly from = signal('');

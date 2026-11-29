@@ -55,4 +55,26 @@ public class SheetRepository {
     public boolean archive(String id) {
         return jdbc.update("UPDATE sheet SET archived = TRUE, archived_on = today WHERE id = ? AND archived = FALSE", id) > 0;
     }
+
+    /** Whether the sheet was ever loaded. */
+    public boolean exists(String id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, id);
+        return n != null && n > 0;
+    }
+
+    /** The user's locale on the sheet; en unless chosen. */
+    public String locale(String id, String user) {
+        java.util.List<String> l = jdbc.queryForList("SELECT locale FROM user_locale WHERE sheet_id = ? AND user_name = ?",
+                String.class, id, user);
+        return l.isEmpty() ? UserLocale.DEFAULT : l.get(0);
+    }
+
+    /** Saves the user's locale on the sheet. */
+    public void setLocale(String id, String user, String locale) {
+        jdbc.update("MERGE INTO user_locale u USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(10))))"
+                + " v(sheet_id, user_name, locale) ON u.sheet_id = v.sheet_id AND u.user_name = v.user_name"
+                + " WHEN MATCHED THEN UPDATE SET locale = v.locale"
+                + " WHEN NOT MATCHED THEN INSERT (sheet_id, user_name, locale) VALUES (v.sheet_id, v.user_name, v.locale)",
+                id, user, locale);
+    }
 }

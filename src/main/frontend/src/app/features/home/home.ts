@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
 import { People } from '../people/people';
@@ -91,6 +91,22 @@ function errorText(e: unknown, fallback: string): string {
           @if (asOfError(); as err) {
             <p role="alert" class="error" data-testid="asof-error">{{ err }}</p>
           }
+          <form (submit)="saveLocale($event)" class="inline" aria-label="Your locale">
+            <span>Locale <strong data-testid="user-locale-current">{{ session.locale() }}</strong></span>
+            <label for="user-locale">Show figures as</label>
+            <select
+              id="user-locale"
+              data-testid="user-locale"
+              (change)="localeInput.set($any($event.target).value); localeError.set(null)"
+            >
+              <option value="en" [selected]="localeInput() === 'en'">en (1234.56)</option>
+              <option value="de" [selected]="localeInput() === 'de'">de (1.234,56)</option>
+            </select>
+            <button type="submit" data-testid="user-locale-save" [disabled]="loading()">Save locale</button>
+          </form>
+          @if (localeError(); as err) {
+            <p role="alert" class="error" data-testid="user-locale-error">{{ err }}</p>
+          }
           <div class="inline" aria-label="Sheet archive">
             <span>Parent <strong data-testid="sheet-parent">{{ settings.parent() }}</strong></span>
             <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
@@ -166,6 +182,9 @@ export class Home {
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
   protected readonly cloneInput = signal('');
+  /** The locale chosen in the select; follows the saved locale until changed. */
+  protected readonly localeInput = linkedSignal(() => this.session.locale());
+  protected readonly localeError = signal<string | null>(null);
   /** The id the active sheet was last cloned to from this screen; null for none. */
   protected readonly clonedTo = signal<string | null>(null);
 
@@ -227,6 +246,21 @@ export class Home {
       await this.reloadAll();
     } catch {
       this.asOfError.set(failure);
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  /** Saves the signed-in user's locale: how figures are shown to them. */
+  protected async saveLocale(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.loading()) return;
+    this.localeError.set(null);
+    this.loading.set(true);
+    try {
+      await this.session.saveLocale(this.localeInput());
+    } catch (e) {
+      this.localeError.set(errorText(e, 'The locale could not be saved.'));
     } finally {
       this.loading.set(false);
     }
