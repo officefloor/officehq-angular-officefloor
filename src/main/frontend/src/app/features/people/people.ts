@@ -489,34 +489,52 @@ export class People {
     }
   }
 
-  /** The person's patrons' names, sorted, comma and space separated. */
+  /**
+   * The person's patrons with their shares, in the order named: 100.00 split equally, each share
+   * rounded half to even to hundredths, the remainder going to the first named.
+   */
+  private sharesOf(person: Person): { id: number; share: bigint }[] {
+    const ids = this.store.patrons().get(person.id) ?? [];
+    if (ids.length === 0) return [];
+    const n = BigInt(ids.length);
+    let each = 10000n / n;
+    const r = 10000n % n;
+    if (r * 2n > n || (r * 2n === n && each % 2n === 1n)) each += 1n;
+    return ids.map((id, i) => ({ id, share: i === 0 ? 10000n - each * (n - 1n) : each }));
+  }
+
+  /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   protected patronNamesOf(person: Person): string {
     const byId = new Map(this.store.people().map((p) => [p.id, p.name]));
-    return (this.store.patrons().get(person.id) ?? [])
-      .map((id) => byId.get(id))
-      .filter((n): n is string => n !== undefined)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    return this.sharesOf(person)
+      .map((s) => ({ name: byId.get(s.id), share: s.share }))
+      .filter((s): s is { name: string; share: bigint } => s.name !== undefined)
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map((s) => `${s.name} ${fixed2(s.share)}`)
       .join(', ');
   }
 
   /**
-   * The person's backing: the sum of their patrons' settled figures over their SETTLED claims dated
-   * within the 90 days up to and including the sheet's today (each at its frozen figure); 0.00 with none.
+   * The person's backing: the sum over their patrons of the patron's settled figure (over their
+   * SETTLED claims dated within the 90 days up to and including the sheet's today, each at its frozen
+   * figure) times their share divided by 100, rounded half to even; 0.00 with none.
    */
   protected backingOf(person: Person): string {
     const today = this.session.today();
     if (!today) return fixed2(0n);
     const from = addDays(today, -89);
     const byPerson = this.claims.byPerson();
-    let cents = 0n;
-    for (const id of this.store.patrons().get(person.id) ?? []) {
+    let product = 0n;
+    for (const { id, share } of this.sharesOf(person)) {
+      let cents = 0n;
       for (const c of byPerson.get(id) ?? []) {
         if (c.status !== 'SETTLED' || c.settledDue === null) continue;
         if (c.date < from || c.date > today) continue;
         cents += hundredths(c.settledDue);
       }
+      product += cents * share;
     }
-    return fixed2(cents);
+    return fixed2(halfEven(product, 10000n));
   }
 
   /** Who the person may still name as a patron: anyone else on the sheet not already named. */
@@ -833,4 +851,12 @@ export class People {
   protected gradeToday(person: Person): string {
     return gradeOn(person, this.session.today() ?? '');
   }
+}
+
+/** The numerator divided by the (positive) denominator, rounded half to even. */
+function halfEven(num: bigint, den: bigint): bigint {
+  if (num < 0n) return -halfEven(-num, den);
+  const q = num / den;
+  const r = num % den;
+  return r * 2n > den || (r * 2n === den && q % 2n === 1n) ? q + 1n : q;
 }

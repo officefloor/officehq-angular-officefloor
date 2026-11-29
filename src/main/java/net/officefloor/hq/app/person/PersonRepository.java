@@ -61,8 +61,15 @@ public class PersonRepository {
      */
     public List<Person> listAsOf(String sheetId, java.time.LocalDate date) {
         java.sql.Date d = java.sql.Date.valueOf(date);
-        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND added_on <= ? ORDER BY id",
-                ROW, sheetId, d);
+        List<Person> people = new ArrayList<>(jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND added_on <= ?",
+                ROW, sheetId, d));
+        // those merged into another only after the date were still on the sheet then, as they stood when merged
+        List<Person> merged = jdbc.query("SELECT " + COLUMNS + " FROM person_merged WHERE sheet_id = ? AND added_on <= ?"
+                + " AND merged_on > ?", ROW, sheetId, d, d);
+        java.util.Set<Long> mergedIds = new java.util.HashSet<>();
+        for (Person m : merged) mergedIds.add(m.id());
+        people.addAll(merged);
+        people.sort(java.util.Comparator.comparingLong(Person::id));
         if (people.isEmpty()) return people;
         Map<Long, Object[]> edits = new HashMap<>();
         java.util.Set<Long> edited = new java.util.HashSet<>();
@@ -108,7 +115,7 @@ public class PersonRepository {
             }
             List<PersonGrade> dated = new ArrayList<>(grades.getOrDefault(p.id(), Map.of()).values());
             dated.sort(java.util.Comparator.comparing(PersonGrade::from, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())));
-            if (dated.isEmpty()) dated = grades(sheetId, p.id());
+            if (dated.isEmpty()) dated = mergedIds.contains(p.id()) ? List.of(new PersonGrade(p.grade(), null)) : grades(sheetId, p.id());
             String grade = Person.gradeOn(dated, date);
             StatedEntry st = stated.get(p.id());
             out.add(new Person(p.id(), sheetId, name, grade == null ? p.grade() : grade, p.version(),
@@ -121,7 +128,7 @@ public class PersonRepository {
     /** Every person's patrons on the sheet named while its today was on or before the date. */
     public List<PatronLink> patronsAsOf(String sheetId, java.time.LocalDate date) {
         return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? AND made_on <= ?"
-                + " ORDER BY created_at, person_id, patron_id",
+                + " ORDER BY person_id, named_seq",
                 (rs, n) -> new PatronLink(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId, java.sql.Date.valueOf(date));
     }
 
@@ -394,13 +401,13 @@ public class PersonRepository {
 
     /** Every person's patrons on the sheet, in the order they were named. */
     public List<PatronLink> patrons(String sheetId) {
-        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, person_id, patron_id",
+        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named_seq",
                 (rs, n) -> new PatronLink(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
     }
 
-    /** The ids of the person's patrons. */
+    /** The ids of the person's patrons, in the order they were named. */
     public List<Long> patronIds(String sheetId, long personId) {
-        return jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
+        return jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named_seq",
                 Long.class, sheetId, personId);
     }
 
@@ -415,8 +422,8 @@ public class PersonRepository {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_watch WHERE person_id = ? AND user_name = ?",
                 Integer.class, personId, user);
         if (n != null && n > 0) return false;
-        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)", sheetId, personId,
-                user);
+        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name, made_on)"
+                + " VALUES (?, ?, ?, (SELECT today FROM sheet WHERE id = ?))", sheetId, personId, user, sheetId);
         return true;
     }
 
@@ -430,6 +437,12 @@ public class PersonRepository {
     public List<Long> watchedBy(String sheetId, String user) {
         return jdbc.queryForList("SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? ORDER BY id",
                 Long.class, sheetId, user);
+    }
+
+    /** The ids of the people the user started watching on the sheet while its today was on or before the date. */
+    public List<Long> watchedByAsOf(String sheetId, String user, java.time.LocalDate date) {
+        return jdbc.queryForList("SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? AND made_on <= ?"
+                + " ORDER BY id", Long.class, sheetId, user, java.sql.Date.valueOf(date));
     }
 
     /**
@@ -454,6 +467,10 @@ public class PersonRepository {
                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         }
+        jdbc.update("INSERT INTO person_merged (id, sheet_id, name, grade, version, statement_count, stated_total,"
+                + " statement_date, retired_from, terms, contact, added_on, merged_on) SELECT id, sheet_id, name, grade,"
+                + " version, statement_count, stated_total, statement_date, retired_from, terms, contact, added_on,"
+                + " (SELECT today FROM sheet WHERE id = ?) FROM person WHERE sheet_id = ? AND id = ?", sheetId, sheetId, f);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         addAlias(sheetId, t, from.name(), by);
     }
