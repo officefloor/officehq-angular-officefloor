@@ -298,6 +298,7 @@ export class PeopleStore {
         { user, personIds, from },
       ),
     );
+    await this.pools.load(sheetId).catch(() => undefined);
     if (this.session.sheetId() === sheetId) {
       for (const person of result.people) this.replace(sheetId, person);
       this.selected.set(new Set());
@@ -371,6 +372,7 @@ export class PeopleStore {
     const person = await this.send(
       this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/retire`, { user, from }),
     );
+    await this.pools.load(sheetId).catch(() => undefined);
     this.replace(sheetId, person);
   }
 
@@ -380,6 +382,7 @@ export class PeopleStore {
     const person = await this.send(
       this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/unretire`, { user }),
     );
+    await this.pools.load(sheetId).catch(() => undefined);
     this.replace(sheetId, person);
   }
 
