@@ -62,6 +62,16 @@ public class ValidateSettings {
         if (setNumbering && !numbering.isEmpty() && !isDate(numbering)) {
             throw new InvalidSettingException("Enter a period numbering date as yyyy-mm-dd, or leave it blank for off.");
         }
+        java.util.Map<String, String> gradeTerms = new java.util.LinkedHashMap<>();
+        for (String g : SettingRepository.GRADES) {
+            if (!keys.contains(SettingRepository.gradeTermsKey(g))) continue;
+            String v = request.gradeTerms() == null || request.gradeTerms().get(g) == null ? ""
+                    : request.gradeTerms().get(g).trim();
+            if (!v.isEmpty() && !DAYS.matcher(v).matches()) {
+                throw new InvalidSettingException("Enter terms for grade " + g + " of 0 or more whole days, or leave them blank for the sheet's terms.");
+            }
+            gradeTerms.put(g, v.isEmpty() ? "" : String.valueOf(Integer.parseInt(v)));
+        }
         String lateValue = late.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT
                 : new BigDecimal(late).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         String limitValue = limit.isEmpty() ? null
@@ -72,7 +82,7 @@ public class ValidateSettings {
                 setFloor ? floorValue : null, setTerms,
                 setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null,
                 setLate, setLate ? lateValue : null, setPolicy, setPolicy ? policy : null,
-                setNumbering, setNumbering ? numbering : null));
+                setNumbering, setNumbering ? numbering : null, gradeTerms));
     }
 
     private static boolean isDate(String value) {

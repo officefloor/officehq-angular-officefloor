@@ -22,7 +22,12 @@ interface SettingsResponse {
   policyDate: string;
   /** yyyy-mm-dd: from this date claims opened are numbered within their period; blank for off. */
   periodNumberingFrom: string;
+  /** Each grade's own terms in whole days, by grade; blank for a grade that uses the sheet's terms. */
+  gradeTerms?: Record<string, string>;
 }
+
+/** The grades that may have terms of their own. */
+export const GRADES = ['A', 'B', 'C'] as const;
 
 /** The roles a user name may have: clerk is the default for any name. */
 export const ROLES = ['clerk', 'steward'] as const;
@@ -50,6 +55,8 @@ export interface SettingsChange {
   latePct?: string | null;
   policyDate?: string | null;
   periodNumberingFrom?: string | null;
+  /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
+  gradeTerms?: Record<string, string | null>;
 }
 
 /** A policy date: yyyy-mm-dd. */
@@ -81,6 +88,8 @@ export class SettingsStore {
   readonly policyDate = signal<string>('');
   /** The period numbering date as set (yyyy-mm-dd); blank for off. */
   readonly periodNumberingFrom = signal<string>('');
+  /** Each grade's own terms as set, by grade; blank for a grade that uses the sheet's terms. */
+  readonly gradeTerms = signal<Record<string, string>>({});
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -93,6 +102,7 @@ export class SettingsStore {
     this.latePct.set(DEFAULT_LATE_PCT);
     this.policyDate.set('');
     this.periodNumberingFrom.set('');
+    this.gradeTerms.set({});
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -126,6 +136,11 @@ export class SettingsStore {
     if ('latePct' in change) keys.push('late-pct');
     if ('policyDate' in change) keys.push('policy-date');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
+    const gradeTerms: Record<string, string | null> = {};
+    for (const [grade, days] of Object.entries(change.gradeTerms ?? {})) {
+      keys.push(`terms-${grade}`);
+      gradeTerms[grade] = days ?? null;
+    }
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
         user,
@@ -135,6 +150,7 @@ export class SettingsStore {
         latePct: change.latePct ?? null,
         policyDate: change.policyDate ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
+        gradeTerms,
         keys,
       }),
     );
@@ -148,6 +164,7 @@ export class SettingsStore {
     this.latePct.set(s.latePct ?? DEFAULT_LATE_PCT);
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
+    this.gradeTerms.set(s.gradeTerms ?? {});
     this.roles.set(s.roles);
   }
 

@@ -16,13 +16,12 @@ export class DueTotals {
   private readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
 
-  /** The sheet's terms, today and late percent: what a late charge follows; and how each claim rounds. */
+  /** The sheet's today and late percent: what a late charge follows; and how each claim rounds. */
   readonly late = computed<LateTerms>(() => {
     const today = this.session.today();
     const policy = this.settings.policyDate();
     const byPerson = this.claims.byPerson();
     return {
-      terms: Number(this.settings.terms()),
       today,
       latePct: this.settings.lateHundredths(),
       halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today),

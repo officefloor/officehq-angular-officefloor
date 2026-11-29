@@ -15,14 +15,14 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
             rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
             rs.getString("claim_number"), rs.getBigDecimal("settled_due"),
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
-            rs.getString("corrects"));
+            rs.getString("corrects"), rs.getDate("due_by").toLocalDate());
 
     private final JdbcTemplate jdbc;
 
@@ -100,7 +100,7 @@ public class ClaimRepository {
     }
 
     /**
-     * The late charge on an overdue claim (open or pending, its due-by, its date plus the sheet's terms, before
+     * The late charge on an overdue claim (open or pending, its due-by, fixed when it was created, before
      * the sheet's today): the sheet's late percent of its figure for every full 30 days it is overdue,
      * rounded to whole cents as {@link #rounding} says; zero otherwise. Never bound by a statement: it follows the
      * sheet's today.
@@ -109,8 +109,7 @@ public class ClaimRepository {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         // A correction never takes a late charge.
         if (figure == null || !claim.status().isOpen() || claim.isCorrection()) return zero;
-        LocalDate dueBy = claim.date().plusDays(settingInt(claim.sheetId(), "terms", 14));
-        long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today(claim.sheetId()));
+        long days = java.time.temporal.ChronoUnit.DAYS.between(claim.dueBy(), today(claim.sheetId()));
         long periods = days > 0 ? days / 30 : 0;
         if (periods == 0) return zero;
         BigDecimal pct = latePct(claim.sheetId());
@@ -145,6 +144,22 @@ public class ClaimRepository {
         return new BigDecimal(v == null || v.isEmpty() ? "0.00" : v).setScale(2);
     }
 
+    /**
+     * The terms in days a claim of the person dated on the date takes: those of the person's grade in
+     * force on that date (the setting terms-<grade>), or the sheet's terms when that grade has none (14
+     * until set).
+     */
+    public int termsOn(String sheetId, long personId, LocalDate date) {
+        List<String> grade = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+                + " AND (g.from_date IS NULL OR g.from_date <= ?)"
+                + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class, sheetId, personId, date);
+        if (!grade.isEmpty()) {
+            String own = settingValue(sheetId, "terms-" + grade.get(0).trim());
+            if (own != null && !own.isEmpty()) return Integer.parseInt(own);
+        }
+        return settingInt(sheetId, "terms", 14);
+    }
+
     private int settingInt(String sheetId, String key, int otherwise) {
         String v = settingValue(sheetId, key);
         return v == null || v.isEmpty() ? otherwise : Integer.parseInt(v);
@@ -169,11 +184,12 @@ public class ClaimRepository {
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
             String corrects) {
+        LocalDate dueBy = date.plusDays(termsOn(sheetId, personId, date));
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -183,10 +199,11 @@ public class ClaimRepository {
             ps.setString(6, by);
             if (corrects == null) ps.setNull(7, java.sql.Types.VARCHAR);
             else ps.setString(7, corrects);
+            ps.setDate(8, Date.valueOf(dueBy));
             return ps;
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects);
+                corrects, dueBy);
     }
 
     /**

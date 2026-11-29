@@ -226,12 +226,12 @@ export class People {
     const held = this.claims.held();
     const floor = this.settings.floorCents();
     const late = this.late();
-    const { terms, today } = late;
+    const { today } = late;
     for (const p of this.store.people()) {
       let count = 0;
       let cents = 0n;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!countsLive(c, held) || !isOverdue(c, terms, today)) continue;
+        if (!countsLive(c, held) || !isOverdue(c, today)) continue;
         count++;
         const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor, late);
         if (figure !== null) cents += figure;

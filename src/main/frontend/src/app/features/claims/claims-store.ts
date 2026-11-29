@@ -25,6 +25,8 @@ export interface Claim {
   statedDue: string | null;
   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
   corrects: string | null;
+  /** yyyy-mm-dd: fixed when the claim was created, from the terms of its person's grade in force on its date. */
+  dueBy: string;
 }
 
 /** Whether the claim is a correction: its amount is below zero. */
@@ -78,26 +80,16 @@ export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigin
     : flooredDueCents(hundredths(claim.amount), rate, floorCents, halfUp);
 }
 
-/**
- * A claim's due-by (yyyy-mm-dd): its date plus the terms in whole days. Worked out on the calendar
- * alone (days since 1970-01-01, proleptic Gregorian), never the clock.
- */
-export function dueBy(date: string, terms: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return civil(daysFromCivil(y, m, d) + terms);
-}
-
 /** Whether a claim is overdue on the sheet's today: open, with its due-by before today. */
-export function isOverdue(claim: Claim, terms: number, today: string | null): boolean {
-  return isOpenStatus(claim.status) && today !== null && dueBy(claim.date, terms) < today;
+export function isOverdue(claim: Claim, today: string | null): boolean {
+  return isOpenStatus(claim.status) && today !== null && claim.dueBy < today;
 }
 
 /**
- * What a late charge needs: the sheet's terms, its today and its late percent in hundredths; and how
+ * What a late charge needs: the sheet's today and its late percent in hundredths; and how
  * a claim's live figures round: half up when `halfUp` says so (see roundsHalfUp), else half to even.
  */
 export interface LateTerms {
-  terms: number;
   today: string | null;
   latePct: bigint;
   halfUp: (claim: Claim) => boolean;
@@ -127,9 +119,9 @@ export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDat
 export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
   if (figure === null || claim.settledDue !== null || late.today === null || !isOpenStatus(claim.status)) return 0n;
   if (isCorrection(claim)) return 0n; // a correction never takes a late charge
-  const [y, m, d] = claim.date.split('-').map(Number);
+  const [y, m, d] = claim.dueBy.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
-  const overdueDays = daysFromCivil(ty, tm, td) - (daysFromCivil(y, m, d) + late.terms);
+  const overdueDays = daysFromCivil(ty, tm, td) - daysFromCivil(y, m, d);
   if (overdueDays <= 0) return 0n;
   const periods = BigInt(Math.floor(overdueDays / 30));
   return dueCents(figure * periods, late.latePct, late.halfUp(claim));
@@ -148,19 +140,6 @@ function daysFromCivil(y: number, m: number, d: number): number {
   const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
   const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
   return era * 146097 + doe - 719468;
-}
-
-function civil(days: number): string {
-  const z = days + 719468;
-  const era = Math.floor(z / 146097);
-  const doe = z - era * 146097;
-  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
-  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
-  const mp = Math.floor((5 * doy + 2) / 153);
-  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
-  const m = mp < 10 ? mp + 3 : mp - 9;
-  const y = yoe + era * 400 + (m <= 2 ? 1 : 0);
-  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
 export interface ClaimValues {

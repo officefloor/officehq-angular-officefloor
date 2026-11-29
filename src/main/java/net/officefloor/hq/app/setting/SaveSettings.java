@@ -2,7 +2,7 @@ package net.officefloor.hq.app.setting;
 
 import net.officefloor.plugin.variable.Val;
 
-/** Stores the settings the save changes: the clerk limit (null for none) the floor and the terms. */
+/** Stores the settings the save changes: the clerk limit (null for none) the floor, the terms and each grade's own terms. */
 public class SaveSettings {
     public void save(@Val ValidSettings settings, SettingRepository repository) {
         if (settings.setClerkLimit()) {
@@ -25,5 +25,7 @@ public class SaveSettings {
         if (settings.setTerms()) {
             repository.setSetting(settings.sheetId(), SettingRepository.TERMS, settings.terms(), settings.by());
         }
+        settings.gradeTerms().forEach((grade, days) -> repository.setSetting(settings.sheetId(),
+                SettingRepository.gradeTermsKey(grade), days, settings.by()));
     }
 }

@@ -9,33 +9,34 @@ import java.time.LocalDate;
  * settled while its grade had no rate). Its opened-by is the user who opened it; null until opened.
  * Stated says the person's last statement bound it; its stated due is the figure it was bound to
  * (null when it had none then, n/a). Corrects is the number of the settled claim of the same person a
- * correction (a claim with a negative amount) corrects; null for any other claim.
+ * correction (a claim with a negative amount) corrects; null for any other claim. Its due-by is fixed
+ * when it is created, from the terms of its person's grade in force on its date, and never moves.
  */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
         ClaimStatus status, String number, BigDecimal settledDue, String openedBy, boolean stated,
-        BigDecimal statedDue, String corrects) {
+        BigDecimal statedDue, String corrects, LocalDate dueBy) {
 
     Claim withStatus(ClaimStatus to, String number) {
-        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects);
+        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy);
     }
 
     Claim withSettledDue(BigDecimal due) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy);
     }
 
     Claim withOpenedBy(String by) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy);
     }
 
     /** The claim moved to another person, unbound from any statement. */
     Claim withPerson(long to) {
-        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects);
+        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy);
     }
 
     /** The claim bound by a statement to a figure (null for n/a), or unbound when not stated. */
     public Claim withStated(boolean bound, BigDecimal due) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, bound,
-                bound ? due : null, corrects);
+                bound ? due : null, corrects, dueBy);
     }
 
     /** Whether the claim is a correction: its amount is below zero. */

@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, claimDueCents, dueBy, isOverdue } from './claims-store';
+import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, claimDueCents, isOverdue } from './claims-store';
 import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -182,17 +182,17 @@ export class PersonClaims {
     return cents === null ? NA : fixed2(cents);
   }
 
-  /** The sheet's terms, today and late percent: what a late charge follows; and how each claim rounds. */
+  /** The sheet's today and late percent: what a late charge follows; and how each claim rounds. */
   private readonly late = inject(DueTotals).late;
 
-  /** The claim's due-by: its date plus the sheet's terms. */
+  /** The claim's due-by: fixed when it was created, from the terms of its person's grade in force on its date. */
   protected dueByOf(claim: Claim): string {
-    return dueBy(claim.date, Number(this.settings.terms()));
+    return claim.dueBy;
   }
 
   /** Whether the claim is open with its due-by before the sheet's today. */
   protected overdue(claim: Claim): boolean {
-    return isOverdue(claim, Number(this.settings.terms()), this.session.today());
+    return isOverdue(claim, this.session.today());
   }
 
   protected async change(claim: Claim, action: ClaimAction): Promise<void> {

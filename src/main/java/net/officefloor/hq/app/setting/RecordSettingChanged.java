@@ -23,6 +23,8 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.TERMS + " value=" + settings.terms());
         }
+        settings.gradeTerms().forEach((grade, days) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()
+                + " by=" + settings.by() + " key=" + SettingRepository.gradeTermsKey(grade) + " value=" + days));
         if (settings.setLatePct()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.LATE_PCT + " value=" + settings.latePct());

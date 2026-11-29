@@ -1,8 +1,8 @@
 import { Component, inject, linkedSignal, signal } from '@angular/core';
-import { DATE, DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
+import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
-// the floor, the terms (days from a claim's date to its due-by)
+// the floor, the terms (days from a claim's date to its due-by), each grade's own terms
 // and the role each user name has (clerk unless set to steward).
 @Component({
   selector: 'app-settings',
@@ -40,6 +40,18 @@ import { DATE, DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './setti
           (input)="terms.set($any($event.target).value); termsTouched.set(true); settingsError.set(null)"
         />
         <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in days (blank for the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            size="6"
+            [value]="gradeTerms()[g] ?? ''"
+            (input)="setGradeTerms(g, $any($event.target).value)"
+          />
+          <span>In force: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ store.gradeTerms()[g] ?? '' }}</strong></span>
+        }
         <label for="setting-late-pct">Late percent per 30 days overdue (blank for 0.00)</label>
         <input
           id="setting-late-pct"
@@ -135,6 +147,9 @@ export class Settings {
   protected readonly floorTouched = signal(false);
   protected readonly terms = signal('');
   protected readonly termsTouched = signal(false);
+  protected readonly grades = GRADES;
+  /** Each grade's own terms as typed, by grade; only the grades typed in since the last save are saved. */
+  protected readonly gradeTerms = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly lateTouched = signal(false);
   /**
@@ -181,6 +196,18 @@ export class Settings {
       }
       change.terms = terms || null;
     }
+    const gradeTerms = this.gradeTerms();
+    if (Object.keys(gradeTerms).length > 0) {
+      change.gradeTerms = {};
+      for (const [grade, value] of Object.entries(gradeTerms)) {
+        const days = value.trim();
+        if (days && !DAYS.test(days)) {
+          this.settingsError.set(`Enter terms for grade ${grade} of 0 or more whole days, or leave them blank for the sheet's terms.`);
+          return;
+        }
+        change.gradeTerms[grade] = days || null;
+      }
+    }
     if (this.lateTouched()) {
       const late = this.latePct().trim();
       if (late && !LIMIT.test(late)) {
@@ -205,13 +232,14 @@ export class Settings {
       }
       change.periodNumberingFrom = from || null;
     }
-    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
+    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
       this.limitTouched.set(false);
       this.floorTouched.set(false);
       this.termsTouched.set(false);
+      this.gradeTerms.set({});
       this.lateTouched.set(false);
       this.policyTouched.set(false);
       this.numberingTouched.set(false);
@@ -220,6 +248,11 @@ export class Settings {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected setGradeTerms(grade: string, value: string): void {
+    this.gradeTerms.update((all) => ({ ...all, [grade]: value }));
+    this.settingsError.set(null);
   }
 
   protected async setRole(event: Event): Promise<void> {

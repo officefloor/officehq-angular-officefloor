@@ -20,6 +20,12 @@ public class SettingRepository {
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
+    /** The grades that may have terms of their own (setting terms-<grade>). */
+    public static final List<String> GRADES = List.of("A", "B", "C");
+    /** The setting key of a grade's own terms. */
+    public static String gradeTermsKey(String grade) {
+        return TERMS + "-" + grade;
+    }
     /** The terms (days from a claim's date to its due-by) a sheet starts with. */
     public static final String DEFAULT_TERMS = "14";
     /** The floor a sheet starts with. */
@@ -109,5 +115,15 @@ public class SettingRepository {
     public int terms(String sheetId) {
         String v = setting(sheetId, TERMS);
         return Integer.parseInt(v == null || v.isEmpty() ? DEFAULT_TERMS : v);
+    }
+
+    /** Each grade's own terms in days as set, by grade; blank for a grade that uses the sheet's terms. */
+    public java.util.Map<String, String> gradeTerms(String sheetId) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (String g : GRADES) {
+            String v = setting(sheetId, gradeTermsKey(g));
+            out.put(g, v == null ? "" : v);
+        }
+        return out;
     }
 }
