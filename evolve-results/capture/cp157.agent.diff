@@ -1,0 +1,1078 @@
+diff --git a/src/main/frontend/src/app/core/as-of-interceptor.ts b/src/main/frontend/src/app/core/as-of-interceptor.ts
+index 8efd6a46..d643ebb7 100644
+--- a/src/main/frontend/src/app/core/as-of-interceptor.ts
++++ b/src/main/frontend/src/app/core/as-of-interceptor.ts
+@@ -5,6 +5,8 @@ import { AS_OF_REFUSAL, Session } from './session';
+ 
+ /** Loading a sheet by id (PUT /api/sheets/<id>): not a change, so allowed while an as-of date is set. */
+ const SHEET_LOAD = /^\/api\/sheets\/[^/]+$/;
++/** Saving the user's locale (PUT /api/sheets/<id>/locales/<user>): not a change to the sheet, so allowed too. */
++const LOCALE_SAVE = /^\/api\/sheets\/[^/]+\/locales\/[^/]+$/;
+ 
+ /**
+  * While the screen shows the sheet as of a date, every read of the sheet asks for it as of that date,
+@@ -15,6 +17,6 @@ export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
+   const asOf = inject(Session).asOf();
+   if (asOf === null || !req.url.startsWith('/api/sheets/')) return next(req);
+   if (req.method === 'GET') return next(req.clone({ setParams: { asOf } }));
+-  if (req.method === 'PUT' && SHEET_LOAD.test(req.url)) return next(req);
++  if (req.method === 'PUT' && (SHEET_LOAD.test(req.url) || LOCALE_SAVE.test(req.url))) return next(req);
+   return throwError(() => new HttpErrorResponse({ status: 409, statusText: 'Conflict', url: req.url, error: { error: AS_OF_REFUSAL } }));
+ };
+diff --git a/src/main/frontend/src/app/core/figure.ts b/src/main/frontend/src/app/core/figure.ts
+new file mode 100644
+index 00000000..cf50b42c
+--- /dev/null
++++ b/src/main/frontend/src/app/core/figure.ts
+@@ -0,0 +1,26 @@
++import { Pipe, PipeTransform } from '@angular/core';
++
++/** A figure as stored and typed: a number with two decimals, a dot before the decimals, no grouping. */
++const FIGURE = /^(-?)(\d+)\.(\d{2})$/;
++
++/**
++ * Shows a figure in the user's locale: under de as 1.234,56 (a dot every three digits, a comma
++ * before the decimals); under en as it is. Anything that is not a figure is shown as it is.
++ */
++export function formatFigure(value: unknown, locale: string): string {
++  if (value === null || value === undefined) return '';
++  const text = String(value);
++  if (locale !== 'de') return text;
++  const m = FIGURE.exec(text.trim());
++  if (!m) return text;
++  const whole = m[2].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
++  return `${m[1]}${whole},${m[3]}`;
++}
++
++/** `{{ amount | figure: locale() }}` — a figure in the signed-in user's locale. */
++@Pipe({ name: 'figure' })
++export class FigurePipe implements PipeTransform {
++  transform(value: unknown, locale: string): string {
++    return formatFigure(value, locale);
++  }
++}
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index fcffa254..1bd8b9aa 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -39,6 +39,8 @@ export class Session {
+   readonly today = computed(() => this.asOf() ?? this.sheetToday());
+   /** The number of the active sheet's last bulk-settle batch; null when there has been none. */
+   readonly lastBatch = signal<number | null>(null);
++  /** The signed-in user's locale on the active sheet: how figures are shown to them (en unless chosen). */
++  readonly locale = signal<string>('en');
+   private readonly archivedNow = signal(false);
+   private readonly archivedOn = signal<string | null>(null);
+   /** Whether the active sheet is archived (as of the as-of date, while one is set). */
+@@ -65,8 +67,27 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}`, { user }),
+     );
++    const chosen = await firstValueFrom(
++      this.http.get<{ locale: string }>(`/api/sheets/${encodeURIComponent(sheet.id)}/locales/${encodeURIComponent(user)}`),
++    );
+     this.sheetId.set(sheet.id);
+     this.apply(sheet);
++    this.locale.set(chosen.locale || 'en');
++  }
++
++  /** Saves the signed-in user's locale (en or de); no audit line. */
++  async saveLocale(locale: string): Promise<void> {
++    const sheetId = this.sheetId();
++    const user = this.user();
++    if (!sheetId || !user) throw new Error('Load a sheet first.');
++    if (locale !== 'en' && locale !== 'de') throw new Error('Choose en or de.');
++    const saved = await firstValueFrom(
++      this.http.put<{ locale: string }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/locales/${encodeURIComponent(user)}`,
++        { locale },
++      ),
++    );
++    if (this.sheetId() === sheetId && this.user() === user) this.locale.set(saved.locale);
+   }
+ 
+   /** Shows the sheet as of the date (yyyy-mm-dd), or as it is now for null. */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 095a7a90..9e845e68 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -8,11 +8,13 @@ import { PeopleStore, Person, gradeOn } from '../people/people-store';
+ import { DueTotals } from '../summary/due-totals';
+ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+ import { TemplatesStore } from '../templates/templates-store';
++import { FigurePipe } from '../../core/figure';
+ 
+ // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
+ // person's claims listed newest first.
+ @Component({
+   selector: 'app-person-claims',
++  imports: [FigurePipe],
+   template: `
+     <form (submit)="submit($event)" class="inline" [attr.aria-label]="(editing() ? 'Edit claim of ' : 'Add claim for ') + personName()">
+       <label [for]="ids.amount">Amount</label>
+@@ -96,13 +98,13 @@ import { TemplatesStore } from '../templates/templates-store';
+                   [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date" />
+               </td>
+               <td data-testid="claim-number" class="num">{{ c.number ?? '' }}</td>
+-              <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
++              <td data-testid="claim-amount" class="num">{{ (c.amount) | figure: figLocale() }}</td>
+               <td data-testid="claim-date">{{ c.date }}</td>
+               <td data-testid="claim-note">{{ c.note }}</td>
+               <td data-testid="claim-corrects" class="num">{{ c.corrects ?? '' }}</td>
+               <td data-testid="claim-ref">{{ c.ref ?? '' }}</td>
+               <td data-testid="claim-tags">{{ shownTags(c) }}</td>
+-              <td data-testid="claim-due" class="num">{{ due(c) }}</td>
++              <td data-testid="claim-due" class="num">{{ (due(c)) | figure: figLocale() }}</td>
+               <td data-testid="claim-status">{{ c.status }}</td>
+               <td data-testid="claim-batch" class="num">{{ c.batch ?? '' }}</td>
+               <td>
+@@ -257,6 +259,8 @@ import { TemplatesStore } from '../templates/templates-store';
+   `,
+ })
+ export class PersonClaims {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   protected readonly store = inject(ClaimsStore);
+   readonly personId = input.required<number>();
+   readonly personName = input.required<string>();
+diff --git a/src/main/frontend/src/app/features/consolidated/consolidated.ts b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+index 563b81bf..277b8ec6 100644
+--- a/src/main/frontend/src/app/features/consolidated/consolidated.ts
++++ b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+@@ -10,6 +10,7 @@ import { PoolsStore } from '../pools/pools-store';
+ import { RatesStore, fixed2 } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+ import { DueTotals } from '../summary/due-totals';
++import { FigurePipe } from '../../core/figure';
+ 
+ /** A sheet below the active one, as the store holds it. */
+ interface DescendantSheet {
+@@ -39,11 +40,12 @@ function cents(figure: string): bigint {
+ // are read afresh as they stand now too.
+ @Component({
+   selector: 'app-consolidated',
++  imports: [FigurePipe],
+   template: `
+     <section aria-label="Consolidated figures" class="consolidated" data-testid="consolidated">
+       <span>Consolidated people <strong data-testid="consolidated-people-count">{{ figures()?.people ?? '' }}</strong></span>
+-      <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ figures()?.due ?? '' }}</strong></span>
+-      <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ figures()?.overdue ?? '' }}</strong></span>
++      <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ (figures()?.due ?? '') | figure: figLocale() }}</strong></span>
++      <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ (figures()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+     </section>
+   `,
+   styles: `
+@@ -51,6 +53,8 @@ function cents(figure: string): bigint {
+   `,
+ })
+ export class Consolidated {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   private readonly http = inject(HttpClient);
+   private readonly injector = inject(EnvironmentInjector);
+   private readonly session = inject(Session);
+diff --git a/src/main/frontend/src/app/features/header/header-counters.ts b/src/main/frontend/src/app/features/header/header-counters.ts
+index 6d5114cd..f3c70de7 100644
+--- a/src/main/frontend/src/app/features/header/header-counters.ts
++++ b/src/main/frontend/src/app/features/header/header-counters.ts
+@@ -1,21 +1,24 @@
+ import { Component, computed, inject } from '@angular/core';
+ import { PeopleStore } from '../people/people-store';
+ import { DueTotals } from '../summary/due-totals';
++import { FigurePipe } from '../../core/figure';
++import { Session } from '../../core/session';
+ 
+ // The sheet's counters, shown at all times: people (retired included), claims per status, and the
+ // sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) — each read from the same figures the summary and rollup show.
+ @Component({
+   selector: 'app-header-counters',
++  imports: [FigurePipe],
+   template: `
+     <header aria-label="Sheet counters" class="counters" data-testid="header">
+       <span>People <strong data-testid="header-people-count">{{ peopleCount() }}</strong></span>
+       @for (s of totals.byStatus(); track s.status) {
+         <span>{{ s.status }} <strong [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</strong></span>
+       }
+-      <span>Due total <strong data-testid="header-due-total">{{ totals.dueTotal() }}</strong></span>
+-      <span>Overdue total <strong data-testid="header-overdue-total">{{ totals.overdueTotals().total }}</strong></span>
+-      <span>My due total <strong data-testid="my-due-total">{{ totals.mine()?.due ?? '' }}</strong></span>
+-      <span>My overdue total <strong data-testid="my-overdue-total">{{ totals.mine()?.overdue ?? '' }}</strong></span>
++      <span>Due total <strong data-testid="header-due-total">{{ (totals.dueTotal()) | figure: figLocale() }}</strong></span>
++      <span>Overdue total <strong data-testid="header-overdue-total">{{ (totals.overdueTotals().total) | figure: figLocale() }}</strong></span>
++      <span>My due total <strong data-testid="my-due-total">{{ (totals.mine()?.due ?? '') | figure: figLocale() }}</strong></span>
++      <span>My overdue total <strong data-testid="my-overdue-total">{{ (totals.mine()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+     </header>
+   `,
+   styles: `
+@@ -23,6 +26,8 @@ import { DueTotals } from '../summary/due-totals';
+   `,
+ })
+ export class HeaderCounters {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   private readonly people = inject(PeopleStore);
+   protected readonly totals = inject(DueTotals);
+   /** Everyone on the sheet, retired people included. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index e42e717f..be4b8242 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,5 +1,5 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Component, inject, signal } from '@angular/core';
++import { Component, inject, linkedSignal, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { ClaimsStore } from '../claims/claims-store';
+ import { People } from '../people/people';
+@@ -91,6 +91,22 @@ function errorText(e: unknown, fallback: string): string {
+           @if (asOfError(); as err) {
+             <p role="alert" class="error" data-testid="asof-error">{{ err }}</p>
+           }
++          <form (submit)="saveLocale($event)" class="inline" aria-label="Your locale">
++            <span>Locale <strong data-testid="user-locale-current">{{ session.locale() }}</strong></span>
++            <label for="user-locale">Show figures as</label>
++            <select
++              id="user-locale"
++              data-testid="user-locale"
++              (change)="localeInput.set($any($event.target).value); localeError.set(null)"
++            >
++              <option value="en" [selected]="localeInput() === 'en'">en (1234.56)</option>
++              <option value="de" [selected]="localeInput() === 'de'">de (1.234,56)</option>
++            </select>
++            <button type="submit" data-testid="user-locale-save" [disabled]="loading()">Save locale</button>
++          </form>
++          @if (localeError(); as err) {
++            <p role="alert" class="error" data-testid="user-locale-error">{{ err }}</p>
++          }
+           <div class="inline" aria-label="Sheet archive">
+             <span>Parent <strong data-testid="sheet-parent">{{ settings.parent() }}</strong></span>
+             <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
+@@ -166,6 +182,9 @@ export class Home {
+   protected readonly asOfInput = signal('');
+   protected readonly asOfError = signal<string | null>(null);
+   protected readonly cloneInput = signal('');
++  /** The locale chosen in the select; follows the saved locale until changed. */
++  protected readonly localeInput = linkedSignal(() => this.session.locale());
++  protected readonly localeError = signal<string | null>(null);
+   /** The id the active sheet was last cloned to from this screen; null for none. */
+   protected readonly clonedTo = signal<string | null>(null);
+ 
+@@ -232,6 +251,21 @@ export class Home {
+     }
+   }
+ 
++  /** Saves the signed-in user's locale: how figures are shown to them. */
++  protected async saveLocale(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.loading()) return;
++    this.localeError.set(null);
++    this.loading.set(true);
++    try {
++      await this.session.saveLocale(this.localeInput());
++    } catch (e) {
++      this.localeError.set(errorText(e, 'The locale could not be saved.'));
++    } finally {
++      this.loading.set(false);
++    }
++  }
++
+   protected async archive(): Promise<void> {
+     if (this.loading()) return;
+     this.sheetError.set(null);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f536e99c..9cde28b8 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -12,6 +12,7 @@ import { DueTotals, addDays } from '../summary/due-totals';
+ import { PeriodsStore } from '../periods/periods-store';
+ import { PoolsStore } from '../pools/pools-store';
+ import { PersonPlans } from '../plans/person-plans';
++import { FigurePipe } from '../../core/figure';
+ 
+ const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
+ type SortKey = (typeof SORT_KEYS)[number];
+@@ -25,7 +26,7 @@ function csvField(v: string): string {
+ // and the list of everyone in the order they were added.
+ @Component({
+   selector: 'app-people',
+-  imports: [PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans],
++  imports: [FigurePipe, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans],
+   template: `
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+@@ -91,13 +92,13 @@ function csvField(v: string): string {
+       <app-quick-add />
+       <app-import-people />
+       <app-paste-claims />
+-      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
+-      <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+-      <p>Settled total <strong data-testid="rollup-settled-total">{{ totals.settledTotal() }}</strong></p>
+-      <p>Open total <strong data-testid="rollup-open-total">{{ totals.openTotal() }}</strong></p>
++      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ (claims.total()) | figure: figLocale() }}</strong></p>
++      <p>Due total <strong data-testid="rollup-due-total">{{ (dueTotal()) | figure: figLocale() }}</strong></p>
++      <p>Settled total <strong data-testid="rollup-settled-total">{{ (totals.settledTotal()) | figure: figLocale() }}</strong></p>
++      <p>Open total <strong data-testid="rollup-open-total">{{ (totals.openTotal()) | figure: figLocale() }}</strong></p>
+       <p>Overdue <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong>
+-        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
+-      <p>Cut total <strong data-testid="rollup-cut-total">{{ pools.sheetCutTotal() }}</strong></p>
++        totalling <strong data-testid="rollup-overdue-total">{{ (overdueTotals().total) | figure: figLocale() }}</strong></p>
++      <p>Cut total <strong data-testid="rollup-cut-total">{{ (pools.sheetCutTotal()) | figure: figLocale() }}</strong></p>
+       <label class="toggle">
+         <input
+           type="checkbox"
+@@ -225,13 +226,13 @@ function csvField(v: string): string {
+                 <td data-testid="person-tags">{{ shownTags(p) }}</td>
+                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
+-                <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
+-                <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
+-                <td data-testid="person-settled-total" class="num">{{ settledOf(p) }}</td>
+-                <td data-testid="person-open-total" class="num">{{ openOf(p) }}</td>
+-                <td data-testid="person-cut-total" class="num">{{ pools.cutTotalOf(p.id) }}</td>
++                <td data-testid="person-claimed" class="num">{{ (claims.claimed(p.id)) | figure: figLocale() }}</td>
++                <td data-testid="person-due-total" class="num">{{ (dueOf(p)) | figure: figLocale() }}</td>
++                <td data-testid="person-settled-total" class="num">{{ (settledOf(p)) | figure: figLocale() }}</td>
++                <td data-testid="person-open-total" class="num">{{ (openOf(p)) | figure: figLocale() }}</td>
++                <td data-testid="person-cut-total" class="num">{{ (pools.cutTotalOf(p.id)) | figure: figLocale() }}</td>
+                 <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
+-                <td data-testid="person-stated-total" class="num">{{ p.statedTotal ?? '' }}</td>
++                <td data-testid="person-stated-total" class="num">{{ (p.statedTotal ?? '') | figure: figLocale() }}</td>
+                 <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
+                 <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
+@@ -248,16 +249,16 @@ function csvField(v: string): string {
+                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-active">{{ totals.active().has(p.id) ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
+-                <td data-testid="person-overdue-total" class="num">{{ overdueTotalOf(p) }}</td>
++                <td data-testid="person-overdue-total" class="num">{{ (overdueTotalOf(p)) | figure: figLocale() }}</td>
+                 <td data-testid="person-watched">{{ store.watched().has(p.id) ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
+-                <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
+-                <td data-testid="person-excess" class="num">{{ excessOf(p) }}</td>
+-                <td data-testid="person-aged-0-30" class="num">{{ agedOf(p).d30 }}</td>
+-                <td data-testid="person-aged-31-60" class="num">{{ agedOf(p).d60 }}</td>
+-                <td data-testid="person-aged-61" class="num">{{ agedOf(p).d61 }}</td>
++                <td data-testid="person-backing" class="num">{{ (backingOf(p)) | figure: figLocale() }}</td>
++                <td data-testid="person-excess" class="num">{{ (excessOf(p)) | figure: figLocale() }}</td>
++                <td data-testid="person-aged-0-30" class="num">{{ (agedOf(p).d30) | figure: figLocale() }}</td>
++                <td data-testid="person-aged-31-60" class="num">{{ (agedOf(p).d60) | figure: figLocale() }}</td>
++                <td data-testid="person-aged-61" class="num">{{ (agedOf(p).d61) | figure: figLocale() }}</td>
+                 @for (per of periods.periods(); track per.id) {
+-                  <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ totals.personPeriodTotal(per, p.id) }}</td>
++                  <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ (totals.personPeriodTotal(per, p.id)) | figure: figLocale() }}</td>
+                 }
+                 <td>
+                   <button type="button" data-testid="person-move-up" (click)="move(p, 'up')"
+@@ -395,6 +396,8 @@ function csvField(v: string): string {
+   `,
+ })
+ export class People {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   protected readonly store = inject(PeopleStore);
+   protected readonly claims = inject(ClaimsStore);
+   protected readonly pools = inject(PoolsStore);
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 4fc6c66f..9cf493db 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -2,11 +2,14 @@ import { Component, inject, signal } from '@angular/core';
+ import { DATE, PeriodsStore } from './periods-store';
+ import { DueTotals } from '../summary/due-totals';
+ import { SettingsStore } from '../settings/settings-store';
++import { FigurePipe } from '../../core/figure';
++import { Session } from '../../core/session';
+ 
+ // The periods on the sheet: a form that adds one, and each period with the due-total of the claims
+ // that count whose date falls in it.
+ @Component({
+   selector: 'app-periods',
++  imports: [FigurePipe],
+   template: `
+     <section aria-labelledby="periods-heading">
+       <h2 id="periods-heading">Periods</h2>
+@@ -103,10 +106,10 @@ import { SettingsStore } from '../settings/settings-store';
+                 <th scope="row" data-testid="period-name">{{ p.name }}</th>
+                 <td data-testid="period-from">{{ p.from }}</td>
+                 <td data-testid="period-to">{{ p.to }}</td>
+-                <td class="num" data-testid="period-due-total">{{ totals.periodTotal(p) }}</td>
++                <td class="num" data-testid="period-due-total">{{ (totals.periodTotal(p)) | figure: figLocale() }}</td>
+                 <td data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</td>
+                 <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
+-                <td class="num" data-testid="period-cap">{{ p.cap ?? '' }}</td>
++                <td class="num" data-testid="period-cap">{{ (p.cap ?? '') | figure: figLocale() }}</td>
+                 <td>
+                   @if (!p.closed || p.soft) {
+                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
+@@ -136,6 +139,8 @@ import { SettingsStore } from '../settings/settings-store';
+   `,
+ })
+ export class Periods {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   protected readonly store = inject(PeriodsStore);
+   protected readonly name = signal('');
+   protected readonly from = signal('');
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index 42f56856..15e18344 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -1,10 +1,13 @@
+ import { Component, computed, inject, input, signal } from '@angular/core';
+ import { PlansStore } from './plans-store';
++import { FigurePipe } from '../../core/figure';
++import { Session } from '../../core/session';
+ 
+ // One person's plans: a form that adds a plan (every N days, or monthly on a day of the month) and the person's plans in the order they were added,
+ // each with how many claims it has made so far and its next five dates after the sheet's today.
+ @Component({
+   selector: 'app-person-plans',
++  imports: [FigurePipe],
+   template: `
+     <form (submit)="submit($event)" class="inline" [attr.aria-label]="'Add plan for ' + personName()">
+       <label [for]="ids.amount">Plan amount</label>
+@@ -31,7 +34,7 @@ import { PlansStore } from './plans-store';
+       <ul class="plans" [attr.aria-label]="'Plans of ' + personName()">
+         @for (p of plans(); track p.id) {
+           <li [attr.data-testid]="'plan-row-' + p.id">
+-            <span data-testid="plan-value">{{ p.amount }}</span> from
++            <span data-testid="plan-value">{{ (p.amount) | figure: figLocale() }}</span> from
+             <span data-testid="plan-start">{{ p.start }}</span>
+             @if (p.day !== null) {
+               monthly on day <span data-testid="plan-day">{{ p.day }}</span> to
+@@ -53,6 +56,8 @@ import { PlansStore } from './plans-store';
+   `,
+ })
+ export class PersonPlans {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   private readonly store = inject(PlansStore);
+   readonly personId = input.required<number>();
+   readonly personName = input.required<string>();
+diff --git a/src/main/frontend/src/app/features/pools/pool-row.ts b/src/main/frontend/src/app/features/pools/pool-row.ts
+index 86537a7c..59ed581d 100644
+--- a/src/main/frontend/src/app/features/pools/pool-row.ts
++++ b/src/main/frontend/src/app/features/pools/pool-row.ts
+@@ -1,27 +1,30 @@
+ import { Component, inject, input, signal } from '@angular/core';
+ import { PeopleStore } from '../people/people-store';
+ import { MemberChoice, Pool, PoolMember, PoolsStore } from './pools-store';
++import { FigurePipe } from '../../core/figure';
++import { Session } from '../../core/session';
+ 
+ // One pool: its total share and balance, its members with their shares, and a form adding a member.
+ @Component({
+   selector: 'app-pool-row',
++  imports: [FigurePipe],
+   template: `
+     @let p = pool();
+     <div [attr.data-testid]="'pool-row-' + p.name" class="pool">
+       <h3>{{ p.name }}</h3>
+       <p>
+-        Total share <strong data-testid="pool-total-share">{{ p.totalShare }}</strong>
++        Total share <strong data-testid="pool-total-share">{{ (p.totalShare) | figure: figLocale() }}</strong>
+         · Balanced <strong data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</strong>
+       </p>
+       <ul [attr.aria-label]="'Members of ' + p.name">
+         @for (m of p.members; track memberKey(m)) {
+           <li [attr.data-testid]="'pool-member-' + p.name + '-' + memberKey(m)">
+             @if (m.memberPoolId !== null) { Pool }
+-            {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
++            {{ m.name }} <span data-testid="pool-share">{{ (m.share) | figure: figLocale() }}</span>%
+             @if (m.retired) { (retired) }
+             @if (m.from || m.to) { · {{ m.from || '…' }} to {{ m.to || '…' }} }
+             @if (!m.current) { (not current) }
+-            · Cut <span data-testid="pool-cut">{{ m.cut }}</span>
++            · Cut <span data-testid="pool-cut">{{ (m.cut) | figure: figLocale() }}</span>
+           </li>
+         }
+       </ul>
+@@ -82,6 +85,8 @@ import { MemberChoice, Pool, PoolMember, PoolsStore } from './pools-store';
+   `,
+ })
+ export class PoolRow {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   readonly pool = input.required<Pool>();
+   protected readonly people = inject(PeopleStore);
+   protected readonly store = inject(PoolsStore);
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 41eca030..a9b85a07 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -5,12 +5,14 @@ import { SettingsStore } from '../settings/settings-store';
+ import { DueTotals } from '../summary/due-totals';
+ import { FROM, PCT, RatesStore, fixed2, hundredths } from './rates-store';
+ import { ImportRates } from './import-rates';
++import { FigurePipe } from '../../core/figure';
++import { Session } from '../../core/session';
+ 
+ // The rates for each grade: a form that sets one (optionally from a date), every rate set, and each
+ // grade's rate in force on the sheet's today. A rate may also carry a to-date it applies through.
+ @Component({
+   selector: 'app-rates',
+-  imports: [ImportRates],
++  imports: [FigurePipe, ImportRates],
+   template: `
+     <section aria-labelledby="rates-heading">
+       <h2 id="rates-heading">Rates</h2>
+@@ -88,7 +90,7 @@ import { ImportRates } from './import-rates';
+       @if (previewResult(); as r) {
+         <p aria-live="polite">
+           Claims that would change: <span data-testid="rate-preview-count">{{ r.count }}</span>;
+-          difference in due: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
++          difference in due: <span data-testid="rate-preview-diff">{{ (r.diff) | figure: figLocale() }}</span>
+         </p>
+       }
+       <table aria-label="Rate in force today by grade">
+@@ -99,7 +101,7 @@ import { ImportRates } from './import-rates';
+           @for (g of grades; track g) {
+             <tr>
+               <th scope="row">{{ g }}</th>
+-              <td class="num" [attr.data-testid]="'rate-current-' + g">{{ store.current(g) }}</td>
++              <td class="num" [attr.data-testid]="'rate-current-' + g">{{ (store.current(g)) | figure: figLocale() }}</td>
+             </tr>
+           }
+         </tbody>
+@@ -114,7 +116,7 @@ import { ImportRates } from './import-rates';
+               <th scope="row">{{ r.grade }}</th>
+               <td data-testid="rate-from">{{ r.from ?? 'always' }}</td>
+               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
+-              <td class="num" data-testid="rate-pct">{{ r.pct }}</td>
++              <td class="num" data-testid="rate-pct">{{ (r.pct) | figure: figLocale() }}</td>
+               <td class="num" data-testid="rate-version">{{ r.version }}</td>
+             </tr>
+           }
+@@ -131,6 +133,8 @@ import { ImportRates } from './import-rates';
+   `,
+ })
+ export class Rates {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   protected readonly store = inject(RatesStore);
+   protected readonly grades = GRADES;
+   protected readonly grade = signal<string>('A');
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 2f9ba2e6..afa51e96 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -3,12 +3,14 @@ import { Session } from '../../core/session';
+ import { PoolsStore } from '../pools/pools-store';
+ import { RatesStore } from '../rates/rates-store';
+ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, ROUNDING_MODES, SettingsChange, SettingsStore } from './settings-store';
++import { FigurePipe } from '../../core/figure';
+ 
+ // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
+ // the floor, the terms (days from a claim's date to its due-by), each grade's own terms
+ // and the role each user name has (clerk unless set to steward or viewer).
+ @Component({
+   selector: 'app-settings',
++  imports: [FigurePipe],
+   template: `
+     <section aria-labelledby="settings-heading">
+       <h2 id="settings-heading">Settings</h2>
+@@ -31,7 +33,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['clerk-limit'] ?? ''"
+           (input)="setFrom('clerk-limit', $any($event.target).value); limitTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-clerk-limit-current">{{ store.clerkLimit() ?? '' }}</strong></span>
++        <span>In force: <strong data-testid="setting-clerk-limit-current">{{ (store.clerkLimit() ?? '') | figure: figLocale() }}</strong></span>
+         <label for="setting-floor">Floor (least live due; blank for 1.00)</label>
+         <input
+           id="setting-floor"
+@@ -50,7 +52,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['floor'] ?? ''"
+           (input)="setFrom('floor', $any($event.target).value); floorTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-floor-current">{{ store.floor() }}</strong></span>
++        <span>In force: <strong data-testid="setting-floor-current">{{ (store.floor()) | figure: figLocale() }}</strong></span>
+         <label for="setting-terms">Terms in business days (blank for 14)</label>
+         <input
+           id="setting-terms"
+@@ -69,7 +71,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['terms'] ?? ''"
+           (input)="setFrom('terms', $any($event.target).value); termsTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
++        <span>In force: <strong data-testid="setting-terms-current">{{ (store.terms()) | figure: figLocale() }}</strong></span>
+         @for (g of grades; track g) {
+           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in business days (blank for the sheet's terms)</label>
+           <input
+@@ -89,7 +91,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+             [value]="froms()['terms-' + g] ?? ''"
+             (input)="setFrom('terms-' + g, $any($event.target).value); touchGradeTerms(g)"
+           />
+-          <span>In force: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ store.gradeTerms()[g] ?? '' }}</strong></span>
++          <span>In force: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ (store.gradeTerms()[g] ?? '') | figure: figLocale() }}</strong></span>
+         }
+         <label for="setting-late-pct">Late percent per 30 days overdue (blank for 0.00)</label>
+         <input
+@@ -109,7 +111,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['late-pct'] ?? ''"
+           (input)="setFrom('late-pct', $any($event.target).value); lateTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-late-pct-current">{{ store.latePct() }}</strong></span>
++        <span>In force: <strong data-testid="setting-late-pct-current">{{ (store.latePct()) | figure: figLocale() }}</strong></span>
+         <label for="setting-policy-date">Rounding policy date (blank for today)</label>
+         <input
+           id="setting-policy-date"
+@@ -120,7 +122,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="policyDate.set($any($event.target).value); policyTouched.set(true); settingsError.set(null)"
+           (focus)="policyTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-policy-date-current">{{ store.policyDate() }}</strong></span>
++        <span>In force: <strong data-testid="setting-policy-date-current">{{ (store.policyDate()) | figure: figLocale() }}</strong></span>
+         <label for="setting-entry-date">Entry date: the default date of a new claim (blank for off, the sheet's today)</label>
+         <input
+           id="setting-entry-date"
+@@ -131,7 +133,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="entryDate.set($any($event.target).value); entryTouched.set(true); settingsError.set(null)"
+           (focus)="entryTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-entry-date-current">{{ store.entryDate() }}</strong></span>
++        <span>In force: <strong data-testid="setting-entry-date-current">{{ (store.entryDate()) | figure: figLocale() }}</strong></span>
+         <label for="setting-pot">Pot: shared out among a balanced pool's members (blank for none)</label>
+         <input
+           id="setting-pot"
+@@ -142,7 +144,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="pot.set($any($event.target).value); potTouched.set(true); settingsError.set(null)"
+           (focus)="potTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-pot-current">{{ store.pot() }}</strong></span>
++        <span>In force: <strong data-testid="setting-pot-current">{{ (store.pot()) | figure: figLocale() }}</strong></span>
+         <label for="setting-alert-threshold">Alert threshold: a person whose due-total rises above it is alerted (blank for off)</label>
+         <input
+           id="setting-alert-threshold"
+@@ -153,7 +155,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="alertThreshold.set($any($event.target).value); alertTouched.set(true); settingsError.set(null)"
+           (focus)="alertTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-alert-threshold-current">{{ store.alertThreshold() }}</strong></span>
++        <span>In force: <strong data-testid="setting-alert-threshold-current">{{ (store.alertThreshold()) | figure: figLocale() }}</strong></span>
+         <label for="setting-parent">Parent sheet: its rates apply to a grade with none in force here (blank for none)</label>
+         <input
+           id="setting-parent"
+@@ -163,7 +165,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="parent.set($any($event.target).value); parentTouched.set(true); settingsError.set(null)"
+           (focus)="parentTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-parent-current">{{ store.parent() }}</strong></span>
++        <span>In force: <strong data-testid="setting-parent-current">{{ (store.parent()) | figure: figLocale() }}</strong></span>
+         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12, blank for 1)</label>
+         <input
+           id="setting-fiscal-start-month"
+@@ -174,7 +176,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="fiscalStartMonth.set($any($event.target).value); fiscalTouched.set(true); settingsError.set(null)"
+           (focus)="fiscalTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-fiscal-start-month-current">{{ store.fiscalStartMonth() }}</strong></span>
++        <span>In force: <strong data-testid="setting-fiscal-start-month-current">{{ (store.fiscalStartMonth()) | figure: figLocale() }}</strong></span>
+         <label for="setting-period-numbering-from">Number claims per period from (blank for off)</label>
+         <input
+           id="setting-period-numbering-from"
+@@ -185,7 +187,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="numberingFrom.set($any($event.target).value); numberingTouched.set(true); settingsError.set(null)"
+           (focus)="numberingTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ store.periodNumberingFrom() }}</strong></span>
++        <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ (store.periodNumberingFrom()) | figure: figLocale() }}</strong></span>
+         <label for="setting-grace-days">Grace days before a period closes itself (blank for off)</label>
+         <input
+           id="setting-grace-days"
+@@ -196,7 +198,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="graceDays.set($any($event.target).value); graceTouched.set(true); settingsError.set(null)"
+           (focus)="graceTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-grace-days-current">{{ store.graceDays() }}</strong></span>
++        <span>In force: <strong data-testid="setting-grace-days-current">{{ (store.graceDays()) | figure: figLocale() }}</strong></span>
+         @for (g of grades; track g) {
+           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} after a claim's due-by (blank for none)</label>
+           <input
+@@ -216,7 +218,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+             [value]="froms()['grace-' + g] ?? ''"
+             (input)="setFrom('grace-' + g, $any($event.target).value); touchGradeGrace(g)"
+           />
+-          <span>In force: <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ store.gradeGrace()[g] ?? '' }}</strong></span>
++          <span>In force: <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ (store.gradeGrace()[g] ?? '') | figure: figLocale() }}</strong></span>
+         }
+         <label for="setting-cap">Cap on a person's due-total (blank for none)</label>
+         <input
+@@ -237,7 +239,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['cap'] ?? ''"
+           (input)="setFrom('cap', $any($event.target).value); capTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-cap-current">{{ store.cap() ?? '' }}</strong></span>
++        <span>In force: <strong data-testid="setting-cap-current">{{ (store.cap() ?? '') | figure: figLocale() }}</strong></span>
+         <label for="setting-proof-threshold">Proof threshold: a claim due above it needs a proof (blank for none)</label>
+         <input
+           id="setting-proof-threshold"
+@@ -257,7 +259,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['proof-threshold'] ?? ''"
+           (input)="setFrom('proof-threshold', $any($event.target).value); proofTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-proof-threshold-current">{{ store.proofThreshold() ?? '' }}</strong></span>
++        <span>In force: <strong data-testid="setting-proof-threshold-current">{{ (store.proofThreshold() ?? '') | figure: figLocale() }}</strong></span>
+         @for (g of grades; track g) {
+           <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank for the sheet's)</label>
+           <input
+@@ -278,7 +280,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+             [value]="froms()['proof-threshold-' + g] ?? ''"
+             (input)="setFrom('proof-threshold-' + g, $any($event.target).value); touchGradeProof(g)"
+           />
+-          <span>In force: <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ store.gradeProof()[g] ?? '' }}</strong></span>
++          <span>In force: <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ (store.gradeProof()[g] ?? '') | figure: figLocale() }}</strong></span>
+         }
+         <label for="setting-note-threshold">Note threshold: a claim due above it needs a note to be opened (blank for none)</label>
+         <input
+@@ -299,7 +301,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['note-threshold'] ?? ''"
+           (input)="setFrom('note-threshold', $any($event.target).value); noteTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-note-threshold-current">{{ store.noteThreshold() ?? '' }}</strong></span>
++        <span>In force: <strong data-testid="setting-note-threshold-current">{{ (store.noteThreshold() ?? '') | figure: figLocale() }}</strong></span>
+         <label for="setting-review-threshold">Review threshold: a claim due above it goes to review when opened (blank for none)</label>
+         <input
+           id="setting-review-threshold"
+@@ -319,7 +321,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['review-threshold'] ?? ''"
+           (input)="setFrom('review-threshold', $any($event.target).value); reviewTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-review-threshold-current">{{ store.reviewThreshold() ?? '' }}</strong></span>
++        <span>In force: <strong data-testid="setting-review-threshold-current">{{ (store.reviewThreshold() ?? '') | figure: figLocale() }}</strong></span>
+         <label for="setting-rounding">Rounding mode: half-up or half-even (blank for none: the policy date decides)</label>
+         <input
+           id="setting-rounding"
+@@ -338,7 +340,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           [value]="froms()['rounding'] ?? ''"
+           (input)="setFrom('rounding', $any($event.target).value); roundingTouched.set(true)"
+         />
+-        <span>In force: <strong data-testid="setting-rounding-current">{{ store.rounding() }}</strong></span>
++        <span>In force: <strong data-testid="setting-rounding-current">{{ (store.rounding()) | figure: figLocale() }}</strong></span>
+         <fieldset class="inline">
+           <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
+           @for (a of permActions; track a) {
+@@ -351,7 +353,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+               (input)="setPerm(a, $any($event.target).value)"
+               (focus)="touchPerm(a)"
+             />
+-            <span>In force: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ store.perms()['perm-' + a] ?? '' }}</strong></span>
++            <span>In force: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ (store.perms()['perm-' + a] ?? '') | figure: figLocale() }}</strong></span>
+           }
+         </fieldset>
+         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
+@@ -444,6 +446,8 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+   `,
+ })
+ export class Settings {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   protected readonly store = inject(SettingsStore);
+   private readonly pools = inject(PoolsStore);
+   private readonly rates = inject(RatesStore);
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 5908f91a..327d3268 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -5,10 +5,12 @@ import { PeriodsStore } from '../periods/periods-store';
+ import { fixed2 } from '../rates/rates-store';
+ import { DueTotals } from './due-totals';
+ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
++import { FigurePipe } from '../../core/figure';
+ 
+ // The sheet at a glance: per grade, per period and per status, worked out from what the list shows.
+ @Component({
+   selector: 'app-summary',
++  imports: [FigurePipe],
+   template: `
+     <section aria-labelledby="summary-heading">
+       <h2 id="summary-heading">Summary</h2>
+@@ -20,7 +22,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+               <tr>
+                 <th scope="row">{{ g.grade }}</th>
+                 <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+-                <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.due }}</td>
++                <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ (g.due) | figure: figLocale() }}</td>
+                 <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
+               </tr>
+             }
+@@ -32,8 +34,8 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+             @for (p of byPeriod(); track p.id) {
+               <tr>
+                 <th scope="row">{{ p.name }}</th>
+-                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
+-                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
++                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ (p.due) | figure: figLocale() }}</td>
++                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ (p.change) | figure: figLocale() }}</td>
+               </tr>
+             } @empty {
+               <tr><td colspan="3">No periods.</td></tr>
+@@ -46,7 +48,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+             @for (t of byTag(); track t.tag) {
+               <tr>
+                 <th scope="row">{{ t.tag }}</th>
+-                <td class="num" [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.due }}</td>
++                <td class="num" [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ (t.due) | figure: figLocale() }}</td>
+               </tr>
+             } @empty {
+               <tr><td colspan="2">No tags.</td></tr>
+@@ -59,7 +61,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+             @for (m of byMonth(); track m.month) {
+               <tr>
+                 <th scope="row">{{ m.month }}</th>
+-                <td class="num" [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.due }}</td>
++                <td class="num" [attr.data-testid]="'month-' + m.month + '-due-total'">{{ (m.due) | figure: figLocale() }}</td>
+               </tr>
+             } @empty {
+               <tr><td colspan="2">No claims.</td></tr>
+@@ -101,7 +103,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+             @for (p of classicByPeriod(); track p.id) {
+               <tr>
+                 <th scope="row">{{ p.name }}</th>
+-                <td class="num" [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.due }}</td>
++                <td class="num" [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ (p.due) | figure: figLocale() }}</td>
+               </tr>
+             } @empty {
+               <tr><td colspan="2">No periods.</td></tr>
+@@ -112,7 +114,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+           <tbody>
+             <tr>
+               <th scope="row">Sheet due total</th>
+-              <td class="num" data-testid="classic-due-total">{{ classicDueTotal() }}</td>
++              <td class="num" data-testid="classic-due-total">{{ (classicDueTotal()) | figure: figLocale() }}</td>
+             </tr>
+           </tbody>
+         </table>
+@@ -127,6 +129,8 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+   `,
+ })
+ export class Summary {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   private readonly session = inject(Session);
+   private readonly people = inject(PeopleStore);
+   private readonly periods = inject(PeriodsStore);
+diff --git a/src/main/frontend/src/app/features/templates/templates.ts b/src/main/frontend/src/app/features/templates/templates.ts
+index 83ef8356..738cea25 100644
+--- a/src/main/frontend/src/app/features/templates/templates.ts
++++ b/src/main/frontend/src/app/features/templates/templates.ts
+@@ -1,9 +1,12 @@
+ import { Component, inject, signal } from '@angular/core';
+ import { TemplatesStore } from './templates-store';
++import { FigurePipe } from '../../core/figure';
++import { Session } from '../../core/session';
+ 
+ // The sheet's claim templates: a form that saves one (a name saved again replaces it) and the list.
+ @Component({
+   selector: 'app-templates',
++  imports: [FigurePipe],
+   template: `
+     <section aria-labelledby="templates-heading">
+       <h2 id="templates-heading">Claim templates</h2>
+@@ -31,7 +34,7 @@ import { TemplatesStore } from './templates-store';
+             @for (t of store.templates(); track t.name) {
+               <tr [attr.data-testid]="'template-row-' + t.name">
+                 <td data-testid="template-name">{{ t.name }}</td>
+-                <td data-testid="template-amount" class="num">{{ t.amount }}</td>
++                <td data-testid="template-amount" class="num">{{ (t.amount) | figure: figLocale() }}</td>
+                 <td data-testid="template-note">{{ t.note }}</td>
+               </tr>
+             }
+@@ -49,6 +52,8 @@ import { TemplatesStore } from './templates-store';
+   `,
+ })
+ export class Templates {
++  /** The signed-in user\'s locale: how figures are shown. */
++  protected readonly figLocale = inject(Session).locale;
+   protected readonly store = inject(TemplatesStore);
+   protected readonly name = signal('');
+   protected readonly amount = signal('');
+diff --git a/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java b/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
+index 63dc6943..f140551d 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
++++ b/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
+@@ -20,7 +20,8 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class GeneratePlanClaims {
+     public void generate(@Val ValidGenerate request, PlanRepository plans, ClaimRepository claims,
+-            PeriodRepository periods, Out<GeneratedClaims> generated) {
++            PeriodRepository periods, net.officefloor.hq.app.setting.SettingRepository settings,
++            Out<GeneratedClaims> generated) throws InvalidPlanException {
+         plans.lockSheet(request.sheetId());
+         LocalDate today = plans.today(request.sheetId());
+         List<GeneratedClaims.Made> made = new ArrayList<>();
+@@ -38,6 +39,8 @@ public class GeneratePlanClaims {
+                 } catch (InvalidClaimException e) {
+                     continue;
+                 }
++                // A viewer, or anyone on an archived sheet, may make nothing: refused before the first write.
++                net.officefloor.hq.app.setting.ViewerGuard.refuse(settings, request.sheetId(), request.user(), InvalidPlanException::new);
+                 var added = claims.insert(request.sheetId(), plan.personId(), claim.amount(), day, claim.note(),
+                         claim.user(), null, null, null);
+                 claims.log(added, claim.user());
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ValidateGenerate.java b/src/main/java/net/officefloor/hq/app/plan/ValidateGenerate.java
+index b80a3954..fbbe1bf3 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ValidateGenerate.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ValidateGenerate.java
+@@ -1,16 +1,18 @@
+ package net.officefloor.hq.app.plan;
+ 
+ import net.officefloor.hq.app.setting.SettingRepository;
+-import net.officefloor.hq.app.setting.ViewerGuard;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Checks a generate before anything is written: not a viewer nor an archived sheet, a signed-in user and a loaded sheet. */
++/**
++ * Checks a generate before anything is written: a signed-in user and a loaded sheet. A viewer or an
++ * archived sheet is refused by the generate itself, once it would make a claim (one that makes none
++ * changes nothing, so it shows 0).
++ */
+ public class ValidateGenerate {
+     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody GenerateRequest request,
+             SettingRepository settings, PlanRepository repository, Out<ValidGenerate> body) throws InvalidPlanException {
+-        ViewerGuard.refuse(settings, sheetId, request == null ? null : request.user(), InvalidPlanException::new);
+         String id = sheetId == null ? "" : sheetId.trim();
+         String by = request == null || request.user() == null ? "" : request.user().trim();
+         if (by.isEmpty() || by.length() > 200) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/GetUserLocale.java b/src/main/java/net/officefloor/hq/app/sheet/GetUserLocale.java
+new file mode 100644
+index 00000000..fde88336
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/GetUserLocale.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the user's locale on the sheet (en unless chosen). */
++public class GetUserLocale {
++    public void get(@PathVariable("sheetId") String sheetId, @PathVariable("userName") String userName,
++            SheetRepository repository, ObjectResponse<UserLocale> response) {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String user = userName == null ? "" : userName.trim();
++        response.send(new UserLocale(repository.locale(id, user)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SaveUserLocale.java b/src/main/java/net/officefloor/hq/app/sheet/SaveUserLocale.java
+new file mode 100644
+index 00000000..4d96b93b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SaveUserLocale.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Saves the user's locale. It is the user's own choice of how figures are shown, not a change to the
++ * sheet's data, so it writes no audit line. An unknown locale is refused and changes nothing.
++ */
++public class SaveUserLocale {
++    public void save(@PathVariable("sheetId") String sheetId, @PathVariable("userName") String userName,
++            @RequestBody UserLocale request, SheetRepository repository, ObjectResponse<UserLocale> response)
++            throws InvalidSheetException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String user = userName == null ? "" : userName.trim();
++        String locale = request == null || request.locale() == null ? "" : request.locale().trim();
++        if (user.isEmpty() || user.length() > 200) {
++            throw new InvalidSheetException("Sign in first");
++        }
++        if (id.isEmpty() || !repository.exists(id)) {
++            throw new InvalidSheetException("Load the sheet first");
++        }
++        if (!UserLocale.CHOICES.contains(locale)) {
++            throw new InvalidSheetException("Choose en or de");
++        }
++        repository.setLocale(id, user, locale);
++        response.send(new UserLocale(locale));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 74a41236..da4f0cb2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -55,4 +55,26 @@ public class SheetRepository {
+     public boolean archive(String id) {
+         return jdbc.update("UPDATE sheet SET archived = TRUE, archived_on = today WHERE id = ? AND archived = FALSE", id) > 0;
+     }
++
++    /** Whether the sheet was ever loaded. */
++    public boolean exists(String id) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, id);
++        return n != null && n > 0;
++    }
++
++    /** The user's locale on the sheet; en unless chosen. */
++    public String locale(String id, String user) {
++        java.util.List<String> l = jdbc.queryForList("SELECT locale FROM user_locale WHERE sheet_id = ? AND user_name = ?",
++                String.class, id, user);
++        return l.isEmpty() ? UserLocale.DEFAULT : l.get(0);
++    }
++
++    /** Saves the user's locale on the sheet. */
++    public void setLocale(String id, String user, String locale) {
++        jdbc.update("MERGE INTO user_locale u USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(10))))"
++                + " v(sheet_id, user_name, locale) ON u.sheet_id = v.sheet_id AND u.user_name = v.user_name"
++                + " WHEN MATCHED THEN UPDATE SET locale = v.locale"
++                + " WHEN NOT MATCHED THEN INSERT (sheet_id, user_name, locale) VALUES (v.sheet_id, v.user_name, v.locale)",
++                id, user, locale);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/UserLocale.java b/src/main/java/net/officefloor/hq/app/sheet/UserLocale.java
+new file mode 100644
+index 00000000..a298d0cf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/UserLocale.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.Set;
++
++/** A user's locale: how the screen shows figures to that user. */
++public record UserLocale(String locale) {
++
++    /** The locale every user has until they choose another. */
++    public static final String DEFAULT = "en";
++
++    /** The locales a user may choose. */
++    public static final Set<String> CHOICES = Set.of("en", "de");
++}
+diff --git a/src/main/resources/db/migration/V75__user_locale.sql b/src/main/resources/db/migration/V75__user_locale.sql
+new file mode 100644
+index 00000000..14acd2ac
+--- /dev/null
++++ b/src/main/resources/db/migration/V75__user_locale.sql
+@@ -0,0 +1,8 @@
++-- Each user's locale on a sheet: how the screen shows figures to that user (en unless chosen).
++-- Not a change to the sheet's data: it writes no audit line.
++CREATE TABLE user_locale (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    locale    VARCHAR(10)  NOT NULL,
++    PRIMARY KEY (sheet_id, user_name)
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/locales/{userName}.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/locales/{userName}.GET.yml
+new file mode 100644
+index 00000000..c4931769
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/locales/{userName}.GET.yml
+@@ -0,0 +1,3 @@
++# GET /api/sheets/{sheetId}/locales/{userName} — the user's locale (en unless chosen).
++service:
++  class: net.officefloor.hq.app.sheet.GetUserLocale
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/locales/{userName}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/locales/{userName}.PUT.yml
+new file mode 100644
+index 00000000..a467663c
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/locales/{userName}.PUT.yml
+@@ -0,0 +1,4 @@
++# PUT /api/sheets/{sheetId}/locales/{userName} — save the user's locale (no audit line).
++save:
++  class: net.officefloor.hq.app.sheet.SaveUserLocale
++  govern: [ transaction ]
