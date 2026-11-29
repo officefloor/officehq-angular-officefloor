@@ -220,7 +220,7 @@ export class DueTotals {
 
   /**
    * Each period's live due-total per person in cents (period id → person id → cents): the figures of
-   * the person's claims whose date falls in it that count by the status each had at the end of the
+   * the person's claims whose due-by falls in it that count by the status each had at the end of the
    * period's last day (at its due now; one added after then not at all), leaving out open claims dated within a hold
    * of their person (a claim with no figure is skipped).
    */
@@ -231,7 +231,7 @@ export class DueTotals {
     const late = this.late();
     const totals = new Map<number, Map<number, bigint>>();
     for (const c of this.claims.claims()) {
-      const period = this.periods.periodOf(c.date);
+      const period = this.periods.periodOf(c.dueBy);
       if (!period || !countsAsOf(c, period.to, held, late.today)) continue;
       const person = persons.get(c.personId);
       if (person === undefined) continue;

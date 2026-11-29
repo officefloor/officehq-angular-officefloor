@@ -5,8 +5,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Re-dates an open or pending claim; any other is refused. Its due-by stays as it was fixed and a figure
- * a statement bound stays bound. Its period follows the new date: when per-period numbering is on and
- * the period changes, it takes the next number of its new period's sequence (the old one is never given again).
+ * a statement bound stays bound. Its period follows its due-by, so it stays in its period and keeps its number.
  */
 public class ApplyRedate {
     public void apply(@Val ValidRedate request, @Val Claim claim, ClaimRepository repository,
@@ -16,11 +15,6 @@ public class ApplyRedate {
                     + claim.status().name().toLowerCase() + ".");
         }
         String number = claim.number();
-        if (repository.periodNumberingOn(claim.sheetId())
-                && !repository.numberSequenceOf(claim.sheetId(), claim.date())
-                        .equals(repository.numberSequenceOf(claim.sheetId(), request.date()))) {
-            number = repository.nextNumber(claim.sheetId(), request.date());
-        }
         Claim redated = claim.withDate(request.date(), number);
         if (!repository.redate(redated, claim)) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");

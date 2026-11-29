@@ -34,13 +34,13 @@ public class BulkOpenClaims {
                 && !settings.isReadOnly(request.sheetId(), request.user());
         for (Claim claim : found) {
             if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
-                    || periods.closedOn(request.sheetId(), claim.date()).isPresent()
+                    || periods.closedOn(request.sheetId(), claim.dueBy()).isPresent()
                     || !NoteRule.allowsOpen(claim, repository, settings)
                     || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
                 refused++;
                 continue;
             }
-            Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.date()))
+            Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.dueBy()))
                     .withOpenedBy(request.user());
             repository.updateNumber(changed);
             repository.log(changed, request.user());

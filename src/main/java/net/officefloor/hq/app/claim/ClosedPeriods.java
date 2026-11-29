@@ -3,7 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.time.LocalDate;
 import net.officefloor.hq.app.period.PeriodRepository;
 
-/** Refuses a change to a claim dated inside a closed period. */
+/** Refuses a change to a claim whose due-by falls inside a closed period. */
 final class ClosedPeriods {
 
     private ClosedPeriods() {

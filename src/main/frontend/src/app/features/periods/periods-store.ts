@@ -10,7 +10,7 @@ export interface Period {
   from: string;
   /** yyyy-mm-dd, inclusive. */
   to: string;
-  /** Whether the period is closed: no claim dated inside it can change. */
+  /** Whether the period is closed: no claim whose due-by falls inside it can change. */
   closed: boolean;
   /** The due-total fixed when it was closed, two decimals; null while open. */
   closedTotal: string | null;

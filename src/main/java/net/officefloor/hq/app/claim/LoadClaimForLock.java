@@ -18,7 +18,7 @@ public class LoadClaimForLock {
         if (found.status() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException(ApplyClaim.refusal(found.status()));
         }
-        ClosedPeriods.refuse(periods, request.sheetId(), found.date());
+        ClosedPeriods.refuse(periods, request.sheetId(), found.dueBy());
         claim.set(found);
     }
 }

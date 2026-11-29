@@ -41,7 +41,7 @@ public class BulkSettleClaims {
         for (Claim claim : found) {
             ClaimResponse[] changed = new ClaimResponse[1];
             try {
-                ClosedPeriods.refuse(periods, request.sheetId(), claim.date());
+                ClosedPeriods.refuse(periods, request.sheetId(), claim.dueBy());
                 apply.apply(change, claim, repository, settings, value -> changed[0] = value, value -> { });
             } catch (InvalidClaimException e) {
                 refused++;

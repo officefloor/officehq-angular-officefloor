@@ -14,7 +14,7 @@ public class AddClaim {
             throw new InvalidClaimException("That person is not on this sheet.");
         }
         var date = request.date() != null ? request.date() : repository.entryDate(request.sheetId());
-        ClosedPeriods.refuse(periods, request.sheetId(), date);
+        ClosedPeriods.refuse(periods, request.sheetId(), repository.dueByOf(request.sheetId(), person, date));
         RetiredPeople.refuse(repository, request.sheetId(), person, date);
         Corrections.refuse(repository, request.sheetId(), person, request.amount(), request.corrects());
         Claim added = repository.insert(request.sheetId(), person, request.amount(), date, request.note(),

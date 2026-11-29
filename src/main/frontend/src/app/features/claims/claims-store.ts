@@ -37,7 +37,7 @@ export interface Claim {
   splitFrom: string | null;
   /** The signed-in user whose open editor locks the claim for everyone else; null when none does. */
   lockedBy: string | null;
-  /** Whether it was added while the period its date falls in was soft-closed. */
+  /** Whether it was added while the period its due-by falls in was soft-closed. */
   lateEntry: boolean;
 }
 
@@ -407,7 +407,7 @@ export class ClaimsStore {
 
   /**
    * Re-dates an open or pending claim (a steward only); its due-by and any figure a statement bound stay,
-   * and it may take a new number when its period changes. The store refuses any other.
+   * so it stays in its period (that of its due-by) and keeps its number. The store refuses any other.
    */
   async redate(id: number, date: string): Promise<void> {
     const { sheetId, user } = this.context();

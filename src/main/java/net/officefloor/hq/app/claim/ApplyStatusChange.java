@@ -110,7 +110,7 @@ public class ApplyStatusChange {
         }
         if (action == ClaimStatus.Action.OPEN) {
             // Numbered only once the claim is ours to open, so a refused opening never takes a number.
-            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.date()))
+            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
                     .withOpenedBy(request.user());
             repository.updateNumber(changed);
         }

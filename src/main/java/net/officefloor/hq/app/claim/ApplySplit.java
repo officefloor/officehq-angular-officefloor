@@ -34,7 +34,7 @@ public class ApplySplit {
         }
         Claim inserted = repository.insertSplit(claim.sheetId(), claim.personId(), request.amount(), claim.date(),
                 claim.note(), request.user(), claim.number());
-        Claim created = inserted.withStatus(ClaimStatus.OPEN, repository.nextNumber(claim.sheetId(), claim.date()))
+        Claim created = inserted.withStatus(ClaimStatus.OPEN, repository.nextNumber(claim.sheetId(), inserted.dueBy()))
                 .withOpenedBy(request.user());
         repository.updateStatus(created, ClaimStatus.DRAFT);
         repository.updateNumber(created);

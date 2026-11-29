@@ -83,7 +83,7 @@ import { DueTotals } from '../summary/due-totals';
               </td>
               <td data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</td>
               <td data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</td>
-              <td data-testid="claim-period">{{ periods.periodOf(c.date)?.name ?? '' }}</td>
+              <td data-testid="claim-period">{{ periods.periodOf(c.dueBy)?.name ?? '' }}</td>
               <td data-testid="claim-due-by">{{ dueByOf(c) }}</td>
               <td data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</td>
               <td data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</td>
@@ -436,7 +436,7 @@ export class PersonClaims {
         + '; to change it, void it and add a new one.');
       return;
     }
-    const period = this.periods.periodOf(claim.date);
+    const period = this.periods.periodOf(claim.dueBy);
     if (period?.closed && !period.soft) {
       this.setRowError(claim.id, 'Period ' + period.name + ' is closed: its claims cannot change.');
       return;

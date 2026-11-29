@@ -12,7 +12,7 @@ public class LoadClaimForDefer {
         long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
         Claim found = repository.find(request.sheetId(), id)
                 .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet."));
-        ClosedPeriods.refuse(periods, request.sheetId(), found.date());
+        ClosedPeriods.refuse(periods, request.sheetId(), found.dueBy());
         claim.set(found);
     }
 }

@@ -27,7 +27,7 @@ public final class PeriodCloser {
         var asOf = claims.statusesAsOf(period.sheetId(), period.to());
         for (Claim claim : claims.list(period.sheetId())) {
             var status = asOf.containsKey(claim.id()) ? asOf.get(claim.id()) : claim.status();
-            if (!claim.countsAsOf(status, holds.getOrDefault(claim.personId(), java.util.List.of()), today) || claim.date().isBefore(period.from()) || claim.date().isAfter(period.to())) {
+            if (!claim.countsAsOf(status, holds.getOrDefault(claim.personId(), java.util.List.of()), today) || claim.dueBy().isBefore(period.from()) || claim.dueBy().isAfter(period.to())) {
                 continue;
             }
             BigDecimal figure = claims.due(claim);

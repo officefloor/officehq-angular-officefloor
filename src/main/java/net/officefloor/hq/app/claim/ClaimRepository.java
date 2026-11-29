@@ -239,6 +239,19 @@ public class ClaimRepository {
         return settings.gradeTermsOn(sheetId, grade.isEmpty() ? null : grade.get(0), date);
     }
 
+    /** The due-by a claim of the person dated on the date would be fixed with: its date plus its terms. */
+    public LocalDate dueByOf(String sheetId, long personId, LocalDate date) {
+        return date.plusDays(termsOn(sheetId, personId, date));
+    }
+
+    /**
+     * The due-by a claim dated on the date would be fixed with for a person not on the sheet yet, added
+     * with the grade and no terms of their own: its date plus the grade's terms in force then.
+     */
+    public LocalDate dueByOfNew(String sheetId, String grade, LocalDate date) {
+        return date.plusDays(settings.gradeTermsOn(sheetId, grade, date));
+    }
+
     private String settingValue(String sheetId, String key) {
         List<String> found = jdbc.queryForList(
                 "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class,
@@ -258,9 +271,10 @@ public class ClaimRepository {
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
             String corrects) {
-        LocalDate dueBy = date.plusDays(termsOn(sheetId, personId, date));
+        LocalDate dueBy = dueByOf(sheetId, personId, date);
+        // A claim belongs to the period its due-by falls in.
         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
-                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, date, date);
+                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, dueBy, dueBy);
         boolean late = soft != null && soft > 0;
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
@@ -487,13 +501,6 @@ public class ClaimRepository {
         return from != null && !from.isEmpty() && !today(sheetId).isBefore(LocalDate.parse(from));
     }
 
-    /** The per-period number sequence a claim dated on the date takes: p<period id>, or x in no period. */
-    public String numberSequenceOf(String sheetId, LocalDate date) {
-        List<Long> period = jdbc.queryForList("SELECT id FROM period WHERE sheet_id = ? AND from_date <= ?"
-                + " AND to_date >= ? ORDER BY from_date FETCH FIRST 1 ROW ONLY", Long.class, sheetId, date, date);
-        return period.isEmpty() ? "x" : "p" + period.get(0);
-    }
-
     public void updateNumber(Claim claim) {
         jdbc.update("UPDATE claim SET claim_number = ?, opened_by = ? WHERE sheet_id = ? AND id = ?",
                 claim.number(), claim.openedBy(), claim.sheetId(), claim.id());
@@ -501,13 +508,14 @@ public class ClaimRepository {
     }
 
     /**
-     * Takes the next number for a claim dated on the date. While the sheet's period-numbering-from
+     * Takes the next number for a claim whose due-by is the date. While the sheet's period-numbering-from
      * setting is a date on or before the sheet's today, the number is within the claim's period
      * (<period name>-<n>), or X-<n> for a claim in no period; otherwise it is the sheet's next
      * sheet-wide number. The update locks the sheet row until the transaction ends, so concurrent
      * openings are numbered one after the other, and a rolled-back opening gives its number back.
      */
-    public String nextNumber(String sheetId, LocalDate date) {
+    public String nextNumber(String sheetId, LocalDate dueBy) {
+        LocalDate date = dueBy;
         jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number WHERE id = ?", sheetId);
         String from = settingValue(sheetId, "period-numbering-from");
         if (from == null || from.isEmpty() || today(sheetId).isBefore(LocalDate.parse(from))) {

@@ -46,7 +46,7 @@ public class ValidatePaste {
             }
             var day = claim.date() != null ? claim.date() : claims.entryDate(claim.sheetId());
             try {
-                ClosedPeriods.refuse(periods, claim.sheetId(), day);
+                ClosedPeriods.refuse(periods, claim.sheetId(), claims.dueByOf(claim.sheetId(), person.id(), day));
                 RetiredPeople.refuse(claims, claim.sheetId(), person.id(), day);
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException(at + e.getMessage());

@@ -5,8 +5,8 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Loads the claim to re-date from the sheet; a claim not on the sheet, one in a closed period, or a new
- * date inside a closed period or after its person's retirement, is refused.
+ * Loads the claim to re-date from the sheet; a claim not on the sheet, one whose due-by falls in a closed period, or a new
+ * date after its person's retirement, is refused.
  */
 public class LoadClaimForRedate {
     public void load(@PathVariable("claimId") String claimId, @Val ValidRedate request,
@@ -15,8 +15,8 @@ public class LoadClaimForRedate {
         long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
         Claim found = repository.find(request.sheetId(), id)
                 .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet."));
-        ClosedPeriods.refuse(periods, request.sheetId(), found.date());
-        ClosedPeriods.refuse(periods, request.sheetId(), request.date());
+        // A re-date leaves the due-by as it was fixed: the claim stays in its period.
+        ClosedPeriods.refuse(periods, request.sheetId(), found.dueBy());
         RetiredPeople.refuse(repository, request.sheetId(), found.personId(), request.date());
         claim.set(found);
     }

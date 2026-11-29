@@ -31,8 +31,10 @@ public class ValidateQuickAdd {
         }
         ValidClaim claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, "", "", ""), claims);
         var date = claims.entryDate(claim.sheetId());
-        ClosedPeriods.refuse(periods, claim.sheetId(), date);
         var existing = people.findByName(claim.sheetId(), person.name()).orElse(null);
+        ClosedPeriods.refuse(periods, claim.sheetId(), existing != null
+                ? claims.dueByOf(claim.sheetId(), existing.id(), date)
+                : claims.dueByOfNew(claim.sheetId(), person.grade(), date));
         if (existing != null) {
             RetiredPeople.refuse(claims, claim.sheetId(), existing.id(), date);
         }
