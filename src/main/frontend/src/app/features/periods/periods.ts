@@ -40,6 +40,35 @@ import { DueTotals } from '../summary/due-totals';
       @if (error(); as err) {
         <p role="alert" class="error" data-testid="period-form-error">{{ err }}</p>
       }
+      <form (submit)="generate($event)" class="inline" aria-label="Generate monthly periods">
+        <label for="period-generate-from">Generate months from (yyyy-mm-dd, blank for today)</label>
+        <input
+          id="period-generate-from"
+          data-testid="period-generate-from"
+          size="10"
+          placeholder="yyyy-mm-dd"
+          [value]="genFrom()"
+          (input)="genFrom.set($any($event.target).value); genError.set(null)"
+        />
+        <label for="period-generate-to">To (yyyy-mm-dd)</label>
+        <input
+          id="period-generate-to"
+          data-testid="period-generate-to"
+          size="10"
+          placeholder="yyyy-mm-dd"
+          [value]="genTo()"
+          (input)="genTo.set($any($event.target).value); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate periods</button>
+        <output aria-live="polite">
+          @if (generated() !== null) {
+            Made <span data-testid="period-generated">{{ generated() }}</span>
+          }
+        </output>
+      </form>
+      @if (genError(); as err) {
+        <p role="alert" class="error" data-testid="period-generate-error">{{ err }}</p>
+      }
       @if (store.periods().length) {
         <table aria-label="Periods">
           <thead>
@@ -90,6 +119,42 @@ export class Periods {
   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
 
   protected readonly totals = inject(DueTotals);
+
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  protected readonly genError = signal<string | null>(null);
+  protected readonly generating = signal(false);
+  /** How many periods the last generate made; null while one runs or before the first. */
+  protected readonly generated = signal<number | null>(null);
+
+  protected async generate(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const from = this.genFrom().trim();
+    const to = this.genTo().trim();
+    if (from && !DATE.test(from)) {
+      this.genError.set('Enter a from-date as yyyy-mm-dd.');
+      return;
+    }
+    if (!DATE.test(to)) {
+      this.genError.set(to ? 'Enter a to-date as yyyy-mm-dd.' : 'Enter a to-date.');
+      return;
+    }
+    if (from && from > to) {
+      this.genError.set('The from-date must be on or before the to-date.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.store.generate(from || null, to));
+    } catch (e) {
+      this.genError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.generating.set(false);
+    }
+  }
 
   protected close(id: number): Promise<void> {
     return this.act(id, () => this.store.close(id));

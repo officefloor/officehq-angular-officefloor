@@ -66,6 +66,35 @@ export class PeriodsStore {
     }
   }
 
+  /**
+   * Generates one period per calendar month from the from-date's month to the to-date's month (a blank
+   * from-date is the sheet's today); months already named or overlapping a period are left out. Resolves
+   * to how many were made; the store refuses a to-date before the from-date.
+   */
+  async generate(from: string | null, to: string): Promise<number> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    let result: { made: number; periods: Period[] };
+    try {
+      result = await firstValueFrom(
+        this.http.post<{ made: number; periods: Period[] }>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/periods/generate`,
+          { user, from, to },
+        ),
+      );
+    } catch (e) {
+      const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
+      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
+    }
+    if (this.session.sheetId() === sheetId) {
+      this.periods.update((list) =>
+        [...list, ...result.periods].sort((a, b) => a.from.localeCompare(b.from) || a.id - b.id),
+      );
+    }
+    return result.made;
+  }
+
   /** Closes a period, fixing its due-total; the store refuses one already closed. */
   close(id: number): Promise<void> {
     return this.change(id, 'close');

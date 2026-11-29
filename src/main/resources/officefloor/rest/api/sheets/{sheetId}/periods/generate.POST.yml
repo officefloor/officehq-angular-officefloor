@@ -1,0 +1,17 @@
+# POST /api/sheets/{sheetId}/periods/generate — make one period per calendar month from the from-date's
+# month to the to-date's month, named yyyy-mm; a month already named or overlapping a period is left out.
+validate:
+  class: net.officefloor.hq.app.period.ValidateGenerate
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only periods that were made are recorded.
+audit:
+  class: net.officefloor.hq.app.period.RecordPeriodsGenerated
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGenerated
