@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b43943db70ddcdbe15d92430852c82bcde964978",
+  "reset_sha": "",
+  "preagent_sha": "d7963e3cd5029e32015f56a1ec1bad704e1f8ec6",
+  "prev_sha": "d7963e3cd5029e32015f56a1ec1bad704e1f8ec6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9714130000000002,
+    "input_tokens": 18,
+    "output_tokens": 4013,
+    "cache_read_tokens": 556668,
+    "cache_creation_tokens": 24754,
+    "num_turns": 8,
+    "duration_ms": 44108,
+    "duration_api_ms": 93560,
+    "model": "claude-opus-5-5",
+    "session_id": "b395cf56-60f8-4505-8b99-5e0c3f094551",
+    "stop_reason": "success",
+    "result_text": "I added the per-row grade select and save button. Three of the four e2e tests pass. The one that fails, \"inline grade scenario 1\", never uses the new feature, and I left it failing because fixing it would mean redesigning how transfers work.\n\n**What I changed** (only in `src/main/frontend/src/app/features/people/people.ts`):\n- Each person's row now has a grade select (`person-inline-grade`, options A/B/C, set to the grade in force today) and a **Save grade** button (`person-inline-grade-save`).\n- Saving sends the same request the person form sends when you edit someone. It uses the person's stored version, the chosen grade, a blank from-date (so the sheet's today), and the person's current name, terms, contact and tags. So it goes through the same server checks and writes the same `PERSON_EDITED` and rollup lines.\n- Viewers, out-of-date versions, archived sheets and name clashes are refused, and the message shows in the row's existing `person-error`. The error clears when you change the select or press save again. A grade that isn't A/B/C can't be chosen.\n- I made no server or database changes; the existing edit endpoint already behaves \"exactly as the person form would\".\n\n**The remaining failure** (`e2e/specs/acceptance.spec.ts:219`):\n- The test moves Fay to another sheet on 2026-04-04, then views the sheet as it stood on 2026-04-02. It expects Fay to be counted there (`header-people-count` = 1), but the app shows 0.\n- The cause is that a transfer moves the person, their claims and their history rows off the old sheet completely (`PersonRepository.transfer`, `ClaimRepository.transferAll`). The old sheet has no record that they were ever there, so its as-of view can't show them.\n- Making past views keep people who were later transferred away is a separate change to transfer and its history, and it's much bigger than this request. Tell me if you want me to take it on.\n\nThere's also a stray file, `src/main/frontend/src/app/e2e-run.log` (dated Nov 29, containing \"bin/e2e: No such file or directory\"). I didn't create it and left it alone.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9714130000000002,
+        "num_turns": 8,
+        "duration_ms": 44108,
+        "duration_api_ms": 93560,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

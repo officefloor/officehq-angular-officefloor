@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 26d46990..8cfeba95 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -258,6 +258,17 @@ function csvField(v: string): string {
+                     [disabled]="watching() === p.id" [attr.aria-pressed]="store.watched().has(p.id)"
+                     [attr.aria-label]="(store.watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name">
+                     {{ store.watched().has(p.id) ? 'Unwatch' : 'Watch' }}</button>
++                  <span class="inline-grade">
++                    <label class="sr-only" [attr.for]="'person-inline-grade-' + p.id">Grade of {{ p.name }}</label>
++                    <select [id]="'person-inline-grade-' + p.id" data-testid="person-inline-grade"
++                      (change)="setInlineGrade(p.id, $any($event.target).value)">
++                      @for (g of grades; track g) {
++                        <option [value]="g" [selected]="g === (inlineGrades().get(p.id) ?? gradeToday(p))">{{ g }}</option>
++                      }
++                    </select>
++                    <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)"
++                      [disabled]="inlineGrading() === p.id" [attr.aria-label]="'Save grade of ' + p.name">Save grade</button>
++                  </span>
+                   <span class="retire">
+                     <label class="sr-only" [attr.for]="'person-retire-date-' + p.id">Retire {{ p.name }} from</label>
+                     <input [id]="'person-retire-date-' + p.id" data-testid="person-retire-date" placeholder="yyyy-mm-dd"
+@@ -444,6 +455,10 @@ export class People {
+   protected readonly watching = signal<number | null>(null);
+   /** The person being retired. */
+   protected readonly retiring = signal<number | null>(null);
++  /** The person whose row grade is being saved. */
++  protected readonly inlineGrading = signal<number | null>(null);
++  /** The grade chosen on each row, until saved; a row without one shows the grade in force. */
++  protected readonly inlineGrades = signal<ReadonlyMap<number, string>>(new Map());
+   /** The person being held. */
+   protected readonly holding = signal<number | null>(null);
+   /** The hold dates typed on each person's row (blank from: the sheet's today; blank to: no end). */
+@@ -884,6 +899,40 @@ export class People {
+     this.statementDates.update((dates) => new Map(dates).set(id, value));
+   }
+ 
++  protected setInlineGrade(id: number, value: string): void {
++    this.setRowError(id, null);
++    this.inlineGrades.update((grades) => new Map(grades).set(id, value));
++  }
++
++  /**
++   * Saves the grade chosen on the person's row from the sheet's today, exactly as the person form
++   * would save it with the person's other values unchanged; a refusal shows on their row.
++   */
++  protected async saveInlineGrade(person: Person): Promise<void> {
++    if (this.inlineGrading() === person.id) return;
++    this.setRowError(person.id, null);
++    this.inlineGrading.set(person.id);
++    try {
++      await this.store.edit(person.id, person.version, {
++        name: person.name,
++        grade: this.inlineGrades().get(person.id) ?? this.gradeToday(person),
++        gradeFrom: '',
++        terms: person.terms ?? '',
++        contact: person.contact ?? '',
++        tags: person.tags ?? '',
++      });
++      this.inlineGrades.update((grades) => {
++        const next = new Map(grades);
++        next.delete(person.id);
++        return next;
++      });
++    } catch (e) {
++      this.setRowError(person.id, e instanceof Error ? e.message : 'The grade could not be saved.');
++    } finally {
++      this.inlineGrading.set(null);
++    }
++  }
++
+   protected setRetireDate(id: number, value: string): void {
+     this.setRowError(id, null);
+     this.retireDates.update((dates) => new Map(dates).set(id, value));
