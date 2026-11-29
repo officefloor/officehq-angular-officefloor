@@ -1,0 +1,64 @@
+{
+  "checkpoint": 167,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp167_crew-lead-total",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ea5ebf35a5f84eab14abf862ebc412e5545a1663",
+  "reset_sha": "",
+  "preagent_sha": "7f5acdffebdfb4c956bff4429541adb1fbbc606a",
+  "prev_sha": "7f5acdffebdfb4c956bff4429541adb1fbbc606a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.416365,
+    "input_tokens": 22,
+    "output_tokens": 3864,
+    "cache_read_tokens": 328625,
+    "cache_creation_tokens": 34159,
+    "num_turns": 11,
+    "duration_ms": 314285,
+    "duration_api_ms": 38921,
+    "model": "claude-opus-5-5",
+    "session_id": "5a024970-c877-46f0-86da-c6c650f5ef7f",
+    "stop_reason": "success",
+    "result_text": "The header now shows a \"My crew due total\" (`my-crew-due-total`). When people with your name lead crews, it shows those crews' due-totals added up. When nobody with your name leads a crew, it is blank. `bin/e2e` passes all 4 acceptance tests.\n\n**How it works:** the change is front-end only. The server, stored data and audit file are unchanged.\n- **Who counts as you:** a person matches if their name or one of their aliases equals your sign-in name, ignoring case and surrounding spaces. This is the same rule \"My due total\" already uses. For example, signing in as `uma` picks up Cam through Cam's alias \"Uma\".\n- **Where it's calculated:** `myCrewDue` in `summary/due-totals.ts` adds up the totals of every crew whose lead matches.\n- **One shared calculation:** a single crew's total is worked out in one place (`crewDueCents`), which the crew rows (`crews/crew-row.ts`) and the header both use. So the header always agrees with the per-crew \"Due total\" figures.\n- **Display:** `header/header-counters.ts` shows the value in the header.\n\n**Two behaviours to be aware of:**\n- **Several matching people:** if more than one person matches your name, crews led by any of them are counted. \"My due total\" uses only the first matching person, so in that rare case the two figures could cover different people.\n- **Settled claims:** a crew's total still includes claims that have been settled, as the existing crew figure already did. In the test, vic's crew total stays at 5.00 after Ben's claim is settled. I kept that behaviour rather than change it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.416365,
+        "num_turns": 11,
+        "duration_ms": 314285,
+        "duration_api_ms": 38921,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp167.agent.jsonl",
+  "agent_diff_file": "cp167.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
