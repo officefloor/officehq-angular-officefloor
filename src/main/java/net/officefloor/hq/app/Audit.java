@@ -6,7 +6,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.officefloor.hq.app.setting.SettingRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -67,6 +73,42 @@ public class Audit {
         if (sheet == null || by == null || repository == null) return entry;
         String steward = repository.delegatorOf(sheet, by);
         return steward == null ? entry : entry + " for=" + steward;
+    }
+
+    /** A name= or person= field: its value runs to the next " key=" field or the end of the line. */
+    private static final Pattern PERSON_FIELD = Pattern.compile("(?:^| )(?:name|person)=(.*?)(?= [^ =]+=|$)");
+
+    /**
+     * The lines of a sheet exactly as the file holds them, newest first. With a name (compared as
+     * names are: case and surrounding spaces ignored), only the lines carrying name=<it> or
+     * person=<it>. Reads the file; writes nothing.
+     */
+    public synchronized List<String> linesFor(String sheet, String name) {
+        String key = name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
+        List<String> all;
+        try {
+            if (!Files.exists(file)) return List.of();
+            all = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        String field = "sheet=" + sheet;
+        List<String> out = new ArrayList<>();
+        for (String line : all) {
+            if (!List.of(line.split(" ")).contains(field)) continue;
+            if (!key.isEmpty() && !aboutPerson(line, key)) continue;
+            out.add(line);
+        }
+        Collections.reverse(out);
+        return out;
+    }
+
+    private static boolean aboutPerson(String line, String key) {
+        Matcher m = PERSON_FIELD.matcher(line);
+        while (m.find()) {
+            if (m.group(1).strip().toLowerCase(Locale.ROOT).equals(key)) return true;
+        }
+        return false;
     }
 
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */

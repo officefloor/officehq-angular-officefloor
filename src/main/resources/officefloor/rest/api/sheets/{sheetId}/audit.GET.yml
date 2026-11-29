@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/audit?name= — the sheet's audit lines as the file holds them, newest
+# first; with a name, only the lines carrying name=<it> or person=<it>.
+list:
+  class: net.officefloor.hq.app.audit.ListAuditLines

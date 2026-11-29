@@ -15,6 +15,7 @@ import { HeaderCounters } from '../header/header-counters';
 import { Holidays } from '../holidays/holidays';
 import { HolidaysStore } from '../holidays/holidays-store';
 import { VoidReasons } from '../void-reasons/void-reasons';
+import { AuditViewer } from '../audit/audit-viewer';
 import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 
 /** The server's reason for a refusal when it gave one, else the fallback. */
@@ -30,7 +31,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, Holidays, People, Periods, Rates, Settings, Summary, VoidReasons],
+  imports: [AuditViewer, HeaderCounters, Holidays, People, Periods, Rates, Settings, Summary, VoidReasons],
   template: `
     <app-header-counters />
     @if (session.user(); as user) {
@@ -93,6 +94,7 @@ function errorText(e: unknown, fallback: string): string {
         <app-periods />
         <app-people />
         <app-summary />
+        <app-audit-viewer />
       } @else {
         <p data-testid="sheet-none">Load a sheet to begin.</p>
       }
