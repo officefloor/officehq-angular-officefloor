@@ -15,9 +15,10 @@ public class ApplyClaim {
         }
         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
         RetiredPeople.refuse(repository, claim.sheetId(), claim.personId(), date);
+        Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects());
         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
                 request.note(), claim.status(), claim.number(),
-                claim.settledDue(), claim.openedBy(), claim.stated(), claim.statedDue());
+                claim.settledDue(), claim.openedBy(), claim.stated(), claim.statedDue(), request.corrects());
         if (!repository.update(edited)) {
             // Opened, settled or voided by someone else since it was read.
             throw new InvalidClaimException(refusal(repository.find(claim.sheetId(), claim.id())

@@ -10,13 +10,16 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks an add or edit of a claim before anything is written: a loaded sheet, a signed-in user,
- * an amount of 0.00 or more with at most two decimals, a date as yyyy-mm-dd (blank for the sheet's
+ * an amount with at most two decimals (a negative one only with the number of the claim it corrects), a date as yyyy-mm-dd (blank for the sheet's
  * today) and a note of at most 1000 characters. Publishes the checked values for the later steps.
  */
 public class ValidateClaim {
 
-    /** Digits, optionally with one to two decimals; no sign, so a negative amount is refused. */
-    private static final Pattern AMOUNT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
+    /** Digits, optionally with one to two decimals, optionally signed with a minus (a correction). */
+    private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,13}(\\.\\d{1,2})?");
+
+    /** A claim number: 1 or more, digits only. */
+    private static final Pattern NUMBER = Pattern.compile("\\d{1,9}");
 
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
             ClaimRepository repository, Out<ValidClaim> body) throws InvalidClaimException {
@@ -31,6 +34,7 @@ public class ValidateClaim {
         String amount = request == null || request.amount() == null ? "" : request.amount().trim();
         String date = request == null || request.date() == null ? "" : request.date().trim();
         String note = request == null || request.note() == null ? "" : request.note().strip();
+        String corrects = request == null || request.corrects() == null ? "" : request.corrects().trim();
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidClaimException("Sign in first.");
         }
@@ -41,7 +45,22 @@ public class ValidateClaim {
             throw new InvalidClaimException("Enter an amount.");
         }
         if (!AMOUNT.matcher(amount).matches()) {
-            throw new InvalidClaimException("Enter an amount of 0.00 or more, with at most two decimals.");
+            throw new InvalidClaimException("Enter an amount with at most two decimals.");
+        }
+        BigDecimal value = new BigDecimal(amount).setScale(2);
+        Integer number = null;
+        if (!corrects.isEmpty()) {
+            if (!NUMBER.matcher(corrects).matches() || Integer.parseInt(corrects) < 1) {
+                throw new InvalidClaimException("Enter the number of the claim this corrects as a whole number.");
+            }
+            number = Integer.parseInt(corrects);
+        }
+        if (value.signum() < 0 && number == null) {
+            throw new InvalidClaimException(
+                    "A negative amount is a correction: name the number of the settled claim it corrects.");
+        }
+        if (value.signum() >= 0 && number != null) {
+            throw new InvalidClaimException("Only a correction (a negative amount) names a claim it corrects.");
         }
         LocalDate day = null;
         if (!date.isEmpty()) {
@@ -54,6 +73,6 @@ public class ValidateClaim {
         if (note.length() > 1000) {
             throw new InvalidClaimException("A note can be at most 1000 characters.");
         }
-        return new ValidClaim(id, by, new BigDecimal(amount).setScale(2), day, note);
+        return new ValidClaim(id, by, value, day, note, number);
     }
 }

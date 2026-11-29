@@ -22,20 +22,25 @@ export const NA = 'n/a';
 
 /** A two-decimal value in hundredths, exactly. */
 export function hundredths(value: string): bigint {
-  const [whole, frac = ''] = value.split('.');
-  return BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
+  const negative = value.startsWith('-');
+  const [whole, frac = ''] = (negative ? value.slice(1) : value).split('.');
+  const abs = BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
+  return negative ? -abs : abs;
 }
 
 /** Hundredths as a value with two decimals. */
 export function fixed2(total: bigint): string {
-  return `${total / 100n}.${String(total % 100n).padStart(2, '0')}`;
+  const abs = total < 0n ? -total : total;
+  return `${total < 0n ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`;
 }
 
 /**
  * The due on an amount in cents at a rate in hundredths of a percent, in cents: the amount times
- * the rate divided by 100, rounded half to even to whole cents (1.025 -> 1.02, 1.035 -> 1.04).
+ * the rate divided by 100, rounded half to even to whole cents (1.025 -> 1.02, 1.035 -> 1.04); a
+ * negative amount (a correction) rounds the same way below zero.
  */
 export function dueCents(amountCents: bigint, rateHundredths: bigint): bigint {
+  if (amountCents < 0n) return -dueCents(-amountCents, rateHundredths);
   const product = amountCents * rateHundredths;
   const q = product / 10000n;
   const r = product % 10000n;

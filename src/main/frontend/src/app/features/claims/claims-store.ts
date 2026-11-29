@@ -23,6 +23,13 @@ export interface Claim {
   stated: boolean;
   /** The figure with two decimals a statement bound the claim to; null when not stated or bound with none (n/a). */
   statedDue: string | null;
+  /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
+  corrects: number | null;
+}
+
+/** Whether the claim is a correction: its amount is below zero. */
+export function isCorrection(claim: Claim): boolean {
+  return claim.amount.startsWith('-') && hundredths(claim.amount) < 0n;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -51,7 +58,9 @@ export function countsLive(claim: Claim, held: ReadonlySet<number>): boolean {
 export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigint): bigint | null {
   if (claim.settledDue !== null) return hundredths(claim.settledDue);
   if (claim.stated) return claim.statedDue === null ? null : hundredths(claim.statedDue);
-  return rate === null ? null : flooredDueCents(hundredths(claim.amount), rate, floorCents);
+  if (rate === null) return null;
+  // A correction's due has no floor.
+  return isCorrection(claim) ? dueCents(hundredths(claim.amount), rate) : flooredDueCents(hundredths(claim.amount), rate, floorCents);
 }
 
 /**
@@ -82,6 +91,7 @@ export interface LateTerms {
  */
 export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
   if (figure === null || claim.settledDue !== null || late.today === null || claim.status !== 'OPEN') return 0n;
+  if (isCorrection(claim)) return 0n; // a correction never takes a late charge
   const [y, m, d] = claim.date.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const overdueDays = daysFromCivil(ty, tm, td) - (daysFromCivil(y, m, d) + late.terms);
@@ -123,20 +133,28 @@ export interface ClaimValues {
   /** Blank for the sheet's today. */
   date: string;
   note: string;
+  /** The number of the settled claim a correction corrects; blank for none. */
+  corrects: string;
 }
 
-/** An amount of 0.00 or more with at most two decimals. */
-export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+/** An amount with at most two decimals; a negative one is a correction. */
+export const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+
+/** A claim number: digits only. */
+export const NUMBER = /^\d+$/;
 
 /** An amount in whole cents, so sums never pick up floating-point error. */
 function cents(amount: string): number {
-  const [whole, frac = ''] = amount.split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const negative = amount.startsWith('-');
+  const [whole, frac = ''] = (negative ? amount.slice(1) : amount).split('.');
+  const abs = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -abs : abs;
 }
 
 /** Whole cents as an amount with two decimals. */
 export function money(total: number): string {
-  return `${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+  const abs = Math.abs(total);
+  return `${total < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
 /** The claims on the active sheet, newest first, as the store holds them. */

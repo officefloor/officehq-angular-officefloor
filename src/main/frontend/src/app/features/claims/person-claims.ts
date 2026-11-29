@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT, Claim, ClaimAction, ClaimsStore, LateTerms, claimDueCents, dueBy, isOverdue } from './claims-store';
+import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, LateTerms, claimDueCents, dueBy, isOverdue } from './claims-store';
 import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -36,6 +36,15 @@ import { Person, gradeOn } from '../people/people-store';
         [value]="note()"
         (input)="note.set($any($event.target).value); error.set(null)"
       />
+      <label [for]="ids.corrects">Corrects No.</label>
+      <input
+        [id]="ids.corrects"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        size="4"
+        [value]="corrects()"
+        (input)="corrects.set($any($event.target).value); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -46,7 +55,7 @@ import { Person, gradeOn } from '../people/people-store';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -55,6 +64,7 @@ import { Person, gradeOn } from '../people/people-store';
               <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
               <td data-testid="claim-date">{{ c.date }}</td>
               <td data-testid="claim-note">{{ c.note }}</td>
+              <td data-testid="claim-corrects" class="num">{{ c.corrects ?? '' }}</td>
               <td data-testid="claim-due" class="num">{{ due(c) }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
               <td data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</td>
@@ -111,10 +121,12 @@ export class PersonClaims {
     amount: `claim-amount-${crypto.randomUUID()}`,
     date: `claim-date-${crypto.randomUUID()}`,
     note: `claim-note-${crypto.randomUUID()}`,
+    corrects: `claim-corrects-${crypto.randomUUID()}`,
   };
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly editingId = signal<number | null>(null);
@@ -191,6 +203,7 @@ export class PersonClaims {
     this.amount.set(claim.amount);
     this.date.set(claim.date);
     this.note.set(claim.note);
+    this.corrects.set(claim.corrects === null ? '' : String(claim.corrects));
     this.error.set(null);
   }
 
@@ -198,13 +211,26 @@ export class PersonClaims {
     event.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
-    const values = { amount: this.amount().trim(), date: this.date().trim(), note: this.note() };
+    const values = {
+      amount: this.amount().trim(),
+      date: this.date().trim(),
+      note: this.note(),
+      corrects: this.corrects().trim(),
+    };
     if (!values.amount) {
       this.error.set('Enter an amount.');
       return;
     }
     if (!AMOUNT.test(values.amount)) {
-      this.error.set('Enter an amount of 0.00 or more, with at most two decimals.');
+      this.error.set('Enter an amount with at most two decimals.');
+      return;
+    }
+    if (values.corrects && !NUMBER.test(values.corrects)) {
+      this.error.set('Enter the number of the claim this corrects as a whole number.');
+      return;
+    }
+    if (values.amount.startsWith('-') && !values.corrects) {
+      this.error.set('A negative amount is a correction: name the number of the settled claim it corrects.');
       return;
     }
     this.busy.set(true);
@@ -225,6 +251,7 @@ export class PersonClaims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set(null);
   }
 }

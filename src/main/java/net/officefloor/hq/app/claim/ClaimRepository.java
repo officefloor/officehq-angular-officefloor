@@ -15,13 +15,14 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
             rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
             (Integer) rs.getObject("claim_number", Integer.class), rs.getBigDecimal("settled_due"),
-            rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"));
+            rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
+            (Integer) rs.getObject("corrects", Integer.class));
 
     private final JdbcTemplate jdbc;
 
@@ -106,7 +107,8 @@ public class ClaimRepository {
      */
     public BigDecimal lateCharge(Claim claim, BigDecimal figure) {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
-        if (figure == null || claim.status() != ClaimStatus.OPEN) return zero;
+        // A correction never takes a late charge.
+        if (figure == null || claim.status() != ClaimStatus.OPEN || claim.isCorrection()) return zero;
         LocalDate dueBy = claim.date().plusDays(settingInt(claim.sheetId(), "terms", 14));
         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today(claim.sheetId()));
         long periods = days > 0 ? days / 30 : 0;
@@ -144,12 +146,13 @@ public class ClaimRepository {
                 .stream().findFirst();
     }
 
-    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by) {
+    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
+            Integer corrects) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by)"
-                            + " VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -157,16 +160,19 @@ public class ClaimRepository {
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
             ps.setString(6, by);
+            if (corrects == null) ps.setNull(7, java.sql.Types.INTEGER);
+            else ps.setInt(7, corrects);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
+                corrects);
     }
 
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
     public boolean update(Claim claim) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?"
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"
                 + " AND status = 'DRAFT'",
-                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.sheetId(), claim.id()) == 1;
+                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.sheetId(), claim.id()) == 1;
     }
 
     /** Moves the claim to its status, only if it is still in the status it was read with. */
@@ -193,7 +199,8 @@ public class ClaimRepository {
                 claim.date())
                 .stream().findFirst()
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN))
-                .map(due -> due.max(floor(claim.sheetId())))
+                // A correction's due has no floor.
+                .map(due -> claim.isCorrection() ? due : due.max(floor(claim.sheetId())))
                 .orElse(null);
     }
 
@@ -204,6 +211,13 @@ public class ClaimRepository {
                 sheetId);
         String v = found.isEmpty() ? null : found.get(0);
         return new BigDecimal(v == null || v.isEmpty() ? "1.00" : v).setScale(2);
+    }
+
+    /** Whether the person has a settled claim with that number on the sheet. */
+    public boolean settledNumberOfPerson(String sheetId, long personId, int number) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND claim_number = ? AND status = 'SETTLED'", Integer.class, sheetId, personId, number);
+        return n != null && n > 0;
     }
 
     public void updateNumber(Claim claim) {

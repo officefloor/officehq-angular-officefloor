@@ -16,7 +16,8 @@ public class AddClaim {
         var date = request.date() != null ? request.date() : repository.today(request.sheetId());
         ClosedPeriods.refuse(periods, request.sheetId(), date);
         RetiredPeople.refuse(repository, request.sheetId(), person, date);
+        Corrections.refuse(repository, request.sheetId(), person, request.amount(), request.corrects());
         claim.set(repository.insert(request.sheetId(), person, request.amount(), date, request.note(),
-                request.user()));
+                request.user(), request.corrects()));
     }
 }

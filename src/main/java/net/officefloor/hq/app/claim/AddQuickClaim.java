@@ -19,7 +19,7 @@ public class AddQuickClaim {
                 throw new InvalidClaimException("That name is already in use on this sheet.");
             }
         }
-        var claim = claims.insert(c.sheetId(), person.id(), c.amount(), request.date(), c.note(), c.user());
+        var claim = claims.insert(c.sheetId(), person.id(), c.amount(), request.date(), c.note(), c.user(), null);
         added.set(new QuickAdded(person, claim, adding));
     }
 }
