@@ -54,7 +54,7 @@ export interface DatedValue {
 }
 
 /** The keys whose values are dated: each is recorded from a from-date. */
-export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
+export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
 
 /** The grades that may have terms of their own. */
 export const GRADES = ['A', 'B', 'C'] as const;
@@ -112,6 +112,8 @@ export interface SettingsChange {
   gradeTerms?: Record<string, string | null>;
   /** Each grade's grace days to save, by grade; null or blank for none. */
   gradeGrace?: Record<string, string | null>;
+  /** Each grade's proof threshold to save, by grade (two decimals); null or blank for none (the sheet's applies). */
+  gradeProof?: Record<string, string | null>;
   /** By dated key, the from-date its value is recorded from; absent or blank for the sheet's today. */
   froms?: Record<string, string>;
 }
@@ -180,6 +182,12 @@ export class SettingsStore {
   readonly gradeGrace = computed(() => {
     const out: Record<string, string> = {};
     for (const g of GRADES) out[g] = this.onToday(`grace-${g}`) ?? '';
+    return out;
+  });
+  /** Each grade's proof threshold in force on the sheet's today, by grade; blank for none (the sheet's applies). */
+  readonly gradeProof = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) out[g] = this.onToday(`proof-threshold-${g}`) ?? '';
     return out;
   });
   /** The grace days of the grade in force on the date (0 when it has none then). */
@@ -277,6 +285,11 @@ export class SettingsStore {
       keys.push(`grace-${grade}`);
       gradeGrace[grade] = days ?? null;
     }
+    const gradeProof: Record<string, string | null> = {};
+    for (const [grade, amount] of Object.entries(change.gradeProof ?? {})) {
+      keys.push(`proof-threshold-${grade}`);
+      gradeProof[grade] = amount ?? null;
+    }
     for (const key of Object.keys(change.perms ?? {})) keys.push(key);
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
@@ -294,6 +307,7 @@ export class SettingsStore {
         noteThreshold: change.noteThreshold ?? null,
         gradeTerms,
         gradeGrace,
+        gradeProof,
         keys,
         froms: change.froms ?? {},
         perms: change.perms ?? {},

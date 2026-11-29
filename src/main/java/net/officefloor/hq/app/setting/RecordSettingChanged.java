@@ -69,6 +69,9 @@ public class RecordSettingChanged {
         settings.gradeGrace().forEach((grade, days) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()
                 + " by=" + settings.by() + " key=" + SettingRepository.gradeGraceKey(grade) + " value=" + days
                 + settings.fromText(SettingRepository.gradeGraceKey(grade))));
+        settings.gradeProof().forEach((grade, amount) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()
+                + " by=" + settings.by() + " key=" + SettingRepository.gradeProofKey(grade) + " value=" + amount
+                + settings.fromText(SettingRepository.gradeProofKey(grade))));
         rollup.record(settings.sheetId(), settings.by());
     }
 }

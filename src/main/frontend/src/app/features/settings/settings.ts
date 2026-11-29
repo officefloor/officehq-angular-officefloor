@@ -212,6 +212,28 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="setFrom('proof-threshold', $any($event.target).value); proofTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-proof-threshold-current">{{ store.proofThreshold() ?? '' }}</strong></span>
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank for the sheet's)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            size="10"
+            [value]="gradeProof()[g] ?? ''"
+            (input)="setGradeProof(g, $any($event.target).value)"
+            (focus)="touchGradeProof(g)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">Proof threshold for grade {{ g }} from (blank for today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            size="12"
+            [value]="froms()['proof-threshold-' + g] ?? ''"
+            (input)="setFrom('proof-threshold-' + g, $any($event.target).value); touchGradeProof(g)"
+          />
+          <span>In force: <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ store.gradeProof()[g] ?? '' }}</strong></span>
+        }
         <label for="setting-note-threshold">Note threshold: a claim due above it needs a note to be opened (blank for none)</label>
         <input
           id="setting-note-threshold"
@@ -351,6 +373,8 @@ export class Settings {
   protected readonly gradeTerms = signal<Record<string, string>>({});
   /** Each grade's grace days as typed, by grade; only the grades typed in since the last save are saved. */
   protected readonly gradeGrace = signal<Record<string, string>>({});
+  /** Each grade's proof threshold as typed, by grade; only the grades worked in since the last save are saved. */
+  protected readonly gradeProof = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly lateTouched = signal(false);
   /**
@@ -446,6 +470,18 @@ export class Settings {
         change.gradeGrace[grade] = days || null;
       }
     }
+    const gradeProof = this.gradeProof();
+    if (Object.keys(gradeProof).length > 0) {
+      change.gradeProof = {};
+      for (const [grade, value] of Object.entries(gradeProof)) {
+        const amount = value.trim();
+        if (amount && !LIMIT.test(amount)) {
+          this.settingsError.set(`Enter a proof threshold for grade ${grade} of 0.00 or more, with at most two decimals, or leave it blank for none.`);
+          return;
+        }
+        change.gradeProof[grade] = amount || null;
+      }
+    }
     if (this.lateTouched()) {
       const late = this.latePct().trim();
       if (late && !LIMIT.test(late)) {
@@ -533,7 +569,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -542,6 +578,7 @@ export class Settings {
       this.termsTouched.set(false);
       this.gradeTerms.set({});
       this.gradeGrace.set({});
+      this.gradeProof.set({});
       this.lateTouched.set(false);
       this.policyTouched.set(false);
       this.entryTouched.set(false);
@@ -596,6 +633,16 @@ export class Settings {
 
   protected setGradeGrace(grade: string, value: string): void {
     this.gradeGrace.update((all) => ({ ...all, [grade]: value }));
+    this.settingsError.set(null);
+  }
+
+  /** Marks a grade's proof threshold for the save, keeping what was typed for it. */
+  protected touchGradeProof(grade: string): void {
+    this.gradeProof.update((all) => ({ ...all, [grade]: all[grade] ?? '' }));
+  }
+
+  protected setGradeProof(grade: string, value: string): void {
+    this.gradeProof.update((all) => ({ ...all, [grade]: value }));
     this.settingsError.set(null);
   }
 

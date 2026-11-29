@@ -120,6 +120,17 @@ public class ValidateSettings {
             }
             gradeGrace.put(g, v.isEmpty() ? "" : String.valueOf(Integer.parseInt(v)));
         }
+        java.util.Map<String, String> gradeProof = new java.util.LinkedHashMap<>();
+        for (String g : SettingRepository.GRADES) {
+            if (!keys.contains(SettingRepository.gradeProofKey(g))) continue;
+            String v = request.gradeProof() == null || request.gradeProof().get(g) == null ? ""
+                    : request.gradeProof().get(g).trim();
+            if (!v.isEmpty() && !MONEY.matcher(v).matches()) {
+                throw new InvalidSettingException("Enter a proof threshold for grade " + g
+                        + " of 0.00 or more, with at most two decimals, or leave it blank for none.");
+            }
+            gradeProof.put(g, v.isEmpty() ? "" : new BigDecimal(v).setScale(2, RoundingMode.UNNECESSARY).toPlainString());
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         for (String action : SettingRepository.PERM_ACTIONS) {
             String key = SettingRepository.permKey(action);
@@ -154,7 +165,7 @@ public class ValidateSettings {
                 setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null,
                 setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                setEntry, setEntry ? entry : null, gradeGrace));
+                setEntry, setEntry ? entry : null, gradeGrace, gradeProof));
     }
 
     private static boolean isDate(String value) {

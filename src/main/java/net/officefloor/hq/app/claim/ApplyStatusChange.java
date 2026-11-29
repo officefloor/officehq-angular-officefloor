@@ -29,9 +29,10 @@ public class ApplyStatusChange {
                     + ": it cannot be settled before then.");
         }
         if ((action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE) && claim.proofs() == 0) {
-            // A claim whose due is above the proof threshold in force on its date needs a proof first
-            // (n/a is within any threshold); refused before the clerk limit is considered.
-            BigDecimal threshold = settings.proofThresholdOn(claim.sheetId(), claim.date());
+            // A claim whose due is above the proof threshold in force on its date (its person's grade's
+            // when one is set then, else the sheet's) needs a proof first (n/a is within any threshold);
+            // refused before the clerk limit is considered.
+            BigDecimal threshold = settings.proofThresholdOn(claim.sheetId(), repository.gradeOn(claim), claim.date());
             BigDecimal due = repository.due(claim);
             if (threshold != null && due != null && due.compareTo(threshold) > 0) {
                 throw new InvalidClaimException("This claim's due is above the proof threshold (" + threshold.toPlainString()

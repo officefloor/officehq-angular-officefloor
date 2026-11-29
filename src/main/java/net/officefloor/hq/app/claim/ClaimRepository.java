@@ -210,12 +210,18 @@ public class ClaimRepository {
      */
     public LocalDate overdueFrom(Claim claim) {
         if (claim.dueBy() == null) return null;
+        String grade = gradeOn(claim);
+        if (grade == null) return claim.dueBy();
+        return claim.dueBy().plusDays(settings.gradeGraceOn(claim.sheetId(), grade, claim.date()));
+    }
+
+    /** The grade of the claim's person in force on the claim's date; null when it has none. */
+    public String gradeOn(Claim claim) {
         List<String> grade = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
                 + " AND (g.from_date IS NULL OR g.from_date <= ?)"
                 + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class, claim.sheetId(),
                 claim.personId(), Date.valueOf(claim.date()));
-        if (grade.isEmpty()) return claim.dueBy();
-        return claim.dueBy().plusDays(settings.gradeGraceOn(claim.sheetId(), grade.get(0), claim.date()));
+        return grade.isEmpty() ? null : grade.get(0);
     }
 
     /**
