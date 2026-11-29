@@ -1,0 +1,110 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7c095385..55a60d39 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -14,8 +14,8 @@ import org.springframework.stereotype.Service;
+ 
+ /**
+  * Follows a change in the audit with the figures it moved: one ROLLUP line per person whose claimed
+- * or due-total changed (people in the order they were added; a new person counts as changed), then a
+- * TOTALS line when the sheet's claimed-total or due-total changed. The figures last reported are kept
++ * due-total or overdue-total changed (people in the order they were added; a new person counts as changed), then a
++ * TOTALS line when the sheet's claimed-total, due-total or overdue-total changed. The figures last reported are kept
+  * in the rollup table, so the change is compared against them. Call it last in every change, after the
+  * change's own audit lines, within the change's transaction.
+  */
+@@ -24,7 +24,7 @@ public class Rollup {
+ 
+     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+ 
+-    private record Figures(BigDecimal claimed, BigDecimal due) {
++    private record Figures(BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
+     }
+ 
+     private final JdbcTemplate jdbc;
+@@ -47,26 +47,34 @@ public class Rollup {
+         // Lock the sheet so concurrent changes report their figures one after the other.
+         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
+         Map<Long, Figures> before = new HashMap<>();
+-        jdbc.query("SELECT person_id, claimed, due_total FROM rollup WHERE sheet_id = ?",
++        jdbc.query("SELECT person_id, claimed, due_total, overdue_total FROM rollup WHERE sheet_id = ?",
+                 rs -> {
+-                    before.put(rs.getLong(1), new Figures(rs.getBigDecimal(2).setScale(2), money(rs.getBigDecimal(3))));
++                    before.put(rs.getLong(1), new Figures(rs.getBigDecimal(2).setScale(2), money(rs.getBigDecimal(3)),
++                            rs.getBigDecimal(4).setScale(2)));
+                 }, sheetId);
+         var today = people.today(sheetId);
+         BigDecimal cap = settings.cap(sheetId);
+         BigDecimal claimedBefore = ZERO, dueBefore = ZERO, claimedAfter = ZERO, dueAfter = ZERO;
++        BigDecimal overdueBefore = ZERO, overdueAfter = ZERO;
+         for (Figures f : before.values()) {
+             claimedBefore = claimedBefore.add(f.claimed());
+             if (f.due() != null) dueBefore = dueBefore.add(f.due());
++            overdueBefore = overdueBefore.add(f.overdue());
+         }
+         for (Person person : people.list(sheetId)) {
+             BigDecimal claimed = ZERO;
+             BigDecimal due = ZERO;
++            BigDecimal overdue = ZERO;
+             boolean fixed = false;
+             for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+                 if (!claim.countsLive(person.holds())) continue;
+                 claimed = claimed.add(claim.amount());
+                 BigDecimal figure = claims.due(claim);
+                 if (figure != null) due = due.add(figure);
++                // overdue: open or pending with its due-by before the sheet's today
++                if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claim.dueBy().isBefore(today)) {
++                    overdue = overdue.add(figure);
++                }
+                 if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
+                 // a claim priced under another grade, the one in force on its date, keeps its figure
+                 if (figure != null && !person.grade().equals(Person.gradeOn(person.grades(), claim.date()))) fixed = true;
+@@ -75,26 +83,30 @@ public class Rollup {
+             }
+             Figures now = new Figures(claimed.setScale(2),
+                     fixed || people.hasRateOn(sheetId, person.grade(), today)
+-                            ? SettingRepository.capped(due.setScale(2), cap) : null);
++                            ? SettingRepository.capped(due.setScale(2), cap) : null,
++                    overdue.setScale(2));
+             claimedAfter = claimedAfter.add(now.claimed());
+             if (now.due() != null) dueAfter = dueAfter.add(now.due());
++            overdueAfter = overdueAfter.add(now.overdue());
+             Figures was = before.get(person.id());
+-            if (was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())) {
++            if (was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())
++                    && was.overdue().compareTo(now.overdue()) == 0) {
+                 continue;
+             }
+             audit.record("ROLLUP sheet=" + sheetId + " by=" + user + " person=" + person.name() + " claimed="
+-                    + now.claimed().toPlainString() + " due-total=" + text(now.due()));
++                    + now.claimed().toPlainString() + " due-total=" + text(now.due()) + " overdue-total=" + now.overdue().toPlainString());
+             if (was == null) {
+-                jdbc.update("INSERT INTO rollup (sheet_id, person_id, claimed, due_total) VALUES (?, ?, ?, ?)",
+-                        sheetId, person.id(), now.claimed(), now.due());
++                jdbc.update("INSERT INTO rollup (sheet_id, person_id, claimed, due_total, overdue_total) VALUES (?, ?, ?, ?, ?)",
++                        sheetId, person.id(), now.claimed(), now.due(), now.overdue());
+             } else {
+-                jdbc.update("UPDATE rollup SET claimed = ?, due_total = ? WHERE sheet_id = ? AND person_id = ?",
+-                        now.claimed(), now.due(), sheetId, person.id());
++                jdbc.update("UPDATE rollup SET claimed = ?, due_total = ?, overdue_total = ? WHERE sheet_id = ? AND person_id = ?",
++                        now.claimed(), now.due(), now.overdue(), sheetId, person.id());
+             }
+         }
+-        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0) {
++        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0
++                || overdueBefore.compareTo(overdueAfter) != 0) {
+             audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
+-                    + " due-total=" + dueAfter.toPlainString());
++                    + " due-total=" + dueAfter.toPlainString() + " overdue-total=" + overdueAfter.toPlainString());
+         }
+     }
+ 
+diff --git a/src/main/resources/db/migration/V30__rollup_overdue.sql b/src/main/resources/db/migration/V30__rollup_overdue.sql
+new file mode 100644
+index 00000000..0eeebeba
+--- /dev/null
++++ b/src/main/resources/db/migration/V30__rollup_overdue.sql
+@@ -0,0 +1,3 @@
++-- The overdue-total the audit last reported for each person: the sum of the figures (with late charge) of
++-- their counting claims that are open or pending with a due-by before the sheet's today.
++ALTER TABLE rollup ADD COLUMN overdue_total DECIMAL(14, 2) NOT NULL DEFAULT 0;
