@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "435fc581ff07a4a8d87489d901617ae6a5b4bd4f",
+  "reset_sha": "",
+  "preagent_sha": "12c76c0e13cc2769089069820dc36e8a79d446ee",
+  "prev_sha": "12c76c0e13cc2769089069820dc36e8a79d446ee",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8592518,
+    "input_tokens": 32,
+    "output_tokens": 8426,
+    "cache_read_tokens": 702779,
+    "cache_creation_tokens": 68756,
+    "num_turns": 17,
+    "duration_ms": 306635,
+    "duration_api_ms": 103679,
+    "model": "claude-opus-5-5",
+    "session_id": "fb0f07b2-31e1-4c35-9f4f-1560e809c98b",
+    "stop_reason": "success",
+    "result_text": "Each grade (A, B, C) can now have its own proof threshold, and all 4 Playwright tests pass with `bin/e2e`.\n\n**How it works**\n- **The rule:** when a claim is settled or approved without a proof, the app looks up the person's grade on the claim's date. If that grade has a threshold in force on that date, that threshold applies; otherwise the sheet's `proof-threshold` does.\n- **Setting it:** the settings form has, for each grade, a threshold field, a \"from\" date field and an in-force display (`setting-proof-threshold-<grade>`, `-from` and `-current`). It works like the per-grade grace days: values are dated like the floor, blank means none, and bad input gets the usual settings error.\n- **Audit:** each save writes `SETTING_CHANGED key=proof-threshold-<grade> value=<amount>`, with ` from=<date>` added when a from-date is given.\n\n**Code changes**\n- `SettingRepository.java`: adds the three new keys to the dated settings, plus a lookup that tries the grade's threshold first and falls back to the sheet's.\n- `ClaimRepository.java`: I moved the \"person's grade on the claim's date\" query out of `overdueFrom` into a new `gradeOn(claim)`, so the grace-day rule and the proof rule share it. `overdueFrom` behaves as before.\n- `ApplyStatusChange.java`: the settle/approve check now uses the grade-aware threshold.\n- The settings save path (request, validation, save, audit record) and the Angular settings store and form carry a new per-grade threshold map, the same way per-grade grace days are carried.\n\nNo database schema change was needed, because dated settings are already stored generically by key.\n\n**Choice for you:** the change request says \"its person's grade\" without saying when, so I used the grade the person had on the claim's date, as the grace-day rule does. If you meant their grade today, it's a one-line change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8592518,
+        "num_turns": 17,
+        "duration_ms": 306635,
+        "duration_api_ms": 103679,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
