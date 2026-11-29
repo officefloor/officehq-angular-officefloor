@@ -1,0 +1,42 @@
+{
+  "checkpoint": 3,
+  "checkpoint_id": "cp03_people",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202611221-ao/just-solve/chain4",
+  "commit_sha": "e4f8bf7ac8006fc9874fac2ad5db53106d58fe3f",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-27T23:21:22",
+  "seconds": 43,
+  "build_log_file": "cp03.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 1,
+    "results": {
+      "cp03_people.spec.ts::people": true
+    },
+    "detail": [
+      {
+        "test_id": "cp03_people.spec.ts::people",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 3938,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

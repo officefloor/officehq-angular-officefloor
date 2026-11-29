@@ -1,0 +1,60 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp174-_4_1e0ig
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp174_late-charge-waiver.spec.ts:6:7 › late charge waiver › late charge waiver (18.4s)
+  ✓  2 [chromium] › cp174_late-charge-waiver.spec.ts:105:7 › late charge waiver › late charge waiver scenario 1 (35.7s)
+  ✘  3 [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 (32.1s)
+  ✓  4 [chromium] › cp174_late-charge-waiver.spec.ts:950:7 › late charge waiver › late charge waiver scenario 3 (39.0s)
+
+
+  1) [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('classic-period-2026-03-due-total')
+    Expected string: [32m"6.67"[39m
+    Received string: [31m"39.98"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('classic-period-2026-03-due-total')[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-2026-03-due-total">39.98</td>[22m
+    [2m  -   unexpected value "39.98"[22m
+
+
+      862 |     await expect(pg_uma.getByTestId("summary-review-late-count")).toHaveText("0");
+      863 |     await expect(pg_uma.getByTestId("classic-period-2026-02-due-total")).toHaveText("0.00");
+    > 864 |     await expect(pg_uma.getByTestId("classic-period-2026-03-due-total")).toHaveText("6.67");
+          |                                                                          ^
+      865 |     await expect(pg_uma.getByTestId("classic-period-2026-04-due-total")).toHaveText("0.00");
+      866 |     await expect(pg_uma.getByTestId("classic-due-total")).toHaveText("39.98");
+      867 |     await expect(pg_uma.getByTestId("tag-a-due-total")).toHaveText("33.31");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp174_late-charge-waiver.spec.ts:864:74
+
+  1 failed
+    [chromium] › cp174_late-charge-waiver.spec.ts:598:7 › late charge waiver › late charge waiver scenario 2 
+  3 passed (2.2m)

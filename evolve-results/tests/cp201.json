@@ -1,0 +1,66 @@
+{
+  "checkpoint": 201,
+  "checkpoint_id": "cp201_consolidated-grades",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202611221-ao/just-solve/chain4",
+  "commit_sha": "4ea824c9060f918e42e1fe06a6eebe9df56cec0b",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-28T23:30:59",
+  "seconds": 191,
+  "build_log_file": "cp201.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp201_consolidated-grades.spec.ts::consolidated grades": true,
+      "cp201_consolidated-grades.spec.ts::consolidated grades scenario 1": true,
+      "cp201_consolidated-grades.spec.ts::consolidated grades scenario 2": true,
+      "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp201_consolidated-grades.spec.ts::consolidated grades",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 10807,
+        "failure": ""
+      },
+      {
+        "test_id": "cp201_consolidated-grades.spec.ts::consolidated grades scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 28351,
+        "failure": ""
+      },
+      {
+        "test_id": "cp201_consolidated-grades.spec.ts::consolidated grades scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23759,
+        "failure": ""
+      },
+      {
+        "test_id": "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 33377,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

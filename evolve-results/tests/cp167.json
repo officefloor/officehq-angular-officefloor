@@ -1,0 +1,66 @@
+{
+  "checkpoint": 167,
+  "checkpoint_id": "cp167_crew-lead-total",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202611221-ao/just-solve/chain4",
+  "commit_sha": "acd27f4efdf6741a2e6d790bb4d84ca4746e4f56",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-28T13:58:29",
+  "seconds": 155,
+  "build_log_file": "cp167.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp167_crew-lead-total.spec.ts::crew lead total": true,
+      "cp167_crew-lead-total.spec.ts::crew lead total scenario 1": true,
+      "cp167_crew-lead-total.spec.ts::crew lead total scenario 2": true,
+      "cp167_crew-lead-total.spec.ts::crew lead total scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp167_crew-lead-total.spec.ts::crew lead total",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 10124,
+        "failure": ""
+      },
+      {
+        "test_id": "cp167_crew-lead-total.spec.ts::crew lead total scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22449,
+        "failure": ""
+      },
+      {
+        "test_id": "cp167_crew-lead-total.spec.ts::crew lead total scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 16538,
+        "failure": ""
+      },
+      {
+        "test_id": "cp167_crew-lead-total.spec.ts::crew lead total scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20993,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

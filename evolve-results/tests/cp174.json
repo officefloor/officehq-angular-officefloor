@@ -1,0 +1,66 @@
+{
+  "checkpoint": 174,
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202611221-ao/just-solve/chain4",
+  "commit_sha": "56cf93fed1fc1aa8f76fc94f4499d2451338d248",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-28T15:47:25",
+  "seconds": 248,
+  "build_log_file": "cp174.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp174_late-charge-waiver.spec.ts::late charge waiver": true,
+      "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 1": true,
+      "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 2": false,
+      "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18446,
+        "failure": ""
+      },
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 35738,
+        "failure": ""
+      },
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 32107,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('classic-period-2026-03-due-total')\nExpected string: \u001b[32m\"6.67\"\u001b[39m\nReceived string: \u001b[31m\"39.98\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('classic-period-2026-03-due-total')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\n\n  862 |     await expect(pg_uma.getByTestId(\"summary-review-late-count\")).toHaveText(\"0\");\n  863 |     await expect(pg_uma.getByTestId(\"classic-period-2026-02-due-total\")).toHaveText(\"0.00\");\n> 864 |     await expect(pg_uma.getByTestId(\"classic-period-2026-03-due-total\")).toHaveText(\"6.67\");\n      |                                                                          ^\n  865 |     await expect(pg_uma.getByTestId(\"classic-period-2026-04-due-total\")).toHaveText(\"0.00\");\n  866 |     await expect(pg_uma.getByTestId(\"classic-due-total\")).toHaveText(\"39.98\");\n  867 |     await expect(pg_uma.getByTestId(\"tag-a-due-total\")).toHaveText(\"33.31\");\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp174_late-charge-waiver.spec.ts:864:74 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('classic-period-2026-03-due-total')\nExpected string: \u001b[32m\"6.67\"\u001b[39m\nReceived string: \u001b[31m\"39.98\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('classic-period-2026-03-due-total')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-2026-03-due-total\">39.98</td>\u001b[22m\n\u001b[2m  -   unexpected value \"39.98\"\u001b[22m\n"
+      },
+      {
+        "test_id": "cp174_late-charge-waiver.spec.ts::late charge waiver scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 38974,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

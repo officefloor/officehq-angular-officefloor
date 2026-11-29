@@ -1,0 +1,66 @@
+{
+  "checkpoint": 157,
+  "checkpoint_id": "cp157_user-locale",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 4,
+  "branch": "evolve/202611221-ao/just-solve/chain4",
+  "commit_sha": "4fcd3734d013385ef506436b70bab94de0e40a7e",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-28T12:09:21",
+  "seconds": 146,
+  "build_log_file": "cp157.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp157_user-locale.spec.ts::user locale": false,
+      "cp157_user-locale.spec.ts::user locale scenario 1": true,
+      "cp157_user-locale.spec.ts::user locale scenario 2": false,
+      "cp157_user-locale.spec.ts::user locale scenario 3": false
+    },
+    "detail": [
+      {
+        "test_id": "cp157_user-locale.spec.ts::user locale",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 3441,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n   9 |     await ui.setToday(pg_uma, \"2026-03-10\");\n  10 |     expect(await ui.setRate(pg_uma, {\"grade\": \"A\", \"pct\": \"10.00\"})).toBe(true);\n> 11 |     expect(await ui.setRate(pg_uma, {\"grade\": \"B\", \"pct\": \"12345.67\"})).toBe(true);\n     |                                                                         ^\n  12 |     const p_ada = ui.must(await ui.addPerson(pg_uma, {\"name\": \"Ada\", \"grade\": \"A\"}));\n  13 |     const p_ben = ui.must(await ui.addPerson(pg_uma, {\"name\": \"Ben\", \"grade\": \"B\"}));\n  14 |     const c_ada_0 = ui.must(await ui.addClaim(pg_uma, p_ada, {\"amount\": \"10.25\"}));\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp157_user-locale.spec.ts:11:73 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m"
+      },
+      {
+        "test_id": "cp157_user-locale.spec.ts::user locale scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23149,
+        "failure": ""
+      },
+      {
+        "test_id": "cp157_user-locale.spec.ts::user locale scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 11157,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\n  676 |     expect(await ui.bulkOpen(pg_wes, [c_cam_0, c_ben_0])).toEqual({ opened: 0, refused: 2 });\n  677 |     expect(await ui.importRates(pg_wes, \"B,10.00\\nB,10.00,2026-03-05\")).toBeNull();\n> 678 |     expect(await ui.generatePlans(pg_wes)).toBe(0);\n      |                                            ^\n  679 |     await ui.refresh(pg_wes);\n  680 |     await expect(pg_wes.getByTestId(\"person-row-\" + p_cam).getByTestId(\"person-claimed\")).toHaveText(\"0.00\");\n  681 |     await expect(pg_wes.getByTestId(\"person-row-\" + p_cam).getByTestId(\"person-due-total\")).toHaveText(\"0.00\");\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp157_user-locale.spec.ts:678:44 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31mnull\u001b[39m"
+      },
+      {
+        "test_id": "cp157_user-locale.spec.ts::user locale scenario 3",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 23808,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('classic-period-P1-due-total')\nExpected string: \u001b[32m\"\u001b[7m0\u001b[27m.00\"\u001b[39m\nReceived string: \u001b[31m\"\u001b[7m1\u001b[27m.00\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('classic-period-P1-due-total')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\n\n  1335 |     await expect(pg_wes.getByTestId(\"summary-status-VOID-count\")).toHaveText(\"1\");\n  1336 |     await expect(pg_wes.getByTestId(\"summary-status-REVIEW-count\")).toHaveText(\"0\");\n> 1337 |     await expect(pg_wes.getByTestId(\"classic-period-P1-due-total\")).toHaveText(\"0.00\");\n       |                                                                     ^\n  1338 |     await expect(pg_wes.getByTestId(\"classic-period-P2-due-total\")).toHaveText(\"0.00\");\n  1339 |     await expect(pg_wes.getByTestId(\"classic-due-total\")).toHaveText(\"1.00\");\n  1340 |     await expect(pg_wes.getByTestId(\"tag-a-due-total\")).toHaveText(\"1.00\");\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp157_user-locale.spec.ts:1337:69 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('classic-period-P1-due-total')\nExpected string: \u001b[32m\"\u001b[7m0\u001b[27m.00\"\u001b[39m\nReceived string: \u001b[31m\"\u001b[7m1\u001b[27m.00\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('classic-period-P1-due-total')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"classic-period-P1-due-total\">1.00</td>\u001b[22m\n\u001b[2m  -   unexpected value \"1.00\"\u001b[22m\n"
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

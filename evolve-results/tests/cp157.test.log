@@ -1,0 +1,96 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp157-gsexajq8
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✘  1 [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale (3.4s)
+  ✓  2 [chromium] › cp157_user-locale.spec.ts:126:7 › user locale › user locale scenario 1 (23.1s)
+  ✘  3 [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 (11.2s)
+  ✘  4 [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 (23.8s)
+
+
+  1) [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale ────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       9 |     await ui.setToday(pg_uma, "2026-03-10");
+      10 |     expect(await ui.setRate(pg_uma, {"grade": "A", "pct": "10.00"})).toBe(true);
+    > 11 |     expect(await ui.setRate(pg_uma, {"grade": "B", "pct": "12345.67"})).toBe(true);
+         |                                                                         ^
+      12 |     const p_ada = ui.must(await ui.addPerson(pg_uma, {"name": "Ada", "grade": "A"}));
+      13 |     const p_ben = ui.must(await ui.addPerson(pg_uma, {"name": "Ben", "grade": "B"}));
+      14 |     const c_ada_0 = ui.must(await ui.addClaim(pg_uma, p_ada, {"amount": "10.25"}));
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp157_user-locale.spec.ts:11:73
+
+  2) [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 ───────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m0[39m
+    Received: [31mnull[39m
+
+      676 |     expect(await ui.bulkOpen(pg_wes, [c_cam_0, c_ben_0])).toEqual({ opened: 0, refused: 2 });
+      677 |     expect(await ui.importRates(pg_wes, "B,10.00\nB,10.00,2026-03-05")).toBeNull();
+    > 678 |     expect(await ui.generatePlans(pg_wes)).toBe(0);
+          |                                            ^
+      679 |     await ui.refresh(pg_wes);
+      680 |     await expect(pg_wes.getByTestId("person-row-" + p_cam).getByTestId("person-claimed")).toHaveText("0.00");
+      681 |     await expect(pg_wes.getByTestId("person-row-" + p_cam).getByTestId("person-due-total")).toHaveText("0.00");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp157_user-locale.spec.ts:678:44
+
+  3) [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 ──────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('classic-period-P1-due-total')
+    Expected string: [32m"[7m0[27m.00"[39m
+    Received string: [31m"[7m1[27m.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('classic-period-P1-due-total')[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+    [2m  -   locator resolved to <td data-testid="classic-period-P1-due-total">1.00</td>[22m
+    [2m  -   unexpected value "1.00"[22m
+
+
+      1335 |     await expect(pg_wes.getByTestId("summary-status-VOID-count")).toHaveText("1");
+      1336 |     await expect(pg_wes.getByTestId("summary-status-REVIEW-count")).toHaveText("0");
+    > 1337 |     await expect(pg_wes.getByTestId("classic-period-P1-due-total")).toHaveText("0.00");
+           |                                                                     ^
+      1338 |     await expect(pg_wes.getByTestId("classic-period-P2-due-total")).toHaveText("0.00");
+      1339 |     await expect(pg_wes.getByTestId("classic-due-total")).toHaveText("1.00");
+      1340 |     await expect(pg_wes.getByTestId("tag-a-due-total")).toHaveText("1.00");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp157_user-locale.spec.ts:1337:69
+
+  3 failed
+    [chromium] › cp157_user-locale.spec.ts:6:7 › user locale › user locale ─────────────────────────
+    [chromium] › cp157_user-locale.spec.ts:647:7 › user locale › user locale scenario 2 ────────────
+    [chromium] › cp157_user-locale.spec.ts:1018:7 › user locale › user locale scenario 3 ───────────
+  1 passed (1.1m)
