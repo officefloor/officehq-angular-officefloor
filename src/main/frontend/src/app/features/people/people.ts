@@ -98,7 +98,7 @@ import { PeriodsStore } from '../periods/periods-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -115,6 +115,7 @@ import { PeriodsStore } from '../periods/periods-store';
                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
                 <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
                 <td data-testid="person-overdue-total" class="num">{{ overdueTotalOf(p) }}</td>
+                <td data-testid="person-watched">{{ store.watched().has(p.id) ? 'yes' : 'no' }}</td>
                 <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
                 <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
                 <td data-testid="person-excess" class="num">{{ excessOf(p) }}</td>
@@ -126,6 +127,10 @@ import { PeriodsStore } from '../periods/periods-store';
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [disabled]="stating() === p.id" [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  <button type="button" data-testid="person-watch" (click)="watch(p)"
+                    [disabled]="watching() === p.id" [attr.aria-pressed]="store.watched().has(p.id)"
+                    [attr.aria-label]="(store.watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name">
+                    {{ store.watched().has(p.id) ? 'Unwatch' : 'Watch' }}</button>
                   <span class="retire">
                     <label class="sr-only" [attr.for]="'person-retire-date-' + p.id">Retire {{ p.name }} from</label>
                     <input [id]="'person-retire-date-' + p.id" data-testid="person-retire-date" placeholder="yyyy-mm-dd"
@@ -231,6 +236,8 @@ export class People {
   protected readonly bulkSettleError = signal<string | null>(null);
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
+  /** The person whose watch is being toggled. */
+  protected readonly watching = signal<number | null>(null);
   /** The person being retired. */
   protected readonly retiring = signal<number | null>(null);
   /** The person being held. */
@@ -442,6 +449,20 @@ export class People {
   protected setRetireDate(id: number, value: string): void {
     this.setRowError(id, null);
     this.retireDates.update((dates) => new Map(dates).set(id, value));
+  }
+
+  /** Toggles whether the signed-in user watches the person; a refusal shows on their row. */
+  protected async watch(person: Person): Promise<void> {
+    if (this.watching() === person.id) return;
+    this.setRowError(person.id, null);
+    this.watching.set(person.id);
+    try {
+      await this.store.watch(person.id, !this.store.watched().has(person.id));
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The watch could not be changed.');
+    } finally {
+      this.watching.set(null);
+    }
   }
 
   /** Retires the person from the typed date (blank for the sheet's today); a refusal shows on their row. */

@@ -215,4 +215,26 @@ public class PersonRepository {
         jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id, created_by) VALUES (?, ?, ?, ?)",
                 sheetId, personId, patronId, by);
     }
+
+    /** Starts the user watching the person; whether they were not watching before. */
+    public boolean watch(String sheetId, long personId, String user) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_watch WHERE person_id = ? AND user_name = ?",
+                Integer.class, personId, user);
+        if (n != null && n > 0) return false;
+        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)", sheetId, personId,
+                user);
+        return true;
+    }
+
+    /** Stops the user watching the person; whether they were watching. */
+    public boolean unwatch(String sheetId, long personId, String user) {
+        return jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_name = ?", sheetId,
+                personId, user) > 0;
+    }
+
+    /** The ids of the people the user watches on the sheet. */
+    public List<Long> watchedBy(String sheetId, String user) {
+        return jdbc.queryForList("SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? ORDER BY id",
+                Long.class, sheetId, user);
+    }
 }

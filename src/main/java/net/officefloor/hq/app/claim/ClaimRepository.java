@@ -54,6 +54,12 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The users watching a person on the sheet, in the order they started watching. */
+    public List<String> watchers(String sheetId, long personId) {
+        return jdbc.queryForList("SELECT user_name FROM person_watch WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                String.class, sheetId, personId);
+    }
+
     /** The name of a person on the sheet. */
     public String personName(String sheetId, long personId) {
         return jdbc.queryForObject("SELECT name FROM person WHERE sheet_id = ? AND id = ?", String.class,

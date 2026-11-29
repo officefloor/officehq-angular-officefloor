@@ -22,6 +22,16 @@ public class RecordStatusChanged {
         // A voided claim keeps its number, so its line carries it (a voided draft has none).
         audit.record(ClaimAudit.line(event, request.sheetId(), request.user(), changed, changed.number(), repository)
                 + tail);
+        // Everyone watching the person hears of a claim settled, approved or re-settled, in the order
+        // they started watching, before the figures it moved.
+        if (!pending && (action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE
+                || action == ClaimStatus.Action.RESETTLE)) {
+            String person = repository.personName(request.sheetId(), changed.personId());
+            for (String watcher : repository.watchers(request.sheetId(), changed.personId())) {
+                audit.record("NOTIFY sheet=" + request.sheetId() + " by=" + request.user() + " user=" + watcher
+                        + " person=" + person + " number=" + changed.number());
+            }
+        }
         rollup.record(request.sheetId(), request.user());
     }
 }

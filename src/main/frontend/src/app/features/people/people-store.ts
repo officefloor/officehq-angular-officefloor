@@ -75,6 +75,8 @@ export class PeopleStore {
   readonly people = signal<Person[]>([]);
   /** Each person's patrons' ids, by the person's id. */
   readonly patrons = signal<ReadonlyMap<number, readonly number[]>>(new Map());
+  /** The ids of the people the signed-in user watches on the active sheet. */
+  readonly watched = signal<ReadonlySet<number>>(new Set());
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
@@ -90,17 +92,27 @@ export class PeopleStore {
     const load = ++this.loads;
     this.people.set([]);
     this.patrons.set(new Map());
-    const [people, links] = await Promise.all([
+    this.watched.set(new Set());
+    const user = this.session.user();
+    const [people, links, watched] = await Promise.all([
       firstValueFrom(this.http.get<Person[]>(`/api/sheets/${encodeURIComponent(sheetId)}/people`)),
       firstValueFrom(
         this.http.get<{ personId: number; patronId: number }[]>(`/api/sheets/${encodeURIComponent(sheetId)}/patrons`),
       ),
+      user
+        ? firstValueFrom(
+            this.http.get<number[]>(
+              `/api/sheets/${encodeURIComponent(sheetId)}/watches/${encodeURIComponent(user)}`,
+            ),
+          )
+        : Promise.resolve([] as number[]),
     ]);
     if (load !== this.loads) return;
     const patrons = new Map<number, number[]>();
     for (const l of links) patrons.set(l.personId, [...(patrons.get(l.personId) ?? []), l.patronId]);
     this.people.set(people);
     this.patrons.set(patrons);
+    this.watched.set(new Set(watched));
   }
 
   async add(values: PersonValues): Promise<void> {
@@ -158,6 +170,24 @@ export class PeopleStore {
       this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/retire`, { user, from }),
     );
     this.replace(sheetId, person);
+  }
+
+  /** Starts (on) or stops (off) the signed-in user watching the person. */
+  async watch(id: number, on: boolean): Promise<void> {
+    const { sheetId, user } = this.context();
+    const result = await this.send(
+      this.http.put<{ personId: number; watched: boolean }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/watch`,
+        { user, on },
+      ),
+    );
+    if (this.session.sheetId() !== sheetId || this.session.user() !== user) return;
+    this.watched.update((set) => {
+      const next = new Set(set);
+      if (result.watched) next.add(result.personId);
+      else next.delete(result.personId);
+      return next;
+    });
   }
 
   /** Names another person on the sheet as the person's patron. */

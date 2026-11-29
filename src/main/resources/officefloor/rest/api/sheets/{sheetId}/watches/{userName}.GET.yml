@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/watches/{userName} — the ids of the people the user watches on the sheet.
+list:
+  class: net.officefloor.hq.app.person.ListWatches
+  govern: [ readonly-transaction ]
