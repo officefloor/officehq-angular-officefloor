@@ -1,0 +1,250 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+new file mode 100644
+index 00000000..5562772d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -0,0 +1,98 @@
++package net.officefloor.hq.app;
++
++import java.math.BigDecimal;
++import java.util.HashMap;
++import java.util.Map;
++import java.util.Objects;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Service;
++
++/**
++ * Follows a change in the audit with the figures it moved: one ROLLUP line per person whose claimed
++ * or due-total changed (people in the order they were added; a new person counts as changed), then a
++ * TOTALS line when the sheet's claimed-total or due-total changed. The figures last reported are kept
++ * in the rollup table, so the change is compared against them. Call it last in every change, after the
++ * change's own audit lines, within the change's transaction.
++ */
++@Service
++public class Rollup {
++
++    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
++
++    private record Figures(BigDecimal claimed, BigDecimal due) {
++    }
++
++    private final JdbcTemplate jdbc;
++    private final PersonRepository people;
++    private final ClaimRepository claims;
++    private final Audit audit;
++
++    public Rollup(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, Audit audit) {
++        this.jdbc = jdbc;
++        this.people = people;
++        this.claims = claims;
++        this.audit = audit;
++    }
++
++    /** Records the figures the change moved on the sheet, by the user. */
++    public void record(String sheetId, String user) {
++        // Lock the sheet so concurrent changes report their figures one after the other.
++        jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
++        Map<Long, Figures> before = new HashMap<>();
++        jdbc.query("SELECT person_id, claimed, due_total FROM rollup WHERE sheet_id = ?",
++                rs -> {
++                    before.put(rs.getLong(1), new Figures(rs.getBigDecimal(2).setScale(2), money(rs.getBigDecimal(3))));
++                }, sheetId);
++        var today = people.today(sheetId);
++        BigDecimal claimedBefore = ZERO, dueBefore = ZERO, claimedAfter = ZERO, dueAfter = ZERO;
++        for (Figures f : before.values()) {
++            claimedBefore = claimedBefore.add(f.claimed());
++            if (f.due() != null) dueBefore = dueBefore.add(f.due());
++        }
++        for (Person person : people.list(sheetId)) {
++            BigDecimal claimed = ZERO;
++            BigDecimal due = ZERO;
++            boolean fixed = false;
++            for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
++                if (!claim.counts()) continue;
++                claimed = claimed.add(claim.amount());
++                BigDecimal figure = claims.figure(claim);
++                if (figure != null) due = due.add(figure);
++                if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) fixed = true;
++            }
++            Figures now = new Figures(claimed.setScale(2),
++                    fixed || people.hasRateOn(sheetId, person.grade(), today) ? due.setScale(2) : null);
++            claimedAfter = claimedAfter.add(now.claimed());
++            if (now.due() != null) dueAfter = dueAfter.add(now.due());
++            Figures was = before.get(person.id());
++            if (was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())) {
++                continue;
++            }
++            audit.record("ROLLUP sheet=" + sheetId + " by=" + user + " person=" + person.name() + " claimed="
++                    + now.claimed().toPlainString() + " due-total=" + text(now.due()));
++            if (was == null) {
++                jdbc.update("INSERT INTO rollup (sheet_id, person_id, claimed, due_total) VALUES (?, ?, ?, ?)",
++                        sheetId, person.id(), now.claimed(), now.due());
++            } else {
++                jdbc.update("UPDATE rollup SET claimed = ?, due_total = ? WHERE sheet_id = ? AND person_id = ?",
++                        now.claimed(), now.due(), sheetId, person.id());
++            }
++        }
++        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0) {
++            audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
++                    + " due-total=" + dueAfter.toPlainString());
++        }
++    }
++
++    private static BigDecimal money(BigDecimal value) {
++        return value == null ? null : value.setScale(2);
++    }
++
++    private static String text(BigDecimal value) {
++        return value == null ? "n/a" : value.toPlainString();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+index 58ed0128..8343d7a9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+@@ -5,7 +5,8 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Records the added claim in the audit file, once every rule has let the add through. */
+ public class RecordClaimAdded {
+-    public void record(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository, Audit audit) {
++    public void record(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record(ClaimAudit.line("CLAIM_ADDED", request, ClaimResponse.from(claim), repository));
++        rollup.record(request.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java
+index 87f0724d..56508f2f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java
+@@ -6,7 +6,8 @@ import net.officefloor.plugin.variable.Val;
+ /** Records the edited claim in the audit file, once every rule has let the edit through. */
+ public class RecordClaimEdited {
+     public void record(@Val ValidClaim request, @Val ClaimResponse edited, ClaimRepository repository,
+-            Audit audit) {
++            Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record(ClaimAudit.line("CLAIM_EDITED", request, edited, repository));
++        rollup.record(request.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+index 11bf3ca0..b984d30c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+@@ -6,7 +6,7 @@ import net.officefloor.plugin.variable.Val;
+ /** Records the status change in the audit file, once every rule has let it through. */
+ public class RecordStatusChanged {
+     public void record(@Val ValidStatusChange request, @Val ClaimResponse changed, @Val Claim before,
+-            ClaimRepository repository, Audit audit) {
++            ClaimRepository repository, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         // A voided claim's line carries the number it had before voiding cleared it.
+         Integer number = changed.number() != null ? changed.number() : before.number();
+         audit.record(ClaimAudit.line(request.action().event, request.sheetId(), request.user(), changed,
+@@ -14,5 +14,6 @@ public class RecordStatusChanged {
+                 + (request.action() == ClaimStatus.Action.SETTLE
+                         ? " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue())
+                         : ""));
++        rollup.record(request.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java
+index 7e00c4f2..09c3fe12 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java
+@@ -5,8 +5,9 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Records the added person in the audit file, once every rule has let the add through. */
+ public class RecordPersonAdded {
+-    public void record(@Val PersonRequest request, @Val Person person, Audit audit) {
++    public void record(@Val PersonRequest request, @Val Person person, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("PERSON_ADDED sheet=" + person.sheetId() + " by=" + request.user() + " name="
+                 + person.name() + " grade=" + person.grade());
++        rollup.record(person.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java
+index d8e86388..b2461187 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java
+@@ -5,8 +5,9 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Records the edited person in the audit file, once every rule has let the edit through. */
+ public class RecordPersonEdited {
+-    public void record(@Val PersonRequest request, @Val Person person, @Val PersonResponse edited, Audit audit) {
++    public void record(@Val PersonRequest request, @Val Person person, @Val PersonResponse edited, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("PERSON_EDITED sheet=" + person.sheetId() + " by=" + request.user() + " name="
+                 + edited.name() + " grade=" + edited.grade());
++        rollup.record(person.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordStatement.java b/src/main/java/net/officefloor/hq/app/person/RecordStatement.java
+index 2a45f2cd..e1faef32 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RecordStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/RecordStatement.java
+@@ -5,9 +5,10 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Records the statement in the audit file, once every rule has let it through. */
+ public class RecordStatement {
+-    public void record(@Val ValidStatement request, @Val Statement statement, Audit audit) {
++    public void record(@Val ValidStatement request, @Val Statement statement, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("STATEMENT sheet=" + request.sheetId() + " by=" + request.user() + " name="
+                 + statement.person().name() + " due-total=" + statement.person().statedTotal() + " claims="
+                 + statement.bound());
++        rollup.record(request.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java b/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java
+index 691e338f..a4314716 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java
+@@ -5,8 +5,9 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Records the set rate in the audit file, once every rule has let it through. */
+ public class RecordRateSet {
+-    public void record(@Val ValidRate request, @Val Rate rate, Audit audit) {
++    public void record(@Val ValidRate request, @Val Rate rate, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("RATE_SET sheet=" + rate.sheetId() + " by=" + request.user() + " grade=" + rate.grade()
+                 + " rate=" + rate.pct().toPlainString() + (rate.from() == null ? "" : " from=" + rate.from()));
++        rollup.record(rate.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 549e7684..40226739 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Changes the sheet's today. A missing or malformed date is refused and changes nothing. */
+ public class SetSheetToday {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
+-            SheetRepository repository, Out<SheetResponse> sheet) throws InvalidSheetException {
++            SheetRepository repository, net.officefloor.hq.app.Rollup rollup, Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         String by = request == null || request.user() == null ? "" : request.user().trim();
+         String date = request == null || request.today() == null ? "" : request.today().trim();
+@@ -28,6 +28,7 @@ public class SetSheetToday {
+         if (!repository.setToday(id, today)) {
+             throw new InvalidSheetException("Load the sheet first");
+         }
++        rollup.record(id, by);
+         sheet.set(new SheetResponse(id, today.toString()));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V14__rollup.sql b/src/main/resources/db/migration/V14__rollup.sql
+new file mode 100644
+index 00000000..aa35f1ca
+--- /dev/null
++++ b/src/main/resources/db/migration/V14__rollup.sql
+@@ -0,0 +1,10 @@
++-- The figures the audit last reported for each person on a sheet: their claimed and due-total (null
++-- for n/a). After every change the figures are worked out again; a person whose figures moved (or who
++-- has none recorded yet) gets a ROLLUP audit line and their row here is brought up to date.
++CREATE TABLE rollup (
++    sheet_id  VARCHAR(200)   NOT NULL REFERENCES sheet (id),
++    person_id BIGINT         NOT NULL REFERENCES person (id),
++    claimed   DECIMAL(14, 2) NOT NULL,
++    due_total DECIMAL(14, 2),
++    PRIMARY KEY (sheet_id, person_id)
++);
