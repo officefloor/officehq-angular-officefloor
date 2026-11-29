@@ -1,0 +1,245 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 9ca590af..84f965b8 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -25,7 +25,7 @@ export interface Claim {
+   statedDue: string | null;
+   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
+   corrects: string | null;
+-  /** yyyy-mm-dd: fixed when the claim was created, from the terms of its person's grade in force on its date. */
++  /** yyyy-mm-dd: fixed when the claim was created, the terms-th business day after its date (skipping weekends and the holidays on the sheet then). */
+   dueBy: string;
+   /** The status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
+   log: string[];
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 707f7420..ccb6ea3b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -45,7 +45,7 @@ import { PeriodsStore } from '../periods/periods-store';
+           [value]="gradeFrom()"
+           (input)="gradeFrom.set($any($event.target).value); error.set(null)"
+         />
+-        <label for="person-form-terms">Terms (days)</label>
++        <label for="person-form-terms">Terms (business days)</label>
+         <input
+           id="person-form-terms"
+           inputmode="numeric"
+diff --git a/src/main/frontend/src/app/features/settings/settings-store.ts b/src/main/frontend/src/app/features/settings/settings-store.ts
+index 2b93af24..225a8f02 100644
+--- a/src/main/frontend/src/app/features/settings/settings-store.ts
++++ b/src/main/frontend/src/app/features/settings/settings-store.ts
+@@ -80,7 +80,7 @@ export const LIMIT = /^\d{1,9}(\.\d{1,2})?$/;
+ /** The floor a sheet starts with. */
+ export const DEFAULT_FLOOR = '1.00';
+ 
+-/** The terms a sheet starts with: a claim is due by its date plus these days. */
++/** The terms a sheet starts with: a claim is due on the this-many-th business day after its date. */
+ export const DEFAULT_TERMS = '14';
+ 
+ /** The late percent a sheet starts with. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 52eacecf..8a4f7f6a 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -48,7 +48,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="setFrom('floor', $any($event.target).value); floorTouched.set(true)"
+         />
+         <span>In force: <strong data-testid="setting-floor-current">{{ store.floor() }}</strong></span>
+-        <label for="setting-terms">Terms in days (blank for 14)</label>
++        <label for="setting-terms">Terms in business days (blank for 14)</label>
+         <input
+           id="setting-terms"
+           data-testid="setting-terms"
+@@ -68,7 +68,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+         />
+         <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
+         @for (g of grades; track g) {
+-          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in days (blank for the sheet's terms)</label>
++          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in business days (blank for the sheet's terms)</label>
+           <input
+             [id]="'setting-terms-' + g"
+             [attr.data-testid]="'setting-terms-' + g"
+diff --git a/src/main/java/db/migration/V48__business_day_terms.java b/src/main/java/db/migration/V48__business_day_terms.java
+new file mode 100644
+index 00000000..87ba44a7
+--- /dev/null
++++ b/src/main/java/db/migration/V48__business_day_terms.java
+@@ -0,0 +1,97 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++import net.officefloor.hq.app.claim.BusinessDays;
++
++/**
++ * Terms now count business days. Every claim already stored takes as its due-by the terms-th business
++ * day after its date (skipping Saturdays, Sundays and the holidays on its sheet now), with the terms it
++ * was fixed with: the person's own terms, else those of the person's grade in force on the claim's
++ * date, else the sheet's terms in force then (14 before any). Its history follows, as the due-by of a
++ * claim never moves.
++ */
++public class V48__business_day_terms extends BaseJavaMigration {
++
++    private record Row(long id, String sheetId, long personId, LocalDate date) {
++    }
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection con = context.getConnection();
++        List<Row> rows = new ArrayList<>();
++        try (PreparedStatement ps = con.prepareStatement("SELECT id, sheet_id, person_id, claim_date FROM claim");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getDate(4).toLocalDate()));
++        }
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (PreparedStatement claim = con.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?");
++                PreparedStatement history = con.prepareStatement("UPDATE claim_history SET due_by = ? WHERE claim_id = ?")) {
++            for (Row row : rows) {
++                Set<LocalDate> days = holidays.computeIfAbsent(row.sheetId(), id -> holidaysOf(con, id));
++                LocalDate dueBy = BusinessDays.after(row.date(), terms(con, row), days);
++                claim.setDate(1, Date.valueOf(dueBy));
++                claim.setLong(2, row.id());
++                claim.executeUpdate();
++                history.setDate(1, Date.valueOf(dueBy));
++                history.setLong(2, row.id());
++                history.executeUpdate();
++            }
++        }
++    }
++
++    private static Set<LocalDate> holidaysOf(Connection con, String sheetId) {
++        Set<LocalDate> out = new HashSet<>();
++        try (PreparedStatement ps = con.prepareStatement("SELECT holiday_date FROM holiday WHERE sheet_id = ?")) {
++            ps.setString(1, sheetId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) out.add(rs.getDate(1).toLocalDate());
++            }
++        } catch (SQLException e) {
++            throw new IllegalStateException(e);
++        }
++        return out;
++    }
++
++    private static int terms(Connection con, Row row) throws SQLException {
++        String own = first(con, "SELECT terms FROM person WHERE sheet_id = ? AND id = ?", row.sheetId(), row.personId());
++        if (own != null && !own.isEmpty()) return Integer.parseInt(own);
++        String grade = first(con, "SELECT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?"
++                + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
++                row.sheetId(), row.personId(), Date.valueOf(row.date()));
++        if (grade != null) {
++            String gradeTerms = settingOn(con, row.sheetId(), "terms-" + grade.trim(), row.date());
++            if (gradeTerms != null && !gradeTerms.isEmpty()) return Integer.parseInt(gradeTerms);
++        }
++        String terms = settingOn(con, row.sheetId(), "terms", row.date());
++        return terms == null || terms.isEmpty() ? 14 : Integer.parseInt(terms);
++    }
++
++    private static String settingOn(Connection con, String sheetId, String key, LocalDate date) throws SQLException {
++        return first(con, "SELECT setting_value FROM sheet_setting_dated WHERE sheet_id = ? AND setting_key = ?"
++                + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY", sheetId, key, Date.valueOf(date));
++    }
++
++    private static String first(Connection con, String sql, Object... args) throws SQLException {
++        try (PreparedStatement ps = con.prepareStatement(sql)) {
++            for (int i = 0; i < args.length; i++) ps.setObject(i + 1, args[i]);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BusinessDays.java b/src/main/java/net/officefloor/hq/app/claim/BusinessDays.java
+new file mode 100644
+index 00000000..c47967b2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BusinessDays.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.DayOfWeek;
++import java.time.LocalDate;
++import java.util.Set;
++
++/** Counting terms in business days: every day but Saturday, Sunday and the sheet's holidays. */
++public final class BusinessDays {
++
++    private BusinessDays() {
++    }
++
++    /** Whether the day is a business day, given the sheet's holidays. */
++    public static boolean isBusinessDay(LocalDate day, Set<LocalDate> holidays) {
++        DayOfWeek dow = day.getDayOfWeek();
++        return dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY && !holidays.contains(day);
++    }
++
++    /** The terms-th business day after the date, counting from the day after it; the date itself for 0. */
++    public static LocalDate after(LocalDate date, int terms, Set<LocalDate> holidays) {
++        LocalDate day = date;
++        int left = terms;
++        while (left > 0) {
++            day = day.plusDays(1);
++            if (isBusinessDay(day, holidays)) left--;
++        }
++        return day;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index dc43820b..842ba6a0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -240,29 +240,30 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * The due-by a claim of the person dated on the date would be fixed with: its date plus its terms,
+-     * moved past the sheet's holidays (the next day that is not a holiday).
++     * The due-by a claim of the person dated on the date would be fixed with: the terms-th business day
++     * after its date (see {@link #businessDaysAfter}).
+      */
+     public LocalDate dueByOf(String sheetId, long personId, LocalDate date) {
+-        return pastHolidays(sheetId, date.plusDays(termsOn(sheetId, personId, date)));
++        return businessDaysAfter(sheetId, date, termsOn(sheetId, personId, date));
+     }
+ 
+-    /** The date, or when it is a holiday on the sheet now, the first day after it that is not. */
+-    private LocalDate pastHolidays(String sheetId, LocalDate date) {
++    /**
++     * The terms-th business day after the date: counting forward from the day after it, skipping every
++     * Saturday, Sunday and holiday on the sheet now. Terms of 0 leave the date itself.
++     */
++    private LocalDate businessDaysAfter(String sheetId, LocalDate date, int terms) {
+         java.util.Set<LocalDate> holidays = java.util.Set.copyOf(jdbc.query(
+-                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date >= ?",
++                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date > ?",
+                 (rs, n) -> rs.getDate(1).toLocalDate(), sheetId, Date.valueOf(date)));
+-        LocalDate day = date;
+-        while (holidays.contains(day)) day = day.plusDays(1);
+-        return day;
++        return BusinessDays.after(date, terms, holidays);
+     }
+ 
+     /**
+      * The due-by a claim dated on the date would be fixed with for a person not on the sheet yet, added
+-     * with the grade and no terms of their own: its date plus the grade's terms in force then.
++     * with the grade and no terms of their own: the grade's terms in force then, in business days.
+      */
+     public LocalDate dueByOfNew(String sheetId, String grade, LocalDate date) {
+-        return pastHolidays(sheetId, date.plusDays(settings.gradeTermsOn(sheetId, grade, date)));
++        return businessDaysAfter(sheetId, date, settings.gradeTermsOn(sheetId, grade, date));
+     }
+ 
+     private String settingValue(String sheetId, String key) {
