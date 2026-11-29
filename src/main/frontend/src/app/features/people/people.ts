@@ -227,7 +227,7 @@ const PERSON_COLUMNS = [
       [review]="treeStatusCount('REVIEW')"
       [overdue]="treeOverdueCount()"
     />
-    <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
+    <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" (withdrawn)="rates.set($event)" />
     <app-settings />
     <app-delegation />
     <app-grades />

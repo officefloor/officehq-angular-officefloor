@@ -152,4 +152,25 @@ public class RateRepository {
                 Integer.class, sheetId, grade, fromDate);
         return v == null ? 1 : v;
     }
+
+    /**
+     * Withdraw a grade and from-date's newest rate version: the version before it, when there is one, becomes
+     * the rate again; with none the rate is removed. Returns false when the grade and from-date have no rate.
+     */
+    public boolean withdraw(String sheetId, String grade, LocalDate from) {
+        Date fromDate = from == null ? null : Date.valueOf(from);
+        int removed = jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                sheetId, grade, fromDate);
+        if (removed == 0) return false;
+        List<Long> prior = jdbc.queryForList(
+                "SELECT id FROM rate_version WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?"
+                        + " ORDER BY version DESC, id DESC LIMIT 1",
+                Long.class, sheetId, grade, fromDate);
+        if (prior.isEmpty()) return true;
+        jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_seq)"
+                + " SELECT sheet_id, grade, pct, from_date, to_date, version, after_seq FROM rate_version WHERE id = ?",
+                prior.get(0));
+        jdbc.update("DELETE FROM rate_version WHERE id = ?", prior.get(0));
+        return true;
+    }
 }

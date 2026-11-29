@@ -197,6 +197,14 @@ export function gradeAt(grades: readonly GradeFrom[], date: string | null): stri
                     to <span data-testid="rate-to">{{ r.to }}</span>
                   }
                   (version <span data-testid="rate-version">{{ r.version ?? 1 }}</span>)
+                  <button
+                    type="button"
+                    data-testid="rate-withdraw"
+                    [attr.aria-label]="'Withdraw rate of grade ' + g + ' from ' + (r.from ?? 'start')"
+                    (click)="withdraw(r)"
+                  >
+                    Withdraw
+                  </button>
                 </li>
               }
             </ul>
@@ -235,6 +243,8 @@ export class Rates {
   readonly previewer = input<((grade: string, pct: string) => RatePreview) | null>(null);
   /** A rate was set. */
   readonly saved = output<Rate>();
+  /** A rate was withdrawn: the sheet's rates now. */
+  readonly withdrawn = output<Rate[]>();
 
   /** The sheet's grades: every select, the rates in force and the rate calendar list each. */
   protected get grades(): readonly string[] {
@@ -392,6 +402,37 @@ export class Rates {
         err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
           ? err.error
           : 'The rate could not be set.',
+      );
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Withdraw a rate's newest version; the version before it, when there is one, applies again. */
+  protected async withdraw(r: Rate): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const rates = await firstValueFrom(
+        this.http.post<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates/withdraw`, {
+          by,
+          grade: r.grade,
+          from: r.from,
+        }),
+      );
+      if (this.session.sheet() === sheet) this.withdrawn.emit(rates);
+    } catch (err) {
+      this.error.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The rate could not be withdrawn.',
       );
     } finally {
       this.busy.set(false);
