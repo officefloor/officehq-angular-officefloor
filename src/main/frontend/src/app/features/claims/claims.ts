@@ -105,9 +105,13 @@ export function counts(c: Claim, today: string | null = null): boolean {
   return (isOpen(c) || c.status === 'SETTLED') && !isDeferred(c, today);
 }
 
-/** Whether a claim is deferred on the sheet's today: OPEN, and deferred until after it. */
+/**
+ * Whether a claim is deferred on the sheet's today: deferred until after it and not bound by a statement
+ * (the deferral takes effect only once the binding ends); OPEN, or SETTLED while a statement held it off.
+ */
 export function isDeferred(c: Claim, today: string | null): boolean {
-  return c.status === 'OPEN' && c.deferredUntil != null && today !== null && today < c.deferredUntil;
+  return (c.status === 'OPEN' || c.status === 'SETTLED') && !c.stated
+    && c.deferredUntil != null && today !== null && today < c.deferredUntil;
 }
 
 /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */
@@ -769,11 +773,12 @@ export class Claims {
 
   /**
    * Whether the row shows the claim as deferred: it carries a deferral the sheet's today has not reached,
-   * whatever its status since (only an OPEN one is left out of the totals, see isDeferred).
+   * whatever its status since, unless a statement binds it (the deferral takes effect only once the
+   * binding ends; see isDeferred for what it leaves out of the totals).
    */
   protected deferred(c: Claim): boolean {
     const today = this.session.today();
-    return c.deferredUntil != null && today !== null && today < c.deferredUntil;
+    return !c.stated && c.deferredUntil != null && today !== null && today < c.deferredUntil;
   }
 
   /** Defer an OPEN claim until the date typed; a deferral that is not allowed is refused on its row. */

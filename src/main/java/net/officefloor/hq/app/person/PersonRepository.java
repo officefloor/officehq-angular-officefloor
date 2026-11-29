@@ -447,7 +447,8 @@ public class PersonRepository {
      * other's last statement stays theirs (or, having none, becomes the merged person's); their name and aliases become aliases of the other; their patrons are added to
      * the other's (not the other themselves, no repeats); anyone naming them as patron names the other
      * instead (no repeats, never themselves); their pool memberships move to the other (shares added
-     * when the other is already a member). The merged person is then removed, with their statements,
+     * when the other is already a member); their figures fixed for closed or soft-closed periods add to the
+     * other's. The merged person is then removed, with their statements,
      * holds, watchers, grades and contact.
      */
     public void merge(String sheetId, long fromId, long intoId, String fromName) {
@@ -523,6 +524,27 @@ public class PersonRepository {
                 + " (SELECT crew_id FROM crew_member WHERE sheet_id = ? AND person_id = ?) OR crew_id IN"
                 + " (SELECT id FROM crew WHERE sheet_id = ? AND lead_id = ?))", sheetId, fromId, sheetId, intoId, sheetId, intoId);
         jdbc.update("UPDATE crew_member SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+        // Figures fixed for closed or soft-closed periods: the merged person's add to the other's.
+        for (Map<String, Object> t : jdbc.queryForList("SELECT period_name, total, carried FROM period_person_total"
+                + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId)) {
+            String period = (String) t.get("PERIOD_NAME");
+            BigDecimal total = (BigDecimal) t.get("TOTAL");
+            BigDecimal carried = (BigDecimal) t.get("CARRIED");
+            List<Map<String, Object>> own = jdbc.queryForList("SELECT total, carried FROM period_person_total"
+                    + " WHERE sheet_id = ? AND period_name = ? AND person_id = ?", sheetId, period, intoId);
+            if (own.isEmpty()) {
+                jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried)"
+                        + " VALUES (?, ?, ?, ?, ?)", sheetId, period, intoId, total, carried);
+            } else {
+                BigDecimal ownCarried = (BigDecimal) own.get(0).get("CARRIED");
+                BigDecimal sumCarried = ownCarried == null && carried == null ? null
+                        : (ownCarried == null ? BigDecimal.ZERO : ownCarried).add(carried == null ? BigDecimal.ZERO : carried);
+                jdbc.update("UPDATE period_person_total SET total = ?, carried = ?"
+                        + " WHERE sheet_id = ? AND period_name = ? AND person_id = ?",
+                        ((BigDecimal) own.get(0).get("TOTAL")).add(total), sumCarried, sheetId, period, intoId);
+            }
+        }
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         // The merged person leaves, with their statements, holds, watchers, grades and contact.
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);

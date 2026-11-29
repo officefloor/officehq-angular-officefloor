@@ -276,10 +276,19 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
         this(id, personId, amount, date, note, status, number, settledDue, openedBy, false, null, corrects);
     }
 
-    /** Whether it is deferred on a date (the sheet's today): OPEN, and deferred until after that date. */
+    /**
+     * Whether it is deferred on a date (the sheet's today): deferred until after that date, and not bound
+     * by a statement (the deferral takes effect only once the binding ends: until then the claim counts
+     * and can be settled); OPEN, or SETTLED while its statement held the deferral off.
+     */
     public boolean deferredOn(java.time.LocalDate today) {
-        return deferredUntil != null && today != null && status.equals("OPEN")
-                && today.isBefore(java.time.LocalDate.parse(deferredUntil));
+        return deferralPending(today) && !stated
+                && (status.equals("OPEN") || status.equals("SETTLED"));
+    }
+
+    /** Whether it carries a deferral a date (the sheet's today) has not reached, whatever binds it. */
+    public boolean deferralPending(java.time.LocalDate today) {
+        return deferredUntil != null && today != null && today.isBefore(java.time.LocalDate.parse(deferredUntil));
     }
 
     /** Whether it is a correction: it names the settled claim it corrects (its amount is negative). */

@@ -49,7 +49,7 @@ public class SplitClaim {
         if (!claim.status().equals("OPEN"))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be split.");
         LocalDate today = claims.today(id);
-        if (claim.deferredOn(today))
+        if (claim.status().equals("OPEN") && claim.deferralPending(today))
             throw new InvalidSheetException("The claim is deferred until " + claim.deferredUntil() + ": it cannot be split.");
         if (!settings.allowed(id, "open", by))
             throw new InvalidSheetException("Your role may not open a claim, so it may not split one.");
