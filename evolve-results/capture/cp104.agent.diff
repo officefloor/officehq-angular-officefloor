@@ -1,0 +1,59 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java
+index c0b35b13..9cfb81bb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java
+@@ -4,7 +4,8 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Moves a draft, open or pending claim to another person: it keeps its number and date, loses any
++ * Moves a draft, open or pending claim to another person: it keeps its date, takes the next number in its sequence when it has one (its old number is never
++ * given again; a draft gets none), loses any
+  * figure a statement bound it to (live again until its new person's next statement), and is listed
+  * as its new person's newest claim. A settled or voided claim cannot move.
+  */
+@@ -35,10 +36,11 @@ public class ApplyReassign {
+         }
+         String from = repository.personName(request.sheetId(), claim.personId());
+         String to = repository.personName(request.sheetId(), request.toPersonId());
+-        if (!repository.reassign(claim, request.toPersonId())) {
++        Claim moved = repository.reassign(claim, request.toPersonId());
++        if (moved == null) {
+             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+         }
+-        response.set(ClaimResponse.from(claim.withPerson(request.toPersonId()), repository));
++        response.set(ClaimResponse.from(moved, repository));
+         reassignment.set(new Reassignment(from, to));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index fc978856..98ff7000 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -402,12 +402,22 @@ public class ClaimRepository {
+     /**
+      * Moves the claim to another person, only if it is still with the person and in the status it was
+      * read with: it loses any figure a statement bound it to and is listed as its new person's newest
+-     * claim. Whether it was moved.
++     * claim; when it has a number, it is given the next number in its sequence (taken only once the move went through, so a refused move never
++     * takes one; its old number is never given again). The moved claim, or null when it was not moved.
+      */
+-    public boolean reassign(Claim claim, long toPersonId) {
+-        return kept(jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
++    public Claim reassign(Claim claim, long toPersonId) {
++        boolean moved = jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                 + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND person_id = ? AND status = ?",
+-                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1, claim.sheetId(), claim.id());
++                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1;
++        if (!moved) return null;
++        Claim result = claim.withPerson(toPersonId);
++        if (claim.number() != null) {
++            String number = nextNumber(claim.sheetId(), claim.dueBy());
++            jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", number, claim.sheetId(), claim.id());
++            result = result.withStatus(result.status(), number);
++        }
++        snapshot(claim.sheetId(), claim.id());
++        return result;
+     }
+ 
+     /**
