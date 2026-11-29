@@ -1,9 +1,80 @@
-import { Component } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { Session } from '../../core/session';
 
-// The base home page (empty). A page is an Angular component like this one, plus one entry in
-// app.routes.ts.
+// The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  template: `<p data-testid="home-empty">Nothing here yet.</p>`,
+  template: `
+    @if (session.user(); as user) {
+      <section aria-label="Session" class="bar">
+        <span>Signed in as <strong data-testid="current-user">{{ user }}</strong></span>
+        <form (submit)="load($event)" class="inline">
+          <label for="sheet-id-input">Sheet id</label>
+          <input
+            id="sheet-id-input"
+            data-testid="sheet-id-input"
+            [value]="sheetInput()"
+            (input)="sheetInput.set($any($event.target).value); sheetError.set(null)"
+          />
+          <button type="submit" data-testid="sheet-load" [disabled]="loading()">Load</button>
+        </form>
+        @if (sheetError(); as err) {
+          <p role="alert" class="error" data-testid="sheet-error">{{ err }}</p>
+        }
+      </section>
+      @if (session.sheetId(); as sheet) {
+        <section aria-label="Sheet">
+          <h1>Sheet <span data-testid="sheet-current-id">{{ sheet }}</span></h1>
+        </section>
+      } @else {
+        <p data-testid="sheet-none">Load a sheet to begin.</p>
+      }
+    } @else {
+      <form (submit)="signIn($event)" class="inline" aria-label="Sign in">
+        <label for="signin-name">Your name</label>
+        <input
+          id="signin-name"
+          data-testid="signin-name"
+          [value]="nameInput()"
+          (input)="nameInput.set($any($event.target).value); signinError.set(null)"
+        />
+        <button type="submit" data-testid="signin-submit">Sign in</button>
+      </form>
+      @if (signinError(); as err) {
+        <p role="alert" class="error" data-testid="signin-error">{{ err }}</p>
+      }
+    }
+  `,
+  styles: `
+    .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .bar { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; }
+    .error { color: #b00020; }
+  `,
 })
-export class Home {}
+export class Home {
+  protected readonly session = inject(Session);
+  protected readonly nameInput = signal('');
+  protected readonly sheetInput = signal('');
+  protected readonly signinError = signal<string | null>(null);
+  protected readonly sheetError = signal<string | null>(null);
+  protected readonly loading = signal(false);
+
+  protected signIn(event: Event): void {
+    event.preventDefault();
+    this.signinError.set(null);
+    if (!this.session.signIn(this.nameInput())) this.signinError.set('Enter your name.');
+  }
+
+  protected async load(event: Event): Promise<void> {
+    event.preventDefault();
+    this.sheetError.set(null);
+    this.loading.set(true);
+    try {
+      await this.session.loadSheet(this.sheetInput());
+    } catch (e) {
+      this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+}

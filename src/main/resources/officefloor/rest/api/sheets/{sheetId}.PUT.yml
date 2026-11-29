@@ -1,0 +1,7 @@
+# PUT /api/sheets/{sheetId} — load a sheet by id, creating it empty if never loaded before.
+open:
+  class: net.officefloor.hq.app.sheet.OpenSheet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
