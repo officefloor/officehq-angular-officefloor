@@ -1,0 +1,192 @@
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index 48743216..37ba084e 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -64,6 +64,8 @@ export interface Person {
+   contact: string;
+   /** Whether the person's name or an alias is also a name or alias on another sheet of the sheet's tree. */
+   clashing?: boolean | null;
++  /** The sheet the person was transferred from; blank for anyone else (null where not worked out). */
++  origin?: string | null;
+ }
+ 
+ /** An edit refused because someone else changed the person first; carries the person as stored now. */
+@@ -188,7 +190,7 @@ export class PeopleStore {
+       this.people.update((list) => [
+         ...list.map((p) => {
+           const u = byId.get(p.id);
+-          return u ? { ...u, clashing: u.clashing ?? p.clashing } : p;
++          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin } : p;
+         }),
+         ...result.people,
+       ]);
+@@ -420,7 +422,7 @@ export class PeopleStore {
+ 
+   private replace(sheetId: string, person: Person): void {
+     if (this.session.sheetId() === sheetId) {
+-      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing } : p)));
++      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin } : p)));
+     }
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6878da49..64d494cf 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -159,7 +159,7 @@ import { PoolsStore } from '../pools/pools-store';
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of shown(); track p.id) {
+@@ -173,6 +173,7 @@ import { PoolsStore } from '../pools/pools-store';
+                 <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
+                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
++                <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
+                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
+                 <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
+                 <td data-testid="person-settled-total" class="num">{{ settledOf(p) }}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/audit/ListAuditLines.java b/src/main/java/net/officefloor/hq/app/audit/ListAuditLines.java
+index 89e7ad07..5bc37736 100644
+--- a/src/main/java/net/officefloor/hq/app/audit/ListAuditLines.java
++++ b/src/main/java/net/officefloor/hq/app/audit/ListAuditLines.java
+@@ -1,16 +1,27 @@
+ package net.officefloor.hq.app.audit;
+ 
++import java.util.ArrayList;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the sheet's audit lines read from the audit file, newest first, filtered by person name when given. */
++/**
++ * Responds with the sheet's audit lines read from the audit file, newest first, filtered by person name when
++ * given. When the person so named was transferred here, the lines about them from the sheet they came from
++ * follow, newest first, each as that sheet's file holds it.
++ */
+ public class ListAuditLines {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "name", required = false) String name,
+-            Audit audit, ObjectResponse<List<String>> response) {
++            Audit audit, PersonRepository people, ObjectResponse<List<String>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+-        response.send(audit.linesFor(id, name));
++        List<String> lines = new ArrayList<>(audit.linesFor(id, name));
++        if (name != null && !name.isBlank()) {
++            String origin = people.originOf(id, name);
++            if (origin != null && !origin.equals(id)) lines.addAll(audit.linesFor(origin, name));
++        }
++        response.send(lines);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index 1ee80d8b..b83b6169 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -13,7 +13,8 @@ public class ListPeople {
+         String id = sheetId == null ? "" : sheetId.trim();
+         var date = AsOfDate.parse(asOf);
+         java.util.Set<Long> clashing = repository.clashing(id);
++        java.util.Map<Long, String> origins = repository.origins(id);
+         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
+-                .map(p -> PersonResponse.from(p, clashing.contains(p.id()))).toList());
++                .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 08b190b3..433fa4ef 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -578,11 +578,11 @@ public class PersonRepository {
+                 + " WHERE g.sheet_id = ? AND g.person_id = ? ORDER BY g.from_date NULLS FIRST", toSheetId, id);
+         jdbc.update("UPDATE person_alias SET sheet_id = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
+                 + " WHERE sheet_id = ? AND person_id = ?", toSheetId, toSheetId, sheetId, id);
+-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
++        jdbc.update("UPDATE person SET sheet_id = ?, origin = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+                 + " version = version + 1, added_on = (SELECT today FROM sheet WHERE id = ?),"
+                 + " position = (SELECT COALESCE(MAX(p.position), 0) + 1 FROM person p WHERE p.sheet_id = ?)"
+                 + " WHERE sheet_id = ? AND id = ?",
+-                toSheetId, toSheetId, toSheetId, sheetId, id);
++                toSheetId, sheetId, toSheetId, toSheetId, sheetId, id);
+         logEdit(toSheetId, id, person.name(), person.terms(), person.contact());
+     }
+ 
+@@ -617,4 +617,19 @@ public class PersonRepository {
+         }
+         return to + 1;
+     }
++
++    /** The sheet each transferred person on the sheet came from, by their id (no entry for anyone else). */
++    public Map<Long, String> origins(String sheetId) {
++        Map<Long, String> out = new HashMap<>();
++        jdbc.query("SELECT id, origin FROM person WHERE sheet_id = ? AND origin IS NOT NULL",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> { out.put(rs.getLong(1), rs.getString(2)); }, sheetId);
++        return out;
++    }
++
++    /** The sheet the person on the sheet with this name (case and surrounding spaces ignored) came from; null for none. */
++    public String originOf(String sheetId, String name) {
++        List<String> found = jdbc.queryForList("SELECT origin FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = ?"
++                + " AND origin IS NOT NULL", String.class, sheetId, name.strip().toLowerCase(java.util.Locale.ROOT));
++        return found.isEmpty() ? null : found.get(0);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index edd5c461..6257e5a2 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -6,7 +6,7 @@ package net.officefloor.hq.app.person;
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom,
+-        boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing) {
++        boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing, String origin) {
+ 
+     /** A dated grade as the screen sees it: the grade and its from-date (yyyy-mm-dd; null for the beginning of time). */
+     public record GradeFrom(String grade, String from) {
+@@ -23,6 +23,11 @@ public record PersonResponse(long id, String name, String grade, long version, i
+ 
+     /** The person as the screen sees it, with whether their name or an alias clashes with another sheet of the tree. */
+     public static PersonResponse from(Person person, Boolean clashing) {
++        return from(person, clashing, null);
++    }
++
++    /** As above, with the sheet they were transferred from (blank for none; null where not worked out: the screen keeps what it showed). */
++    public static PersonResponse from(Person person, Boolean clashing, String origin) {
+         return new PersonResponse(person.id(), person.name(), person.grade(), person.version(),
+                 person.statementCount(), person.statedTotal(),
+                 person.statementDate() == null ? null : person.statementDate().toString(),
+@@ -32,6 +37,6 @@ public record PersonResponse(long id, String name, String grade, long version, i
+                 person.grades().stream()
+                         .map(g -> new GradeFrom(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
+                 person.terms() == null ? "" : person.terms().toString(),
+-                person.contact() == null ? "" : person.contact(), clashing);
++                person.contact() == null ? "" : person.contact(), clashing, origin);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V63__person_origin.sql b/src/main/resources/db/migration/V63__person_origin.sql
+new file mode 100644
+index 00000000..fad6a9f0
+--- /dev/null
++++ b/src/main/resources/db/migration/V63__person_origin.sql
+@@ -0,0 +1,2 @@
++-- The sheet a person was transferred from (null for anyone added on their sheet).
++ALTER TABLE person ADD COLUMN origin VARCHAR(255);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+index 42877594..8a1db507 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+@@ -1,4 +1,6 @@
+ # GET /api/sheets/{sheetId}/audit?name= — the sheet's audit lines as the file holds them, newest
+-# first; with a name, only the lines carrying name=<it> or person=<it>.
++# first; with a name, only the lines carrying name=<it> or person=<it>, followed (for a person
++# transferred here) by those from the sheet they came from, newest first.
+ list:
+   class: net.officefloor.hq.app.audit.ListAuditLines
++  govern: [ readonly-transaction ]
