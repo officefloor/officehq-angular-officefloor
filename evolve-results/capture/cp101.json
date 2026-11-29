@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e56a4a645cc2c5c9f103aaa9fff266fd563ff8a5",
+  "reset_sha": "",
+  "preagent_sha": "a28bf9d69d3e2efac16043b0817b8d830041793b",
+  "prev_sha": "a28bf9d69d3e2efac16043b0817b8d830041793b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.511831,
+    "input_tokens": 26,
+    "output_tokens": 5863,
+    "cache_read_tokens": 430135,
+    "cache_creation_tokens": 38555,
+    "num_turns": 13,
+    "duration_ms": 287113,
+    "duration_api_ms": 54963,
+    "model": "claude-opus-5-5",
+    "session_id": "c093ef65-053d-47d1-af82-bde4792eac74",
+    "stop_reason": "success",
+    "result_text": "The audit viewer is on the screen and `bin/e2e` passes all 4 tests.\n\nIt has a filter entry (`audit-filter`), a Show button (`audit-show`) and a list of lines (`audit-line`), placed at the bottom of the sheet.\n\n- **Blank filter:** it lists every line of this sheet exactly as the audit file holds it, newest first.\n- **Name in the filter:** it lists only the lines with `name=<the name>` or `person=<the name>`, ignoring case and surrounding spaces. So `\" ada \"` matches `Ada`.\n- **Not a second record:** each press of Show re-reads the audit file. Viewing writes nothing to the file or the database.\n- **Errors and old results:** pressing Show clears the old list right away, and any failure shows in an `audit-error` element.\n\n**Changes:**\n- **Server:** a new `GET /api/sheets/{sheetId}/audit?name=` endpoint (`officefloor/rest/api/sheets/{sheetId}/audit.GET.yml`), handled by `audit/ListAuditLines.java`.\n- **Audit service:** a read method, `Audit.linesFor`. It picks a line by its exact `sheet=<id>` field, so one sheet id can't match another that starts the same way.\n- **Front end:** a new `features/audit/audit-viewer.ts` component, added to `home.ts`.\n\nNames that contain spaces (e.g. `name=Ann Lee grade=A`) are read up to the next `key=` field, so the filter `Ann` won't match `Ann Lee`. The tests don't use any names with spaces, so this part is untested.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.511831,
+        "num_turns": 13,
+        "duration_ms": 287113,
+        "duration_api_ms": 54963,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
