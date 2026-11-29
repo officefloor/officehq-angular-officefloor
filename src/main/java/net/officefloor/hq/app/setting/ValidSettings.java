@@ -16,7 +16,8 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         boolean setEntryDate, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof,
         boolean setPot, String pot, boolean setParent, String parent,
-        boolean setFiscalStartMonth, String fiscalStartMonth, boolean setAlertThreshold, String alertThreshold) {
+        boolean setFiscalStartMonth, String fiscalStartMonth, boolean setAlertThreshold, String alertThreshold,
+        boolean setRounding, String rounding) {
 
     /** The from-date given for the key, or null when none was given (the sheet's today). */
     public String fromOf(String key) {

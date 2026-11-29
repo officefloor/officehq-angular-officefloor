@@ -72,7 +72,7 @@ export class DueTotals {
         const grace = person ? this.settings.graceDaysOn(gradeOn(person, c.date), c.date) : 0;
         return grace ? addDays(c.dueBy, grace) : c.dueBy;
       },
-      halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today),
+      halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today, (d) => this.settings.roundingOn(d)),
     };
   });
 

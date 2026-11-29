@@ -28,6 +28,12 @@ public class SettingRepository {
     public static final String CAP = "cap";
     /** The due above which a claim needs a proof to be settled or approved (two decimals); blank for none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
+
+    /** The dated rounding mode: half-up or half-even; blank for none (the policy date decides). */
+    public static final String ROUNDING = "rounding";
+
+    /** The rounding modes a sheet may set. */
+    public static final List<String> ROUNDING_MODES = List.of("half-up", "half-even");
     /** The due above which a claim needs a note to be opened (two decimals); blank for none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
     /** From this date (on or before the sheet's today) an opened claim is numbered within its period; blank for off. */
@@ -207,7 +213,7 @@ public class SettingRepository {
     /** The keys whose values are dated: each recorded from a from-date. */
     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
             gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, gradeGraceKey("A"), gradeGraceKey("B"),
-            gradeGraceKey("C"), gradeProofKey("A"), gradeProofKey("B"), gradeProofKey("C"));
+            gradeGraceKey("C"), gradeProofKey("A"), gradeProofKey("B"), gradeProofKey("C"), ROUNDING);
 
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
@@ -415,6 +421,18 @@ public class SettingRepository {
     public BigDecimal alertThreshold(String sheetId) {
         String v = setting(sheetId, ALERT_THRESHOLD);
         return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The rounding mode in force on the date; null when none is (the policy date decides). */
+    public java.math.RoundingMode roundingOn(String sheetId, LocalDate date) {
+        return roundingMode(settingOn(sheetId, ROUNDING, date));
+    }
+
+    /** The rounding mode a stored value names; null for blank or none. */
+    public static java.math.RoundingMode roundingMode(String v) {
+        if ("half-up".equals(v)) return java.math.RoundingMode.HALF_UP;
+        if ("half-even".equals(v)) return java.math.RoundingMode.HALF_EVEN;
+        return null;
     }
 
     /** The proof threshold in force on the date, or null for none. */

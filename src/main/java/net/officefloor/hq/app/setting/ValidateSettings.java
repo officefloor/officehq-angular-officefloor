@@ -57,6 +57,8 @@ public class ValidateSettings {
         boolean setParent = keys.contains(SettingRepository.PARENT);
         String fiscal = request == null || request.fiscalStartMonth() == null ? "" : request.fiscalStartMonth().trim();
         boolean setFiscal = keys.contains(SettingRepository.FISCAL_START_MONTH);
+        String rounding = request == null || request.rounding() == null ? "" : request.rounding().trim();
+        boolean setRounding = keys.contains(SettingRepository.ROUNDING);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -113,6 +115,9 @@ public class ValidateSettings {
         if (setFiscal && !fiscal.isEmpty()
                 && (!fiscal.matches("\\d{1,2}") || Integer.parseInt(fiscal) < 1 || Integer.parseInt(fiscal) > 12)) {
             throw new InvalidSettingException("Enter a fiscal start month of 1 to 12, or leave it blank for 1.");
+        }
+        if (setRounding && !rounding.isEmpty() && !SettingRepository.ROUNDING_MODES.contains(rounding)) {
+            throw new InvalidSettingException("Enter a rounding mode of half-up or half-even, or leave it blank for none.");
         }
         if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
             throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
@@ -199,7 +204,8 @@ public class ValidateSettings {
                 setParent, setParent ? parent : null,
                 setFiscal, setFiscal ? (fiscal.isEmpty() ? String.valueOf(SettingRepository.DEFAULT_FISCAL_START_MONTH)
                         : String.valueOf(Integer.parseInt(fiscal))) : null,
-                setAlert, setAlert ? (alert.isEmpty() ? "" : new BigDecimal(alert).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null));
+                setAlert, setAlert ? (alert.isEmpty() ? "" : new BigDecimal(alert).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null,
+                setRounding, setRounding ? rounding : null));
     }
 
     private static boolean isDate(String value) {

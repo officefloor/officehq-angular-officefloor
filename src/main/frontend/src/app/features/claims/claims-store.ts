@@ -198,16 +198,21 @@ export interface LateTerms {
 /**
  * Whether the claim's live figures round half up: when the date it rounds by is before the policy
  * date (blank for the sheet's today). A correction rounds by the date of the settled claim of its
- * person it corrects (found among `ofPerson`), not its own.
+ * person it corrects (found among `ofPerson`), not its own. A rounding mode in force on that date
+ * (`roundingOn`, blank for none) decides instead, when there is one.
  */
-export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDate: string, today: string | null): boolean {
-  const policy = policyDate || today;
-  if (!policy) return false;
+export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDate: string, today: string | null,
+    roundingOn: (date: string) => string = () => ''): boolean {
   let date = claim.date;
   if (isCorrection(claim) && claim.corrects !== null) {
     const corrected = ofPerson.find((c) => c.number === claim.corrects && c.status === 'SETTLED');
     if (corrected) date = corrected.date;
   }
+  const mode = roundingOn(date);
+  if (mode === 'half-up') return true;
+  if (mode === 'half-even') return false;
+  const policy = policyDate || today;
+  if (!policy) return false;
   return date < policy;
 }
 

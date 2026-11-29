@@ -2,7 +2,7 @@ import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { PoolsStore } from '../pools/pools-store';
 import { RatesStore } from '../rates/rates-store';
-import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, SettingsChange, SettingsStore } from './settings-store';
+import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, ROUNDING_MODES, SettingsChange, SettingsStore } from './settings-store';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
 // the floor, the terms (days from a claim's date to its due-by), each grade's own terms
@@ -300,6 +300,25 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="setFrom('note-threshold', $any($event.target).value); noteTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-note-threshold-current">{{ store.noteThreshold() ?? '' }}</strong></span>
+        <label for="setting-rounding">Rounding mode: half-up or half-even (blank for none: the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          size="10"
+          [value]="rounding()"
+          (input)="rounding.set($any($event.target).value); roundingTouched.set(true); settingsError.set(null)"
+          (focus)="roundingTouched.set(true)"
+        />
+        <label for="setting-rounding-from">Rounding mode from (blank for today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['rounding'] ?? ''"
+          (input)="setFrom('rounding', $any($event.target).value); roundingTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-rounding-current">{{ store.rounding() }}</strong></span>
         <fieldset class="inline">
           <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -462,6 +481,9 @@ export class Settings {
   /** Shows the note threshold in force until edited, so clearing it is a change. */
   protected readonly noteThreshold = linkedSignal(() => this.store.noteThreshold() ?? '');
   protected readonly noteTouched = signal(false);
+  /** Shows the rounding mode in force until edited, so clearing it is a change. */
+  protected readonly rounding = linkedSignal(() => this.store.rounding());
+  protected readonly roundingTouched = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly defaultPerms = DEFAULT_PERMS;
   /** Each action's roles as typed since the last save, by action; the actions worked in are saved. */
@@ -634,6 +656,14 @@ export class Settings {
       }
       change.noteThreshold = note || null;
     }
+    if (this.roundingTouched()) {
+      const rounding = this.rounding().trim();
+      if (rounding && !(ROUNDING_MODES as readonly string[]).includes(rounding)) {
+        this.settingsError.set('Enter a rounding mode of half-up or half-even, or leave it blank for none.');
+        return;
+      }
+      change.rounding = rounding || null;
+    }
     const perms = this.perms();
     if (Object.keys(perms).length > 0) {
       change.perms = {};
@@ -657,7 +687,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -687,6 +717,7 @@ export class Settings {
       this.capTouched.set(false);
       this.proofTouched.set(false);
       this.noteTouched.set(false);
+      this.roundingTouched.set(false);
       this.froms.set({});
       this.perms.set({});
     } catch (e) {

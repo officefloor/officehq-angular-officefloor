@@ -252,12 +252,16 @@ public class ClaimRepository {
     /**
      * How the claim's live figures round: half up when the date it rounds by is before the sheet's
      * policy date (blank for the sheet's today), else half to even. A correction rounds by the date of
-     * the settled claim of its person it corrects, not its own.
+     * the settled claim of its person it corrects, not its own. A rounding mode in force on that date
+     * (the sheet's rounding setting) decides instead, when there is one.
      */
     public java.math.RoundingMode rounding(Claim claim) {
+        LocalDate by = roundingDate(claim);
+        java.math.RoundingMode set = settings.roundingOn(claim.sheetId(), by);
+        if (set != null) return set;
         String v = settingValue(claim.sheetId(), "policy-date");
         LocalDate policy = v == null || v.isEmpty() ? today(claim.sheetId()) : LocalDate.parse(v);
-        return roundingDate(claim).isBefore(policy) ? java.math.RoundingMode.HALF_UP
+        return by.isBefore(policy) ? java.math.RoundingMode.HALF_UP
                 : java.math.RoundingMode.HALF_EVEN;
     }
 

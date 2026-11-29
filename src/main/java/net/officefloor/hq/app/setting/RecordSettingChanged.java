@@ -60,6 +60,11 @@ public class RecordSettingChanged {
                     + (settings.noteThreshold() == null ? "" : settings.noteThreshold())
                     + settings.fromText(SettingRepository.NOTE_THRESHOLD));
         }
+        if (settings.setRounding()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.ROUNDING + " value=" + settings.rounding()
+                    + settings.fromText(SettingRepository.ROUNDING));
+        }
         if (settings.setEntryDate()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.ENTRY_DATE + " value=" + settings.entryDate());

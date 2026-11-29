@@ -201,6 +201,9 @@ public class StatementAsOf {
                 }
                 if (corrected != null) by = corrected.date();
             }
+            RoundingMode set = SettingRepository.roundingMode(
+                    settings.settingOnAsOf(sheetId, SettingRepository.ROUNDING, by, today));
+            if (set != null) return set;
             return by.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
         }
     }
