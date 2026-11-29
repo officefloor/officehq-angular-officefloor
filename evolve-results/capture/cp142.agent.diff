@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index 6216060c..42f56856 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -2,7 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
+ import { PlansStore } from './plans-store';
+ 
+ // One person's plans: a form that adds a plan (every N days, or monthly on a day of the month) and the person's plans in the order they were added,
+-// each with how many claims it has made so far.
++// each with how many claims it has made so far and its next five dates after the sheet's today.
+ @Component({
+   selector: 'app-person-plans',
+   template: `
+@@ -39,7 +39,8 @@ import { PlansStore } from './plans-store';
+               every <span data-testid="plan-every">{{ p.every }}</span> days to
+             }
+             <span data-testid="plan-end">{{ p.end }}</span>; made
+-            <span data-testid="plan-generated">{{ p.generated }}</span>
++            <span data-testid="plan-generated">{{ p.generated }}</span>; next
++            <span data-testid="plan-next-dates">{{ p.next.join(', ') }}</span>
+           </li>
+         }
+       </ul>
+diff --git a/src/main/frontend/src/app/features/plans/plans-store.ts b/src/main/frontend/src/app/features/plans/plans-store.ts
+index b1c4d640..887293ee 100644
+--- a/src/main/frontend/src/app/features/plans/plans-store.ts
++++ b/src/main/frontend/src/app/features/plans/plans-store.ts
+@@ -19,6 +19,8 @@ export interface Plan {
+   end: string;
+   /** How many claims the plan has made so far. */
+   generated: number;
++  /** The first five plan dates (yyyy-mm-dd) after the sheet's today and on or before the end. */
++  next: string[];
+ }
+ 
+ export interface PlanFields {
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ListPlans.java b/src/main/java/net/officefloor/hq/app/plan/ListPlans.java
+index a1c67398..ab69c63d 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ListPlans.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ListPlans.java
+@@ -13,6 +13,7 @@ public class ListPlans {
+         String id = sheetId == null ? "" : sheetId.trim();
+         var date = AsOfDate.parse(asOf);
+         var plans = date == null ? repository.list(id) : repository.listAsOf(id, date);
+-        response.send(plans.stream().map(PlanResponse::from).toList());
++        var today = plans.isEmpty() ? null : date != null ? date : repository.today(id);
++        response.send(plans.stream().map(p -> PlanResponse.from(p, today)).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/Plan.java b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+index b7e5eb19..bae41446 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/Plan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+@@ -26,4 +26,9 @@ public record Plan(long id, String sheetId, long personId, BigDecimal amount, Lo
+         }
+         return dates;
+     }
++
++    /** The first five plan dates after the day and on or before the end, in date order. */
++    public List<LocalDate> nextDates(LocalDate after) {
++        return dates(end).stream().filter(d -> d.isAfter(after)).limit(5).toList();
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+index cb9f2067..f3cb25de 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+@@ -1,9 +1,17 @@
+ package net.officefloor.hq.app.plan;
+ 
+-/** A plan as the screen sees it: amount with two decimals, dates as yyyy-mm-dd, and how many claims it has made. */
+-public record PlanResponse(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated) {
+-    public static PlanResponse from(Plan plan) {
++import java.time.LocalDate;
++import java.util.List;
++
++/**
++ * A plan as the screen sees it: amount with two decimals, dates as yyyy-mm-dd, how many claims it has made,
++ * and its next dates (the first five plan dates after the sheet's today and on or before the end).
++ */
++public record PlanResponse(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated,
++        List<String> next) {
++    public static PlanResponse from(Plan plan, LocalDate today) {
+         return new PlanResponse(plan.id(), plan.personId(), plan.amount().setScale(2).toPlainString(),
+-                plan.start().toString(), plan.every(), plan.day(), plan.end().toString(), plan.generated());
++                plan.start().toString(), plan.every(), plan.day(), plan.end().toString(), plan.generated(),
++                plan.nextDates(today).stream().map(LocalDate::toString).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RespondWithGenerated.java b/src/main/java/net/officefloor/hq/app/plan/RespondWithGenerated.java
+index bc97ca0e..38db4510 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/RespondWithGenerated.java
++++ b/src/main/java/net/officefloor/hq/app/plan/RespondWithGenerated.java
+@@ -10,7 +10,8 @@ public class RespondWithGenerated {
+     public void respond(@Val ValidGenerate request, @Val GeneratedClaims generated, PlanRepository plans,
+             ClaimRepository claims, ObjectResponse<GenerateResponse> response) {
+         var made = generated.claims().stream().map(m -> ClaimResponse.from(m.claim(), claims)).toList();
++        var today = plans.today(request.sheetId());
+         response.send(new GenerateResponse(made.size(), made,
+-                plans.list(request.sheetId()).stream().map(PlanResponse::from).toList()));
++                plans.list(request.sheetId()).stream().map(p -> PlanResponse.from(p, today)).toList()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java
+index fe9d575c..958ce717 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java
++++ b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlanCreated.java
+@@ -7,7 +7,7 @@ import org.springframework.http.ResponseEntity;
+ 
+ /** Responds 201 with the added plan. */
+ public class RespondWithPlanCreated {
+-    public void respond(@Val Plan plan, ObjectResponse<ResponseEntity<PlanResponse>> response) {
+-        response.send(new ResponseEntity<>(PlanResponse.from(plan), HttpStatus.CREATED));
++    public void respond(@Val Plan plan, PlanRepository plans, ObjectResponse<ResponseEntity<PlanResponse>> response) {
++        response.send(new ResponseEntity<>(PlanResponse.from(plan, plans.today(plan.sheetId())), HttpStatus.CREATED));
+     }
+ }
