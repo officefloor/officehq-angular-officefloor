@@ -19,7 +19,8 @@ public enum ClaimStatus {
         SETTLE(ClaimStatus.SETTLED, "CLAIM_SETTLED", "Only an open claim can be settled."),
         VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open or pending claim can be voided."),
         APPROVE(ClaimStatus.SETTLED, "CLAIM_APPROVED", "Only a pending claim can be approved."),
-        REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected.");
+        REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected."),
+        RESETTLE(ClaimStatus.SETTLED, "CLAIM_RESETTLED", "Only a settled claim can be re-settled.");
 
         final ClaimStatus to;
         final String event;
@@ -37,6 +38,7 @@ public enum ClaimStatus {
                 case SETTLE -> from == ClaimStatus.OPEN;
                 case VOID -> from == DRAFT || from.isOpen();
                 case APPROVE, REJECT -> from == PENDING;
+                case RESETTLE -> from == ClaimStatus.SETTLED;
             };
         }
     }

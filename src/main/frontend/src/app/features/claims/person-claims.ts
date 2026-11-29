@@ -95,6 +95,8 @@ import { DueTotals } from '../summary/due-totals';
                   [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
                 <button type="button" data-testid="claim-approve" (click)="change(c, 'approve')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+                <button type="button" data-testid="claim-resettle" (click)="change(c, 'resettle')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
                 <input data-testid="claim-reject-reason" size="10" [value]="rejectReasons().get(c.id) ?? ''"
                   (input)="setRejectReason(c.id, $any($event.target).value)"
                   [attr.aria-label]="'Reason for rejecting claim of ' + c.amount + ' on ' + c.date" />

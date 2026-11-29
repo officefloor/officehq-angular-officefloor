@@ -15,7 +15,8 @@ import net.officefloor.plugin.variable.Val;
  */
 public class ApplyStatusChange {
     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
-            SettingRepository settings, Out<ClaimResponse> response) throws InvalidClaimException {
+            SettingRepository settings, Out<ClaimResponse> response,
+            Out<Resettlement> resettlement) throws InvalidClaimException {
         ClaimStatus.Action action = request.action();
         if (!action.allowedFrom(claim.status())) {
             throw new InvalidClaimException(action.refusal + " This claim is "
@@ -25,6 +26,9 @@ public class ApplyStatusChange {
         if (action == ClaimStatus.Action.SETTLE && request.user().equals(claim.openedBy())) {
             // Four eyes: whoever opened a claim needs someone else to settle it.
             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
+        }
+        if (action == ClaimStatus.Action.RESETTLE && !steward) {
+            throw new InvalidClaimException("Only a steward can re-settle a settled claim.");
         }
         if (action == ClaimStatus.Action.APPROVE || action == ClaimStatus.Action.REJECT) {
             if (!steward) {
@@ -46,7 +50,14 @@ public class ApplyStatusChange {
             }
         }
         Claim changed = claim.withStatus(to, claim.number());
-        if (to == ClaimStatus.SETTLED) {
+        if (action == ClaimStatus.Action.RESETTLE) {
+            // Re-settling freezes the figure the claim would have today as an open claim bound by no
+            // statement: today's rates, grades, floor and late charge.
+            Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
+                    claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
+                    claim.corrects(), claim.dueBy());
+            changed = changed.withSettledDue(repository.due(live));
+        } else if (to == ClaimStatus.SETTLED) {
             // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
             // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
             // The late charge is frozen in with it.
@@ -62,6 +73,7 @@ public class ApplyStatusChange {
             repository.updateNumber(changed);
         }
         repository.log(changed, request.user());
+        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue()));
         response.set(ClaimResponse.from(changed, repository));
     }
 }

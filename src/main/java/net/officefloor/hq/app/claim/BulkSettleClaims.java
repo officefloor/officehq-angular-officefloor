@@ -37,12 +37,12 @@ public class BulkSettleClaims {
             ClaimResponse[] changed = new ClaimResponse[1];
             try {
                 ClosedPeriods.refuse(periods, request.sheetId(), claim.date());
-                apply.apply(change, claim, repository, settings, value -> changed[0] = value);
+                apply.apply(change, claim, repository, settings, value -> changed[0] = value, value -> { });
             } catch (InvalidClaimException e) {
                 refused++;
                 continue;
             }
-            record.record(change, changed[0], repository, audit, rollup);
+            record.record(change, changed[0], null, repository, audit, rollup);
             settled.add(changed[0]);
         }
         result.set(new BulkSettled(settled.size(), refused, settled));

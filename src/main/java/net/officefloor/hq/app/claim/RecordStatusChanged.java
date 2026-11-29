@@ -5,7 +5,7 @@ import net.officefloor.plugin.variable.Val;
 
 /** Records the status change in the audit file, once every rule has let it through. */
 public class RecordStatusChanged {
-    public void record(@Val ValidStatusChange request, @Val ClaimResponse changed,
+    public void record(@Val ValidStatusChange request, @Val ClaimResponse changed, @Val Resettlement resettlement,
             ClaimRepository repository, Audit audit, net.officefloor.hq.app.Rollup rollup) {
         ClaimStatus.Action action = request.action();
         // A clerk's settling above the clerk limit left the claim pending.
@@ -14,6 +14,8 @@ public class RecordStatusChanged {
         String tail = "";
         if (!pending && (action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE)) {
             tail = " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue());
+        } else if (action == ClaimStatus.Action.RESETTLE) {
+            tail = resettlement.tail();
         } else if (action == ClaimStatus.Action.REJECT) {
             tail = " reason=" + request.reason();
         }

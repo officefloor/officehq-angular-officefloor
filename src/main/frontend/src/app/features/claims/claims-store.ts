@@ -43,7 +43,7 @@ export function isCorrection(claim: Claim): boolean {
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A status change asked for on the screen. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 
 /** Whether a claim in this status is open or waiting on a steward: live, it goes overdue and is held. */
 export function isOpenStatus(status: ClaimStatus): boolean {
