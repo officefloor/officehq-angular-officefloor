@@ -4,7 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
 // The audit viewer: the sheet's audit lines as the audit file holds them, newest first,
-// optionally only those about one person (name=<it> or person=<it>).
+// optionally only those about one person (name=<it> or person=<it>); filtered by a name, the
+// matching lines of the sheet's descendants (sheets by id) and of the sheet the person came from follow.
 @Component({
   selector: 'app-audit-viewer',
   template: `
