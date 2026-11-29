@@ -1,0 +1,98 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+/**
+ * Follows a change in the audit with the figures it moved: one ROLLUP line per person whose claimed
+ * or due-total changed (people in the order they were added; a new person counts as changed), then a
+ * TOTALS line when the sheet's claimed-total or due-total changed. The figures last reported are kept
+ * in the rollup table, so the change is compared against them. Call it last in every change, after the
+ * change's own audit lines, within the change's transaction.
+ */
+@Service
+public class Rollup {
+
+    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+
+    private record Figures(BigDecimal claimed, BigDecimal due) {
+    }
+
+    private final JdbcTemplate jdbc;
+    private final PersonRepository people;
+    private final ClaimRepository claims;
+    private final Audit audit;
+
+    public Rollup(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, Audit audit) {
+        this.jdbc = jdbc;
+        this.people = people;
+        this.claims = claims;
+        this.audit = audit;
+    }
+
+    /** Records the figures the change moved on the sheet, by the user. */
+    public void record(String sheetId, String user) {
+        // Lock the sheet so concurrent changes report their figures one after the other.
+        jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
+        Map<Long, Figures> before = new HashMap<>();
+        jdbc.query("SELECT person_id, claimed, due_total FROM rollup WHERE sheet_id = ?",
+                rs -> {
+                    before.put(rs.getLong(1), new Figures(rs.getBigDecimal(2).setScale(2), money(rs.getBigDecimal(3))));
+                }, sheetId);
+        var today = people.today(sheetId);
+        BigDecimal claimedBefore = ZERO, dueBefore = ZERO, claimedAfter = ZERO, dueAfter = ZERO;
+        for (Figures f : before.values()) {
+            claimedBefore = claimedBefore.add(f.claimed());
+            if (f.due() != null) dueBefore = dueBefore.add(f.due());
+        }
+        for (Person person : people.list(sheetId)) {
+            BigDecimal claimed = ZERO;
+            BigDecimal due = ZERO;
+            boolean fixed = false;
+            for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+                if (!claim.counts()) continue;
+                claimed = claimed.add(claim.amount());
+                BigDecimal figure = claims.figure(claim);
+                if (figure != null) due = due.add(figure);
+                if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) fixed = true;
+            }
+            Figures now = new Figures(claimed.setScale(2),
+                    fixed || people.hasRateOn(sheetId, person.grade(), today) ? due.setScale(2) : null);
+            claimedAfter = claimedAfter.add(now.claimed());
+            if (now.due() != null) dueAfter = dueAfter.add(now.due());
+            Figures was = before.get(person.id());
+            if (was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())) {
+                continue;
+            }
+            audit.record("ROLLUP sheet=" + sheetId + " by=" + user + " person=" + person.name() + " claimed="
+                    + now.claimed().toPlainString() + " due-total=" + text(now.due()));
+            if (was == null) {
+                jdbc.update("INSERT INTO rollup (sheet_id, person_id, claimed, due_total) VALUES (?, ?, ?, ?)",
+                        sheetId, person.id(), now.claimed(), now.due());
+            } else {
+                jdbc.update("UPDATE rollup SET claimed = ?, due_total = ? WHERE sheet_id = ? AND person_id = ?",
+                        now.claimed(), now.due(), sheetId, person.id());
+            }
+        }
+        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0) {
+            audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
+                    + " due-total=" + dueAfter.toPlainString());
+        }
+    }
+
+    private static BigDecimal money(BigDecimal value) {
+        return value == null ? null : value.setScale(2);
+    }
+
+    private static String text(BigDecimal value) {
+        return value == null ? "n/a" : value.toPlainString();
+    }
+}

@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Changes the sheet's today. A missing or malformed date is refused and changes nothing. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
-            SheetRepository repository, Out<SheetResponse> sheet) throws InvalidSheetException {
+            SheetRepository repository, net.officefloor.hq.app.Rollup rollup, Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String date = request == null || request.today() == null ? "" : request.today().trim();
@@ -28,6 +28,7 @@ public class SetSheetToday {
         if (!repository.setToday(id, today)) {
             throw new InvalidSheetException("Load the sheet first");
         }
+        rollup.record(id, by);
         sheet.set(new SheetResponse(id, today.toString()));
     }
 }
