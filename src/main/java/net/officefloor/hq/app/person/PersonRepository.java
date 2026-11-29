@@ -346,6 +346,21 @@ public class PersonRepository {
     }
 
     /** The sheet's today. */
+    /** Stores the person's flag, replacing any earlier one. */
+    public void flag(String sheetId, long personId, String reason, java.time.LocalDate until, String by) {
+        jdbc.update("MERGE INTO person_flag (sheet_id, person_id, reason, until_date, set_by, set_at) KEY (sheet_id, person_id)"
+                + " VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)", sheetId, personId, reason, until, by);
+    }
+
+    /** The flags of the sheet's people as stored, by person id, in force or not. */
+    public java.util.Map<Long, PersonFlag> flags(String sheetId) {
+        java.util.Map<Long, PersonFlag> out = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, reason, until_date FROM person_flag WHERE sheet_id = ?", rs -> {
+            out.put(rs.getLong(1), new PersonFlag(rs.getLong(1), rs.getString(2), rs.getObject(3, java.time.LocalDate.class)));
+        }, sheetId);
+        return out;
+    }
+
     public java.time.LocalDate today(String sheetId) {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId).toLocalDate();
     }

@@ -37,6 +37,12 @@ public class ApplyPerson {
         Integer terms = request.terms().isEmpty() ? null : Integer.valueOf(request.terms());
         boolean termsDated = request.termsFrom() != null && !request.termsFrom().isEmpty();
         Integer undated = termsDated || java.util.Objects.equals(terms, person.termsNow()) ? person.terms() : terms;
+        // The edit records terms when they differ from those it replaces: dated, from those in force on
+        // their from-date; undated, from those the row showed.
+        boolean recordsTerms = termsDated
+                ? !java.util.Objects.equals(terms, Person.termsOn(person.terms(),
+                        repository.datedTerms(person.sheetId(), person.id()), LocalDate.parse(request.termsFrom())))
+                : !java.util.Objects.equals(terms, person.termsNow());
         Person renamed = new Person(person.id(), person.sheetId(), request.name(), person.grade(),
                 person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(),
                 person.retiredFrom(), person.holds(), person.grades(),
@@ -62,7 +68,7 @@ public class ApplyPerson {
         if (termsDated) {
             repository.recordTerms(person.sheetId(), person.id(), terms, LocalDate.parse(request.termsFrom()), request.user());
         }
-        termsChanged.set(new TermsChanged(termsDated || !java.util.Objects.equals(undated, person.terms())));
+        termsChanged.set(new TermsChanged(recordsTerms));
         Person edited = repository.find(person.sheetId(), person.id()).orElse(renamed);
         response.set(PersonResponse.from(edited, repository.clashing(person.sheetId()).contains(person.id())));
     }

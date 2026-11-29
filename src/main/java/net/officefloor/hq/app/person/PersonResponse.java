@@ -8,7 +8,17 @@ public record PersonResponse(long id, String name, String grade, long version, i
         String statedTotal, String statementDate, boolean retired, String retiredFrom,
         boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing, String origin,
         java.util.List<RetirementSpan> retirements, String tags, java.util.List<String> snapshots,
-        java.util.List<String> statementLines) {
+        java.util.List<String> statementLines, String flagReason, String flagUntil) {
+
+    /**
+     * The person with their flag as stored (reason and until-date, yyyy-mm-dd), whether in force or not;
+     * none gives blanks. Without this the flag is null: not worked out, the screen keeps what it showed.
+     */
+    public PersonResponse withFlag(PersonFlag flag) {
+        return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retired,
+                retiredFrom, held, holds, grades, terms, contact, clashing, origin, retirements, tags, snapshots,
+                statementLines, flag == null ? "" : flag.reason(), flag == null ? "" : flag.until().toString());
+    }
 
     /** A past retirement as the screen sees it: its from-date and the day unretired (yyyy-mm-dd). */
     public record RetirementSpan(String from, String to) {
@@ -57,6 +67,6 @@ public record PersonResponse(long id, String name, String grade, long version, i
                 person.termsNow() == null ? "" : person.termsNow().toString(),
                 person.contact() == null ? "" : person.contact(), clashing, origin,
                 person.retirements().stream().map(r -> new RetirementSpan(r.from().toString(), r.to().toString())).toList(),
-                person.tags() == null ? "" : person.tags(), snapshots, statementLines);
+                person.tags() == null ? "" : person.tags(), snapshots, statementLines, null, null);
     }
 }

@@ -123,6 +123,11 @@ public class ApplyStatusChange {
                         + ") before it is " + when);
             }
         }
+        if (action == ClaimStatus.Action.OPEN && !repository.flagAllowsOpen(claim, request.user())) {
+            throw new InvalidClaimException("This person is flagged ("
+                    + repository.flagInForce(claim.sheetId(), claim.personId())
+                    + "): only a steward may open their claims.");
+        }
         if (action == ClaimStatus.Action.OPEN && !NoteRule.allowsOpen(claim, repository, settings)) {
             throw new InvalidClaimException("This claim's due is above the note threshold ("
                     + settings.noteThresholdOn(claim.sheetId(), claim.date()).toPlainString()

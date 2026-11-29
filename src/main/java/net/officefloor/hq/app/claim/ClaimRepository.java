@@ -92,6 +92,19 @@ public class ClaimRepository {
     }
 
     /** The sheet's today: the default date of a claim. */
+    /** The reason of the person's flag while it is in force on the sheet's today (on or before its until-date); null otherwise. */
+    public String flagInForce(String sheetId, long personId) {
+        List<String> found = jdbc.queryForList("SELECT f.reason FROM person_flag f JOIN sheet s ON s.id = f.sheet_id"
+                + " WHERE f.sheet_id = ? AND f.person_id = ? AND s.today <= f.until_date", String.class, sheetId, personId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Whether the user may open a claim of the claim's person: anyone unless the person is flagged, then only a steward. */
+    public boolean flagAllowsOpen(Claim claim, String user) {
+        return flagInForce(claim.sheetId(), claim.personId()) == null
+                || net.officefloor.hq.app.setting.SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), user));
+    }
+
     public LocalDate today(String sheetId) {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId).toLocalDate();
     }

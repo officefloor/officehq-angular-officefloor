@@ -1,0 +1,16 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/flag — a steward flags a person with a reason until a
+# date (blank for the sheet's today). While the flag is in force only a steward may open their claims.
+validate:
+  class: net.officefloor.hq.app.person.ValidateFlag
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: flag
+flag:
+  class: net.officefloor.hq.app.person.FlagPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
