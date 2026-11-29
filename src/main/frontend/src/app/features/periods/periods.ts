@@ -36,6 +36,15 @@ import { SettingsStore } from '../settings/settings-store';
           [value]="to()"
           (input)="to.set($any($event.target).value); error.set(null)"
         />
+        <label for="period-form-cap">Cap on open claims per person (blank for none)</label>
+        <input
+          id="period-form-cap"
+          data-testid="period-form-cap"
+          size="4"
+          inputmode="numeric"
+          [value]="cap()"
+          (input)="cap.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="period-form-submit" [disabled]="busy()">Add period</button>
       </form>
       @if (error(); as err) {
@@ -86,7 +95,7 @@ import { SettingsStore } from '../settings/settings-store';
       @if (store.periods().length) {
         <table aria-label="Periods">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Actions</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Actions</th></tr>
           </thead>
           <tbody>
             @for (p of store.periods(); track p.id) {
@@ -97,6 +106,7 @@ import { SettingsStore } from '../settings/settings-store';
                 <td class="num" data-testid="period-due-total">{{ totals.periodTotal(p) }}</td>
                 <td data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</td>
                 <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
+                <td class="num" data-testid="period-cap">{{ p.cap ?? '' }}</td>
                 <td>
                   @if (!p.closed || p.soft) {
                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
@@ -130,6 +140,8 @@ export class Periods {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  /** The cap on open claims per person typed (a whole number, blank for none). */
+  protected readonly cap = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly closing = signal<number | null>(null);
@@ -244,6 +256,7 @@ export class Periods {
     const name = this.name().trim();
     const from = this.from().trim();
     const to = this.to().trim();
+    const cap = this.cap().trim();
     if (!name) {
       this.error.set('Enter a name.');
       return;
@@ -256,12 +269,17 @@ export class Periods {
       this.error.set(to ? 'Enter a to-date as yyyy-mm-dd.' : 'Enter a to-date.');
       return;
     }
+    if (cap && (!/^\d+$/.test(cap) || Number(cap) < 1)) {
+      this.error.set('Enter the cap as a whole number of at least 1, or leave it blank.');
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.store.add(name, from || null, to);
+      await this.store.add(name, from || null, to, cap || null);
       this.name.set('');
       this.from.set('');
       this.to.set('');
+      this.cap.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

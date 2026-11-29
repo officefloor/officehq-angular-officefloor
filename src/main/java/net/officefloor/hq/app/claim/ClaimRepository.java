@@ -34,6 +34,24 @@ public class ClaimRepository {
         this.settings = settings;
     }
 
+    /**
+     * The cap of the period the claim belongs to (the one its due-by falls in) when the claim's person
+     * already has that many OPEN or PENDING claims in it, other than the claim itself; null when the
+     * claim may be opened under its period's cap (or its period has none, or it is in no period).
+     */
+    public Integer capReached(Claim claim) {
+        List<Object[]> period = jdbc.query("SELECT from_date, to_date, claim_cap FROM period WHERE sheet_id = ?"
+                + " AND claim_cap IS NOT NULL AND from_date <= ? AND to_date >= ? ORDER BY from_date, id",
+                (rs, n) -> new Object[] { rs.getDate(1), rs.getDate(2), rs.getInt(3) }, claim.sheetId(),
+                Date.valueOf(claim.dueBy()), Date.valueOf(claim.dueBy()));
+        if (period.isEmpty()) return null;
+        int cap = (Integer) period.get(0)[2];
+        Integer held = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND id <> ?"
+                + " AND status IN ('OPEN', 'PENDING') AND due_by >= ? AND due_by <= ?", Integer.class, claim.sheetId(),
+                claim.personId(), claim.id(), period.get(0)[0], period.get(0)[1]);
+        return held != null && held >= cap ? cap : null;
+    }
+
     /** Whether the sheet has been loaded (and so exists). */
     public boolean sheetExists(String sheetId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);

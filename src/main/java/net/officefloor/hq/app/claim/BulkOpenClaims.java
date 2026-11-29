@@ -12,7 +12,8 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Opens each selected claim that can be opened, in list order: people in the order they were added
  * (by id), newest claim first within a person. A claim that cannot be opened (not on the sheet, not a
- * draft, or dated in a closed period) is left as it is and counted as refused. Each opening takes the
+ * draft, dated in a closed period, or
+ * over its period's cap on open claims per person) is left as it is and counted as refused. Each opening takes the
  * sheet's next number and is recorded as a single opening would be: its CLAIM_OPENED line, then the
  * figures it moved.
  */
@@ -35,6 +36,7 @@ public class BulkOpenClaims {
             if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
                     || periods.closedOn(request.sheetId(), claim.dueBy()).isPresent()
                     || !NoteRule.allowsOpen(claim, repository, settings)
+                    || repository.capReached(claim) != null
                     || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
                 refused++;
                 continue;

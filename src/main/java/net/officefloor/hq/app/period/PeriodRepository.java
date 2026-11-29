@@ -15,9 +15,10 @@ public class PeriodRepository {
 
     private static final RowMapper<Period> ROW = (rs, n) -> new Period(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getString("name"), rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
-            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), java.util.Map.of(), rs.getBoolean("soft"));
+            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), java.util.Map.of(), rs.getBoolean("soft"),
+            (Integer) rs.getObject("claim_cap"));
 
-    private static final String COLUMNS = "id, sheet_id, name, from_date, to_date, closed, closed_total, soft";
+    private static final String COLUMNS = "id, sheet_id, name, from_date, to_date, closed, closed_total, soft, claim_cap";
 
     private final JdbcTemplate jdbc;
 
@@ -83,7 +84,7 @@ public class PeriodRepository {
                         }
                     }
                     latest.put(rs.getLong("period_id"), new Period(rs.getLong("period_id"), sheetId, null, null, null,
-                            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), totals, rs.getBoolean("soft")));
+                            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), totals, rs.getBoolean("soft"), null));
                 }, sheetId, java.sql.Date.valueOf(date));
         java.util.Set<Long> logged = new java.util.HashSet<>(jdbc.queryForList(
                 "SELECT DISTINCT period_id FROM period_log WHERE sheet_id = ?", Long.class, sheetId));
@@ -99,10 +100,10 @@ public class PeriodRepository {
             Period then = latest.get(p.id());
             if (then != null) {
                 out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), then.closed(), then.closedTotal(),
-                        then.closed() ? then.personTotals() : java.util.Map.of(), then.soft()));
+                        then.closed() ? then.personTotals() : java.util.Map.of(), then.soft(), p.cap()));
             } else if (logged.contains(p.id())) {
                 // closed only after the date: open then
-                out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), false, null, java.util.Map.of(), false));
+                out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), false, null, java.util.Map.of(), false, p.cap()));
             } else {
                 // never closed since the history began: as it is now
                 out.add(p.withPersonTotals(now.getOrDefault(p.id(), java.util.Map.of())));
@@ -126,11 +127,16 @@ public class PeriodRepository {
     }
 
     public Period add(String sheetId, String name, LocalDate from, LocalDate to, String by) {
+        return add(sheetId, name, from, to, by, null);
+    }
+
+    /** Adds the period with its cap on the open claims per person (null for none). */
+    public Period add(String sheetId, String name, LocalDate from, LocalDate to, String by, Integer cap) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date, added_by, added_on)"
-                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
+                    "INSERT INTO period (sheet_id, name, from_date, to_date, added_by, added_on, claim_cap)"
+                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?), ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
@@ -138,9 +144,11 @@ public class PeriodRepository {
             ps.setObject(4, to);
             ps.setString(5, by);
             ps.setString(6, sheetId);
+            if (cap == null) ps.setNull(7, java.sql.Types.INTEGER);
+            else ps.setInt(7, cap);
             return ps;
         }, keys);
-        return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null, java.util.Map.of(), false);
+        return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null, java.util.Map.of(), false, cap);
     }
 
     /** The period on the sheet with the id. */

@@ -42,7 +42,7 @@ public final class PeriodCloser {
         }
         perPerson.replaceAll((k, v) -> v.setScale(2));
         repository.fixPersonTotals(period, perPerson);
-        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson, soft);
+        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson, soft, period.cap());
     }
 
     /** The PERIOD_CLOSED (PERIOD_SOFT_CLOSED for a soft close) line of a period closed by the user. */

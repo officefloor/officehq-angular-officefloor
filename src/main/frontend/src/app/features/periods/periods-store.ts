@@ -18,6 +18,8 @@ export interface Period {
   personTotals: Record<string, string>;
   /** Whether a closed period is soft-closed: its figures are fixed, but its claims can still change. */
   soft: boolean;
+  /** The most OPEN or PENDING claims one person may have in it; null for no cap. */
+  cap: number | null;
 }
 
 /** A date as yyyy-mm-dd. */
@@ -47,15 +49,18 @@ export class PeriodsStore {
     if (load === this.loads) this.periods.set(periods);
   }
 
-  /** Adds a period (a blank from-date is the sheet's today); the store refuses a bad one. */
-  async add(name: string, from: string | null, to: string): Promise<void> {
+  /**
+   * Adds a period (a blank from-date is the sheet's today) with its cap on open claims per person (null
+   * for none); the store refuses a bad one.
+   */
+  async add(name: string, from: string | null, to: string, cap: string | null = null): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');
     let period: Period;
     try {
       period = await firstValueFrom(
-        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheetId)}/periods`, { user, name, from, to }),
+        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheetId)}/periods`, { user, name, from, to, cap }),
       );
     } catch (e) {
       const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;

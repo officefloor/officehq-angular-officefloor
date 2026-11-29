@@ -95,6 +95,14 @@ public class ApplyStatusChange {
                     + settings.noteThresholdOn(claim.sheetId(), claim.date()).toPlainString()
                     + "): add a note before it is opened.");
         }
+        if (action == ClaimStatus.Action.OPEN) {
+            // A period may cap the OPEN or PENDING claims each person has in it.
+            Integer cap = repository.capReached(claim);
+            if (cap != null) {
+                throw new InvalidClaimException("This person already has " + cap + " open claim"
+                        + (cap == 1 ? "" : "s") + " in this claim's period, its cap.");
+            }
+        }
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
         String perm = switch (action) {
             case OPEN -> "open";
