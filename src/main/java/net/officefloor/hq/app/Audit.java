@@ -46,8 +46,42 @@ public class Audit {
      * acting as a steward by delegation ends with for=<the steward who delegated>, except for the
      * lines that only report figures.
      */
-    public synchronized void record(String entry) {
+    public void record(String entry) {
         entry = withFor(entry);
+        List<String> held = this.held.get();
+        if (held != null) {
+            held.add(entry);
+            return;
+        }
+        write(entry);
+    }
+
+    /** Lines recorded on this thread while a change is held, kept back until it is released. */
+    private final ThreadLocal<List<String>> held = new ThreadLocal<>();
+
+    /**
+     * Holds back the lines this thread records until {@link #release} writes them (or {@link #discard}
+     * drops them): for a change that may yet be refused after it has started recording.
+     */
+    public void hold() {
+        held.set(new ArrayList<>());
+    }
+
+    /** Writes the lines held back on this thread, in the order they were recorded, and stops holding. */
+    public void release() {
+        List<String> lines = held.get();
+        held.remove();
+        if (lines != null) {
+            for (String line : lines) write(line);
+        }
+    }
+
+    /** Drops the lines held back on this thread (the change was refused) and stops holding. */
+    public void discard() {
+        held.remove();
+    }
+
+    private synchronized void write(String entry) {
         try {
             Path parent = file.toAbsolutePath().getParent();
             if (parent != null) {

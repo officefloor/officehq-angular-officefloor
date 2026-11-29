@@ -1,8 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import { ClaimsStore } from './claims-store';
 
-// The paste box: lines of name,amount,date,note make a draft claim each for the named person.
-// Every line is checked before any is added; the count shows how many were added.
+// The paste box: lines of name,amount,date,note each add an OPEN claim for the named person (or update
+// and open a matching draft). Every line is checked before any goes through; the count shows how many did.
 @Component({
   selector: 'app-paste-claims',
   template: `
@@ -12,7 +12,7 @@ import { ClaimsStore } from './claims-store';
         (input)="text.set($any($event.target).value); error.set(null)"></textarea>
       <button type="submit" data-testid="paste-submit" [disabled]="busy()">Add pasted claims</button>
       @if (added() !== null) {
-        <span>Added <strong data-testid="paste-added">{{ added() }}</strong></span>
+        <span>Opened <strong data-testid="paste-added">{{ added() }}</strong></span>
       }
     </form>
     @if (error(); as err) {
@@ -47,7 +47,7 @@ export class PasteClaims {
       this.added.set(await this.claims.paste(this.text()));
       this.text.set('');
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : 'The claims could not be added.');
+      this.error.set(e instanceof Error ? e.message : 'The claims could not be pasted.');
     } finally {
       this.busy.set(false);
     }

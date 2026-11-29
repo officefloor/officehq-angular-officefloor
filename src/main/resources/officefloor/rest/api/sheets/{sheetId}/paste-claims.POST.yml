@@ -1,17 +1,15 @@
-# POST /api/sheets/{sheetId}/paste-claims — paste: lines of name,amount,date,note, each a draft claim
-# for the named person (who must be on the sheet). Every line is checked by the claim form's rules
-# before anything is written: one bad line refuses the whole paste.
+# POST /api/sheets/{sheetId}/paste-claims — paste: lines of name,amount,date,note, each a claim for the
+# named person (who must be on the sheet), added (or a matching DRAFT updated) and opened as the open
+# button would. Every line is checked by the claim form's rules before anything is written, and every
+# opening by the open button's rules: one bad line refuses the whole paste.
 validate:
   class: net.officefloor.hq.app.claim.ValidatePaste
   govern: [ transaction ]
   next: add
+# Adds or updates and opens each line's claim in its own transaction, recording its audit lines only
+# once every line has gone through, so a refused paste writes nothing.
 add:
   class: net.officefloor.hq.app.claim.AddPastedClaims
-  govern: [ transaction ]
-  next: audit
-# Last before responding: every rule has passed, so only a change that went through is recorded.
-audit:
-  class: net.officefloor.hq.app.claim.RecordPasted
   govern: [ transaction ]
   next: respond
 respond:

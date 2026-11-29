@@ -662,8 +662,8 @@ export class ClaimsStore {
   }
 
   /**
-   * Pastes lines of name,amount,date,note, each a draft claim for the named person; all or nothing.
-   * Resolves to how many were added.
+   * Pastes lines of name,amount,date,note, each a claim for the named person added (or a matching draft
+   * updated) and opened; all or nothing. Resolves to how many lines went through.
    */
   async paste(text: string): Promise<number> {
     const { sheetId, user } = this.context();
@@ -674,7 +674,13 @@ export class ClaimsStore {
       ),
     );
     if (this.session.sheetId() === sheetId) {
-      for (const claim of result.claims) this.added(claim);
+      for (const claim of result.claims) {
+        if (this.claims().some((c) => c.id === claim.id)) {
+          this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+        } else {
+          this.added(claim);
+        }
+      }
     }
     return result.added;
   }
