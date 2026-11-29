@@ -62,6 +62,8 @@ export interface Person {
   terms: string;
   /** The person's contact (lower-cased); blank for none. */
   contact: string;
+  /** Whether the person's name or an alias is also a name or alias on another sheet of the sheet's tree. */
+  clashing?: boolean | null;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -378,7 +380,7 @@ export class PeopleStore {
 
   private replace(sheetId: string, person: Person): void {
     if (this.session.sheetId() === sheetId) {
-      this.people.update((list) => list.map((p) => (p.id === person.id ? person : p)));
+      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing } : p)));
     }
   }
 

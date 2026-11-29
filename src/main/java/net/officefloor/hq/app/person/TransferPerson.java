@@ -17,19 +17,24 @@ public class TransferPerson {
         // lock both sheets, always in the same order, so concurrent transfers between them take turns
         String first = request.sheetId().compareTo(request.toSheetId()) < 0 ? request.sheetId() : request.toSheetId();
         String second = first.equals(request.sheetId()) ? request.toSheetId() : request.sheetId();
-        repository.lockSheet(first);
-        repository.lockSheet(second);
+        java.util.TreeSet<String> locks = new java.util.TreeSet<>(repository.treeOf(request.sheetId()));
+        locks.addAll(repository.treeOf(request.toSheetId()));
+        locks.add(first);
+        locks.add(second);
+        for (String lock : locks) repository.lockSheet(lock);
         Person current = repository.findForUpdate(request.sheetId(), person.id())
                 .orElseThrow(() -> new InvalidPersonException("That person is not on this sheet."));
         if (current.retired()) {
             throw new InvalidPersonException(current.name() + " is retired and cannot be transferred.");
         }
         String to = request.toSheetId();
-        if (repository.nameOrAliasTaken(to, current.name(), null)) {
+        if (repository.nameOrAliasTaken(to, current.name(), null)
+                || repository.treeTaken(to, current.name(), request.sheetId(), current.id())) {
             throw new InvalidPersonException(current.name() + " is already a name on sheet " + to + ".");
         }
         for (String alias : repository.aliases(request.sheetId(), current.id())) {
-            if (repository.nameOrAliasTaken(to, alias, null)) {
+            if (repository.nameOrAliasTaken(to, alias, null)
+                    || repository.treeTaken(to, alias, request.sheetId(), current.id())) {
                 throw new InvalidPersonException("The alias " + alias + " is already a name on sheet " + to + ".");
             }
         }

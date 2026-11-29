@@ -15,9 +15,15 @@ public class ApplyPerson {
         if (request.version() == null || request.version() != person.version()) {
             throw new PersonConflictException(PersonResponse.from(person));
         }
-        repository.lockSheet(person.sheetId()); // names and aliases are checked one change after the other
-        if (repository.nameTaken(person.sheetId(), request.name(), person.id())) {
+        repository.lockTree(person.sheetId()); // names and aliases are checked one change after the other
+        if (repository.takenInTree(person.sheetId(), request.name(), person.id())) {
             throw new InvalidPersonException(PersonNames.TAKEN);
+        }
+        // a person whose alias clashes elsewhere in the tree is refused every edit until it no longer does
+        for (String alias : repository.aliases(person.sheetId(), person.id())) {
+            if (repository.treeTaken(person.sheetId(), alias, null, null)) {
+                throw new InvalidPersonException("The alias " + alias + " is already in use on another sheet of this sheet's tree.");
+            }
         }
         // a contact not given (null, as from the bulk grade) keeps the stored one; blank clears it
         String contact = request.contact() == null ? person.contact()
@@ -47,6 +53,6 @@ public class ApplyPerson {
             repository.recordGrade(person.sheetId(), person.id(), request.grade(), from, request.user());
         }
         Person edited = repository.find(person.sheetId(), person.id()).orElse(renamed);
-        response.set(PersonResponse.from(edited));
+        response.set(PersonResponse.from(edited, repository.clashing(person.sheetId()).contains(person.id())));
     }
 }

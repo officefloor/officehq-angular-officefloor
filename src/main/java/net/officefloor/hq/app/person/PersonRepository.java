@@ -269,6 +269,76 @@ public class PersonRepository {
     }
 
     /**
+     * The other sheets of the sheet's tree, among the sheets that exist: its ancestors, then its
+     * descendants (its children, their children, and so on); each once, the sheet itself never.
+     */
+    public List<String> treeOf(String sheetId) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (String a : net.officefloor.hq.app.setting.SettingRepository.ancestorsOf(jdbc, sheetId, Integer.MAX_VALUE)) {
+            if (sheetExists(a)) out.add(a);
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(sheetId);
+        while (!queue.isEmpty()) {
+            String at = queue.poll();
+            for (String child : jdbc.queryForList("SELECT s.sheet_id FROM sheet_setting s JOIN sheet h ON h.id = s.sheet_id"
+                    + " WHERE s.setting_key = ? AND s.setting_value = ? ORDER BY s.sheet_id", String.class,
+                    net.officefloor.hq.app.setting.SettingRepository.PARENT, at)) {
+                if (!seen.add(child)) continue;
+                out.add(child);
+                queue.add(child);
+            }
+        }
+        out.remove(sheetId);
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * Whether the text equals, without regard to case, a name or alias on another sheet of the sheet's
+     * tree, leaving out the one person excepted (on the sheet given; both may be null).
+     */
+    public boolean treeTaken(String sheetId, String text, String exceptSheet, Long exceptId) {
+        String key = text.strip();
+        long except = exceptId == null ? -1L : exceptId;
+        String exSheet = exceptSheet == null ? "" : exceptSheet;
+        for (String other : treeOf(sheetId)) {
+            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?)"
+                    + " AND NOT (sheet_id = ? AND id = ?)", Integer.class, other, key, exSheet, except);
+            if (n != null && n > 0) return true;
+            Integer a = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)"
+                    + " AND NOT (sheet_id = ? AND person_id = ?)", Integer.class, other, key, exSheet, except);
+            if (a != null && a > 0) return true;
+        }
+        return false;
+    }
+
+    /** Whether the text is in use on the sheet (other than as the excepted person's name) or anywhere else in its tree. */
+    public boolean takenInTree(String sheetId, String text, Long exceptId) {
+        return nameOrAliasTaken(sheetId, text, exceptId) || treeTaken(sheetId, text, null, null);
+    }
+
+    /** The ids of the people on the sheet whose name or an alias is a name or alias on another sheet of its tree. */
+    public java.util.Set<Long> clashing(String sheetId) {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        List<String> tree = treeOf(sheetId);
+        if (tree.isEmpty()) return out;
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (String other : tree) {
+            used.addAll(jdbc.queryForList("SELECT name_key FROM person WHERE sheet_id = ?", String.class, other));
+            used.addAll(jdbc.queryForList("SELECT alias_key FROM person_alias WHERE sheet_id = ?", String.class, other));
+        }
+        jdbc.query("SELECT id, name_key FROM person WHERE sheet_id = ?", rs -> {
+            if (used.contains(rs.getString(2))) out.add(rs.getLong(1));
+        }, sheetId);
+        jdbc.query("SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?", rs -> {
+            if (used.contains(rs.getString(2))) out.add(rs.getLong(1));
+        }, sheetId);
+        return out;
+    }
+
+    /**
      * The person on the sheet with this name, or with this alias, compared without regard to case or
      * surrounding spaces.
      */
@@ -280,6 +350,13 @@ public class PersonRepository {
                     + " WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)", ROW, sheetId, name.strip()).stream().findFirst();
         }
         return named.map(this::withGrades);
+    }
+
+    /** Locks the rows of the sheet and the other sheets of its tree, in id order, so names across the tree are checked one change after the other. */
+    public void lockTree(String sheetId) {
+        java.util.TreeSet<String> ids = new java.util.TreeSet<>(treeOf(sheetId));
+        ids.add(sheetId);
+        for (String id : ids) lockSheet(id);
     }
 
     /** Locks the sheet's row until the transaction ends, so changes to its names and aliases are made one after the other. */

@@ -12,7 +12,8 @@ public class ListPeople {
             PersonRepository repository, ObjectResponse<List<PersonResponse>> response) {
         String id = sheetId == null ? "" : sheetId.trim();
         var date = AsOfDate.parse(asOf);
+        java.util.Set<Long> clashing = repository.clashing(id);
         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
-                .map(PersonResponse::from).toList());
+                .map(p -> PersonResponse.from(p, clashing.contains(p.id()))).toList());
     }
 }

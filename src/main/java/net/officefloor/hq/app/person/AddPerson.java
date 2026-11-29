@@ -10,8 +10,8 @@ public class AddPerson {
     public void add(@PathVariable("sheetId") String sheetId, @Val PersonRequest request,
             PersonRepository repository, Out<Person> person) throws InvalidPersonException {
         String id = sheetId.trim();
-        repository.lockSheet(id); // names and aliases are checked one change after the other
-        if (repository.nameTaken(id, request.name(), null)) {
+        repository.lockTree(id); // names and aliases are checked one change after the other
+        if (repository.takenInTree(id, request.name(), null)) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
         String contact = request.contact().isEmpty() ? null : request.contact();

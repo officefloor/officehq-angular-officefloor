@@ -8,8 +8,8 @@ import org.springframework.dao.DuplicateKeyException;
 public class AddAlias {
     public void add(@Val ValidAlias request, @Val Person person, PersonRepository repository,
             Out<AliasesResponse> response) throws InvalidPersonException {
-        repository.lockSheet(request.sheetId());
-        if (repository.nameOrAliasTaken(request.sheetId(), request.alias(), null)) {
+        repository.lockTree(request.sheetId());
+        if (repository.takenInTree(request.sheetId(), request.alias(), null)) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
         try {

@@ -13,6 +13,10 @@ public class AddQuickClaim {
         var person = request.existing();
         boolean adding = person == null;
         if (adding) {
+            people.lockTree(c.sheetId());
+            if (people.takenInTree(c.sheetId(), request.person().name(), null)) {
+                throw new InvalidClaimException("That name is already in use on this sheet.");
+            }
             try {
                 person = people.insert(c.sheetId(), request.person().name(), request.person().grade(), null, null, c.user());
             } catch (DuplicateKeyException e) {
