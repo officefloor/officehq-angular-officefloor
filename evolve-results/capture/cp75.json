@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dd49d9724d53fb05d54798d920b9e7e3a3fa33bb",
+  "reset_sha": "",
+  "preagent_sha": "cf82a2f39dd3b77bd1e2ddc5697c72667bc9b379",
+  "prev_sha": "cf82a2f39dd3b77bd1e2ddc5697c72667bc9b379",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.887697,
+    "input_tokens": 32,
+    "output_tokens": 9654,
+    "cache_read_tokens": 791045,
+    "cache_creation_tokens": 67035,
+    "num_turns": 17,
+    "duration_ms": 353553,
+    "duration_api_ms": 109867,
+    "model": "claude-opus-5-5",
+    "session_id": "2a6ec582-3bdf-4342-bbb5-be8aa38b6293",
+    "stop_reason": "success",
+    "result_text": "Bulk grading is in and works: `bin/e2e` passes all 4 tests in the spec.\n\n**What it does:**\n- Each person row has a checkbox. Above the list there is a grade picker, a \"from\" date (blank means the sheet's today) and a **Set grade** button.\n- Pressing the button changes each selected person in list order, which is the order they were added. So selecting Cam and then Ada still changes Ada first.\n- The number of people changed shows next to the button. It clears when the button is pressed again.\n- A refusal shows an error under the controls and changes nothing.\n- After a successful run the selection is cleared, so the next run only affects the people you tick then.\n\n**How it's built:**\n- A new endpoint, `POST /api/sheets/{sheetId}/bulk-grade`, checks the whole request first: sign-in, sheet, viewer or archived sheet, grade, date format, everyone selected being on the sheet, and at least one person selected. Only then does it write anything.\n- It then runs each person through the person form's own save and audit steps (`ApplyPerson` and `RecordPersonEdited`). So the `PERSON_EDITED`, `ROLLUP` and `TOTALS` lines are the same as for a single edit.\n- On the front end, the selection and the request live in `people-store.ts`, and the controls are in `people.ts`.\n\n**Behaviour to know about:**\n- **Same grade, blank date:** if you leave the date blank and a selected person already has that grade, no new grade is recorded. They still get a `PERSON_EDITED` line and still count as changed. This copies what the person form does.\n- **Hidden retired people:** they can't be ticked while \"Show retired\" is off, because their rows aren't shown.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.887697,
+        "num_turns": 17,
+        "duration_ms": 353553,
+        "duration_api_ms": 109867,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
