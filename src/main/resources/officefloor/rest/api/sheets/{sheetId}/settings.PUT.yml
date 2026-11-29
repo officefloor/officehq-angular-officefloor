@@ -1,0 +1,15 @@
+# PUT /api/sheets/{sheetId}/settings — save the sheet's clerk limit (two decimals, blank for none).
+validate:
+  class: net.officefloor.hq.app.setting.ValidateSettings
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.setting.SaveSettings
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.RecordSettingChanged
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithSettings

@@ -1,0 +1,71 @@
+package net.officefloor.hq.app.setting;
+
+import java.math.BigDecimal;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Data access for a sheet's roles (by user name) and its settings (by key). */
+@Repository
+public class SettingRepository {
+
+    public static final String CLERK = "clerk";
+    public static final String STEWARD = "steward";
+    public static final String CLERK_LIMIT = "clerk-limit";
+
+    private final JdbcTemplate jdbc;
+
+    public SettingRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public boolean sheetExists(String sheetId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return n != null && n > 0;
+    }
+
+    /** The user's role on the sheet: clerk unless set otherwise. */
+    public String roleOf(String sheetId, String user) {
+        List<String> found = jdbc.queryForList(
+                "SELECT role_name FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
+        return found.isEmpty() ? CLERK : found.get(0);
+    }
+
+    /** Every role set on the sheet, by user name. */
+    public List<RoleResponse> roles(String sheetId) {
+        return jdbc.query("SELECT user_name, role_name FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+                (rs, n) -> new RoleResponse(rs.getString("user_name"), rs.getString("role_name")), sheetId);
+    }
+
+    public void setRole(String sheetId, String user, String role, String by) {
+        int n = jdbc.update("UPDATE sheet_role SET role_name = ?, set_by = ? WHERE sheet_id = ? AND user_name = ?",
+                role, by, sheetId, user);
+        if (n == 0) {
+            jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role_name, set_by) VALUES (?, ?, ?, ?)",
+                    sheetId, user, role, by);
+        }
+    }
+
+    /** The setting's value, or null when unset or blank. */
+    public String setting(String sheetId, String key) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class,
+                sheetId, key);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    public void setSetting(String sheetId, String key, String value, String by) {
+        int n = jdbc.update("UPDATE sheet_setting SET setting_value = ?, set_by = ? WHERE sheet_id = ? AND setting_key = ?",
+                value, by, sheetId, key);
+        if (n == 0) {
+            jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, setting_value, set_by) VALUES (?, ?, ?, ?)",
+                    sheetId, key, value, by);
+        }
+    }
+
+    /** The sheet's clerk limit, or null for no limit. */
+    public BigDecimal clerkLimit(String sheetId) {
+        String v = setting(sheetId, CLERK_LIMIT);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v);
+    }
+}

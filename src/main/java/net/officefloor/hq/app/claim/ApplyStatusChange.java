@@ -9,7 +9,7 @@ import net.officefloor.plugin.variable.Val;
  */
 public class ApplyStatusChange {
     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
-            Out<ClaimResponse> response) throws InvalidClaimException {
+            net.officefloor.hq.app.setting.SettingRepository settings, Out<ClaimResponse> response) throws InvalidClaimException {
         ClaimStatus.Action action = request.action();
         if (!action.allowedFrom(claim.status())) {
             throw new InvalidClaimException(action.refusal + " This claim is "
@@ -18,6 +18,17 @@ public class ApplyStatusChange {
         if (action == ClaimStatus.Action.SETTLE && request.user().equals(claim.openedBy())) {
             // Four eyes: whoever opened a claim needs someone else to settle it.
             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
+        }
+        if (action == ClaimStatus.Action.SETTLE) {
+            // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any).
+            java.math.BigDecimal limit = settings.clerkLimit(claim.sheetId());
+            java.math.BigDecimal due = repository.figure(claim);
+            if (limit != null && due != null && due.compareTo(limit) > 0
+                    && !net.officefloor.hq.app.setting.SettingRepository.STEWARD.equals(
+                            settings.roleOf(claim.sheetId(), request.user()))) {
+                throw new InvalidClaimException("This claim's due of " + due.toPlainString()
+                        + " is above the clerk limit of " + limit.toPlainString() + ", so a steward must settle it.");
+            }
         }
         Claim changed = claim.withStatus(action.to, claim.number());
         if (action == ClaimStatus.Action.SETTLE) {

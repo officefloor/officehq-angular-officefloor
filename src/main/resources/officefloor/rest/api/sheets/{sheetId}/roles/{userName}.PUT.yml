@@ -1,0 +1,15 @@
+# PUT /api/sheets/{sheetId}/roles/{userName} — set a user name's role (clerk or steward).
+validate:
+  class: net.officefloor.hq.app.setting.ValidateRole
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.setting.SaveRole
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.RecordRoleSet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithRole

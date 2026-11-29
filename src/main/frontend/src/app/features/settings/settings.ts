@@ -1,0 +1,129 @@
+import { Component, inject, signal } from '@angular/core';
+import { LIMIT, ROLES, SettingsStore } from './settings-store';
+
+// The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
+// and the role each user name has (clerk unless set to steward).
+@Component({
+  selector: 'app-settings',
+  template: `
+    <section aria-labelledby="settings-heading">
+      <h2 id="settings-heading">Settings</h2>
+      <form (submit)="save($event)" class="inline" aria-label="Sheet settings">
+        <label for="setting-clerk-limit">Clerk limit (blank for none)</label>
+        <input
+          id="setting-clerk-limit"
+          data-testid="setting-clerk-limit"
+          inputmode="decimal"
+          size="10"
+          [value]="limit()"
+          (input)="limit.set($any($event.target).value); settingsError.set(null)"
+        />
+        <span>In force: <strong data-testid="setting-clerk-limit-current">{{ store.clerkLimit() ?? '' }}</strong></span>
+        <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
+      </form>
+      @if (settingsError(); as err) {
+        <p role="alert" class="error" data-testid="settings-error">{{ err }}</p>
+      }
+      <form (submit)="setRole($event)" class="inline" aria-label="Set role">
+        <label for="role-form-user">User name</label>
+        <input
+          id="role-form-user"
+          data-testid="role-form-user"
+          [value]="roleUser()"
+          (input)="roleUser.set($any($event.target).value); roleError.set(null)"
+        />
+        <label for="role-form-role">Role (clerk or steward)</label>
+        <input
+          id="role-form-role"
+          data-testid="role-form-role"
+          list="role-options"
+          [value]="role()"
+          (input)="role.set($any($event.target).value); roleError.set(null)"
+        />
+        <datalist id="role-options">
+          @for (r of roles; track r) {
+            <option [value]="r"></option>
+          }
+        </datalist>
+        <button type="submit" data-testid="role-form-submit" [disabled]="busy()">Set role</button>
+      </form>
+      @if (roleError(); as err) {
+        <p role="alert" class="error" data-testid="role-form-error">{{ err }}</p>
+      }
+      <table aria-label="Roles">
+        <thead>
+          <tr><th scope="col">User</th><th scope="col">Role</th></tr>
+        </thead>
+        <tbody>
+          @for (r of store.roles(); track r.user) {
+            <tr [attr.data-testid]="'role-row-' + r.user">
+              <th scope="row" data-testid="role-user">{{ r.user }}</th>
+              <td data-testid="role-value">{{ r.role }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  `,
+  styles: `
+    .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .error { color: #b00020; }
+    table { border-collapse: collapse; margin-top: 0.5rem; }
+    th, td { text-align: left; padding: 0.15rem 0.75rem; border-bottom: 1px solid #ccc; }
+  `,
+})
+export class Settings {
+  protected readonly store = inject(SettingsStore);
+  protected readonly roles = ROLES;
+  protected readonly limit = signal('');
+  protected readonly roleUser = signal('');
+  protected readonly role = signal('');
+  protected readonly settingsError = signal<string | null>(null);
+  protected readonly roleError = signal<string | null>(null);
+  protected readonly busy = signal(false);
+
+  protected async save(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    this.settingsError.set(null);
+    const limit = this.limit().trim();
+    if (limit && !LIMIT.test(limit)) {
+      this.settingsError.set('Enter a clerk limit of 0.00 or more, with at most two decimals.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.store.save(limit || null);
+    } catch (e) {
+      this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async setRole(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    this.roleError.set(null);
+    const user = this.roleUser().trim();
+    const role = this.role().trim().toLowerCase();
+    if (!user || /\s/.test(user)) {
+      this.roleError.set('Enter a user name without spaces.');
+      return;
+    }
+    if (!(ROLES as readonly string[]).includes(role)) {
+      this.roleError.set('Choose a role of clerk or steward.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.store.setRole(user, role);
+      this.roleUser.set('');
+      this.role.set('');
+    } catch (e) {
+      this.roleError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

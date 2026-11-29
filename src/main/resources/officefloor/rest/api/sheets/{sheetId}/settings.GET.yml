@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/settings — the sheet's clerk limit and the roles set on it.
+list:
+  class: net.officefloor.hq.app.setting.ListSettings
+  govern: [ readonly-transaction ]
