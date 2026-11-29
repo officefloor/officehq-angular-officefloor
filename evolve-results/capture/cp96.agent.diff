@@ -1,0 +1,186 @@
+diff --git a/src/main/java/db/migration/V54__claim_fixed_terms.java b/src/main/java/db/migration/V54__claim_fixed_terms.java
+new file mode 100644
+index 00000000..7737b37c
+--- /dev/null
++++ b/src/main/java/db/migration/V54__claim_fixed_terms.java
+@@ -0,0 +1,73 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * A claim keeps the terms in business days its due-by was fixed with, so the due-by can be worked out
++ * again over the sheet's holidays (a holiday added later re-fixes it). Claims already stored take the
++ * terms their due-by was fixed with by V48: the person's own terms, else those of the person's grade in
++ * force on the claim's date, else the sheet's terms in force then (14 before any).
++ */
++public class V54__claim_fixed_terms extends BaseJavaMigration {
++
++    private record Row(long id, String sheetId, long personId, LocalDate date) {
++    }
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection con = context.getConnection();
++        try (PreparedStatement ps = con.prepareStatement("ALTER TABLE claim ADD COLUMN fixed_terms INT")) {
++            ps.execute();
++        }
++        List<Row> rows = new ArrayList<>();
++        try (PreparedStatement ps = con.prepareStatement("SELECT id, sheet_id, person_id, claim_date FROM claim");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getDate(4).toLocalDate()));
++        }
++        try (PreparedStatement claim = con.prepareStatement("UPDATE claim SET fixed_terms = ? WHERE id = ?")) {
++            for (Row row : rows) {
++                claim.setInt(1, terms(con, row));
++                claim.setLong(2, row.id());
++                claim.executeUpdate();
++            }
++        }
++    }
++
++    private static int terms(Connection con, Row row) throws SQLException {
++        String own = first(con, "SELECT terms FROM person WHERE sheet_id = ? AND id = ?", row.sheetId(), row.personId());
++        if (own != null && !own.isEmpty()) return Integer.parseInt(own);
++        String grade = first(con, "SELECT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?"
++                + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
++                row.sheetId(), row.personId(), Date.valueOf(row.date()));
++        if (grade != null) {
++            String gradeTerms = settingOn(con, row.sheetId(), "terms-" + grade.trim(), row.date());
++            if (gradeTerms != null && !gradeTerms.isEmpty()) return Integer.parseInt(gradeTerms);
++        }
++        String terms = settingOn(con, row.sheetId(), "terms", row.date());
++        return terms == null || terms.isEmpty() ? 14 : Integer.parseInt(terms);
++    }
++
++    private static String settingOn(Connection con, String sheetId, String key, LocalDate date) throws SQLException {
++        return first(con, "SELECT setting_value FROM sheet_setting_dated WHERE sheet_id = ? AND setting_key = ?"
++                + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY", sheetId, key, Date.valueOf(date));
++    }
++
++    private static String first(Connection con, String sql, Object... args) throws SQLException {
++        try (PreparedStatement ps = con.prepareStatement(sql)) {
++            for (int i = 0; i < args.length; i++) ps.setObject(i + 1, args[i]);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index ff1ff60b..7feb0bb7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -280,6 +280,28 @@ public class ClaimRepository {
+         return BusinessDays.after(date, terms, holidays);
+     }
+ 
++    /**
++     * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is on or
++     * after the holiday: the terms it was fixed with, counted in business days from its date over the
++     * holidays on the sheet now. A claim whose due-by moves is kept in its history.
++     */
++    public void refixDueBys(String sheetId, LocalDate holiday) {
++        record Fix(long id, long personId, LocalDate date, LocalDate dueBy, Integer terms) {
++        }
++        List<Fix> fixes = jdbc.query("SELECT id, person_id, claim_date, due_by, fixed_terms FROM claim WHERE sheet_id = ?"
++                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ? ORDER BY id",
++                (rs, n) -> new Fix(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
++                        (Integer) rs.getObject(5)),
++                sheetId, Date.valueOf(holiday));
++        for (Fix fix : fixes) {
++            int terms = fix.terms() != null ? fix.terms() : termsOn(sheetId, fix.personId(), fix.date());
++            LocalDate dueBy = businessDaysAfter(sheetId, fix.date(), terms);
++            if (dueBy.equals(fix.dueBy())) continue;
++            jdbc.update("UPDATE claim SET due_by = ? WHERE sheet_id = ? AND id = ?", Date.valueOf(dueBy), sheetId, fix.id());
++            snapshot(sheetId, fix.id());
++        }
++    }
++
+     /**
+      * The due-by a claim dated on the date would be fixed with for a person not on the sheet yet, added
+      * with the grade and no terms of their own: the grade's terms in force then, in business days.
+@@ -320,7 +342,8 @@ public class ClaimRepository {
+ 
+     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
+             String corrects, String ref, String tags) {
+-        LocalDate dueBy = dueByOf(sheetId, personId, date);
++        int terms = termsOn(sheetId, personId, date);
++        LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
+         // A claim belongs to the period its due-by falls in.
+         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
+                 + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, dueBy, dueBy);
+@@ -328,8 +351,8 @@ public class ClaimRepository {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             var ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref, tags)"
+-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref, tags, fixed_terms)"
++                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     new String[] { "id" });
+             ps.setString(1, sheetId);
+             ps.setLong(2, personId);
+@@ -345,6 +368,7 @@ public class ClaimRepository {
+             else ps.setString(10, ref);
+             if (tags == null) ps.setNull(11, java.sql.Types.VARCHAR);
+             else ps.setString(11, tags);
++            ps.setInt(12, terms);
+             return ps;
+         }, keys);
+         snapshot(sheetId, keys.getKey().longValue());
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/RecordHolidayAdded.java b/src/main/java/net/officefloor/hq/app/holiday/RecordHolidayAdded.java
+index e15bbf35..ca86def4 100644
+--- a/src/main/java/net/officefloor/hq/app/holiday/RecordHolidayAdded.java
++++ b/src/main/java/net/officefloor/hq/app/holiday/RecordHolidayAdded.java
+@@ -1,11 +1,16 @@
+ package net.officefloor.hq.app.holiday;
+ 
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Records the added holiday in the audit file, once every rule has let it through. */
++/**
++ * Records the added holiday in the audit file, once every rule has let it through, then the figures the
++ * change moved (a re-fixed due-by can move a claim's overdue state or late charge).
++ */
+ public class RecordHolidayAdded {
+-    public void record(@Val ValidHoliday holiday, Audit audit) {
++    public void record(@Val ValidHoliday holiday, Audit audit, Rollup rollup) {
+         audit.record("HOLIDAY_ADDED sheet=" + holiday.sheetId() + " by=" + holiday.user() + " date=" + holiday.date());
++        rollup.record(holiday.sheetId(), holiday.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/SaveHoliday.java b/src/main/java/net/officefloor/hq/app/holiday/SaveHoliday.java
+index 225dc58a..58a459ad 100644
+--- a/src/main/java/net/officefloor/hq/app/holiday/SaveHoliday.java
++++ b/src/main/java/net/officefloor/hq/app/holiday/SaveHoliday.java
+@@ -1,10 +1,15 @@
+ package net.officefloor.hq.app.holiday;
+ 
++import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Stores the new holiday. Existing claims keep their due-by. */
++/**
++ * Stores the new holiday, then re-fixes the due-by of every claim not SETTLED or VOID whose due-by is on
++ * or after it, from the claim's date with the terms it was fixed with, over the holidays now on the sheet.
++ */
+ public class SaveHoliday {
+-    public void save(@Val ValidHoliday holiday, HolidayRepository repository) {
++    public void save(@Val ValidHoliday holiday, HolidayRepository repository, ClaimRepository claims) {
+         repository.add(holiday.sheetId(), holiday.date(), holiday.user());
++        claims.refixDueBys(holiday.sheetId(), holiday.date());
+     }
+ }
