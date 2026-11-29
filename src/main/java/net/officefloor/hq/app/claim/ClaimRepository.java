@@ -39,6 +39,12 @@ public class ClaimRepository {
         return n != null && n > 0;
     }
 
+    /** The name of a person on the sheet. */
+    public String personName(String sheetId, long personId) {
+        return jdbc.queryForObject("SELECT name FROM person WHERE sheet_id = ? AND id = ?", String.class,
+                sheetId, personId);
+    }
+
     /** The sheet's today: the default date of a claim. */
     public LocalDate today(String sheetId) {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId).toLocalDate();

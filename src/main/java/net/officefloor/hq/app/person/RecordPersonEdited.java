@@ -1,0 +1,12 @@
+package net.officefloor.hq.app.person;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.plugin.variable.Val;
+
+/** Records the edited person in the audit file, once every rule has let the edit through. */
+public class RecordPersonEdited {
+    public void record(@Val PersonRequest request, @Val Person person, @Val PersonResponse edited, Audit audit) {
+        audit.record("PERSON_EDITED sheet=" + person.sheetId() + " by=" + request.user() + " name="
+                + edited.name() + " grade=" + edited.grade());
+    }
+}

@@ -6,6 +6,11 @@ validate:
 add:
   class: net.officefloor.hq.app.person.AddPerson
   govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonAdded
+  govern: [ transaction ]
   next: respond
 respond:
   class: net.officefloor.hq.app.person.RespondWithPersonCreated
