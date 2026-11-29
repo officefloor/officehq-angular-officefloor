@@ -8,7 +8,14 @@ import java.util.List;
  */
 public record PoolResponse(long id, String name, String totalShare, boolean balanced, List<Member> members) {
 
-    /** A member of a pool: the person, their share and whether they are retired. */
-    public record Member(long personId, String name, String share, boolean retired) {
+    /**
+     * A member of a pool: the person, their share, whether they are retired and their cut of the sheet's
+     * pot (two decimals; blank when the pool is unbalanced or the sheet has no pot).
+     */
+    public record Member(long personId, String name, String share, boolean retired, String cut) {
+
+        Member withCut(String cut) {
+            return new Member(personId, name, share, retired, cut);
+        }
     }
 }

@@ -34,6 +34,8 @@ public class SettingRepository {
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** Days after an open period's to-date before a change of today closes it (whole days, not dated); blank for off. */
     public static final String GRACE_DAYS = "grace-days";
+    /** The pot shared out among a balanced pool's members (two decimals, not dated); blank for none. */
+    public static final String POT = "pot";
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
     /** The grades that may have terms of their own (setting terms-<grade>). */

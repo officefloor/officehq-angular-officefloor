@@ -49,6 +49,8 @@ public class ValidateSettings {
         boolean setEntry = keys.contains(SettingRepository.ENTRY_DATE);
         String grace = request == null || request.graceDays() == null ? "" : request.graceDays().trim();
         boolean setGrace = keys.contains(SettingRepository.GRACE_DAYS);
+        String pot = request == null || request.pot() == null ? "" : request.pot().trim();
+        boolean setPot = keys.contains(SettingRepository.POT);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -84,6 +86,9 @@ public class ValidateSettings {
         }
         if (setEntry && !entry.isEmpty() && !isDate(entry)) {
             throw new InvalidSettingException("Enter an entry date as yyyy-mm-dd, or leave it blank for off.");
+        }
+        if (setPot && !pot.isEmpty() && !MONEY.matcher(pot).matches()) {
+            throw new InvalidSettingException("Enter a pot of 0.00 or more, with at most two decimals, or leave it blank for none.");
         }
         if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
             throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
@@ -165,7 +170,8 @@ public class ValidateSettings {
                 setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null,
                 setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                setEntry, setEntry ? entry : null, gradeGrace, gradeProof));
+                setEntry, setEntry ? entry : null, gradeGrace, gradeProof,
+                setPot, setPot ? (pot.isEmpty() ? "" : new BigDecimal(pot).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null));
     }
 
     private static boolean isDate(String value) {

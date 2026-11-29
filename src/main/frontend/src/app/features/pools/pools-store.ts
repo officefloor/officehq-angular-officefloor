@@ -10,6 +10,8 @@ export interface PoolMember {
   share: string;
   /** Whether the person has a retirement date set: their share then counts as 0.00 toward the total. */
   retired: boolean;
+  /** The member's cut of the sheet's pot, two decimals; blank when the pool is unbalanced or there is no pot. */
+  cut: string;
 }
 
 export interface Pool {

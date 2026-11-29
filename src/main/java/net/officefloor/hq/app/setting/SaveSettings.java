@@ -25,6 +25,9 @@ public class SaveSettings {
         if (settings.setEntryDate()) {
             repository.setSetting(settings.sheetId(), SettingRepository.ENTRY_DATE, settings.entryDate(), settings.by());
         }
+        if (settings.setPot()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.POT, settings.pot(), settings.by());
+        }
         if (settings.setGraceDays()) {
             repository.setSetting(settings.sheetId(), SettingRepository.GRACE_DAYS, settings.graceDays(), settings.by());
         }

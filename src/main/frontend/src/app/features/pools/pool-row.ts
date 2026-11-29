@@ -18,6 +18,7 @@ import { Pool, PoolsStore } from './pools-store';
           <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
             {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
             @if (m.retired) { (retired) }
+            · Cut <span data-testid="pool-cut">{{ m.cut }}</span>
           </li>
         }
       </ul>

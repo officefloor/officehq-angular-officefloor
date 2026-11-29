@@ -86,15 +86,55 @@ public class PoolRepository {
                     BigDecimal share = rs.getBigDecimal(4).setScale(2, RoundingMode.HALF_UP);
                     boolean retired = rs.getDate(5) != null;
                     members.computeIfAbsent(poolId, k -> new ArrayList<>())
-                            .add(new PoolResponse.Member(rs.getLong(2), rs.getString(3), share.toPlainString(), retired));
+                            .add(new PoolResponse.Member(rs.getLong(2), rs.getString(3), share.toPlainString(), retired, ""));
                     if (!retired) totals.merge(poolId, share, BigDecimal::add);
                 }, sheetId);
+        BigDecimal pot = pot(sheetId);
         List<PoolResponse> out = new ArrayList<>();
         pools.forEach((id, name) -> {
             BigDecimal total = totals.getOrDefault(id, BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-            out.add(new PoolResponse(id, name, total.toPlainString(), total.compareTo(HUNDRED) == 0,
-                    members.getOrDefault(id, List.of())));
+            boolean balanced = total.compareTo(HUNDRED) == 0;
+            List<PoolResponse.Member> list = members.getOrDefault(id, List.of());
+            out.add(new PoolResponse(id, name, total.toPlainString(), balanced,
+                    balanced && pot != null ? cuts(pot, list) : list));
         });
+        return out;
+    }
+
+    /** The sheet's pot (two decimals), or null when it has none. */
+    private BigDecimal pot(String sheetId) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'pot'", String.class,
+                sheetId);
+        String v = found.isEmpty() || found.get(0) == null ? "" : found.get(0).trim();
+        return v.isEmpty() ? null : new BigDecimal(v).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Each member's cut of the pot: the pot times their share over 100, half to even to two decimals (a
+     * retired member cuts 0.00); the remainder goes to the member with the largest share, the earliest
+     * added on a tie, so the cuts total the pot.
+     */
+    private static List<PoolResponse.Member> cuts(BigDecimal pot, List<PoolResponse.Member> members) {
+        List<BigDecimal> cuts = new ArrayList<>();
+        BigDecimal sum = BigDecimal.ZERO;
+        int largest = -1;
+        BigDecimal largestShare = null;
+        for (int i = 0; i < members.size(); i++) {
+            PoolResponse.Member m = members.get(i);
+            BigDecimal share = m.retired() ? BigDecimal.ZERO : new BigDecimal(m.share());
+            BigDecimal cut = m.retired() ? BigDecimal.ZERO.setScale(2)
+                    : pot.multiply(share).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+            cuts.add(cut);
+            sum = sum.add(cut);
+            if (largestShare == null || share.compareTo(largestShare) > 0) {
+                largest = i;
+                largestShare = share;
+            }
+        }
+        if (largest >= 0) cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+        List<PoolResponse.Member> out = new ArrayList<>();
+        for (int i = 0; i < members.size(); i++) out.add(members.get(i).withCut(cuts.get(i).toPlainString()));
         return out;
     }
 }

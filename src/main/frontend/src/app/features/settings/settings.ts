@@ -1,4 +1,6 @@
 import { Component, inject, linkedSignal, signal } from '@angular/core';
+import { Session } from '../../core/session';
+import { PoolsStore } from '../pools/pools-store';
 import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, SettingsChange, SettingsStore } from './settings-store';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
@@ -129,6 +131,17 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (focus)="entryTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-entry-date-current">{{ store.entryDate() }}</strong></span>
+        <label for="setting-pot">Pot: shared out among a balanced pool's members (blank for none)</label>
+        <input
+          id="setting-pot"
+          data-testid="setting-pot"
+          inputmode="decimal"
+          size="10"
+          [value]="pot()"
+          (input)="pot.set($any($event.target).value); potTouched.set(true); settingsError.set(null)"
+          (focus)="potTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-pot-current">{{ store.pot() }}</strong></span>
         <label for="setting-period-numbering-from">Number claims per period from (blank for off)</label>
         <input
           id="setting-period-numbering-from"
@@ -360,6 +373,8 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
 })
 export class Settings {
   protected readonly store = inject(SettingsStore);
+  private readonly pools = inject(PoolsStore);
+  private readonly session = inject(Session);
   protected readonly roles = ROLES;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
@@ -386,6 +401,9 @@ export class Settings {
   /** Shows the entry date in force until edited; focusing the field marks it for the save, as the policy date. */
   protected readonly entryDate = linkedSignal(() => this.store.entryDate());
   protected readonly entryTouched = signal(false);
+  /** Shows the pot in force until edited; focusing the field marks it for the save, so clearing it is a change. */
+  protected readonly pot = linkedSignal(() => this.store.pot());
+  protected readonly potTouched = signal(false);
   /** Shows the period numbering date in force until edited, so clearing it is a change. */
   protected readonly numberingFrom = linkedSignal(() => this.store.periodNumberingFrom());
   protected readonly numberingTouched = signal(false);
@@ -506,6 +524,14 @@ export class Settings {
       }
       change.entryDate = entry || null;
     }
+    if (this.potTouched()) {
+      const pot = this.pot().trim();
+      if (pot && !LIMIT.test(pot)) {
+        this.settingsError.set('Enter a pot of 0.00 or more, with at most two decimals, or leave it blank for none.');
+        return;
+      }
+      change.pot = pot || null;
+    }
     if (this.numberingTouched()) {
       const from = this.numberingFrom().trim();
       if (from && !DATE.test(from)) {
@@ -569,10 +595,14 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
+      if (this.potTouched()) {
+        const sheetId = this.session.sheetId();
+        if (sheetId) void this.pools.load(sheetId).catch(() => undefined);
+      }
       this.limitTouched.set(false);
       this.floorTouched.set(false);
       this.termsTouched.set(false);
@@ -582,6 +612,7 @@ export class Settings {
       this.lateTouched.set(false);
       this.policyTouched.set(false);
       this.entryTouched.set(false);
+      this.potTouched.set(false);
       this.numberingTouched.set(false);
       this.graceTouched.set(false);
       this.capTouched.set(false);
