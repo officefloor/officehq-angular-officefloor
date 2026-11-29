@@ -5,7 +5,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Moves the claim to its new status, refusing a change its stored status does not allow. Opening a
- * claim gives it the sheet's next number and records who opened it, who then may not settle it; voiding clears it; settling keeps it and fixes its due.
+ * claim gives it the sheet's next number and records who opened it, who then may not settle it; voiding keeps it (a number is never given again); settling keeps it and fixes its due.
  */
 public class ApplyStatusChange {
     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
@@ -19,7 +19,7 @@ public class ApplyStatusChange {
             // Four eyes: whoever opened a claim needs someone else to settle it.
             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
         }
-        Claim changed = claim.withStatus(action.to, action == ClaimStatus.Action.VOID ? null : claim.number());
+        Claim changed = claim.withStatus(action.to, claim.number());
         if (action == ClaimStatus.Action.SETTLE) {
             // Settling fixes the due it shows now (a stated claim's bound figure, else its due at the rate
             // it has now); with no figure (n/a) it stays live.

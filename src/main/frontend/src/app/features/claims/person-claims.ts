@@ -159,6 +159,12 @@ export class PersonClaims {
 
   protected open(claim: Claim): void {
     this.setRowError(claim.id, null);
+    if (claim.status !== 'DRAFT') {
+      // Only a draft can be edited: to change an open claim, void it and add a new one.
+      this.setRowError(claim.id, 'Only a draft claim can be edited. This claim is ' + claim.status.toLowerCase()
+        + '; to change it, void it and add a new one.');
+      return;
+    }
     this.editingId.set(claim.id);
     this.amount.set(claim.amount);
     this.date.set(claim.date);

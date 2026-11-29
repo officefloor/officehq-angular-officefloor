@@ -3,15 +3,30 @@ package net.officefloor.hq.app.claim;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Gives the loaded claim the edited values and saves them; a blank date means the sheet's today. */
+/**
+ * Gives the loaded claim the edited values and saves them; a blank date means the sheet's today. Only a
+ * draft can be edited: to change an open claim, void it and add a new one.
+ */
 public class ApplyClaim {
     public void apply(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository,
-            Out<ClaimResponse> response) {
+            Out<ClaimResponse> response) throws InvalidClaimException {
+        if (claim.status() != ClaimStatus.DRAFT) {
+            throw new InvalidClaimException(refusal(claim.status()));
+        }
         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
                 request.note(), claim.status(), claim.number(),
                 claim.settledDue(), claim.openedBy(), claim.stated(), claim.statedDue());
-        repository.update(edited);
+        if (!repository.update(edited)) {
+            // Opened, settled or voided by someone else since it was read.
+            throw new InvalidClaimException(refusal(repository.find(claim.sheetId(), claim.id())
+                    .map(Claim::status).orElse(ClaimStatus.VOID)));
+        }
         response.set(ClaimResponse.from(edited));
+    }
+
+    static String refusal(ClaimStatus status) {
+        return "Only a draft claim can be edited. This claim is " + status.name().toLowerCase()
+                + "; to change it, void it and add a new one.";
     }
 }

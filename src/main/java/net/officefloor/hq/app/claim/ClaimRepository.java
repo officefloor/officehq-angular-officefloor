@@ -102,9 +102,11 @@ public class ClaimRepository {
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
     }
 
-    public void update(Claim claim) {
-        jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
-                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.sheetId(), claim.id());
+    /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
+    public boolean update(Claim claim) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?"
+                + " AND status = 'DRAFT'",
+                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.sheetId(), claim.id()) == 1;
     }
 
     /** Moves the claim to its status, only if it is still in the status it was read with. */
