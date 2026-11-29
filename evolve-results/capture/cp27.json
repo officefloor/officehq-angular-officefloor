@@ -1,0 +1,64 @@
+{
+  "checkpoint": 27,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp27_patrons-and-backing",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7610a8ae359fc875ef8c954c3f2c3d915cfc3711",
+  "reset_sha": "",
+  "preagent_sha": "dc17f3d448d97c0d5734cefc5f89d87d6d8cc614",
+  "prev_sha": "dc17f3d448d97c0d5734cefc5f89d87d6d8cc614",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8418365999999999,
+    "input_tokens": 36,
+    "output_tokens": 11521,
+    "cache_read_tokens": 741683,
+    "cache_creation_tokens": 57867,
+    "num_turns": 18,
+    "duration_ms": 254273,
+    "duration_api_ms": 98443,
+    "model": "claude-opus-5-5",
+    "session_id": "42a4bd51-ce95-4b97-8d55-7f46750c1564",
+    "stop_reason": "success",
+    "result_text": "People can now name patrons from their row, and each row shows its patrons and backing. `bin/e2e` passes all 4 tests in the spec, including the expected `PATRON_ADDED` audit lines.\n\n**Stored data**\n- A new migration, `V20__person_patron.sql`, adds a `person_patron` table, one row per person and patron.\n- The database itself blocks naming yourself or naming the same patron twice.\n\n**Server** (new step classes in `person/`, wired in YAML as the design notes describe)\n- `POST /api/sheets/{sheetId}/people/{personId}/patrons` adds a patron. It refuses a patron who isn't on the sheet, the person themselves, or someone already named. A refusal is a 400 with the reason and writes nothing.\n- It locks the person's row while it works, so if two users name the same patron at once, the second is refused.\n- Only a successful add writes `PATRON_ADDED sheet=\u2026 by=\u2026 name=<name> patron=<patron name>` to the audit file. It writes no ROLLUP line after it, which matches what the test expects.\n- `GET /api/sheets/{sheetId}/patrons` returns every person's patrons, and the screen fetches it each time the sheet loads.\n\n**Front end** (`people-store.ts`, `people.ts`)\n- Each row has a patron picker (`person-patron-select`), an add button (`person-patron-add`), an error message (`person-patron-error`), and two new columns:\n  - `person-patrons`: the names, sorted and joined with \", \".\n  - `person-backing`: the patrons' due-totals added up, skipping any that are n/a, so it shows 0.00 when there are no patrons.\n- The picker leaves out the person themselves and anyone already named, so those choices can't be made from the screen. The test helper accepts this as a refusal, and the server still checks both.\n- Backing is worked out in the browser from the due-totals the row already shows, so holding someone or changing a claim updates it straight away.\n\nThings you might not expect:\n- **Retired people are still offered as patrons**, and a retired patron's due-total still counts towards backing. The request didn't say how to treat them.\n- **Patron error:** changing the patron choice, adding again, or taking any other action on that row clears it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8418365999999999,
+        "num_turns": 18,
+        "duration_ms": 254273,
+        "duration_api_ms": 98443,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp27.agent.jsonl",
+  "agent_diff_file": "cp27.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
