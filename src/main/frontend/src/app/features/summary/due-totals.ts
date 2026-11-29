@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, tagsOf } from '../claims/claims-store';
+import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
 import { PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
@@ -393,6 +393,46 @@ export class DueTotals {
       return fixed ? BigInt(fixed.replace('.', '')) : 0n;
     }
     return this.periodPersonDue().get(period.id)?.get(personId) ?? 0n;
+  }
+
+  /**
+   * Each period's carried figure per person in cents (period id → person id → cents): the figures of the
+   * person's claims that count whose due-by falls in a period ending before this one starts and that were
+   * still OPEN or PENDING at the end of this period's last day, by the status log (as the period figures
+   * count; a claim with no figure is skipped).
+   */
+  readonly carriedPersonDue = computed(() => {
+    const persons = new Map(this.people.people().map((p) => [p.id, p]));
+    const held = this.claims.held();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
+    const late = this.late();
+    const periods = this.periods.periods();
+    const totals = new Map<number, Map<number, bigint>>();
+    for (const c of this.claims.claims()) {
+      const own = this.periods.periodOf(c.dueBy);
+      if (!own) continue;
+      const person = persons.get(c.personId);
+      if (person === undefined) continue;
+      let figure: bigint | null | undefined;
+      for (const period of periods) {
+        if (!(own.to < period.from)) continue;
+        const status = statusAsOf(c, period.to);
+        if (status === null || !isOpenStatus(status) || !countsAsOf(c, period.to, held, late.today)) continue;
+        if (figure === undefined) {
+          figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
+        }
+        if (figure === null) break;
+        let byPerson = totals.get(period.id);
+        if (!byPerson) totals.set(period.id, (byPerson = new Map()));
+        byPerson.set(c.personId, (byPerson.get(c.personId) ?? 0n) + figure);
+      }
+    }
+    return totals;
+  });
+
+  /** A person's carried figure for a period with two decimals (0.00 when nothing is carried). */
+  personPeriodCarried(period: Period, personId: number): string {
+    return fixed2(this.carriedPersonDue().get(period.id)?.get(personId) ?? 0n);
   }
 
   /** A person's due-total for a period with two decimals. */
