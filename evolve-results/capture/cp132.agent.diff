@@ -1,0 +1,69 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 6822ae7d..3acd9058 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -704,8 +704,10 @@ public class ClaimRepository {
+     /**
+      * Takes the next number for a claim whose due-by is the date. While the sheet's period-numbering-from
+      * setting is a date on or before the sheet's today, the number is within the claim's period
+-     * (<period name>-<n>), or X-<n> for a claim in no period; otherwise it is the sheet's next
+-     * sheet-wide number. The update locks the sheet row until the transaction ends, so concurrent
++     * (<period name>-<n>), or X-<n> for a claim in no period; otherwise it is the next sheet-wide
++     * number shared by every sheet of the sheet's tree (its topmost ancestor and every sheet below it):
++     * one more than the last number given on any of them. The update locks the sheet rows until the
++     * transaction ends, so concurrent
+      * openings are numbered one after the other, and a rolled-back opening gives its number back.
+      */
+     public String nextNumber(String sheetId, LocalDate dueBy) {
+@@ -713,9 +715,18 @@ public class ClaimRepository {
+         jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number WHERE id = ?", sheetId);
+         String from = settingValue(sheetId, "period-numbering-from");
+         if (from == null || from.isEmpty() || today(sheetId).isBefore(LocalDate.parse(from))) {
+-            jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?", sheetId);
+-            return String.valueOf(
+-                    jdbc.queryForObject("SELECT last_claim_number FROM sheet WHERE id = ?", Integer.class, sheetId));
++            List<String> tree = treeOf(sheetId);
++            // Lock every sheet of the tree, in id order, so openings across the tree are numbered in turn.
++            int last = 0;
++            for (String id : tree) {
++                jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number WHERE id = ?", id);
++                List<Integer> found = jdbc.queryForList("SELECT last_claim_number FROM sheet WHERE id = ?",
++                        Integer.class, id);
++                if (!found.isEmpty() && found.get(0) != null) last = Math.max(last, found.get(0));
++            }
++            int next = last + 1;
++            jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", next, sheetId);
++            return String.valueOf(next);
+         }
+         List<Object[]> period = jdbc.query("SELECT id, name FROM period WHERE sheet_id = ? AND from_date <= ?"
+                 + " AND to_date >= ? ORDER BY from_date FETCH FIRST 1 ROW ONLY",
+@@ -732,6 +743,29 @@ public class ClaimRepository {
+         return prefix + "-" + last;
+     }
+ 
++    /**
++     * The sheets of the sheet's tree, sorted by id: its topmost ancestor and every sheet below it
++     * through the parent setting.
++     */
++    private List<String> treeOf(String sheetId) {
++        List<String> ancestors = net.officefloor.hq.app.setting.SettingRepository.ancestorsOf(jdbc, sheetId,
++                Integer.MAX_VALUE);
++        String root = ancestors.isEmpty() ? sheetId : ancestors.get(ancestors.size() - 1);
++        java.util.Set<String> seen = new java.util.TreeSet<>();
++        seen.add(root);
++        java.util.Deque<String> todo = new java.util.ArrayDeque<>();
++        todo.add(root);
++        while (!todo.isEmpty()) {
++            String at = todo.poll();
++            for (String child : jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = 'parent'"
++                    + " AND setting_value = ?", String.class, at)) {
++                if (seen.add(child)) todo.add(child);
++            }
++        }
++        seen.add(sheetId);
++        return new java.util.ArrayList<>(seen);
++    }
++
+     /** Adds a comment to the claim, written by the user on the sheet's today. */
+     public void addComment(Claim claim, String user, String text) {
+         jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, written_by, written_on, body) VALUES (?, ?, ?, ?, ?)",
