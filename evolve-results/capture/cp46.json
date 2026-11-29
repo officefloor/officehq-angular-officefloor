@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f3f561877564f1d2ac00c44cf0e058f0e0e83f56",
+  "reset_sha": "",
+  "preagent_sha": "36dc7b69733fdea1ded7f03b774641d011077f09",
+  "prev_sha": "36dc7b69733fdea1ded7f03b774641d011077f09",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6044451999999999,
+    "input_tokens": 26,
+    "output_tokens": 5886,
+    "cache_read_tokens": 500746,
+    "cache_creation_tokens": 48309,
+    "num_turns": 14,
+    "duration_ms": 215528,
+    "duration_api_ms": 69338,
+    "model": "claude-opus-5-5",
+    "session_id": "4029f5cd-8dfa-4d53-8389-1352af66d3e2",
+    "stop_reason": "success",
+    "result_text": "Re-settling works, and all 4 tests in `bin/e2e` pass.\n\nI added it as a new `resettle` action on the existing claim status endpoint rather than a separate route.\n\n**What it does**\n- **Who and when:** only a steward can re-settle, and only a claim that is SETTLED. A clerk, a claim in any other status, or a claim dated in a closed period gets an error on the claim. A refused re-settle writes nothing to the store or the audit file.\n- **The new figure:** the claim is valued as if it were open and no statement bound it. That uses today's rate for its grade, today's floor and the late charge as of the sheet's today, and the result is frozen as its new settled figure. The claim still shows as stated (\"yes\"), as the test expects.\n- **Records:** the status log gets a new `SETTLED by \u2026 on \u2026 due=\u2026` line. The audit gets `CLAIM_RESETTLED \u2026 number=N old=<previous> new=<new>`, followed by the usual ROLLUP/TOTALS lines when the totals change. If a claim was settled with no figure, its old value is written as `old=n/a`.\n\n**Where the changes are**\n- `ClaimStatus.java`: the new `RESETTLE` action, allowed only from SETTLED.\n- `ApplyStatusChange.java`: the steward check and the new figure.\n- `RecordStatusChanged.java`: the `old=\u2026 new=\u2026` ending, using a new `Resettlement.java` that carries the before and after figures.\n- `BulkSettleClaims.java`: changed only to match the new method signatures; bulk settle behaves as before.\n- Front end: a \"Re-settle\" button (`claim-resettle`) on each claim row in `person-claims.ts`, and the new action type in `claims-store.ts`.\n\nThere's no database migration, because a re-settle only rewrites the claim's existing settled figure.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6044451999999999,
+        "num_turns": 14,
+        "duration_ms": 215528,
+        "duration_api_ms": 69338,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

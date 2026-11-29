@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 78b3c546..78285c62 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -43,7 +43,7 @@ export function isCorrection(claim: Claim): boolean {
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ 
+ /** A status change asked for on the screen. */
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+ 
+ /** Whether a claim in this status is open or waiting on a steward: live, it goes overdue and is held. */
+ export function isOpenStatus(status: ClaimStatus): boolean {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 6c885c6a..9f3e07b2 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -95,6 +95,8 @@ import { DueTotals } from '../summary/due-totals';
+                   [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+                 <button type="button" data-testid="claim-approve" (click)="change(c, 'approve')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
++                <button type="button" data-testid="claim-resettle" (click)="change(c, 'resettle')" [disabled]="changing() === c.id"
++                  [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+                 <input data-testid="claim-reject-reason" size="10" [value]="rejectReasons().get(c.id) ?? ''"
+                   (input)="setRejectReason(c.id, $any($event.target).value)"
+                   [attr.aria-label]="'Reason for rejecting claim of ' + c.amount + ' on ' + c.date" />
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index f37847ce..f9f69181 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -15,7 +15,8 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class ApplyStatusChange {
+     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
+-            SettingRepository settings, Out<ClaimResponse> response) throws InvalidClaimException {
++            SettingRepository settings, Out<ClaimResponse> response,
++            Out<Resettlement> resettlement) throws InvalidClaimException {
+         ClaimStatus.Action action = request.action();
+         if (!action.allowedFrom(claim.status())) {
+             throw new InvalidClaimException(action.refusal + " This claim is "
+@@ -26,6 +27,9 @@ public class ApplyStatusChange {
+             // Four eyes: whoever opened a claim needs someone else to settle it.
+             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
+         }
++        if (action == ClaimStatus.Action.RESETTLE && !steward) {
++            throw new InvalidClaimException("Only a steward can re-settle a settled claim.");
++        }
+         if (action == ClaimStatus.Action.APPROVE || action == ClaimStatus.Action.REJECT) {
+             if (!steward) {
+                 throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase()
+@@ -46,7 +50,14 @@ public class ApplyStatusChange {
+             }
+         }
+         Claim changed = claim.withStatus(to, claim.number());
+-        if (to == ClaimStatus.SETTLED) {
++        if (action == ClaimStatus.Action.RESETTLE) {
++            // Re-settling freezes the figure the claim would have today as an open claim bound by no
++            // statement: today's rates, grades, floor and late charge.
++            Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
++                    claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
++                    claim.corrects(), claim.dueBy());
++            changed = changed.withSettledDue(repository.due(live));
++        } else if (to == ClaimStatus.SETTLED) {
+             // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
+             // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
+             // The late charge is frozen in with it.
+@@ -62,6 +73,7 @@ public class ApplyStatusChange {
+             repository.updateNumber(changed);
+         }
+         repository.log(changed, request.user());
++        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue()));
+         response.set(ClaimResponse.from(changed, repository));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index 452178c1..0d66b4c9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -37,12 +37,12 @@ public class BulkSettleClaims {
+             ClaimResponse[] changed = new ClaimResponse[1];
+             try {
+                 ClosedPeriods.refuse(periods, request.sheetId(), claim.date());
+-                apply.apply(change, claim, repository, settings, value -> changed[0] = value);
++                apply.apply(change, claim, repository, settings, value -> changed[0] = value, value -> { });
+             } catch (InvalidClaimException e) {
+                 refused++;
+                 continue;
+             }
+-            record.record(change, changed[0], repository, audit, rollup);
++            record.record(change, changed[0], null, repository, audit, rollup);
+             settled.add(changed[0]);
+         }
+         result.set(new BulkSettled(settled.size(), refused, settled));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 5d648c43..cc1afdaf 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -19,7 +19,8 @@ public enum ClaimStatus {
+         SETTLE(ClaimStatus.SETTLED, "CLAIM_SETTLED", "Only an open claim can be settled."),
+         VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open or pending claim can be voided."),
+         APPROVE(ClaimStatus.SETTLED, "CLAIM_APPROVED", "Only a pending claim can be approved."),
+-        REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected.");
++        REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected."),
++        RESETTLE(ClaimStatus.SETTLED, "CLAIM_RESETTLED", "Only a settled claim can be re-settled.");
+ 
+         final ClaimStatus to;
+         final String event;
+@@ -37,6 +38,7 @@ public enum ClaimStatus {
+                 case SETTLE -> from == ClaimStatus.OPEN;
+                 case VOID -> from == DRAFT || from.isOpen();
+                 case APPROVE, REJECT -> from == PENDING;
++                case RESETTLE -> from == ClaimStatus.SETTLED;
+             };
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+index c15d13c4..b5159fb6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+@@ -5,7 +5,7 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Records the status change in the audit file, once every rule has let it through. */
+ public class RecordStatusChanged {
+-    public void record(@Val ValidStatusChange request, @Val ClaimResponse changed,
++    public void record(@Val ValidStatusChange request, @Val ClaimResponse changed, @Val Resettlement resettlement,
+             ClaimRepository repository, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         ClaimStatus.Action action = request.action();
+         // A clerk's settling above the clerk limit left the claim pending.
+@@ -14,6 +14,8 @@ public class RecordStatusChanged {
+         String tail = "";
+         if (!pending && (action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE)) {
+             tail = " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue());
++        } else if (action == ClaimStatus.Action.RESETTLE) {
++            tail = resettlement.tail();
+         } else if (action == ClaimStatus.Action.REJECT) {
+             tail = " reason=" + request.reason();
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Resettlement.java b/src/main/java/net/officefloor/hq/app/claim/Resettlement.java
+new file mode 100644
+index 00000000..68cde742
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/Resettlement.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++
++/** The settled due of a claim before and after a status change (null for none, n/a); re-settling reports both. */
++public record Resettlement(BigDecimal old, BigDecimal now) {
++
++    String tail() {
++        return " old=" + money(old) + " new=" + money(now);
++    }
++
++    private static String money(BigDecimal value) {
++        return value == null ? "n/a" : value.setScale(2).toPlainString();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
+index 9e7313b4..40a9db58 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
+@@ -22,7 +22,7 @@ public class ValidateStatusChange {
+         try {
+             parsed = ClaimStatus.Action.valueOf(action.toUpperCase(Locale.ROOT));
+         } catch (IllegalArgumentException e) {
+-            throw new InvalidClaimException("Choose open, settle, void, approve or reject.");
++            throw new InvalidClaimException("Choose open, settle, void, approve, reject or resettle.");
+         }
+         String reason = null;
+         if (parsed == ClaimStatus.Action.REJECT) {
