@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/pools — the pools on the sheet with their members, total share and balance.
+list:
+  class: net.officefloor.hq.app.pool.ListPools
+  govern: [ readonly-transaction ]

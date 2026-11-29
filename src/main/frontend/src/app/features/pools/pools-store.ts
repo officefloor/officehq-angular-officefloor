@@ -1,0 +1,88 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+
+export interface PoolMember {
+  personId: number;
+  name: string;
+  /** The member's share percent, two decimals. */
+  share: string;
+  /** Whether the person has a retirement date set: their share then counts as 0.00 toward the total. */
+  retired: boolean;
+}
+
+export interface Pool {
+  id: number;
+  name: string;
+  /** The total of the members' shares (a retired member's share counts as 0.00), two decimals. */
+  totalShare: string;
+  /** Whether the shares total exactly 100.00. */
+  balanced: boolean;
+  members: PoolMember[];
+}
+
+/** The server's reason for a refusal when it gave one, else the fallback. */
+function refusal(e: unknown, fallback: string): Error {
+  const why = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
+  return new Error(typeof why === 'string' ? why : fallback);
+}
+
+/** The pools on the active sheet, as the store holds them. */
+@Injectable({ providedIn: 'root' })
+export class PoolsStore {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+
+  /** Every pool on the sheet, in the order added. */
+  readonly pools = signal<Pool[]>([]);
+  private loads = 0;
+
+  /** Re-reads the pools of a sheet from the store. */
+  async load(sheetId: string): Promise<void> {
+    const load = ++this.loads;
+    this.pools.set([]);
+    const pools = await firstValueFrom(this.http.get<Pool[]>(this.url(sheetId)));
+    if (load === this.loads) this.pools.set(pools);
+  }
+
+  /** Adds a pool; a refusal becomes an Error carrying the server's reason. */
+  async add(name: string): Promise<void> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    let pools: Pool[];
+    try {
+      pools = await firstValueFrom(this.http.post<Pool[]>(this.url(sheetId), { user, name }));
+    } catch (e) {
+      throw refusal(e, 'The pool could not be added.');
+    }
+    this.show(sheetId, pools);
+  }
+
+  /** Adds a person to a pool with a share; a refusal becomes an Error carrying the server's reason. */
+  async addMember(poolId: number, personId: number, share: string): Promise<void> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    let pools: Pool[];
+    try {
+      pools = await firstValueFrom(
+        this.http.post<Pool[]>(`${this.url(sheetId)}/${poolId}/members`, { user, personId, share }),
+      );
+    } catch (e) {
+      throw refusal(e, 'The member could not be added.');
+    }
+    this.show(sheetId, pools);
+  }
+
+  private show(sheetId: string, pools: Pool[]): void {
+    if (this.session.sheetId() !== sheetId) return;
+    ++this.loads;
+    this.pools.set(pools);
+  }
+
+  private url(sheetId: string): string {
+    return `/api/sheets/${encodeURIComponent(sheetId)}/pools`;
+  }
+}

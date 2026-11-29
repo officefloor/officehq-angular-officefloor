@@ -1,0 +1,12 @@
+package net.officefloor.hq.app.pool;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.plugin.variable.Val;
+
+/** Records the added pool member in the audit file, once every rule has let it through. */
+public class RecordPoolMemberAdded {
+    public void record(@Val ValidPoolMember member, Audit audit) {
+        audit.record("POOL_MEMBER_ADDED sheet=" + member.sheetId() + " by=" + member.user() + " pool="
+                + member.poolName() + " name=" + member.personName() + " share=" + member.share().toPlainString());
+    }
+}

@@ -18,6 +18,8 @@ import { VoidReasons } from '../void-reasons/void-reasons';
 import { AuditViewer } from '../audit/audit-viewer';
 import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 import { Templates } from '../templates/templates';
+import { Pools } from '../pools/pools';
+import { PoolsStore } from '../pools/pools-store';
 import { TemplatesStore } from '../templates/templates-store';
 
 /** The server's reason for a refusal when it gave one, else the fallback. */
@@ -33,7 +35,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, HeaderCounters, Holidays, People, Periods, Rates, Settings, Summary, Templates, VoidReasons],
+  imports: [AuditViewer, HeaderCounters, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
   template: `
     <app-header-counters />
     @if (session.user(); as user) {
@@ -96,6 +98,7 @@ function errorText(e: unknown, fallback: string): string {
         <app-templates />
         <app-periods />
         <app-people />
+        <app-pools />
         <app-summary />
         <app-audit-viewer />
       } @else {
@@ -133,6 +136,7 @@ export class Home {
   private readonly holidays = inject(HolidaysStore);
   private readonly voidReasons = inject(VoidReasonsStore);
   private readonly templates = inject(TemplatesStore);
+  private readonly pools = inject(PoolsStore);
   protected readonly nameInput = signal('');
   protected readonly sheetInput = signal('');
   protected readonly signinError = signal<string | null>(null);
@@ -167,7 +171,7 @@ export class Home {
   private async reloadAll(): Promise<void> {
     const sheetId = this.session.sheetId();
     if (!sheetId) return;
-    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId), this.voidReasons.load(sheetId), this.templates.load(sheetId)]);
+    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId), this.voidReasons.load(sheetId), this.templates.load(sheetId), this.pools.load(sheetId)]);
   }
 
   /** Shows the sheet as of the typed date, on this screen only. */

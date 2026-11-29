@@ -1,0 +1,17 @@
+# POST /api/sheets/{sheetId}/pools/{poolId}/members — add a person to a pool with a share; responds with every pool.
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePoolMember
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.pool.SavePoolMember
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.pool.RecordPoolMemberAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPools
+  govern: [ transaction ]
