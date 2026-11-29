@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
@@ -24,7 +24,7 @@ public class ClaimRepository {
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
             rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(),
-            rs.getInt("proofs"));
+            rs.getInt("proofs"), rs.getString("split_from"));
 
     private final JdbcTemplate jdbc;
     private final net.officefloor.hq.app.setting.SettingRepository settings;
@@ -195,7 +195,28 @@ public class ClaimRepository {
             return ps;
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects, dueBy, null, 0);
+                corrects, dueBy, null, 0, null);
+    }
+
+    /**
+     * Inserts the draft claim split off the open claim with the number: as {@link #insert}, its due-by
+     * fixed now from the terms in force on its date, naming the number it was split from.
+     */
+    public Claim insertSplit(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
+            String splitFrom) {
+        Claim added = insert(sheetId, personId, amount, date, note, by, null);
+        jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
+        return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
+                null, null, added.dueBy(), null, 0, splitFrom);
+    }
+
+    /**
+     * Leaves the split claim its remaining amount, unbound from any statement, only while it is still open
+     * with the amount it was read with: whether it was split.
+     */
+    public boolean split(Claim claim, BigDecimal from) {
+        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
+                + " AND status = 'OPEN' AND amount = ?", claim.amount(), claim.sheetId(), claim.id(), from) == 1;
     }
 
     /**

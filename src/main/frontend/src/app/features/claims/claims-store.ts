@@ -33,6 +33,8 @@ export interface Claim {
   deferredUntil: string | null;
   /** How many proofs have been added to the claim. */
   proofs: number;
+  /** The number of the open claim this claim was split off; null for any other claim (the original shows nothing). */
+  splitFrom: string | null;
 }
 
 /**
@@ -360,6 +362,23 @@ export class ClaimsStore {
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
+   * Splits an amount (above 0.00, below the claim's amount) off an open claim: the claim keeps the rest,
+   * unbound from any statement, and a new open claim with the amount split off is listed under the person.
+   */
+  async split(id: number, amount: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const result = await this.send(
+      this.http.post<{ original: Claim; created: Claim }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/split`,
+        { user, amount },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => [result.created, ...list.map((c) => (c.id === result.original.id ? result.original : c))]);
     }
   }
 

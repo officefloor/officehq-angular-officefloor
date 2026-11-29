@@ -14,45 +14,51 @@ import java.time.LocalDate;
  * Deferred-until is the date an open claim was deferred to (null when never deferred): until the
  * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
  * statement leaves it unbound; from that day on it is an open claim like any other. Proofs is the number
- * of proofs added to it.
+ * of proofs added to it. Split-from is the number of the open claim it was split off (null for any other).
  */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
         ClaimStatus status, String number, BigDecimal settledDue, String openedBy, boolean stated,
-        BigDecimal statedDue, String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs) {
+        BigDecimal statedDue, String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs, String splitFrom) {
 
     Claim withStatus(ClaimStatus to, String number) {
-        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     Claim withSettledDue(BigDecimal due) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     Claim withOpenedBy(String by) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The claim moved to another person, unbound from any statement. */
     Claim withPerson(long to) {
-        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy, deferredUntil, proofs);
+        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The claim bound by a statement to a figure (null for n/a), or unbound when not stated. */
     public Claim withStated(boolean bound, BigDecimal due) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, bound,
-                bound ? due : null, corrects, dueBy, deferredUntil, proofs);
+                bound ? due : null, corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** The claim deferred until the date; it keeps what a statement bound it to (a deferred claim counts in no total). */
     Claim withDeferredUntil(LocalDate until) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, until, proofs);
+                corrects, dueBy, until, proofs, splitFrom);
     }
 
     /** The claim with one more proof. */
     Claim withProofAdded() {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, deferredUntil, proofs + 1);
+                corrects, dueBy, deferredUntil, proofs + 1, splitFrom);
+    }
+
+    /** The claim with the amount, unbound from any statement (what a split leaves it). */
+    Claim withAmountUnbound(BigDecimal to) {
+        return new Claim(id, sheetId, personId, to, date, note, status, number, settledDue, openedBy, false, null,
+                corrects, dueBy, deferredUntil, proofs, splitFrom);
     }
 
     /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today. */
