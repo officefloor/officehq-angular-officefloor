@@ -128,6 +128,20 @@ export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold
 const LOG_LINE = /^(DRAFT|OPEN|PENDING|SETTLED|VOID|REVIEW) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
 
 /**
+ * The sheet's today on which the claim last went to REVIEW, as its status log records it; null when
+ * it is not in REVIEW now (or its log does not record it).
+ */
+export function reviewDayOf(claim: Claim): string | null {
+  if (claim.status !== 'REVIEW') return null;
+  let day: string | null = null;
+  for (const line of claim.log ?? []) {
+    const m = LOG_LINE.exec(line);
+    if (m && m[1] === 'REVIEW') day = m[2];
+  }
+  return day;
+}
+
+/**
  * The status the claim had at the end of the day (yyyy-mm-dd), as its status log records it: the
  * last line dated on or before it; null when its log begins after the day (it was added later). A
  * claim with no log lines (stored before the log began) is taken to have had its status now.

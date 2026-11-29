@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -106,6 +106,7 @@ import { FigurePipe } from '../../core/figure';
               <td data-testid="claim-tags">{{ shownTags(c) }}</td>
               <td data-testid="claim-due" class="num">{{ (due(c)) | figure: figLocale() }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
+              <td data-testid="claim-review-late">{{ reviewLate()(c) ? 'yes' : 'no' }}</td>
               <td data-testid="claim-batch" class="num">{{ c.batch ?? '' }}</td>
               <td>
                 @if (c.log?.length) {
@@ -337,6 +338,9 @@ export class PersonClaims {
 
   /** The sheet's today and late percent: what a late charge follows; and how each claim rounds. */
   private readonly late = inject(DueTotals).late;
+
+  /** Whether a claim is late in review (in REVIEW past the sheet's review SLA). */
+  protected readonly reviewLate = inject(DueTotals).reviewLate;
 
   /** The claim's due-by: fixed when it was created, from the terms of its person's grade in force on its date. */
   protected dueByOf(claim: Claim): string {

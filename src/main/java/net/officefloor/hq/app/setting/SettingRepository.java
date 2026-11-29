@@ -44,6 +44,7 @@ public class SettingRepository {
     public static final String GRACE_DAYS = "grace-days";
     /** The escalation gap (whole days, not dated): a reminder this many days or more after the previous one escalates the claim; blank for off. */
     public static final String ESCALATE_AFTER = "escalate-after";
+    public static final String REVIEW_SLA = "review-sla";
     /** The pot shared out among a balanced pool's members (two decimals, not dated); blank for none. */
     public static final String POT = "pot";
     /** The due-total above which a person crossing it writes an ALERT (two decimals, not dated); blank for off. */
@@ -520,6 +521,12 @@ public class SettingRepository {
     /** The sheet's escalation gap as set (whole days), or blank for off. */
     public String escalateAfter(String sheetId) {
         String v = setting(sheetId, ESCALATE_AFTER);
+        return v == null ? "" : v;
+    }
+
+    /** The sheet's review SLA as set (whole days), or blank for none. */
+    public String reviewSla(String sheetId) {
+        String v = setting(sheetId, REVIEW_SLA);
         return v == null ? "" : v;
     }
 

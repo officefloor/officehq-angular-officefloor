@@ -18,7 +18,8 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         boolean setPot, String pot, boolean setParent, String parent,
         boolean setFiscalStartMonth, String fiscalStartMonth, boolean setAlertThreshold, String alertThreshold,
         boolean setRounding, String rounding, boolean setReviewThreshold, String reviewThreshold,
-        boolean setEscalateAfter, String escalateAfter) {
+        boolean setEscalateAfter, String escalateAfter,
+        boolean setReviewSla, String reviewSla) {
 
     /** The from-date given for the key, or null when none was given (the sheet's today). */
     public String fromOf(String key) {

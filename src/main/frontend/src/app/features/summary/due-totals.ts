@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
+import { Claim, ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
 import { PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
@@ -345,6 +345,27 @@ export class DueTotals {
   });
 
   /** Per status: how many claims on the sheet have it. */
+  /**
+   * Whether a claim is late in review: it is in REVIEW and the sheet's today it went there, plus the
+   * sheet's review SLA days, is before the sheet's today (never late when no SLA is set).
+   */
+  readonly reviewLate = computed(() => {
+    const today = this.session.today();
+    const sla = this.settings.reviewSla().trim();
+    const days = /^\d+$/.test(sla) ? Number(sla) : null;
+    return (claim: Claim): boolean => {
+      if (today === null || days === null) return false;
+      const day = reviewDayOf(claim);
+      return day !== null && addDays(day, days) < today;
+    };
+  });
+
+  /** How many claims on the sheet are late in review. */
+  readonly reviewLateCount = computed(() => {
+    const late = this.reviewLate();
+    return this.claims.claims().filter((c) => late(c)).length;
+  });
+
   readonly byStatus = computed(() => {
     const counts = new Map<string, number>(STATUSES.map((s) => [s, 0]));
     for (const c of this.claims.claims()) counts.set(c.status, (counts.get(c.status) ?? 0) + 1);

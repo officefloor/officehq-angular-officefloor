@@ -77,6 +77,10 @@ import { FigurePipe } from '../../core/figure';
                 <td class="num" [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
               </tr>
             }
+            <tr>
+              <th scope="row">Late in review</th>
+              <td class="num" data-testid="summary-review-late-count">{{ reviewLateCount() }}</td>
+            </tr>
           </tbody>
         </table>
         <table aria-label="By void reason">
@@ -188,4 +192,7 @@ export class Summary {
 
   /** Per status: how many claims on the sheet have it. */
   protected readonly byStatus = this.totals.byStatus;
+
+  /** How many REVIEW claims are past the sheet's review SLA. */
+  protected readonly reviewLateCount = this.totals.reviewLateCount;
 }

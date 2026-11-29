@@ -51,6 +51,8 @@ public class ValidateSettings {
         boolean setGrace = keys.contains(SettingRepository.GRACE_DAYS);
         String escalate = request == null || request.escalateAfter() == null ? "" : request.escalateAfter().trim();
         boolean setEscalate = keys.contains(SettingRepository.ESCALATE_AFTER);
+        String reviewSla = request == null || request.reviewSla() == null ? "" : request.reviewSla().trim();
+        boolean setReviewSla = keys.contains(SettingRepository.REVIEW_SLA);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
         String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
@@ -128,6 +130,9 @@ public class ValidateSettings {
         }
         if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
             throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
+        }
+        if (setReviewSla && !reviewSla.isEmpty() && !DAYS.matcher(reviewSla).matches()) {
+            throw new InvalidSettingException("Enter a review SLA of 0 or more whole days, or leave it blank for none.");
         }
         if (setEscalate && !escalate.isEmpty() && !DAYS.matcher(escalate).matches()) {
             throw new InvalidSettingException("Enter an escalation gap of 0 or more whole days, or leave it blank for off.");
@@ -217,7 +222,8 @@ public class ValidateSettings {
                 setAlert, setAlert ? (alert.isEmpty() ? "" : new BigDecimal(alert).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null,
                 setRounding, setRounding ? rounding : null,
                 setReview, setReview && !review.isEmpty() ? new BigDecimal(review).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                setEscalate, setEscalate ? (escalate.isEmpty() ? "" : String.valueOf(Integer.parseInt(escalate))) : null));
+                setEscalate, setEscalate ? (escalate.isEmpty() ? "" : String.valueOf(Integer.parseInt(escalate))) : null,
+                setReviewSla, setReviewSla ? (reviewSla.isEmpty() ? "" : String.valueOf(Integer.parseInt(reviewSla))) : null));
     }
 
     private static boolean isDate(String value) {
