@@ -9,6 +9,8 @@ export interface Rate {
   pct: string;
   /** yyyy-mm-dd the rate is in force from; null for the beginning of time. */
   from: string | null;
+  /** yyyy-mm-dd the rate applies through; null for no end. */
+  to: string | null;
 }
 
 /** A from-date as yyyy-mm-dd. */
@@ -77,7 +79,8 @@ export class RatesStore {
 
   /**
    * The grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or
-   * before it, a rate with no from-date applying from the beginning of time; undefined when none does.
+   * before it, a rate with no from-date applying from the beginning of time; undefined when none does,
+   * or when that rate's to-date is before the date (a rate applies through its to-date).
    */
   inForce(grade: string, date: string): Rate | undefined {
     let best: Rate | undefined;
@@ -85,7 +88,7 @@ export class RatesStore {
       if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
       if (!best || (best.from ?? '') < (r.from ?? '')) best = r;
     }
-    return best;
+    return best && (best.to === null || best.to >= date) ? best : undefined;
   }
 
   /** The grade's rate in force on a date in hundredths of a percent, or null when none is. */
@@ -109,15 +112,18 @@ export class RatesStore {
     if (load === this.loads) this.rates.set(rates);
   }
 
-  /** Sets the grade's rate from a from-date (null for the beginning of time), replacing any from then. */
-  async set(grade: string, pct: string, from: string | null): Promise<void> {
+  /**
+   * Sets the grade's rate from a from-date (null for the beginning of time) through a to-date (null
+   * for no end), replacing any from then.
+   */
+  async set(grade: string, pct: string, from: string | null, to: string | null = null): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');
     const rate = await this.send(
       this.http.put<Rate>(
         `/api/sheets/${encodeURIComponent(sheetId)}/rates/${encodeURIComponent(grade)}`,
-        { user, pct, from },
+        { user, pct, from, to },
       ),
     );
     if (this.session.sheetId() === sheetId) {

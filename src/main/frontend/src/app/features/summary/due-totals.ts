@@ -45,7 +45,8 @@ export class DueTotals {
     const floor = this.settings.floorCents();
     const late = this.late();
     for (const p of this.people.people()) {
-      const today = gradeOn(p, this.session.today() ?? '');
+      const sheetToday = this.session.today() ?? '';
+      const today = gradeOn(p, sheetToday);
       let total = 0n;
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
@@ -56,6 +57,8 @@ export class DueTotals {
         if (due !== null) total += due;
         // a claim priced under another grade, the one in force on its date, keeps its figure
         if (due !== null && grade !== today) frozen = true;
+        // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
+        if (due !== null && c.date <= sheetToday) frozen = true;
       }
       if (rates.has(today) || frozen) map.set(p.id, total);
     }

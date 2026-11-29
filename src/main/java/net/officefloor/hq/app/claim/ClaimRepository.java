@@ -259,20 +259,24 @@ public class ClaimRepository {
 
     /**
      * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
-     * from-date is the latest on or before it; no from-date is the beginning of time): the amount
+     * from-date is the latest on or before it; no from-date is the beginning of time; none after that rate's to-date): the amount
      * times the rate divided by 100, rounded to whole cents as {@link #rounding} says, and at least the sheet's floor;
      * null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
-        return jdbc.query("SELECT r.pct FROM rate r WHERE r.sheet_id = ? AND r.grade = ("
+        return jdbc.query("SELECT r.pct, r.to_date FROM rate r WHERE r.sheet_id = ? AND r.grade = ("
                 + "SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
                 + " AND (g.from_date IS NULL OR g.from_date <= ?)"
                 + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)"
                 + " AND (r.from_date IS NULL OR r.from_date <= ?)"
                 + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
-                (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(), claim.sheetId(), claim.personId(), claim.date(),
+                (rs, n) -> {
+                    LocalDate to = rs.getObject("to_date", LocalDate.class);
+                    // the rate applies through its to-date; after it the claim has no rate
+                    return to != null && to.isBefore(claim.date()) ? null : rs.getBigDecimal("pct");
+                }, claim.sheetId(), claim.sheetId(), claim.personId(), claim.date(),
                 claim.date())
-                .stream().findFirst()
+                .stream().filter(java.util.Objects::nonNull).findFirst()
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
                 // A correction's due has no floor.
                 .map(due -> claim.isCorrection() ? due : due.max(floor(claim.sheetId())))

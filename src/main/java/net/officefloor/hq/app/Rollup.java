@@ -65,6 +65,8 @@ public class Rollup {
                 if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
                 // a claim priced under another grade, the one in force on its date, keeps its figure
                 if (figure != null && !person.grade().equals(Person.gradeOn(person.grades(), claim.date()))) fixed = true;
+                // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
+                if (figure != null && !claim.date().isAfter(today)) fixed = true;
             }
             Figures now = new Figures(claimed.setScale(2),
                     fixed || people.hasRateOn(sheetId, person.grade(), today) ? due.setScale(2) : null);

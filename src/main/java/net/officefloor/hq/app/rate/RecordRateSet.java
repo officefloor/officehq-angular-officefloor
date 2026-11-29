@@ -7,7 +7,8 @@ import net.officefloor.plugin.variable.Val;
 public class RecordRateSet {
     public void record(@Val ValidRate request, @Val Rate rate, Audit audit, net.officefloor.hq.app.Rollup rollup) {
         audit.record("RATE_SET sheet=" + rate.sheetId() + " by=" + request.user() + " grade=" + rate.grade()
-                + " rate=" + rate.pct().toPlainString() + (rate.from() == null ? "" : " from=" + rate.from()));
+                + " rate=" + rate.pct().toPlainString() + (rate.from() == null ? "" : " from=" + rate.from())
+                + (rate.to() == null ? "" : " to=" + rate.to()));
         rollup.record(rate.sheetId(), request.user());
     }
 }

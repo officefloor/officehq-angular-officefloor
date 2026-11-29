@@ -38,6 +38,10 @@ public class TakeStatement {
                 if (figure != null && !person.grade().equals(Person.gradeOn(person.grades(), claim.date()))) {
                     fixed = true;
                 }
+                // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
+                if (figure != null && !claim.date().isAfter(today)) {
+                    fixed = true;
+                }
                 changed = claim.withStated(true, figure);
                 bound++;
             } else {

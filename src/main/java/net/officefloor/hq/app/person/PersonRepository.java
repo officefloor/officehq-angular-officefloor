@@ -108,12 +108,16 @@ public class PersonRepository {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId).toLocalDate();
     }
 
-    /** Whether the grade has a rate in force on the date (one whose from-date is on or before it, or none). */
+    /**
+     * Whether the grade has a rate in force on the date: the one whose from-date is the latest on or
+     * before it (or none), unless its to-date is before the date.
+     */
     public boolean hasRateOn(String sheetId, String grade, java.time.LocalDate date) {
-        Integer n = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)",
-                Integer.class, sheetId, grade, java.sql.Date.valueOf(date));
-        return n != null && n > 0;
+        List<java.sql.Date> to = jdbc.query(
+                "SELECT to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
+                        + " ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> rs.getDate(1), sheetId, grade, java.sql.Date.valueOf(date));
+        return !to.isEmpty() && (to.get(0) == null || !to.get(0).toLocalDate().isBefore(date));
     }
 
     public Optional<Person> find(String sheetId, long id) {

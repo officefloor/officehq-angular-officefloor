@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Checks a set of a rate before anything is written: a signed-in user, a loaded sheet, a grade of
  * A, B or C, a percent of 0.00 or more with at most two decimals and a from-date as yyyy-mm-dd
- * (blank for the beginning of time). Publishes the checked rate.
+ * (blank for the beginning of time) and a to-date as yyyy-mm-dd on or after it (blank for no end). Publishes the checked rate.
  */
 public class ValidateRate {
 
@@ -28,6 +28,7 @@ public class ValidateRate {
         String g = grade == null ? "" : grade.trim();
         String pct = request == null || request.pct() == null ? "" : request.pct().trim();
         String from = request == null || request.from() == null ? "" : request.from().trim();
+        String until = request == null || request.to() == null ? "" : request.to().trim();
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidRateException("Sign in first.");
         }
@@ -54,6 +55,20 @@ public class ValidateRate {
                 throw new InvalidRateException("Enter a from-date as yyyy-mm-dd.");
             }
         }
-        rate.set(new ValidRate(by, id, g, new BigDecimal(pct).setScale(2, RoundingMode.UNNECESSARY), day));
+        LocalDate to = null;
+        if (!until.isEmpty()) {
+            if (!until.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                throw new InvalidRateException("Enter a to-date as yyyy-mm-dd.");
+            }
+            try {
+                to = LocalDate.parse(until);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("Enter a to-date as yyyy-mm-dd.");
+            }
+            if (day != null && to.isBefore(day)) {
+                throw new InvalidRateException("Enter a to-date on or after the from-date.");
+            }
+        }
+        rate.set(new ValidRate(by, id, g, new BigDecimal(pct).setScale(2, RoundingMode.UNNECESSARY), day, to));
     }
 }
