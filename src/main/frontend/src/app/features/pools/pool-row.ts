@@ -1,6 +1,6 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { PeopleStore } from '../people/people-store';
-import { Pool, PoolsStore } from './pools-store';
+import { MemberChoice, Pool, PoolMember, PoolsStore } from './pools-store';
 
 // One pool: its total share and balance, its members with their shares, and a form adding a member.
 @Component({
@@ -14,8 +14,9 @@ import { Pool, PoolsStore } from './pools-store';
         · Balanced <strong data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</strong>
       </p>
       <ul [attr.aria-label]="'Members of ' + p.name">
-        @for (m of p.members; track m.personId) {
-          <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
+        @for (m of p.members; track memberKey(m)) {
+          <li [attr.data-testid]="'pool-member-' + p.name + '-' + memberKey(m)">
+            @if (m.memberPoolId !== null) { Pool }
             {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
             @if (m.retired) { (retired) }
             · Cut <span data-testid="pool-cut">{{ m.cut }}</span>
@@ -23,15 +24,18 @@ import { Pool, PoolsStore } from './pools-store';
         }
       </ul>
       <form (submit)="submit($event)" class="inline" [attr.aria-label]="'Add member to ' + p.name">
-        <label [for]="'pool-member-select-' + p.id">Person</label>
+        <label [for]="'pool-member-select-' + p.id">Person or pool</label>
         <select
           [id]="'pool-member-select-' + p.id"
           data-testid="pool-member-select"
-          (change)="personId.set($any($event.target).value); error.set(null)"
+          (change)="choice.set($any($event.target).value); error.set(null)"
         >
-          <option value="" [selected]="personId() === ''">Choose…</option>
+          <option value="" [selected]="choice() === ''">Choose…</option>
           @for (person of people.people(); track person.id) {
-            <option [value]="person.id" [selected]="personId() === '' + person.id">{{ person.name }}</option>
+            <option [value]="person.id" [selected]="choice() === '' + person.id">{{ person.name }}</option>
+          }
+          @for (other of store.pools(); track other.id) {
+            <option [value]="'pool:' + other.id" [selected]="choice() === 'pool:' + other.id">pool:{{ other.name }}</option>
           }
         </select>
         <label [for]="'pool-member-share-' + p.id">Share %</label>
@@ -58,8 +62,9 @@ import { Pool, PoolsStore } from './pools-store';
 export class PoolRow {
   readonly pool = input.required<Pool>();
   protected readonly people = inject(PeopleStore);
-  private readonly store = inject(PoolsStore);
-  protected readonly personId = signal('');
+  protected readonly store = inject(PoolsStore);
+  /** The chosen member: a person's id, or pool:<pool id>. */
+  protected readonly choice = signal('');
   protected readonly share = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -68,19 +73,27 @@ export class PoolRow {
     event.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
-    const personId = Number(this.personId());
-    if (!this.personId() || !Number.isInteger(personId)) {
-      this.error.set('Choose a person.');
+    const choice = this.choice();
+    const isPool = choice.startsWith('pool:');
+    const id = Number(isPool ? choice.slice(5) : choice);
+    if (!choice || !Number.isInteger(id) || id <= 0) {
+      this.error.set('Choose a person or a pool.');
       return;
     }
+    const member: MemberChoice = isPool ? { memberPoolId: id } : { personId: id };
     this.busy.set(true);
     try {
-      await this.store.addMember(this.pool().id, personId, this.share().trim());
+      await this.store.addMember(this.pool().id, member, this.share().trim());
       this.share.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The member could not be added.');
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** A member's key in its data-testid: the person's id, or pool-<name> for a member pool. */
+  protected memberKey(m: PoolMember): string {
+    return m.memberPoolId !== null ? 'pool-' + m.name : String(m.personId);
   }
 }

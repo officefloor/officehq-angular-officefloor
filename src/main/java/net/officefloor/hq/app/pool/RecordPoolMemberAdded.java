@@ -7,6 +7,6 @@ import net.officefloor.plugin.variable.Val;
 public class RecordPoolMemberAdded {
     public void record(@Val ValidPoolMember member, Audit audit) {
         audit.record("POOL_MEMBER_ADDED sheet=" + member.sheetId() + " by=" + member.user() + " pool="
-                + member.poolName() + " name=" + member.personName() + " share=" + member.share().toPlainString());
+                + member.poolName() + " name=" + member.memberName() + " share=" + member.share().toPlainString());
     }
 }

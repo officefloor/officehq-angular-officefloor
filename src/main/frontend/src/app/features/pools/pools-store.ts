@@ -4,7 +4,9 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
 export interface PoolMember {
-  personId: number;
+  /** The person's id; null when the member is another pool. */
+  personId: number | null;
+  /** The person's name, or the member pool's name. */
   name: string;
   /** The member's share percent, two decimals. */
   share: string;
@@ -12,7 +14,12 @@ export interface PoolMember {
   retired: boolean;
   /** The member's cut of the sheet's pot, two decimals; blank when the pool is unbalanced or there is no pot. */
   cut: string;
+  /** The member pool's id when the member is another pool, else null. */
+  memberPoolId: number | null;
 }
+
+/** What to add to a pool: a person, or another pool. */
+export type MemberChoice = { personId: number } | { memberPoolId: number };
 
 export interface Pool {
   id: number;
@@ -62,15 +69,15 @@ export class PoolsStore {
     this.show(sheetId, pools);
   }
 
-  /** Adds a person to a pool with a share; a refusal becomes an Error carrying the server's reason. */
-  async addMember(poolId: number, personId: number, share: string): Promise<void> {
+  /** Adds a person or another pool to a pool with a share; a refusal becomes an Error carrying the server's reason. */
+  async addMember(poolId: number, member: MemberChoice, share: string): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');
     let pools: Pool[];
     try {
       pools = await firstValueFrom(
-        this.http.post<Pool[]>(`${this.url(sheetId)}/${poolId}/members`, { user, personId, share }),
+        this.http.post<Pool[]>(`${this.url(sheetId)}/${poolId}/members`, { user, ...member, share }),
       );
     } catch (e) {
       throw refusal(e, 'The member could not be added.');
