@@ -1,7 +1,11 @@
 package net.officefloor.hq.app.rate;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
-/** The rate for a grade on a sheet, as stored: a percent with two decimals. */
-public record Rate(String sheetId, String grade, BigDecimal pct) {
+/**
+ * A rate for a grade on a sheet, as stored: a percent with two decimals, in force from its from-date
+ * (null for the beginning of time).
+ */
+public record Rate(String sheetId, String grade, BigDecimal pct, LocalDate from) {
 }

@@ -10,7 +10,7 @@ import org.springframework.stereotype.Repository;
 public class RateRepository {
 
     private static final RowMapper<Rate> ROW = (rs, n) -> new Rate(rs.getString("sheet_id"),
-            rs.getString("grade"), rs.getBigDecimal("pct"));
+            rs.getString("grade"), rs.getBigDecimal("pct"), rs.getObject("from_date", java.time.LocalDate.class));
 
     private final JdbcTemplate jdbc;
 
@@ -24,18 +24,21 @@ public class RateRepository {
         return n != null && n > 0;
     }
 
-    /** The rates set on the sheet, by grade. */
+    /** The rates set on the sheet, by grade and then from-date (no from-date first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT sheet_id, grade, pct FROM rate WHERE sheet_id = ? ORDER BY grade", ROW, sheetId);
+        return jdbc.query("SELECT sheet_id, grade, pct, from_date FROM rate WHERE sheet_id = ?"
+                + " ORDER BY grade, from_date NULLS FIRST", ROW, sheetId);
     }
 
-    /** Sets the grade's rate, replacing any it had. */
-    public Rate set(String sheetId, String grade, java.math.BigDecimal pct, String by) {
-        int n = jdbc.update("UPDATE rate SET pct = ?, set_by = ?, set_at = CURRENT_TIMESTAMP WHERE sheet_id = ? AND grade = ?",
-                pct, by, sheetId, grade);
+    /** Sets the grade's rate from the from-date (null for the beginning of time), replacing any it had from then. */
+    public Rate set(String sheetId, String grade, java.math.BigDecimal pct, java.time.LocalDate from, String by) {
+        int n = jdbc.update("UPDATE rate SET pct = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
+                + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                pct, by, sheetId, grade, from);
         if (n == 0) {
-            jdbc.update("INSERT INTO rate (sheet_id, grade, pct, set_by) VALUES (?, ?, ?, ?)", sheetId, grade, pct, by);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, set_by) VALUES (?, ?, ?, ?, ?)",
+                    sheetId, grade, pct, from, by);
         }
-        return new Rate(sheetId, grade, pct);
+        return new Rate(sheetId, grade, pct, from);
     }
 }

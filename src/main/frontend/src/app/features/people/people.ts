@@ -59,7 +59,7 @@ import { NA, RatesStore, dueCents, fixed2 } from '../rates/rates-store';
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                 </td>
-                <td><app-person-claims [personId]="p.id" [personName]="p.name" [rate]="rateOf(p)" /></td>
+                <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               </tr>
             }
           </tbody>
@@ -96,7 +96,7 @@ export class People {
     return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
   });
 
-  /** Each person's due-total in cents; a person whose grade has no rate is absent. */
+  /** Each person's due-total in cents at the grade's rate in force today; absent when none is. */
   private readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
     const rates = this.rates.byGrade();
@@ -110,10 +110,6 @@ export class People {
 
   /** Everyone's due-total added up, skipping those that are n/a. */
   protected readonly dueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));
-
-  protected rateOf(person: Person): bigint | null {
-    return this.rates.byGrade().get(person.grade) ?? null;
-  }
 
   protected dueOf(person: Person): string {
     const due = this.dueCents().get(person.id);

@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { AMOUNT, Claim, ClaimAction, ClaimsStore } from './claims-store';
-import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
+import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
@@ -91,8 +91,9 @@ export class PersonClaims {
   private readonly store = inject(ClaimsStore);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
-  /** The rate for the person's grade in hundredths of a percent, or null when it has none. */
-  readonly rate = input.required<bigint | null>();
+  private readonly rates = inject(RatesStore);
+  /** The person's grade: each claim's due uses the grade's rate in force on the claim's date. */
+  readonly grade = input.required<string>();
 
   protected readonly ids = {
     amount: `claim-amount-${crypto.randomUUID()}`,
@@ -118,12 +119,12 @@ export class PersonClaims {
   });
 
   /**
-   * The claim's due with two decimals: fixed when it was settled, otherwise at the grade's current
-   * rate, or n/a when the person's grade has no rate.
+   * The claim's due with two decimals: fixed when it was settled, otherwise at the grade's rate in
+   * force on the claim's date, or n/a when no rate of the grade applies on that date.
    */
   protected due(claim: Claim): string {
     if (claim.settledDue !== null) return claim.settledDue;
-    const rate = this.rate();
+    const rate = this.rates.rateOn(this.grade(), claim.date);
     return rate === null ? NA : fixed2(dueCents(hundredths(claim.amount), rate));
   }
 

@@ -92,13 +92,16 @@ public class ClaimRepository {
     }
 
     /**
-     * The due on the claim at its person's current grade rate: the amount times the rate divided by
-     * 100, rounded half up to whole cents; null when the grade has no rate.
+     * The due on the claim at its person's grade rate in force on the claim's date (the rate whose
+     * from-date is the latest on or before it; no from-date is the beginning of time): the amount
+     * times the rate divided by 100, rounded half up to whole cents; null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
         return jdbc.query("SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                + " WHERE p.sheet_id = ? AND p.id = ?", (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(),
-                claim.personId()).stream().findFirst()
+                + " WHERE p.sheet_id = ? AND p.id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
+                + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(), claim.personId(), claim.date())
+                .stream().findFirst()
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_UP))
                 .orElse(null);
     }

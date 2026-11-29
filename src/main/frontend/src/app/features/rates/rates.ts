@@ -1,8 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { GRADES } from '../people/people-store';
-import { PCT, RatesStore } from './rates-store';
+import { FROM, PCT, RatesStore } from './rates-store';
 
-// The rate for each grade: a form that sets one, and each grade's current rate.
+// The rates for each grade: a form that sets one (optionally from a date), every rate set, and each
+// grade's rate in force on the sheet's today.
 @Component({
   selector: 'app-rates',
   template: `
@@ -29,22 +30,43 @@ import { PCT, RatesStore } from './rates-store';
           [value]="pct()"
           (input)="pct.set($any($event.target).value); error.set(null)"
         />
+        <label for="rate-form-from">From (yyyy-mm-dd, blank for always)</label>
+        <input
+          id="rate-form-from"
+          data-testid="rate-form-from"
+          size="10"
+          placeholder="yyyy-mm-dd"
+          [value]="from()"
+          (input)="from.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
       </form>
       @if (error(); as err) {
         <p role="alert" class="error" data-testid="rate-form-error">{{ err }}</p>
       }
-      <table aria-label="Rates by grade">
+      <table aria-label="Rate in force today by grade">
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">Rate today (%)</th></tr>
         </thead>
         <tbody>
           @for (g of grades; track g) {
-            <tr [attr.data-testid]="store.current(g) === 'n/a' ? null : 'rate-row-' + g + '-start'">
+            <tr>
               <th scope="row">{{ g }}</th>
-              <td class="num" [attr.data-testid]="'rate-current-' + g">
-                <span [attr.data-testid]="store.current(g) === 'n/a' ? null : 'rate-pct'">{{ store.current(g) }}</span>
-              </td>
+              <td class="num" [attr.data-testid]="'rate-current-' + g">{{ store.current(g) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table aria-label="All rates">
+        <thead>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">Rate (%)</th></tr>
+        </thead>
+        <tbody>
+          @for (r of store.rates(); track r.grade + '-' + (r.from ?? 'start')) {
+            <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
+              <th scope="row">{{ r.grade }}</th>
+              <td data-testid="rate-from">{{ r.from ?? 'always' }}</td>
+              <td class="num" data-testid="rate-pct">{{ r.pct }}</td>
             </tr>
           }
         </tbody>
@@ -64,6 +86,7 @@ export class Rates {
   protected readonly grades = GRADES;
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -79,10 +102,16 @@ export class Rates {
       this.error.set('Enter a rate of 0.00 or more, with at most two decimals.');
       return;
     }
+    const from = this.from().trim();
+    if (from && !FROM.test(from)) {
+      this.error.set('Enter a from-date as yyyy-mm-dd.');
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.store.set(this.grade(), pct);
+      await this.store.set(this.grade(), pct, from || null);
       this.pct.set('');
+      this.from.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

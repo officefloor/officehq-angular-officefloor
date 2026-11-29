@@ -2,6 +2,8 @@ package net.officefloor.hq.app.rate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.plugin.variable.Out;
@@ -10,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks a set of a rate before anything is written: a signed-in user, a loaded sheet, a grade of
- * A, B or C and a percent of 0.00 or more with at most two decimals. Publishes the checked rate.
+ * A, B or C, a percent of 0.00 or more with at most two decimals and a from-date as yyyy-mm-dd
+ * (blank for the beginning of time). Publishes the checked rate.
  */
 public class ValidateRate {
 
@@ -24,6 +27,7 @@ public class ValidateRate {
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String g = grade == null ? "" : grade.trim();
         String pct = request == null || request.pct() == null ? "" : request.pct().trim();
+        String from = request == null || request.from() == null ? "" : request.from().trim();
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidRateException("Sign in first.");
         }
@@ -39,6 +43,17 @@ public class ValidateRate {
         if (!PCT.matcher(pct).matches()) {
             throw new InvalidRateException("Enter a rate of 0.00 or more, with at most two decimals.");
         }
-        rate.set(new ValidRate(by, id, g, new BigDecimal(pct).setScale(2, RoundingMode.UNNECESSARY)));
+        LocalDate day = null;
+        if (!from.isEmpty()) {
+            if (!from.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                throw new InvalidRateException("Enter a from-date as yyyy-mm-dd.");
+            }
+            try {
+                day = LocalDate.parse(from);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("Enter a from-date as yyyy-mm-dd.");
+            }
+        }
+        rate.set(new ValidRate(by, id, g, new BigDecimal(pct).setScale(2, RoundingMode.UNNECESSARY), day));
     }
 }

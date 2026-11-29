@@ -7,7 +7,12 @@ export interface Rate {
   grade: string;
   /** The percent with two decimals, as the store holds it. */
   pct: string;
+  /** yyyy-mm-dd the rate is in force from; null for the beginning of time. */
+  from: string | null;
 }
+
+/** A from-date as yyyy-mm-dd. */
+export const FROM = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A percent of 0.00 or more with at most two decimals. */
 export const PCT = /^\d{1,7}(\.\d{1,2})?$/;
@@ -40,14 +45,42 @@ export class RatesStore {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
 
+  /** Every rate on the sheet, by grade and then from-date (no from-date first). */
   readonly rates = signal<Rate[]>([]);
-  /** Each grade's rate in hundredths of a percent; a grade with no rate is absent. */
-  readonly byGrade = computed(() => new Map(this.rates().map((r) => [r.grade, hundredths(r.pct)])));
+  /** Each grade's rate in force on the sheet's today, in hundredths of a percent; absent when none is. */
+  readonly byGrade = computed(() => {
+    const today = this.session.today() ?? '';
+    const map = new Map<string, bigint>();
+    for (const g of new Set(this.rates().map((r) => r.grade))) {
+      const rate = this.inForce(g, today);
+      if (rate) map.set(g, hundredths(rate.pct));
+    }
+    return map;
+  });
   private loads = 0;
 
-  /** The grade's rate with two decimals, or n/a when it has none. */
+  /**
+   * The grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or
+   * before it, a rate with no from-date applying from the beginning of time; undefined when none does.
+   */
+  inForce(grade: string, date: string): Rate | undefined {
+    let best: Rate | undefined;
+    for (const r of this.rates()) {
+      if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+      if (!best || (best.from ?? '') < (r.from ?? '')) best = r;
+    }
+    return best;
+  }
+
+  /** The grade's rate in force on a date in hundredths of a percent, or null when none is. */
+  rateOn(grade: string, date: string): bigint | null {
+    const rate = this.inForce(grade, date);
+    return rate ? hundredths(rate.pct) : null;
+  }
+
+  /** The grade's rate in force on the sheet's today with two decimals, or n/a when none is. */
   current(grade: string): string {
-    return this.rates().find((r) => r.grade === grade)?.pct ?? NA;
+    return this.inForce(grade, this.session.today() ?? '')?.pct ?? NA;
   }
 
   /** Re-reads the rates of a sheet from the store. */
@@ -60,18 +93,23 @@ export class RatesStore {
     if (load === this.loads) this.rates.set(rates);
   }
 
-  async set(grade: string, pct: string): Promise<void> {
+  /** Sets the grade's rate from a from-date (null for the beginning of time), replacing any from then. */
+  async set(grade: string, pct: string, from: string | null): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');
     const rate = await this.send(
       this.http.put<Rate>(
         `/api/sheets/${encodeURIComponent(sheetId)}/rates/${encodeURIComponent(grade)}`,
-        { user, pct },
+        { user, pct, from },
       ),
     );
     if (this.session.sheetId() === sheetId) {
-      this.rates.update((list) => [...list.filter((r) => r.grade !== rate.grade), rate]);
+      this.rates.update((list) =>
+        [...list.filter((r) => r.grade !== rate.grade || r.from !== rate.from), rate].sort(
+          (a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''),
+        ),
+      );
     }
   }
 
