@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.setting.ListPolicyExport
+  govern: [ readonly-transaction ]

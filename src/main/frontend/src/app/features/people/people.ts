@@ -514,6 +514,7 @@ const PERSON_COLUMNS = [
         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
         <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
         <button type="button" data-testid="export-tree" (click)="exportTree()">Export people of the tree (CSV)</button>
+        <button type="button" data-testid="export-policy" (click)="exportPolicy()">Export policy versions (CSV)</button>
       </p>
       <section aria-label="Selected claims">
         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
@@ -2592,6 +2593,24 @@ export class People {
       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', dueText(this.dueOf(p))]);
     }
     this.download(lines, `people-${this.session.sheet() ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Download the policy versions as CSV: a header line, then one line per version, oldest first, with
+   * its claim count and the due of its claims that count, added up, as the store works them out now.
+   */
+  protected async exportPolicy(): Promise<void> {
+    await this.session.settled();
+    const sheet = this.session.sheet();
+    if (sheet === null) return;
+    const versions = await firstValueFrom(
+      this.http.get<{ version: number; from: string | null; key: string; value: string; claims: number; dueTotal: string }[]>(
+        `/api/sheets/${encodeURIComponent(sheet)}/policy-export`,
+      ),
+    );
+    const lines = [['version', 'from', 'key', 'value', 'claims', 'due-total']];
+    for (const v of versions) lines.push([String(v.version), v.from ?? '', v.key, v.value, String(v.claims), v.dueTotal]);
+    this.download(lines, `policy-${sheet}.csv`);
   }
 
   /**

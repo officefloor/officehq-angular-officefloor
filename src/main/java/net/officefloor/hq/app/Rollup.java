@@ -302,6 +302,32 @@ public class Rollup {
         return d == null ? "n/a" : d.setScale(2).toPlainString();
     }
 
+    /**
+     * Each claim's due as the screen shows it now, by claim id, for the claims that count in the live
+     * totals (see {@link #counts}); a claim with no figure (n/a) is left out.
+     */
+    public Map<Long, BigDecimal> countedDues(String sheetId) {
+        List<ClaimResponse> claimList = claims.list(sheetId);
+        Map<Long, PersonResponse> byId = new LinkedHashMap<>();
+        for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
+        LocalDate today = sheets.today(sheetId);
+        List<RateResponse> rateList = rates.effective(sheetId);
+        SettingRepository.Dated floor = settings.floors(sheetId);
+        Late late = late(sheetId);
+        LocalDate policy = settings.policyDate(sheetId, today);
+        SettingRepository.Dated modes = settings.roundings(sheetId);
+        Map<String, String> dates = datesByNumber(claimList);
+        Map<Long, BigDecimal> out = new LinkedHashMap<>();
+        for (ClaimResponse c : claimList) {
+            PersonResponse p = byId.get(c.personId());
+            if (p == null || !counts(c, p, today)) continue;
+            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
+                    rounding(roundDate(c, dates), policy, modes));
+            if (d != null) out.put(c.id(), d);
+        }
+        return out;
+    }
+
     /** Audit the figures that moved since {@code before}: one ROLLUP per changed person, then TOTALS. */
     public void report(String sheetId, String by, Snapshot before) {
         Snapshot after = snapshot(sheetId);
