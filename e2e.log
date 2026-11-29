@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › rate withdraw › rate withdraw (17.2s)
-  ✓  2 [chromium] › acceptance.spec.ts:98:7 › rate withdraw › rate withdraw scenario 1 (44.8s)
-  ✓  3 [chromium] › acceptance.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 (38.3s)
-  ✓  4 [chromium] › acceptance.spec.ts:1174:7 › rate withdraw › rate withdraw scenario 3 (43.2s)
+  ✓  1 [chromium] › acceptance.spec.ts:6:7 › policy viewer › policy viewer (13.4s)
+  ✓  2 [chromium] › acceptance.spec.ts:65:7 › policy viewer › policy viewer scenario 1 (25.5s)
+  ✓  3 [chromium] › acceptance.spec.ts:722:7 › policy viewer › policy viewer scenario 2 (26.4s)
+  ✓  4 [chromium] › acceptance.spec.ts:1271:7 › policy viewer › policy viewer scenario 3 (29.1s)
 
-  Slow test file: [chromium] › acceptance.spec.ts (2.4m)
+  Slow test file: [chromium] › acceptance.spec.ts (1.6m)
   Consider splitting slow test files to speed up parallel execution
-  4 passed (2.5m)
+  4 passed (1.6m)

@@ -205,6 +205,33 @@ public class SettingRepository {
                 (rs, n) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate().toString(), sheetId);
     }
 
+    /** One policy version: its number, from-date (yyyy-mm-dd; null: none, in force always), key, value and how many claims it is the policy version of. */
+    public record PolicyVersion(int version, String from, String key, String value, int claims) {}
+
+    /**
+     * Every policy version, oldest first, with how many of the sheet's claims (all but DELETED) it is
+     * the policy version of: a claim's is the count of versions whose from-date is on or before its date (or none).
+     */
+    public List<PolicyVersion> policyVersions(String sheetId) {
+        List<String[]> rows = jdbc.query("SELECT version_no, from_date, setting_key, setting_val FROM policy_version WHERE sheet_id = ? ORDER BY version_no",
+                (rs, n) -> new String[] { String.valueOf(rs.getInt(1)),
+                        rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate().toString(), rs.getString(3), rs.getString(4) }, sheetId);
+        List<String> dates = jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ? AND status <> 'DELETED'",
+                (rs, n) -> rs.getDate(1).toLocalDate().toString(), sheetId);
+        int[] counts = new int[rows.size() + 1];
+        for (String d : dates) {
+            int v = 0;
+            for (String[] r : rows) if (r[1] == null || r[1].compareTo(d) <= 0) v++;
+            counts[v]++;
+        }
+        List<PolicyVersion> out = new java.util.ArrayList<>();
+        for (String[] r : rows) {
+            int v = Integer.parseInt(r[0]);
+            out.add(new PolicyVersion(v, r[1], r[2], r[3] == null ? "" : r[3], v < counts.length ? counts[v] : 0));
+        }
+        return out;
+    }
+
     /** Every dated setting's recorded values, by key, earliest first. */
     public java.util.Map<String, List<DatedValue>> datedValues(String sheetId) {
         java.util.Map<String, List<DatedValue>> m = new java.util.TreeMap<>();

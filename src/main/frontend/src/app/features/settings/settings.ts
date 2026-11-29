@@ -9,6 +9,15 @@ export interface RoleAssignment {
   role: string;
 }
 
+/** One policy version: its number, from-date (yyyy-mm-dd; null: none, in force from the start), key, value and its claim count. */
+interface PolicyVersionLine {
+  version: number;
+  from: string | null;
+  key: string;
+  value: string;
+  claims: number;
+}
+
 interface SettingsResponse {
   roles: RoleAssignment[];
   /** Two decimals; null when there is no limit. */
@@ -545,6 +554,14 @@ function errorText(err: unknown, fallback: string): string {
       </form>
       <p>Policy version (every change to the rounding mode, floor, cap, terms, late percent or clerk limit is a new one):
         <span data-testid="policy-version">{{ session.policyVersion() }}</span></p>
+      <button type="button" data-testid="policy-show" (click)="showPolicy()">Show policy versions</button>
+      @if (policyLines(); as lines) {
+        <ul aria-label="Policy versions, oldest first: version, from-date, setting, claims on it">
+          @for (l of lines; track l.version) {
+            <li data-testid="policy-line">{{ l.version }} {{ l.from ?? 'start' }} {{ l.key }}={{ l.value }} {{ l.claims }}</li>
+          }
+        </ul>
+      }
       <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ session.clerkLimit() ?? '' }}</span></p>
       @for (g of grades; track g) {
         <p>Clerk limit in force for grade {{ g }} (blank: none, the sheet's applies):
@@ -727,6 +744,9 @@ export class Settings {
   protected readonly settingsError = signal<string | null>(null);
   protected readonly settingsBusy = signal(false);
   private fetches = 0;
+  /** The policy versions last shown (null: not shown, or being re-read). */
+  protected readonly policyLines = signal<PolicyVersionLine[] | null>(null);
+  private policyFetches = 0;
 
   constructor() {
     // Re-read the settings whenever a sheet is (re-)loaded.
@@ -738,6 +758,8 @@ export class Settings {
         this.session.dated.set({});
         this.session.policyVersions.set([]);
         this.session.policyDateSet.set(null);
+        this.policyLines.set(null);
+        this.policyFetches++;
         this.numberingFrom.set(null);
         this.entryDate.set(null);
         this.perms.set({});
@@ -821,6 +843,20 @@ export class Settings {
   protected touchGradeTerms(grade: string): void {
     this.gradeTermsInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
     this.settingsError.set(null);
+  }
+
+  /** Re-read and show the policy versions, oldest first, each with how many claims are on it. */
+  protected async showPolicy(): Promise<void> {
+    const sheet = this.session.sheet();
+    const n = ++this.policyFetches;
+    this.policyLines.set(null);
+    if (!sheet) return;
+    try {
+      const lines = await firstValueFrom(this.http.get<PolicyVersionLine[]>(`${this.url(sheet)}/policy-versions`));
+      if (n === this.policyFetches) this.policyLines.set(lines);
+    } catch {
+      if (n === this.policyFetches) this.policyLines.set([]);
+    }
   }
 
   private url(sheet: string): string {
