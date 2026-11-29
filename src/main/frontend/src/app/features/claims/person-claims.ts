@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
-import { Person, gradeOn } from '../people/people-store';
+import { PeopleStore, Person, gradeOn } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
@@ -91,6 +91,16 @@ import { DueTotals } from '../summary/due-totals';
                   [attr.aria-label]="'Reason for rejecting claim of ' + c.amount + ' on ' + c.date" />
                 <button type="button" data-testid="claim-reject" (click)="change(c, 'reject')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
+                <select data-testid="claim-reassign-to" [value]="reassignTo().get(c.id) ?? ''"
+                  (change)="setReassignTo(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Person to move claim of ' + c.amount + ' on ' + c.date + ' to'">
+                  <option value="">Move to…</option>
+                  @for (p of others(); track p.id) {
+                    <option [value]="'' + p.id" [selected]="reassignTo().get(c.id) === '' + p.id">{{ p.name }}</option>
+                  }
+                </select>
+                <button type="button" data-testid="claim-reassign" (click)="reassign(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
                 @if (c.id === editing()?.id) {
                   <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
                 } @else {
@@ -149,6 +159,12 @@ export class PersonClaims {
   /** The claim whose status change is in flight. */
   protected readonly changing = signal<number | null>(null);
 
+  private readonly people = inject(PeopleStore);
+  /** The other people on the sheet a claim can move to. */
+  protected readonly others = computed(() => this.people.people().filter((p) => p.id !== this.personId()));
+  /** The person chosen to move each claim to (their id), until the claim is moved. */
+  protected readonly reassignTo = signal<ReadonlyMap<number, string>>(new Map());
+
   protected readonly claims = computed(() => this.store.byPerson().get(this.personId()) ?? []);
   /** The claim whose editor is open, while it is still on the sheet. */
   protected readonly editing = computed(() => {
@@ -192,6 +208,32 @@ export class PersonClaims {
       } else {
         await this.store.changeStatus(claim.id, action);
       }
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  protected setReassignTo(id: number, personId: string): void {
+    this.setRowError(id, null);
+    this.reassignTo.update((chosen) => {
+      const next = new Map(chosen);
+      if (personId) next.set(id, personId);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  protected async reassign(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const to = this.reassignTo().get(claim.id);
+      if (!to) throw new Error('Choose the person to move the claim to.');
+      await this.store.reassign(claim.id, Number(to));
+      this.setReassignTo(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

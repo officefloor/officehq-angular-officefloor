@@ -27,6 +27,11 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects);
     }
 
+    /** The claim moved to another person, unbound from any statement. */
+    Claim withPerson(long to) {
+        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects);
+    }
+
     /** The claim bound by a statement to a figure (null for n/a), or unbound when not stated. */
     public Claim withStated(boolean bound, BigDecimal due) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, bound,

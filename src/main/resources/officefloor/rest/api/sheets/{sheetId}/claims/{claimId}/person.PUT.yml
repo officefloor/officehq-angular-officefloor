@@ -1,0 +1,21 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/person — a steward moves a claim to another person.
+# Validate first, then load the claim and check it may move from its stored status.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateReassign
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaimForReassign
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyReassign
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a move that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimReassigned
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim

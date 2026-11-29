@@ -281,6 +281,20 @@ export class ClaimsStore {
     }
   }
 
+  /**
+   * Moves a draft, open or pending claim to another person (a steward only): it keeps its number and
+   * date, loses any figure a statement bound it to, and is listed as its new person's newest claim.
+   */
+  async reassign(id: number, personId: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/person`, { user, personId }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => [claim, ...list.filter((c) => c.id !== claim.id)]);
+    }
+  }
+
   /** Selects or unselects a claim for a bulk action. */
   select(id: number, on: boolean): void {
     this.selected.update((set) => {

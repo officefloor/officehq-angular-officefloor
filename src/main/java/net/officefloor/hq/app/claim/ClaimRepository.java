@@ -69,7 +69,7 @@ public class ClaimRepository {
 
     /** The person's claims, newest first. */
     public List<Claim> listOfPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC, id DESC",
                 ROW, sheetId, personId);
     }
 
@@ -159,7 +159,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<Claim> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ROW, sheetId);
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ROW, sheetId);
     }
 
     public Optional<Claim> find(String sheetId, long id) {
@@ -187,6 +187,17 @@ public class ClaimRepository {
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
                 corrects);
+    }
+
+    /**
+     * Moves the claim to another person, only if it is still with the person and in the status it was
+     * read with: it loses any figure a statement bound it to and is listed as its new person's newest
+     * claim. Whether it was moved.
+     */
+    public boolean reassign(Claim claim, long toPersonId) {
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND person_id = ? AND status = ?",
+                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1;
     }
 
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
