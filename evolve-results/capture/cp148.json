@@ -1,0 +1,78 @@
+{
+  "checkpoint": 148,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp148_claimed-without-corrections",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    30,
+    32,
+    36,
+    51,
+    56,
+    144
+  ],
+  "replaced_tests": [
+    "cp144_numbering-per-fiscal-year.spec.ts::numbering per fiscal year",
+    "cp30_corrections.spec.ts::corrections",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date",
+    "cp36_approvals.spec.ts::approvals scenario 2",
+    "cp51_proofs.spec.ts::proofs scenario 1",
+    "cp56_late-per-boundary.spec.ts::late per boundary scenario 1"
+  ],
+  "request": {
+    "spec": "A person's claimed, and the sheet's claimed-total, no longer include corrections: claimed is the\namounts of the person's claims that count, leaving out claims that correct another. Everything that\nreads claimed (the rollup lines included) follows; due figures are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's claimed, and the sheet's claimed-total, no longer include corrections: claimed is the\namounts of the person's claims that count, leaving out claims that correct another. Everything that\nreads claimed (the rollup lines included) follows; due figures are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6889d75141041fc13b705819d336fb5b408fc9f1",
+  "reset_sha": "",
+  "preagent_sha": "b98b7cecd7a196c1e686e9b97752dfc4dae985a1",
+  "prev_sha": "b98b7cecd7a196c1e686e9b97752dfc4dae985a1",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3223704,
+    "input_tokens": 20,
+    "output_tokens": 2745,
+    "cache_read_tokens": 278872,
+    "cache_creation_tokens": 26452,
+    "num_turns": 10,
+    "duration_ms": 252833,
+    "duration_api_ms": 27822,
+    "model": "claude-opus-5-5",
+    "session_id": "c10bbefa-53bf-40a7-afc2-a8cf213a50f7",
+    "stop_reason": "success",
+    "result_text": "A person's claimed figure and the sheet's claimed-total now leave out claims that correct another claim. Due figures are unchanged. `bin/e2e` passes all 4 tests.\n\nI made the same change in two places:\n- **Server** (`src/main/java/net/officefloor/hq/app/Rollup.java`): when adding up a person's claimed, a claim with a \"corrects\" reference is skipped. Its due still counts. This figure feeds the `ROLLUP` and `TOTALS` lines in the audit file and the stored rollup table, so those follow automatically.\n- **Front end** (`src/main/frontend/src/app/features/claims/claims-store.ts`): the on-screen claimed is worked out the same way, so `person-claimed` and `rollup-claimed-total` now exclude corrections too.\n\nA claim counts as a correction when its \"corrects\" reference is set. A blank one is saved as empty, so ordinary claims are unaffected.\n\nSheets that already have rollup figures saved keep the old claimed value until their next change. That change will report the drop in claimed as a `ROLLUP`/`TOTALS` line in the audit file, even if the change itself had nothing to do with corrections. I didn't add a step to recalculate existing sheets.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3223704,
+        "num_turns": 10,
+        "duration_ms": 252833,
+        "duration_api_ms": 27822,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp148.agent.jsonl",
+  "agent_diff_file": "cp148.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

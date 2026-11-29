@@ -1,0 +1,37 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index cacc1d2f..bb172d9c 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -340,13 +340,16 @@ export class ClaimsStore {
+   /** Each person's holds, by the person's id; the people store keeps it in step with the people it holds. */
+   readonly held = signal<ReadonlyMap<number, readonly Hold[]>>(new Map());
+ 
+-  /** Each person's claimed, in cents: only open and settled claims count, and open claims dated within a hold do not (unless bound by a statement). */
++  /**
++   * Each person's claimed, in cents: only open and settled claims count, and open claims dated within a hold do not
++   * (unless bound by a statement); a claim that corrects another is left out.
++   */
+   readonly claimedCents = computed(() => {
+     const map = new Map<number, number>();
+     const held = this.held();
+     const today = this.session.today();
+     for (const c of this.claims()) {
+-      if (countsLive(c, held, today)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
++      if (countsLive(c, held, today) && c.corrects === null) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+     }
+     return map;
+   });
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index b5fbde5a..207817f4 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -177,7 +177,8 @@ public class Rollup {
+         boolean fixed = false;
+         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+             if (!claim.countsLive(person.liveHolds(today), today)) continue;
+-            claimed = claimed.add(claim.amount());
++            // a claim that corrects another is left out of claimed (its due still counts)
++            if (claim.corrects() == null) claimed = claimed.add(claim.amount());
+             BigDecimal figure = claims.due(claim);
+             if (figure != null) due = due.add(figure);
+             // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today
