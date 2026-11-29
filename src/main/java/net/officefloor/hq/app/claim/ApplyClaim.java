@@ -30,6 +30,7 @@ public class ApplyClaim {
             throw new InvalidClaimException(refusal(repository.find(claim.sheetId(), claim.id())
                     .map(Claim::status).orElse(ClaimStatus.VOID)));
         }
+        repository.markEdited(claim.sheetId(), claim.id(), request.user());
         // The save closes the editor: its lock is released.
         repository.unlock(edited, request.user());
         response.set(ClaimResponse.from(edited, repository));

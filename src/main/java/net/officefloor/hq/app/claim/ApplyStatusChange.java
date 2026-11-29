@@ -7,7 +7,8 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Moves the claim to its new status, refusing a change its stored status does not allow. Opening a
- * claim gives it the sheet's next number and records who opened it, who then may not settle or approve
+ * claim gives it the sheet's next number and records who opened it, who then (like the claim's last
+ * editor) may not settle or approve
  * it; voiding keeps it (a number is never given again); settling keeps it and fixes its due. A clerk
  * settling a claim whose due is above the clerk limit leaves it PENDING instead: a steward then approves
  * it (SETTLED, its due fixed then) or rejects it (back to OPEN, bound again by the last statement that
@@ -57,6 +58,11 @@ public class ApplyStatusChange {
             // Four eyes: whoever opened a claim needs someone else to settle it.
             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
         }
+        if (action == ClaimStatus.Action.SETTLE
+                && request.user().equals(repository.editedBy(claim.sheetId(), claim.id()))) {
+            // Four eyes: whoever last edited a claim needs someone else to settle it.
+            throw new InvalidClaimException("You last edited this claim, so someone else must settle it.");
+        }
         if (action == ClaimStatus.Action.VOID && claim.status() == ClaimStatus.SETTLED) {
             // A steward may void a settled claim within 7 days of its settlement (its status log's
             // SETTLED date) by the sheet's today; its frozen figure leaves every total.
@@ -80,6 +86,10 @@ public class ApplyStatusChange {
             }
             if (action == ClaimStatus.Action.APPROVE && request.user().equals(claim.openedBy())) {
                 throw new InvalidClaimException("You opened this claim, so another steward must approve it.");
+            }
+            if (action == ClaimStatus.Action.APPROVE
+                    && request.user().equals(repository.editedBy(claim.sheetId(), claim.id()))) {
+                throw new InvalidClaimException("You last edited this claim, so another steward must approve it.");
             }
         }
         ClaimStatus to = action.to;

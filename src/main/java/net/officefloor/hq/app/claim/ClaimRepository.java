@@ -403,6 +403,18 @@ public class ClaimRepository {
     }
 
     /** The user whose open editor locks the claim; null when none does. */
+    /** The user who last edited the claim through its form or amount entry; null when never edited. */
+    public String editedBy(String sheetId, long claimId) {
+        List<String> found = jdbc.queryForList("SELECT edited_by FROM claim WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, claimId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Records the user who last edited the claim. */
+    public void markEdited(String sheetId, long claimId, String user) {
+        jdbc.update("UPDATE claim SET edited_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, claimId);
+    }
+
     public String lockedBy(String sheetId, long claimId) {
         List<String> found = jdbc.queryForList("SELECT locked_by FROM claim WHERE sheet_id = ? AND id = ?",
                 String.class, sheetId, claimId);
