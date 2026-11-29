@@ -1,9 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { People } from '../people/people';
+import { PeopleStore } from '../people/people-store';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
+  imports: [People],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session" class="bar">
@@ -38,6 +41,7 @@ import { Session } from '../../core/session';
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
         </section>
+        <app-people />
       } @else {
         <p data-testid="sheet-none">Load a sheet to begin.</p>
       }
@@ -65,6 +69,7 @@ import { Session } from '../../core/session';
 })
 export class Home {
   protected readonly session = inject(Session);
+  private readonly people = inject(PeopleStore);
   protected readonly nameInput = signal('');
   protected readonly sheetInput = signal('');
   protected readonly signinError = signal<string | null>(null);
@@ -84,6 +89,7 @@ export class Home {
     this.loading.set(true);
     try {
       await this.session.loadSheet(this.sheetInput());
+      await this.people.load(this.session.sheetId()!);
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
     } finally {

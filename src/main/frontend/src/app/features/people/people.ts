@@ -1,0 +1,125 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { GRADES, PeopleStore, Person } from './people-store';
+
+// The people on the sheet: one form that adds a person, or edits one when its editor is open,
+// and the list of everyone in the order they were added.
+@Component({
+  selector: 'app-people',
+  template: `
+    <section aria-labelledby="people-heading">
+      <h2 id="people-heading">People</h2>
+      <form (submit)="submit($event)" class="inline" [attr.aria-label]="editing() ? 'Edit person' : 'Add person'">
+        <label for="person-form-name">Name</label>
+        <input
+          id="person-form-name"
+          data-testid="person-form-name"
+          [value]="name()"
+          (input)="name.set($any($event.target).value); error.set(null)"
+        />
+        <label for="person-form-grade">Grade</label>
+        <select
+          id="person-form-grade"
+          data-testid="person-form-grade"
+          [value]="grade()"
+          (change)="grade.set($any($event.target).value); error.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
+          {{ editing() ? 'Save person' : 'Add person' }}
+        </button>
+        @if (editing()) {
+          <button type="button" data-testid="person-form-cancel" (click)="cancel()">Cancel</button>
+        }
+      </form>
+      @if (error(); as err) {
+        <p role="alert" class="error" data-testid="person-form-error">{{ err }}</p>
+      }
+      @if (store.people().length) {
+        <table data-testid="people-list">
+          <thead>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            @for (p of store.people(); track p.id) {
+              <tr [attr.data-testid]="'person-row-' + p.id" [class.editing]="p.id === editing()?.id">
+                <td data-testid="person-name">{{ p.name }}</td>
+                <td data-testid="person-grade">{{ p.grade }}</td>
+                <td>
+                  <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
+                    [attr.aria-label]="'Edit ' + p.name">Edit</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <p data-testid="people-none">No one on this sheet yet.</p>
+      }
+    </section>
+  `,
+  styles: `
+    .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .error { color: #b00020; }
+    table { border-collapse: collapse; margin-top: 1rem; }
+    th, td { text-align: left; padding: 0.25rem 0.75rem; border-bottom: 1px solid #ccc; }
+    td[data-testid='person-name'] { white-space: pre; }
+    tr.editing { background: #fff8d6; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  `,
+})
+export class People {
+  protected readonly store = inject(PeopleStore);
+  protected readonly grades = GRADES;
+  protected readonly name = signal('');
+  protected readonly grade = signal<string>('A');
+  protected readonly error = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  private readonly editingId = signal<number | null>(null);
+  /** The person whose editor is open, while they are still on the sheet. */
+  protected readonly editing = computed(() => {
+    const id = this.editingId();
+    return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
+  });
+
+  protected open(person: Person): void {
+    this.editingId.set(person.id);
+    this.name.set(person.name);
+    this.grade.set(person.grade);
+    this.error.set(null);
+  }
+
+  protected cancel(): void {
+    this.reset();
+  }
+
+  protected async submit(event: Event): Promise<void> {
+    event.preventDefault();
+    this.error.set(null);
+    const values = { name: this.name(), grade: this.grade() };
+    if (!values.name.trim()) {
+      this.error.set('Enter a name.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const editing = this.editing();
+      if (editing) await this.store.edit(editing.id, values);
+      else await this.store.add(values);
+      this.reset();
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private reset(): void {
+    this.editingId.set(null);
+    this.name.set('');
+    this.grade.set('A');
+    this.error.set(null);
+  }
+}

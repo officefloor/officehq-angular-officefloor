@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people — add a person (name not blank, grade A, B or C).
+validate:
+  class: net.officefloor.hq.app.person.ValidatePerson
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.person.AddPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPersonCreated
