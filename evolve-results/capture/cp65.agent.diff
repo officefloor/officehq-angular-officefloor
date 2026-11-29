@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 31b5c7db..b57b98a0 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -51,8 +51,9 @@ export function isCorrection(claim: Claim): boolean {
+ }
+ 
+ /**
+- * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk settling a
+- * claim above the clerk limit leaves it PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
++ * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID; a steward may also
++ * void a SETTLED claim within 7 days of its settlement. A clerk settling a claim above the clerk limit
++ * leaves it PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
+  */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index 59b76d77..f6be77a3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -51,6 +51,19 @@ public class ApplyStatusChange {
+             // Four eyes: whoever opened a claim needs someone else to settle it.
+             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
+         }
++        if (action == ClaimStatus.Action.VOID && claim.status() == ClaimStatus.SETTLED) {
++            // A steward may void a settled claim within 7 days of its settlement (its status log's
++            // SETTLED date) by the sheet's today; its frozen figure leaves every total.
++            if (!steward) {
++                throw new InvalidClaimException("Only a steward can void a settled claim.");
++            }
++            java.time.LocalDate settledOn = repository.settledOn(claim.sheetId(), claim.id());
++            java.time.LocalDate today = repository.today(claim.sheetId());
++            if (settledOn == null || today.isAfter(settledOn.plusDays(7))) {
++                throw new InvalidClaimException("A settled claim can be voided only within 7 days of its settlement"
++                        + (settledOn == null ? "." : " (" + settledOn + ")."));
++            }
++        }
+         if (action == ClaimStatus.Action.RESETTLE && !steward) {
+             throw new InvalidClaimException("Only a steward can re-settle a settled claim.");
+         }
+@@ -97,7 +110,8 @@ public class ApplyStatusChange {
+             repository.updateNumber(changed);
+         }
+         repository.log(changed, request.user());
+-        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue()));
++        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
++                claim.status() == ClaimStatus.SETTLED));
+         response.set(ClaimResponse.from(changed, repository));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index ab8532c5..c1d81a7d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -275,6 +275,13 @@ public class ClaimRepository {
+                 claim.sheetId(), claim.id(), claim.status().name(), by, Date.valueOf(today(claim.sheetId())), due);
+     }
+ 
++    /** The sheet's today on which the claim was last settled, as its status log records it; null when never. */
++    public LocalDate settledOn(String sheetId, long claimId) {
++        List<Date> dates = jdbc.queryForList("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
++                + " AND status = 'SETTLED' ORDER BY id DESC", Date.class, sheetId, claimId);
++        return dates.isEmpty() ? null : dates.get(0).toLocalDate();
++    }
++
+     /** The claim's status log lines, oldest first: {@code <STATUS> by <user> on <date> due=<due>}. */
+     public List<String> logOf(String sheetId, long claimId) {
+         return jdbc.query("SELECT status, logged_by, log_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index cc1afdaf..27ab5e76 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -17,7 +17,7 @@ public enum ClaimStatus {
+     public enum Action {
+         OPEN(ClaimStatus.OPEN, "CLAIM_OPENED", "Only a draft claim can be opened."),
+         SETTLE(ClaimStatus.SETTLED, "CLAIM_SETTLED", "Only an open claim can be settled."),
+-        VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open or pending claim can be voided."),
++        VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open, pending or settled claim can be voided."),
+         APPROVE(ClaimStatus.SETTLED, "CLAIM_APPROVED", "Only a pending claim can be approved."),
+         REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected."),
+         RESETTLE(ClaimStatus.SETTLED, "CLAIM_RESETTLED", "Only a settled claim can be re-settled.");
+@@ -36,7 +36,7 @@ public enum ClaimStatus {
+             return switch (this) {
+                 case OPEN -> from == DRAFT;
+                 case SETTLE -> from == ClaimStatus.OPEN;
+-                case VOID -> from == DRAFT || from.isOpen();
++                case VOID -> from == DRAFT || from.isOpen() || from == ClaimStatus.SETTLED;
+                 case APPROVE, REJECT -> from == PENDING;
+                 case RESETTLE -> from == ClaimStatus.SETTLED;
+             };
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+index 0b9d3bc6..172f9b98 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+@@ -16,6 +16,8 @@ public class RecordStatusChanged {
+             tail = " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue());
+         } else if (action == ClaimStatus.Action.RESETTLE) {
+             tail = resettlement.tail();
++        } else if (action == ClaimStatus.Action.VOID && resettlement.wasSettled()) {
++            tail = resettlement.reversedTail();
+         } else if (action == ClaimStatus.Action.REJECT) {
+             tail = " reason=" + request.reason();
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Resettlement.java b/src/main/java/net/officefloor/hq/app/claim/Resettlement.java
+index 68cde742..2b210239 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Resettlement.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Resettlement.java
+@@ -2,13 +2,21 @@ package net.officefloor.hq.app.claim;
+ 
+ import java.math.BigDecimal;
+ 
+-/** The settled due of a claim before and after a status change (null for none, n/a); re-settling reports both. */
+-public record Resettlement(BigDecimal old, BigDecimal now) {
++/**
++ * The settled due of a claim before and after a status change (null for none, n/a), and whether it was
++ * settled before it; re-settling reports both figures, voiding a settled claim the figure it reversed.
++ */
++public record Resettlement(BigDecimal old, BigDecimal now, boolean wasSettled) {
+ 
+     String tail() {
+         return " old=" + money(old) + " new=" + money(now);
+     }
+ 
++    /** The frozen figure a voided settled claim took out of the totals. */
++    String reversedTail() {
++        return " reversed=" + money(old);
++    }
++
+     private static String money(BigDecimal value) {
+         return value == null ? "n/a" : value.setScale(2).toPlainString();
+     }
