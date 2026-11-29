@@ -1,0 +1,16 @@
+# POST /api/sheets/{sheetId}/notes — add a note to the sheet (not blank).
+validate:
+  class: net.officefloor.hq.app.note.ValidateNote
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.note.SaveNote
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.note.RecordNoteAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.note.RespondWithNoteCreated

@@ -48,9 +48,9 @@ public class SheetCloner {
                 to, by, Date.valueOf(today));
         if (created == 0) return false;
 
-        // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates (and their history)
+        // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates, notes (and their history)
         for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_setting_log", "sheet_setting_dated_log",
-                "sheet_role", "sheet_role_log", "rate", "rate_log", "rate_version", "holiday", "void_reason", "claim_template")) {
+                "sheet_role", "sheet_role_log", "rate", "rate_log", "rate_version", "holiday", "void_reason", "claim_template", "sheet_note")) {
             copy(table, from, to, Map.of());
         }
 
