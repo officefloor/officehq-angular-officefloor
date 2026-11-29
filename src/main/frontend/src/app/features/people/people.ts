@@ -3,6 +3,7 @@ import { ClaimsStore } from '../claims/claims-store';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
+import { PasteClaims } from '../claims/paste-claims';
 import { GRADES, PeopleStore, Person, PersonConflict, gradeOn } from './people-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -13,7 +14,7 @@ import { PeriodsStore } from '../periods/periods-store';
 // and the list of everyone in the order they were added.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, QuickAdd],
+  imports: [PersonClaims, QuickAdd, PasteClaims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -55,6 +56,7 @@ import { PeriodsStore } from '../periods/periods-store';
         <p role="alert" class="error" data-testid="person-form-error">{{ err }}</p>
       }
       <app-quick-add />
+      <app-paste-claims />
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Overdue <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong>

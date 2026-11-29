@@ -347,6 +347,24 @@ export class ClaimsStore {
     return { settled: result.settled, refused: result.refused };
   }
 
+  /**
+   * Pastes lines of name,amount,date,note, each a draft claim for the named person; all or nothing.
+   * Resolves to how many were added.
+   */
+  async paste(text: string): Promise<number> {
+    const { sheetId, user } = this.context();
+    const result = await this.send(
+      this.http.post<{ added: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/paste-claims`,
+        { user, text },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      for (const claim of result.claims) this.added(claim);
+    }
+    return result.added;
+  }
+
   /** Takes in a claim the store has just added (by a quick-add), newest first. */
   added(claim: Claim): void {
     this.claims.update((list) => [claim, ...list]);
