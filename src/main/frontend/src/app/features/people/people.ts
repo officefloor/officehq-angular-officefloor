@@ -765,6 +765,8 @@ const PERSON_COLUMNS = [
             }
             — settled <span data-testid="person-settled-total">{{ money(splitOf(p).settled) }}</span>
             — open <span data-testid="person-open-total">{{ money(splitOf(p).open) }}</span>
+            — <span data-testid="person-claims-OPEN-count">{{ claimCountOf(p.id, 'OPEN') }}</span> open claims,
+            <span data-testid="person-claims-SETTLED-count">{{ claimCountOf(p.id, 'SETTLED') }}</span> settled
             — cut total <span data-testid="person-cut-total">{{ money(cutTotalOf(p.id)) }}</span>
             @for (period of periods(); track period.name) {
               — {{ period.name }}
@@ -1214,7 +1216,7 @@ export class People {
     for (const s of p.snapshots ?? []) if (s.startsWith(day + ' ')) found = s.slice(day.length + 1);
     return found;
   }
-  /** Per person in list order: "<name> <then> <now>", trimmed. */
+  /** Per person in list order, retired people included: "<name> <then> <now>", trimmed. */
   protected async compareSnapshots(): Promise<void> {
     const from = this.snapshotFrom().trim();
     const to = this.snapshotTo().trim();
@@ -1230,20 +1232,24 @@ export class People {
       }
     }
     this.snapshotLines.set(
-      this.listed().map((p) => {
+      this.visible(this.people()).map((p) => {
         const then = from === '' ? '' : this.snapshotOn(p, from);
         const now = to === '' ? dueText(this.dueOf(p)) : this.snapshotOn(p, to);
         return [p.name, then, now].join(' ').trimEnd();
       }),
     );
   }
-  protected readonly listed = computed(() => {
-    let shown = this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
+  protected readonly listed = computed(() =>
+    this.visible(this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null)),
+  );
+  /** The given people the user may see (a restricted user: only theirs), in list order. */
+  private visible(people: Person[]): Person[] {
+    let shown = people;
     const visible = this.restrictedTo();
     const own = this.addedHere();
     if (visible !== null) shown = shown.filter((p) => visible.has(p.id) || own.has(p.id));
     return this.sorted(shown, this.session.sortBy());
-  });
+  }
   protected readonly sortKeys = SORT_KEYS;
   /** The people-list columns each user may switch off on their own screen. */
   protected readonly columns = PERSON_COLUMNS;
@@ -2842,6 +2848,21 @@ export class People {
   protected splitOf(p: Person): { settled: number; open: number } {
     return this.splitByPerson().get(p.id) ?? { settled: 0, open: 0 };
   }
+
+  /** How many of a person's claims have a status. */
+  protected claimCountOf(personId: number, status: string): number {
+    return this.claimCountsByPerson().get(personId)?.[status] ?? 0;
+  }
+
+  private readonly claimCountsByPerson = computed(() => {
+    const by = new Map<number, Record<string, number>>();
+    for (const c of this.claims()) {
+      const counts = by.get(c.personId) ?? {};
+      counts[c.status] = (counts[c.status] ?? 0) + 1;
+      by.set(c.personId, counts);
+    }
+    return by;
+  });
 
   private readonly splitByPerson = computed(() => {
     const today = this.session.today();
