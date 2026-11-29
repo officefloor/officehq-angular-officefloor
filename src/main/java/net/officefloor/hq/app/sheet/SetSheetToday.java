@@ -32,7 +32,7 @@ public class SetSheetToday {
         LocalDate was = claims.sheetExists(id) ? repository.today(id) : null;
         if (was != null && !today.equals(was)) {
             // Each person's due-total as it stood on the day being left.
-            rollup.snapshot(id, by);
+            rollup.snapshot(id, by, today);
         }
         if (!repository.setToday(id, today)) {
             throw new InvalidSheetException("Load the sheet first");

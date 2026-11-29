@@ -26,19 +26,88 @@ public class RateRepository {
         return n != null && n > 0;
     }
 
+    /** One set of a rate as its log holds it: its percent, to-date, when it was saved and whether it is forward-only. */
+    public record LogEntry(String grade, java.math.BigDecimal pct, java.time.LocalDate from, java.time.LocalDate to,
+            long seq, boolean forward) {
+
+        /** Whether the set applies to a claim added at the sequence value (null: added after every set). */
+        public boolean appliesTo(Long claimSeq) {
+            return !forward || claimSeq == null || seq < claimSeq;
+        }
+
+        String key() {
+            return grade + "|" + from;
+        }
+    }
+
+    /**
+     * Every set of a rate on the sheet, in the order saved (only those made while its today was on or
+     * before the date, when given).
+     */
+    public static List<LogEntry> log(JdbcTemplate jdbc, String sheetId, java.time.LocalDate madeBy) {
+        return jdbc.query("SELECT grade, pct, from_date, to_date, seq, forward FROM rate_log WHERE sheet_id = ?"
+                + (madeBy == null ? "" : " AND made_on <= ?") + " ORDER BY id",
+                (rs, n) -> new LogEntry(rs.getString("grade"), rs.getBigDecimal("pct"),
+                        rs.getObject("from_date", java.time.LocalDate.class), rs.getObject("to_date", java.time.LocalDate.class),
+                        rs.getLong("seq"), rs.getBoolean("forward")),
+                madeBy == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(madeBy) });
+    }
+
+    /** The sheet's rate log by grade and from-date, each key's sets in the order saved. */
+    public List<LogEntry> logOf(String sheetId, java.time.LocalDate madeBy) {
+        return log(jdbc, sheetId, madeBy);
+    }
+
+    /**
+     * The rates that apply to a claim added at the sequence value (null: every rate as it stands): for
+     * each grade and from-date, the latest set that applies to it (a forward-only set saved after the
+     * claim was added does not).
+     */
+    public static java.util.Collection<LogEntry> applying(List<LogEntry> log, Long claimSeq) {
+        java.util.Map<String, LogEntry> byKey = new java.util.LinkedHashMap<>();
+        for (LogEntry e : log) {
+            if (e.appliesTo(claimSeq)) byKey.put(e.key(), e);
+        }
+        return byKey.values();
+    }
+
+    /**
+     * The grade's rate on the date among the rates: the one whose from-date is the latest on or before it
+     * (no from-date is the beginning of time), unless its to-date is before the date.
+     */
+    public static java.util.Optional<java.math.BigDecimal> onDate(java.util.Collection<LogEntry> rates, String grade,
+            java.time.LocalDate date) {
+        LogEntry best = null;
+        for (LogEntry r : rates) {
+            if (!r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) continue;
+            if (best == null || (r.from() != null && (best.from() == null || r.from().isAfter(best.from())))) best = r;
+        }
+        if (best == null || (best.to() != null && best.to().isBefore(date))) return java.util.Optional.empty();
+        return java.util.Optional.of(best.pct());
+    }
+
     /**
      * The grade's rate in force on the date on the sheet alone: the one whose from-date is the latest on
      * or before it (no from-date is the beginning of time), unless its to-date is before the date.
      */
     public static java.util.Optional<java.math.BigDecimal> ownInForce(JdbcTemplate jdbc, String sheetId, String grade,
             java.time.LocalDate date) {
-        return jdbc.query("SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
-                + " ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
-                (rs, n) -> {
-                    java.time.LocalDate to = rs.getObject("to_date", java.time.LocalDate.class);
-                    return to != null && to.isBefore(date) ? null : rs.getBigDecimal("pct");
-                }, sheetId, grade, java.sql.Date.valueOf(date))
-                .stream().filter(java.util.Objects::nonNull).findFirst();
+        return ownInForce(jdbc, sheetId, grade, date, null);
+    }
+
+    /**
+     * As {@link #ownInForce(JdbcTemplate, String, String, java.time.LocalDate)}, for a claim added at the
+     * sequence value: a forward-only rate saved after it was added does not apply to it (null: every rate does).
+     */
+    public static java.util.Optional<java.math.BigDecimal> ownInForce(JdbcTemplate jdbc, String sheetId, String grade,
+            java.time.LocalDate date, Long claimSeq) {
+        List<LogEntry> log = jdbc.query("SELECT grade, pct, from_date, to_date, seq, forward FROM rate_log"
+                + " WHERE sheet_id = ? AND grade = ? ORDER BY id",
+                (rs, n) -> new LogEntry(rs.getString("grade"), rs.getBigDecimal("pct"),
+                        rs.getObject("from_date", java.time.LocalDate.class), rs.getObject("to_date", java.time.LocalDate.class),
+                        rs.getLong("seq"), rs.getBoolean("forward")),
+                sheetId, grade);
+        return onDate(applying(log, claimSeq), grade, date);
     }
 
     /**
@@ -47,10 +116,19 @@ public class RateRepository {
      */
     public static java.util.Optional<java.math.BigDecimal> inForce(JdbcTemplate jdbc, String sheetId, String grade,
             java.time.LocalDate date) {
-        var own = ownInForce(jdbc, sheetId, grade, date);
+        return inForce(jdbc, sheetId, grade, date, null);
+    }
+
+    /**
+     * As {@link #inForce(JdbcTemplate, String, String, java.time.LocalDate)}, for a claim added at the
+     * sequence value: a forward-only rate saved after it was added does not apply to it (null: every rate does).
+     */
+    public static java.util.Optional<java.math.BigDecimal> inForce(JdbcTemplate jdbc, String sheetId, String grade,
+            java.time.LocalDate date, Long claimSeq) {
+        var own = ownInForce(jdbc, sheetId, grade, date, claimSeq);
         if (own.isPresent()) return own;
         for (String ancestor : SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS)) {
-            var found = ownInForce(jdbc, ancestor, grade, date);
+            var found = ownInForce(jdbc, ancestor, grade, date, claimSeq);
             if (found.isPresent()) return found;
         }
         return java.util.Optional.empty();
@@ -105,8 +183,11 @@ public class RateRepository {
             jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, set_by) VALUES (?, ?, ?, ?, ?, ?)",
                     sheetId, grade, pct, from, to, by);
         }
-        jdbc.update("INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on, version)"
-                + " SELECT ?, ?, ?, ?, ?, today, ? FROM sheet WHERE id = ?", sheetId, grade, pct, from, to, version, sheetId);
+        // Saved with a from-date on or after the sheet's today, the rate is forward-only: it applies only to
+        // claims added after it was saved.
+        jdbc.update("INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on, version, forward)"
+                + " SELECT ?, ?, ?, ?, ?, today, ?, COALESCE(CAST(? AS DATE) >= today, FALSE) FROM sheet WHERE id = ?",
+                sheetId, grade, pct, from, to, version, from == null ? null : java.sql.Date.valueOf(from), sheetId);
         return new Rate(sheetId, grade, pct, from, to, version);
     }
 }

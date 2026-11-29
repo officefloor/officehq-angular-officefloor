@@ -687,10 +687,31 @@ public class ClaimRepository {
                 + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class,
                 claim.sheetId(), claim.personId(), Date.valueOf(claim.date()));
         if (grades.isEmpty() || grades.get(0) == null) return null;
-        return net.officefloor.hq.app.rate.RateRepository.inForce(jdbc, claim.sheetId(), grades.get(0), claim.date())
+        // A forward-only rate saved after the claim was added does not apply to it.
+        return net.officefloor.hq.app.rate.RateRepository.inForce(jdbc, claim.sheetId(), grades.get(0), claim.date(),
+                addedSeqOf(claim.sheetId(), claim.id()))
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
                 // The floor is applied last, in due(), after the late charge.
                 .orElse(null);
+    }
+
+    /**
+     * When the claim was added, as a value of the sequence rates are saved by (a forward-only rate saved
+     * after it does not apply to the claim); null when the claim is not stored yet (every rate applies).
+     */
+    public Long addedSeqOf(String sheetId, long claimId) {
+        List<Long> found = jdbc.query("SELECT added_seq FROM claim WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> rs.getObject(1) == null ? null : rs.getLong(1), sheetId, claimId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** When each claim on the sheet was added (see {@link #addedSeqOf}), by claim id. */
+    public java.util.Map<Long, Long> addedSeqsOf(String sheetId) {
+        java.util.Map<Long, Long> seqs = new java.util.HashMap<>();
+        jdbc.query("SELECT id, added_seq FROM claim WHERE sheet_id = ?",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> seqs.put(rs.getLong(1),
+                        rs.getObject(2) == null ? null : rs.getLong(2)), sheetId);
+        return seqs;
     }
 
     /** Whether the person has a settled claim with that number on the sheet. */

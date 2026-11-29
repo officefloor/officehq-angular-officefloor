@@ -142,30 +142,32 @@ public class Rollup {
 
     /**
      * Writes one SNAPSHOT line per person, in list order, with their due-total as it stands on the
-     * sheet's current today. Call it when the sheet's today is changed, before the change takes effect.
+     * sheet's current today. Call it when the sheet's today is changed (to the day moved to), before the
+     * change takes effect.
      */
-    public void snapshot(String sheetId, String user) {
+    public void snapshot(String sheetId, String user, java.time.LocalDate movedTo) {
         var today = people.today(sheetId);
         BigDecimal cap = settings.cap(sheetId);
         for (Person person : people.list(sheetId)) {
             BigDecimal due = figures(sheetId, person, today, cap).due();
             audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total=" + text(due));
-            jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, left_on, due_total) VALUES (?, ?, ?, ?)",
-                    sheetId, person.id(), today, due);
+            jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, left_on, due_total, moved_to) VALUES (?, ?, ?, ?, ?)",
+                    sheetId, person.id(), today, due, movedTo);
         }
     }
 
     /**
      * Every person's snapshot lines, oldest first, as "<the day being left> <due-total>" (n/a for none):
-     * all of them, or when an as-of date is given those for days before it.
+     * all of them, or when an as-of date is given those for days before it left by a move to a today on or
+     * before it (a move made later had not happened as the sheet stood then).
      */
     public Map<Long, List<String>> snapshots(String sheetId, java.time.LocalDate asOf) {
         Map<Long, List<String>> lines = new HashMap<>();
         jdbc.query("SELECT person_id, left_on, due_total FROM person_snapshot WHERE sheet_id = ?"
-                + (asOf == null ? "" : " AND left_on < ?") + " ORDER BY id", rs -> {
+                + (asOf == null ? "" : " AND left_on < ? AND COALESCE(moved_to, left_on) <= ?") + " ORDER BY id", rs -> {
                     lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                             .add(rs.getDate(2).toLocalDate() + " " + text(money(rs.getBigDecimal(3))));
-                }, asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, asOf });
+                }, asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, asOf, asOf });
         return lines;
     }
 

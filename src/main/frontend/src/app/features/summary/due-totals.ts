@@ -126,7 +126,7 @@ export class DueTotals {
         if (!countsLive(c, held, this.session.today())) continue;
         if (c.settledDue !== null || (isBound(c) && c.statedDue !== null)) frozen = true;
         const grade = gradeOn(p, c.date);
-        const due = claimDueCents(c, this.rates.rateOn(grade, c.date), floor(c.date), late);
+        const due = claimDueCents(c, this.rates.rateOn(grade, c.date, c), floor(c.date), late);
         if (due !== null) {
           if (c.status === 'SETTLED') settled += due;
           else open += due;
@@ -160,7 +160,7 @@ export class DueTotals {
       const tags = new Set([...tagsOf(c), ...(person ? personTagsOf(person) : [])]);
       if (!tags.size || !countsLive(c, held, late.today)) continue;
       if (!person || !split.get(person.id)?.counted) continue;
-      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
+      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
       if (due === null) continue;
       for (const t of tags) cents.set(t, (cents.get(t) ?? 0n) + due);
     }
@@ -185,7 +185,7 @@ export class DueTotals {
       if (!countsLive(c, held, late.today)) continue;
       const person = persons.get(c.personId);
       if (!person || !split.get(person.id)?.counted) continue;
-      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
+      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
       if (due === null) continue;
       cents.set(month, cents.get(month)! + due);
     }
@@ -229,7 +229,7 @@ export class DueTotals {
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held, today) || !isOverdue(c, today, late.overdueFrom(c))) continue;
         count++;
-        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor(c.date), late);
+        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date, c), floor(c.date), late);
         if (figure !== null) cents += figure;
       }
       map.set(p.id, { count, cents });
@@ -255,7 +255,7 @@ export class DueTotals {
       const b = { d30: 0n, d60: 0n, d61: 0n };
       for (const c of byPerson.get(p.id) ?? []) {
         if (!isOpenStatus(c.status) || !countsLive(c, held, today)) continue;
-        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor(c.date), late);
+        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date, c), floor(c.date), late);
         if (figure === null) continue;
         if (!today || c.date >= since30) b.d30 += figure;
         else if (c.date >= since60) b.d60 += figure;
@@ -340,7 +340,7 @@ export class DueTotals {
       if (!period || !countsAsOf(c, period.to, held, late.today)) continue;
       const person = persons.get(c.personId);
       if (person === undefined) continue;
-      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
+      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
       if (figure === null) continue;
       let byPerson = totals.get(period.id);
       if (!byPerson) totals.set(period.id, (byPerson = new Map()));
@@ -366,7 +366,7 @@ export class DueTotals {
       if (!period || !countsLive(c, held, late.today)) continue;
       const person = persons.get(c.personId);
       if (person === undefined) continue;
-      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
+      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
       if (figure === null) continue;
       let byPerson = totals.get(period.id);
       if (!byPerson) totals.set(period.id, (byPerson = new Map()));

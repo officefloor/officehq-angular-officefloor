@@ -15,8 +15,9 @@ public class ListClaims {
         if (date != null) {
             var logs = repository.logsAsOf(id, date);
             var comments = repository.commentsAsOf(id, date);
+            var seqs = repository.addedSeqsOf(id);
             response.send(repository.listAsOf(id, date).stream()
-                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id()))).toList());
+                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id())).withSeq(seqs.get(c.id()))).toList());
             return;
         }
         var logs = repository.logsOf(id);
@@ -25,8 +26,9 @@ public class ListClaims {
         var comments = repository.commentsOf(id);
         var batches = repository.batchesOf(id);
         var lines = repository.linesOf(id);
+        var seqs = repository.addedSeqsOf(id);
         response.send(repository.list(id).stream()
-                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())))
+                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())).withSeq(seqs.get(c.id())))
                 .toList());
     }
 }

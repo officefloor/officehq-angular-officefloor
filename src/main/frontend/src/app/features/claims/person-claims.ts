@@ -316,7 +316,7 @@ export class PersonClaims {
    * grade applies on that date; an overdue claim's late charge is added on top, and the floor in force on its date applied last.
    */
   protected due(claim: Claim): string {
-    const cents = claimDueCents(claim, this.rates.rateOn(gradeOn(this.person(), claim.date), claim.date), this.settings.floorCentsOn(claim.date), this.late());
+    const cents = claimDueCents(claim, this.rates.rateOn(gradeOn(this.person(), claim.date), claim.date, claim), this.settings.floorCentsOn(claim.date), this.late());
     return cents === null ? NA : fixed2(cents);
   }
 

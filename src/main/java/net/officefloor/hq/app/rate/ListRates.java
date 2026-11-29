@@ -12,7 +12,8 @@ public class ListRates {
             RateRepository repository, ObjectResponse<List<RateResponse>> response) {
         String id = sheetId == null ? "" : sheetId.trim();
         var date = AsOfDate.parse(asOf);
+        var log = repository.logOf(id, date);
         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
-                .map(RateResponse::from).toList());
+                .map(r -> RateResponse.from(r, log)).toList());
     }
 }

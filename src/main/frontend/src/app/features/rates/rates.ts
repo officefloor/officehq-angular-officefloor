@@ -183,7 +183,7 @@ export class Rates {
       const person = persons.get(c.personId);
       if (!person || gradeOn(person, c.date) !== grade) continue;
       const floor = this.settings.floorCentsOn(c.date);
-      const now = claimDueCents(c, this.store.rateOn(grade, c.date), floor, late);
+      const now = claimDueCents(c, this.store.rateOn(grade, c.date, c), floor, late);
       const next = claimDueCents(c, candidate, floor, late);
       if (now === next) continue;
       count++;

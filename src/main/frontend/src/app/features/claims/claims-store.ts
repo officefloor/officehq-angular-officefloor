@@ -45,6 +45,8 @@ export interface Claim {
   ref: string | null;
   /** The tags: trimmed, lower-cased, without repeats, sorted and comma separated; null for none. */
   tags: string | null;
+  /** When it was added, a value of the sequence rates are saved by: a forward-only rate saved after it does not apply to it. */
+  seq?: number | null;
   /** The comments, in the order written: `<user> on <date>: <text>`. */
   comments: string[];
   /** The number of the bulk-settle batch that settled the claim; null when none did (settled one at a time, or not settled). */

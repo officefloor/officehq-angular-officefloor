@@ -19,6 +19,6 @@ public class ListInheritedRates {
             return;
         }
         response.send(repository.inherited(id).stream()
-                .map(level -> level.stream().map(RateResponse::from).toList()).toList());
+                .map(level -> level.stream().map(r -> RateResponse.from(r, repository.logOf(r.sheetId(), null))).toList()).toList());
     }
 }

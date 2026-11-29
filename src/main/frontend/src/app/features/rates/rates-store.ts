@@ -13,6 +13,52 @@ export interface Rate {
   to: string | null;
   /** How many versions the rate has; the newest is the one in force. */
   version: number;
+  /** When it was saved, a value of the sequence claims are added by; null when not known. */
+  seq?: number | null;
+  /**
+   * Whether it is forward-only: saved with a from-date on or after the sheet's today, it applies only to
+   * claims added after it was saved (claims already on the sheet keep the rates that applied to them).
+   */
+  forward?: boolean;
+  /** The earlier sets of the same grade and from-date, oldest first: claims added before this one keep them. */
+  earlier?: RateSet[];
+}
+
+/** An earlier set of a rate: its percent, to-date, when it was saved and whether it was forward-only. */
+export interface RateSet {
+  pct: string;
+  to: string | null;
+  seq: number;
+  forward: boolean;
+}
+
+/** When a claim was added: a forward-only rate saved after it does not apply to it (null: every rate does). */
+export interface Added {
+  seq?: number | null;
+}
+
+/** Whether a set saved at the sequence value applies to the claim (forward-only sets only to claims added after it). */
+function appliesTo(forward: boolean | undefined, seq: number | null | undefined, claim: Added | undefined): boolean {
+  if (!forward || claim?.seq == null || seq == null) return true;
+  return seq < claim.seq;
+}
+
+/**
+ * The rates as they apply to a claim: each rate's newest set that applies to it, or an earlier one when
+ * a forward-only set saved after the claim was added replaced it; left out when none applies.
+ */
+function applyingTo(rates: Rate[], claim: Added | undefined): Rate[] {
+  if (claim?.seq == null) return rates;
+  const out: Rate[] = [];
+  for (const r of rates) {
+    if (appliesTo(r.forward, r.seq, claim)) {
+      out.push(r);
+      continue;
+    }
+    const earlier = [...(r.earlier ?? [])].reverse().find((e) => appliesTo(e.forward, e.seq, claim));
+    if (earlier) out.push({ ...r, pct: earlier.pct, to: earlier.to, seq: earlier.seq, forward: earlier.forward });
+  }
+  return out;
 }
 
 /** A from-date as yyyy-mm-dd. */
@@ -85,9 +131,9 @@ export class RatesStore {
    * or when that rate's to-date is before the date (a rate applies through its to-date). When the sheet
    * has none in force, the parent's rate for the grade and date is used, then the parent's parent, and so on.
    */
-  inForce(grade: string, date: string): Rate | undefined {
+  inForce(grade: string, date: string, claim?: Added): Rate | undefined {
     for (const list of [this.rates(), ...this.inherited()]) {
-      const rate = RatesStore.inForceIn(list, grade, date);
+      const rate = RatesStore.inForceIn(applyingTo(list, claim), grade, date);
       if (rate) return rate;
     }
     return undefined;
@@ -103,9 +149,12 @@ export class RatesStore {
     return best && (best.to === null || best.to >= date) ? best : undefined;
   }
 
-  /** The grade's rate in force on a date in hundredths of a percent, or null when none is. */
-  rateOn(grade: string, date: string): bigint | null {
-    const rate = this.inForce(grade, date);
+  /**
+   * The grade's rate in force on a date in hundredths of a percent, or null when none is. Given a claim,
+   * the rate that applies to it: a forward-only rate saved after the claim was added does not.
+   */
+  rateOn(grade: string, date: string, claim?: Added): bigint | null {
+    const rate = this.inForce(grade, date, claim);
     return rate ? hundredths(rate.pct) : null;
   }
 

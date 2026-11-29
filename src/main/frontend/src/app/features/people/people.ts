@@ -624,7 +624,7 @@ export class People {
     const late = this.totals.late();
     for (const p of this.store.people()) {
       for (const c of [...(byPerson.get(p.id) ?? [])].reverse()) {
-        const cents = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), this.settings.floorCentsOn(c.date), late);
+        const cents = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date, c), this.settings.floorCentsOn(c.date), late);
         lines.push(
           [
             p.name,

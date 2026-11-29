@@ -95,6 +95,8 @@ public class StatementAsOf {
         String policy = settings.settingAsOf(sheetId, SettingRepository.POLICY_DATE, date);
         LocalDate policyDate = policy == null || policy.isEmpty() ? date : LocalDate.parse(policy);
         Figures figures = new Figures(sheetId, date, grades, rates, then, policyDate);
+        figures.rateLog = net.officefloor.hq.app.rate.RateRepository.log(jdbc, sheetId, date);
+        figures.seqs = claims.addedSeqsOf(sheetId);
 
         String grade = Person.gradeOn(grades, date);
         if (grade == null) grade = person.grade();
@@ -127,6 +129,9 @@ public class StatementAsOf {
         private final List<DatedRate> rates;
         private final Map<Long, Claim> then;
         private final LocalDate policyDate;
+        /** The sheet's rate log as it stood then, and when each claim was added: a forward-only rate saved after a claim does not apply to it. */
+        private List<net.officefloor.hq.app.rate.RateRepository.LogEntry> rateLog;
+        private Map<Long, Long> seqs = Map.of();
 
         Figures(String sheetId, LocalDate today, List<PersonGrade> grades, List<DatedRate> rates, Map<Long, Claim> then,
                 LocalDate policyDate) {
@@ -157,9 +162,11 @@ public class StatementAsOf {
             if (claim.settledDue() != null) return claim.settledDue();
             if (claim.bound()) return claim.statedDue();
             String grade = Person.gradeOn(grades, claim.date());
-            DatedRate r = grade == null ? null : rateOn(grade, claim.date());
-            if (r == null || (r.to() != null && r.to().isBefore(claim.date()))) return null;
-            return claim.amount().multiply(r.pct()).movePointLeft(2).setScale(2, rounding(claim));
+            if (grade == null) return null;
+            var pct = net.officefloor.hq.app.rate.RateRepository.onDate(
+                    net.officefloor.hq.app.rate.RateRepository.applying(rateLog, seqs.get(claim.id())), grade, claim.date());
+            if (pct.isEmpty()) return null;
+            return claim.amount().multiply(pct.get()).movePointLeft(2).setScale(2, rounding(claim));
         }
 
         BigDecimal due(Claim claim, BigDecimal figure) {
