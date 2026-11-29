@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e0e56a2a..f9a83430 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -687,6 +687,14 @@ const PERSON_COLUMNS = [
+               (change)="selectPerson(p.id, checkedValue($event))"
+             />
+             <span data-testid="person-name">{{ nameWithGrade(p) }}</span>
++            <button
++              type="button"
++              data-testid="person-export"
++              [attr.aria-label]="'Download ' + p.name + ' as CSV'"
++              (click)="exportRow(p, $event)"
++            >
++              Export
++            </button>
+             <button
+               type="button"
+               data-testid="person-move-up"
+@@ -1091,6 +1099,50 @@ export class People {
+   private readonly http = inject(HttpClient);
+   private readonly document = inject(DOCUMENT);
+   protected readonly session = inject(Session);
++
++  private static readonly EXPORT_CELLS = [
++    'person-name',
++    'person-grade',
++    'person-claimed',
++    'person-due-total',
++    'person-statement-count',
++    'person-overdue-total',
++    'person-hold',
++    'person-retired',
++    'person-aliases',
++    'person-score',
++  ] as const;
++
++  /** Downloads the person's row, as the row shows it, as a cell,value CSV. */
++  protected async exportRow(p: Person, event: Event): Promise<void> {
++    const button = event.currentTarget as HTMLElement | null;
++    // Wait for the sheet's reads, so the export carries the figures now in force.
++    await this.session.settled();
++    // ...and for the row to render them.
++    await new Promise((resolve) => setTimeout(resolve));
++    const rowEl =
++      button?.closest('[data-testid^="person-row-"]') ??
++      this.document.querySelector(`[data-testid="person-row-${p.id}"]`);
++    if (!rowEl) return;
++    const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
++    const lines = ['cell,value'];
++    for (const cell of People.EXPORT_CELLS) {
++      const el = Array.from(rowEl.querySelectorAll(`[data-testid="${cell}"]`)).find(
++        (e) => e.closest('[data-testid^="person-row-"]') === rowEl,
++      );
++      const value = (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
++      lines.push(cell + ',' + csvField(value));
++    }
++    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
++    const url = URL.createObjectURL(blob);
++    const a = this.document.createElement('a');
++    a.href = url;
++    a.download = `person-${p.id}.csv`;
++    this.document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
+   /** The sheet's grades, for every grade select. */
+   protected get grades(): readonly string[] {
+     return this.session.grades();

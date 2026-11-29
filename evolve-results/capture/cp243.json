@@ -1,0 +1,64 @@
+{
+  "checkpoint": 243,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp243_person-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their row as a CSV file: a header line cell,value then one\nline per cell for person-name, person-grade, person-claimed, person-due-total, person-statement-count,\nperson-overdue-total, person-hold, person-retired, person-aliases and person-score, in that order,\neach with the value as the row shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their row as a CSV file: a header line cell,value then one\nline per cell for person-name, person-grade, person-claimed, person-due-total, person-statement-count,\nperson-overdue-total, person-hold, person-retired, person-aliases and person-score, in that order,\neach with the value as the row shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e1aa02642cb4e5b6a2b9b0b1263e13389b7a6f0b",
+  "reset_sha": "",
+  "preagent_sha": "842ee8c00cc6ee990e5d25437eadc5a15183b4be",
+  "prev_sha": "842ee8c00cc6ee990e5d25437eadc5a15183b4be",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6292783999999999,
+    "input_tokens": 46,
+    "output_tokens": 7191,
+    "cache_read_tokens": 787052,
+    "cache_creation_tokens": 40983,
+    "num_turns": 23,
+    "duration_ms": 926164,
+    "duration_api_ms": 80718,
+    "model": "claude-opus-5-5",
+    "session_id": "cba28333-74cc-4a4c-8547-ddb2091afd72",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has an **Export** button (`data-testid=\"person-export\"`) that downloads the row as a CSV. `bin/e2e` still exits with a failure: 3 of 4 tests pass, including the main export test, and \"person export scenario 3\" fails on something outside this change.\n\n**The change** is in `src/main/frontend/src/app/features/people/people.ts` and is front-end only; nothing on the server or in the stored data changed.\n- The file starts with `cell,value`, then has one line per cell in the requested order, from `person-name` to `person-score`.\n- Each value is the text the row shows. Values with a comma or quote are put in quotes, so `Lee, Jo (B)` comes out as `\"Lee, Jo (B)\"`.\n- Before reading the row, it waits for the sheet's data to finish loading and for the screen to redraw, the same way the existing pools export does.\n\n**The failing test.** Scenario 3 never uses the export button; it fails at line 2150 of the spec, which expects crew C1's per-period cut for P1 to be `50.00`, and the screen shows nothing. It failed the same way on all three runs, before and after my last edit. The cause is in the existing period-closing logic: closing P1 saves the pools as they stood on P1's end date (2026-03-15), and the C1 crew was only created on 2026-03-20, so the saved copy has no cut for it. The code is in `PeriodRepository.fixCuts` and `ListCutHistory`. Fixing it would change how period history works, which is a separate change from this request, so I left it alone. If you want that test to pass too, it needs its own decision about whether crews created after a period ends should count in that period's history.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6292783999999999,
+        "num_turns": 23,
+        "duration_ms": 926164,
+        "duration_api_ms": 80718,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp243.agent.jsonl",
+  "agent_diff_file": "cp243.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
