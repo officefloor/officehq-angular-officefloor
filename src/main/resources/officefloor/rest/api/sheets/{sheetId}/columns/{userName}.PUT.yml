@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/columns/{userName} — save the people-list columns the user switched off (no audit line).
+save:
+  class: net.officefloor.hq.app.sheet.SaveUserColumns
+  govern: [ transaction ]

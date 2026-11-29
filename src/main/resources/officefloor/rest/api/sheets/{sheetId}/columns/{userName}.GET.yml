@@ -1,0 +1,3 @@
+# GET /api/sheets/{sheetId}/columns/{userName} — the people-list columns the user switched off (none unless chosen).
+service:
+  class: net.officefloor.hq.app.sheet.GetUserColumns

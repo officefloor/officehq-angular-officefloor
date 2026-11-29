@@ -41,6 +41,10 @@ export class Session {
   readonly lastBatch = signal<number | null>(null);
   /** The signed-in user's locale on the active sheet: how figures are shown to them (en unless chosen). */
   readonly locale = signal<string>('en');
+  /** The people-list columns the signed-in user switched off on the active sheet (none unless chosen). */
+  readonly hiddenColumns = signal<ReadonlySet<string>>(new Set());
+  /** The column saves still on their way, in order: a later save never overtakes an earlier one. */
+  private columnSaves: Promise<unknown> = Promise.resolve();
   private readonly archivedNow = signal(false);
   private readonly archivedOn = signal<string | null>(null);
   /** Whether the active sheet is archived (as of the as-of date, while one is set). */
@@ -70,9 +74,39 @@ export class Session {
     const chosen = await firstValueFrom(
       this.http.get<{ locale: string }>(`/api/sheets/${encodeURIComponent(sheet.id)}/locales/${encodeURIComponent(user)}`),
     );
+    await this.columnSaves.catch(() => undefined);
+    const columns = await firstValueFrom(
+      this.http.get<{ hidden: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/columns/${encodeURIComponent(user)}`),
+    );
     this.sheetId.set(sheet.id);
     this.apply(sheet);
     this.locale.set(chosen.locale || 'en');
+    this.hiddenColumns.set(new Set(columns.hidden ?? []));
+  }
+
+  /**
+   * Switches a people-list column on or off on the signed-in user's screen, and keeps the choice for
+   * them on the active sheet; no audit line.
+   */
+  async setColumnShown(column: string, shown: boolean): Promise<void> {
+    const sheetId = this.sheetId();
+    const user = this.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    const next = new Set(this.hiddenColumns());
+    if (shown) next.delete(column);
+    else next.add(column);
+    this.hiddenColumns.set(next);
+    const hidden = [...next];
+    const save = this.columnSaves.catch(() => undefined).then(() =>
+      firstValueFrom(
+        this.http.put<{ hidden: string[] }>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/columns/${encodeURIComponent(user)}`,
+          { hidden },
+        ),
+      ),
+    );
+    this.columnSaves = save;
+    await save;
   }
 
   /** Saves the signed-in user's locale (en or de); no audit line. */

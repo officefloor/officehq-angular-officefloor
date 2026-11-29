@@ -692,7 +692,10 @@ export class PersonClaims {
       return;
     }
     const me = this.session.user();
-    if (this.settings.roles().some((r) => r.user === me && r.role === 'viewer')) {
+    const today = this.session.sheetToday() ?? '';
+    // A delegation of the steward role in force on the sheet's today makes the user a steward, as the store has it.
+    const delegated = this.settings.delegations().some((d) => d.user === me && d.from <= today && today <= d.to);
+    if (!delegated && this.settings.roles().some((r) => r.user === me && r.role === 'viewer')) {
       // The store refuses a viewer too; refused here at once, as the store would.
       this.setRowError(claim.id, 'A viewer can change nothing on this sheet.');
       return;

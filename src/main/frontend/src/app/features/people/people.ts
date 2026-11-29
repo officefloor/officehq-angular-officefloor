@@ -207,10 +207,23 @@ function csvField(v: string): string {
       @if (bulkGradeError(); as err) {
         <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
       }
+      <fieldset class="inline columns">
+        <legend>Columns on your screen</legend>
+        @for (c of columnChoices; track c.id) {
+          <label>
+            <input type="checkbox" [attr.data-testid]="'column-' + c.id" [checked]="shows(c.id)"
+              (change)="setColumn(c.id, $any($event.target).checked)" />
+            {{ c.label }}
+          </label>
+        }
+      </fieldset>
+      @if (columnsError(); as err) {
+        <p role="alert" class="error" data-testid="columns-error">{{ err }}</p>
+      }
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of sorted(); track p.id) {
@@ -219,22 +232,22 @@ function csvField(v: string): string {
                   (change)="store.select(p.id, $any($event.target).checked); bulkGradeError.set(null)"
                   [attr.aria-label]="'Select ' + p.name" /></td>
                 <td data-testid="person-name">{{ p.name }}</td>
-                <td data-testid="person-aliases">{{ aliasesOf(p) }}</td>
+                @if (shows('aliases')) { <td data-testid="person-aliases">{{ aliasesOf(p) }}</td> }
                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
-                <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
-                <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+                @if (shows('terms')) { <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td> }
+                @if (shows('contact')) { <td data-testid="person-contact">{{ p.contact ?? '' }}</td> }
                 <td data-testid="person-tags">{{ shownTags(p) }}</td>
                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
                 <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
-                <td data-testid="person-claimed" class="num">{{ (claims.claimed(p.id)) | figure: figLocale() }}</td>
-                <td data-testid="person-due-total" class="num">{{ (dueOf(p)) | figure: figLocale() }}</td>
+                @if (shows('claimed')) { <td data-testid="person-claimed" class="num">{{ (claims.claimed(p.id)) | figure: figLocale() }}</td> }
+                @if (shows('due-total')) { <td data-testid="person-due-total" class="num">{{ (dueOf(p)) | figure: figLocale() }}</td> }
                 <td data-testid="person-settled-total" class="num">{{ (settledOf(p)) | figure: figLocale() }}</td>
                 <td data-testid="person-open-total" class="num">{{ (openOf(p)) | figure: figLocale() }}</td>
                 <td data-testid="person-cut-total" class="num">{{ (pools.cutTotalOf(p.id)) | figure: figLocale() }}</td>
-                <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
-                <td data-testid="person-stated-total" class="num">{{ (p.statedTotal ?? '') | figure: figLocale() }}</td>
-                <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
-                <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
+                @if (shows('statement-count')) { <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td> }
+                @if (shows('stated-total')) { <td data-testid="person-stated-total" class="num">{{ (p.statedTotal ?? '') | figure: figLocale() }}</td> }
+                @if (shows('statement-date')) { <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td> }
+                @if (shows('retired')) { <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td> }
                 <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
                 <td data-testid="person-retirements">
                   @for (r of p.retirements ?? []; track $index) {
@@ -246,14 +259,14 @@ function csvField(v: string): string {
                     <div data-testid="person-snapshot-line">{{ line }}</div>
                   }
                 </td>
-                <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+                @if (shows('hold')) { <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td> }
                 <td data-testid="person-active">{{ totals.active().has(p.id) ? 'yes' : 'no' }}</td>
-                <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
-                <td data-testid="person-overdue-total" class="num">{{ (overdueTotalOf(p)) | figure: figLocale() }}</td>
+                @if (shows('overdue-count')) { <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td> }
+                @if (shows('overdue-total')) { <td data-testid="person-overdue-total" class="num">{{ (overdueTotalOf(p)) | figure: figLocale() }}</td> }
                 <td data-testid="person-watched">{{ store.watched().has(p.id) ? 'yes' : 'no' }}</td>
-                <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
-                <td data-testid="person-backing" class="num">{{ (backingOf(p)) | figure: figLocale() }}</td>
-                <td data-testid="person-excess" class="num">{{ (excessOf(p)) | figure: figLocale() }}</td>
+                @if (shows('patrons')) { <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td> }
+                @if (shows('backing')) { <td data-testid="person-backing" class="num">{{ (backingOf(p)) | figure: figLocale() }}</td> }
+                @if (shows('excess')) { <td data-testid="person-excess" class="num">{{ (excessOf(p)) | figure: figLocale() }}</td> }
                 <td data-testid="person-aged-0-30" class="num">{{ (agedOf(p).d30) | figure: figLocale() }}</td>
                 <td data-testid="person-aged-31-60" class="num">{{ (agedOf(p).d60) | figure: figLocale() }}</td>
                 <td data-testid="person-aged-61" class="num">{{ (agedOf(p).d61) | figure: figLocale() }}</td>
@@ -406,6 +419,40 @@ export class People {
   private readonly settings = inject(SettingsStore);
   protected readonly session = inject(Session);
   protected readonly grades = GRADES;
+  /** The people-list columns each user may switch off on their own screen. */
+  protected readonly columnChoices: readonly { id: string; label: string }[] = [
+    { id: 'aliases', label: 'Aliases' },
+    { id: 'terms', label: 'Terms' },
+    { id: 'contact', label: 'Contact' },
+    { id: 'claimed', label: 'Claimed' },
+    { id: 'due-total', label: 'Due' },
+    { id: 'statement-count', label: 'Statements' },
+    { id: 'stated-total', label: 'Last stated' },
+    { id: 'statement-date', label: 'Stated on' },
+    { id: 'retired', label: 'Retired' },
+    { id: 'hold', label: 'On hold' },
+    { id: 'overdue-count', label: 'Overdue' },
+    { id: 'overdue-total', label: 'Overdue total' },
+    { id: 'patrons', label: 'Patrons' },
+    { id: 'backing', label: 'Backing' },
+    { id: 'excess', label: 'Excess' },
+  ];
+  protected readonly columnsError = signal<string | null>(null);
+
+  /** Whether the signed-in user's screen shows the people-list column. */
+  protected shows(column: string): boolean {
+    return !this.session.hiddenColumns().has(column);
+  }
+
+  /** Switches a people-list column on or off on the signed-in user's screen. */
+  protected async setColumn(column: string, shown: boolean): Promise<void> {
+    this.columnsError.set(null);
+    try {
+      await this.session.setColumnShown(column, shown);
+    } catch (e) {
+      this.columnsError.set(e instanceof Error ? e.message : 'The columns could not be saved.');
+    }
+  }
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   /** The date the form's grade is recorded from; blank for the sheet's today. */

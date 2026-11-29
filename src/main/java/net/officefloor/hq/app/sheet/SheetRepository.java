@@ -77,4 +77,21 @@ public class SheetRepository {
                 + " WHEN NOT MATCHED THEN INSERT (sheet_id, user_name, locale) VALUES (v.sheet_id, v.user_name, v.locale)",
                 id, user, locale);
     }
+
+    /** The people-list columns the user switched off on the sheet; none unless chosen. */
+    public java.util.List<String> hiddenColumns(String id, String user) {
+        java.util.List<String> l = jdbc.queryForList("SELECT hidden FROM user_columns WHERE sheet_id = ? AND user_name = ?",
+                String.class, id, user);
+        if (l.isEmpty() || l.get(0).isBlank()) return java.util.List.of();
+        return java.util.List.of(l.get(0).trim().split(" +"));
+    }
+
+    /** Saves the people-list columns the user switched off on the sheet. */
+    public void setHiddenColumns(String id, String user, java.util.List<String> hidden) {
+        jdbc.update("MERGE INTO user_columns u USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(1000))))"
+                + " v(sheet_id, user_name, hidden) ON u.sheet_id = v.sheet_id AND u.user_name = v.user_name"
+                + " WHEN MATCHED THEN UPDATE SET hidden = v.hidden"
+                + " WHEN NOT MATCHED THEN INSERT (sheet_id, user_name, hidden) VALUES (v.sheet_id, v.user_name, v.hidden)",
+                id, user, String.join(" ", hidden));
+    }
 }
