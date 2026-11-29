@@ -620,4 +620,40 @@ public class ClaimRepository {
                 Integer.class, sheetId, key);
         return prefix + "-" + last;
     }
+
+    /** Adds a comment to the claim, written by the user on the sheet's today. */
+    public void addComment(Claim claim, String user, String text) {
+        jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, written_by, written_on, body) VALUES (?, ?, ?, ?, ?)",
+                claim.sheetId(), claim.id(), user, Date.valueOf(today(claim.sheetId())), text);
+    }
+
+    /** The claim's comments, oldest first: <user> on <date>: <text>. */
+    public List<String> commentsOf(String sheetId, long claimId) {
+        return jdbc.query("SELECT written_by, written_on, body FROM claim_comment WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                (rs, n) -> commentLine(rs), sheetId, claimId);
+    }
+
+    /** Every claim's comments on the sheet, by claim id, oldest first. */
+    public java.util.Map<Long, List<String>> commentsOf(String sheetId) {
+        java.util.Map<Long, List<String>> out = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, written_by, written_on, body FROM claim_comment WHERE sheet_id = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>()).add(commentLine(rs)),
+                sheetId);
+        return out;
+    }
+
+    /** Every claim's comments written while the sheet's today was on or before the date, by claim id, oldest first. */
+    public java.util.Map<Long, List<String>> commentsAsOf(String sheetId, LocalDate date) {
+        java.util.Map<Long, List<String>> out = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, written_by, written_on, body FROM claim_comment WHERE sheet_id = ? AND written_on <= ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>()).add(commentLine(rs)),
+                sheetId, Date.valueOf(date));
+        return out;
+    }
+
+    private static String commentLine(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return rs.getString("written_by") + " on " + rs.getDate("written_on").toLocalDate() + ": " + rs.getString("body");
+    }
 }

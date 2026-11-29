@@ -45,6 +45,8 @@ export interface Claim {
   ref: string | null;
   /** The tags: trimmed, lower-cased, without repeats, sorted and comma separated; null for none. */
   tags: string | null;
+  /** The comments, in the order written: `<user> on <date>: <text>`. */
+  comments: string[];
 }
 
 /** A claim's tags, sorted; none for a claim without. */
@@ -487,6 +489,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/proof`, { user }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Adds a comment to a claim of any status, written by the signed-in user on the sheet's today; an empty one is refused. */
+  async addComment(id: number, text: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/comments`, { user, text }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

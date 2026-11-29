@@ -14,15 +14,17 @@ public class ListClaims {
         var date = AsOfDate.parse(asOf);
         if (date != null) {
             var logs = repository.logsAsOf(id, date);
+            var comments = repository.commentsAsOf(id, date);
             response.send(repository.listAsOf(id, date).stream()
-                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of()))).toList());
+                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id()))).toList());
             return;
         }
         var logs = repository.logsOf(id);
         var locks = repository.locksOf(id);
         var reminders = repository.remindersOf(id);
+        var comments = repository.commentsOf(id);
         response.send(repository.list(id).stream()
-                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())))
+                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())))
                 .toList());
     }
 }

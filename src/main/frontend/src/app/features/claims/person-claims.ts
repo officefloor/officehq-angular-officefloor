@@ -72,7 +72,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -111,6 +111,20 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
               <td data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</td>
               <td data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</td>
               <td data-testid="claim-reminded">{{ c.reminded ?? '' }}</td>
+              <td>
+                @if (c.comments?.length) {
+                  <ol class="claim-log" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+                    @for (line of c.comments; track $index) {
+                      <li data-testid="claim-comments-line">{{ line }}</li>
+                    }
+                  </ol>
+                }
+                <input data-testid="claim-comment-text" size="12" [value]="commentTexts().get(c.id) ?? ''"
+                  (input)="setCommentText(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Comment on claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-comment-add" (click)="addComment(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Add comment to claim of ' + c.amount + ' on ' + c.date">Comment</button>
+              </td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
@@ -413,6 +427,35 @@ export class PersonClaims {
     this.changing.set(claim.id);
     try {
       await this.store.remind(claim.id);
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The comment typed on each claim, until it is added. */
+  protected readonly commentTexts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setCommentText(id: number, text: string): void {
+    this.setRowError(id, null);
+    this.commentTexts.update((texts) => {
+      const next = new Map(texts);
+      if (text) next.set(id, text);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  protected async addComment(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const text = (this.commentTexts().get(claim.id) ?? '').trim();
+      if (!text) throw new Error('Enter the comment.');
+      await this.store.addComment(claim.id, text);
+      this.setCommentText(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
