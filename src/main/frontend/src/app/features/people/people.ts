@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ClaimsStore } from '../claims/claims-store';
 import { PersonClaims } from '../claims/person-claims';
 import { GRADES, PeopleStore, Person } from './people-store';
+import { NA, RatesStore, dueCents, fixed2 } from '../rates/rates-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
 // and the list of everyone in the order they were added.
@@ -41,10 +42,11 @@ import { GRADES, PeopleStore, Person } from './people-store';
         <p role="alert" class="error" data-testid="person-form-error">{{ err }}</p>
       }
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
+      <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       @if (store.people().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of store.people(); track p.id) {
@@ -52,11 +54,12 @@ import { GRADES, PeopleStore, Person } from './people-store';
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
+                <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                 </td>
-                <td><app-person-claims [personId]="p.id" [personName]="p.name" /></td>
+                <td><app-person-claims [personId]="p.id" [personName]="p.name" [rate]="rateOf(p)" /></td>
               </tr>
             }
           </tbody>
@@ -80,6 +83,7 @@ import { GRADES, PeopleStore, Person } from './people-store';
 export class People {
   protected readonly store = inject(PeopleStore);
   protected readonly claims = inject(ClaimsStore);
+  protected readonly rates = inject(RatesStore);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
@@ -91,6 +95,30 @@ export class People {
     const id = this.editingId();
     return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
   });
+
+  /** Each person's due-total in cents; a person whose grade has no rate is absent. */
+  private readonly dueCents = computed(() => {
+    const map = new Map<number, bigint>();
+    const rates = this.rates.byGrade();
+    const claimed = this.claims.claimedCents();
+    for (const p of this.store.people()) {
+      const rate = rates.get(p.grade);
+      if (rate !== undefined) map.set(p.id, dueCents(BigInt(claimed.get(p.id) ?? 0), rate));
+    }
+    return map;
+  });
+
+  /** Everyone's due-total added up, skipping those that are n/a. */
+  protected readonly dueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));
+
+  protected rateOf(person: Person): bigint | null {
+    return this.rates.byGrade().get(person.grade) ?? null;
+  }
+
+  protected dueOf(person: Person): string {
+    const due = this.dueCents().get(person.id);
+    return due === undefined ? NA : fixed2(due);
+  }
 
   protected open(person: Person): void {
     this.editingId.set(person.id);

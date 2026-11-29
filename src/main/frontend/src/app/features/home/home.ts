@@ -3,11 +3,13 @@ import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
 import { People } from '../people/people';
 import { PeopleStore } from '../people/people-store';
+import { Rates } from '../rates/rates';
+import { RatesStore } from '../rates/rates-store';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People],
+  imports: [People, Rates],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session" class="bar">
@@ -42,6 +44,7 @@ import { PeopleStore } from '../people/people-store';
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
         </section>
+        <app-rates />
         <app-people />
       } @else {
         <p data-testid="sheet-none">Load a sheet to begin.</p>
@@ -72,6 +75,7 @@ export class Home {
   protected readonly session = inject(Session);
   private readonly people = inject(PeopleStore);
   private readonly claims = inject(ClaimsStore);
+  private readonly rates = inject(RatesStore);
   protected readonly nameInput = signal('');
   protected readonly sheetInput = signal('');
   protected readonly signinError = signal<string | null>(null);
@@ -92,7 +96,7 @@ export class Home {
     try {
       await this.session.loadSheet(this.sheetInput());
       const sheetId = this.session.sheetId()!;
-      await Promise.all([this.people.load(sheetId), this.claims.load(sheetId)]);
+      await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId)]);
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
     } finally {

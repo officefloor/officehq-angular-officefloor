@@ -1,5 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { AMOUNT, Claim, ClaimsStore } from './claims-store';
+import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
@@ -41,7 +42,7 @@ import { AMOUNT, Claim, ClaimsStore } from './claims-store';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -49,6 +50,7 @@ import { AMOUNT, Claim, ClaimsStore } from './claims-store';
               <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
               <td data-testid="claim-date">{{ c.date }}</td>
               <td data-testid="claim-note">{{ c.note }}</td>
+              <td data-testid="claim-due" class="num">{{ due(c) }}</td>
               <td>
                 @if (c.id === editing()?.id) {
                   <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
@@ -78,6 +80,8 @@ export class PersonClaims {
   private readonly store = inject(ClaimsStore);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
+  /** The rate for the person's grade in hundredths of a percent, or null when it has none. */
+  readonly rate = input.required<bigint | null>();
 
   protected readonly ids = {
     amount: `claim-amount-${crypto.randomUUID()}`,
@@ -97,6 +101,12 @@ export class PersonClaims {
     const id = this.editingId();
     return id === null ? null : (this.claims().find((c) => c.id === id) ?? null);
   });
+
+  /** The claim's due with two decimals, or n/a when the person's grade has no rate. */
+  protected due(claim: Claim): string {
+    const rate = this.rate();
+    return rate === null ? NA : fixed2(dueCents(hundredths(claim.amount), rate));
+  }
 
   protected open(claim: Claim): void {
     this.editingId.set(claim.id);

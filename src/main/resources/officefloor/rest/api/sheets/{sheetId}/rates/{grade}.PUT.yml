@@ -1,0 +1,16 @@
+# PUT /api/sheets/{sheetId}/rates/{grade} — set a grade's rate (a percent, at most two decimals).
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRate
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.rate.SaveRate
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.rate.RecordRateSet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithRate
