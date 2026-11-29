@@ -1,0 +1,771 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 3a4a9010..e29f62a1 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -7,11 +7,13 @@ import { Periods } from '../periods/periods';
+ import { PeriodsStore } from '../periods/periods-store';
+ import { Rates } from '../rates/rates';
+ import { RatesStore } from '../rates/rates-store';
++import { Settings } from '../settings/settings';
++import { SettingsStore } from '../settings/settings-store';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [People, Periods, Rates],
++  imports: [People, Periods, Rates, Settings],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session" class="bar">
+@@ -46,6 +48,7 @@ import { RatesStore } from '../rates/rates-store';
+             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
+           </form>
+         </section>
++        <app-settings />
+         <app-rates />
+         <app-periods />
+         <app-people />
+@@ -80,6 +83,7 @@ export class Home {
+   private readonly claims = inject(ClaimsStore);
+   private readonly rates = inject(RatesStore);
+   private readonly periods = inject(PeriodsStore);
++  private readonly settings = inject(SettingsStore);
+   protected readonly nameInput = signal('');
+   protected readonly sheetInput = signal('');
+   protected readonly signinError = signal<string | null>(null);
+@@ -101,7 +105,7 @@ export class Home {
+     try {
+       await this.session.loadSheet(this.sheetInput());
+       const sheetId = this.session.sheetId()!;
+-      await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId)]);
++      await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId)]);
+     } catch (e) {
+       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
+     } finally {
+diff --git a/src/main/frontend/src/app/features/settings/settings-store.ts b/src/main/frontend/src/app/features/settings/settings-store.ts
+new file mode 100644
+index 00000000..1c801de0
+--- /dev/null
++++ b/src/main/frontend/src/app/features/settings/settings-store.ts
+@@ -0,0 +1,90 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { Observable, firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++export interface RoleEntry {
++  user: string;
++  role: string;
++}
++
++interface SettingsResponse {
++  /** Two decimals; null for no limit. */
++  clerkLimit: string | null;
++  roles: RoleEntry[];
++}
++
++/** The roles a user name may have: clerk is the default for any name. */
++export const ROLES = ['clerk', 'steward'] as const;
++
++/** A clerk limit of 0.00 or more with at most two decimals. */
++export const LIMIT = /^\d{1,9}(\.\d{1,2})?$/;
++
++/** The active sheet's settings (its clerk limit) and the roles set on it, as the store holds them. */
++@Injectable({ providedIn: 'root' })
++export class SettingsStore {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  readonly clerkLimit = signal<string | null>(null);
++  readonly roles = signal<RoleEntry[]>([]);
++  private loads = 0;
++
++  /** Re-reads a sheet's settings from the store. */
++  async load(sheetId: string): Promise<void> {
++    const load = ++this.loads;
++    this.clerkLimit.set(null);
++    this.roles.set([]);
++    const s = await firstValueFrom(
++      this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
++    );
++    if (load === this.loads) this.apply(s);
++  }
++
++  /** Sets a user name's role on the sheet. */
++  async setRole(name: string, role: string): Promise<void> {
++    const { sheetId, user } = this.context();
++    const entry = await this.send(
++      this.http.put<RoleEntry>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/roles/${encodeURIComponent(name)}`,
++        { user, role },
++      ),
++    );
++    if (this.session.sheetId() === sheetId) {
++      this.roles.update((list) =>
++        [...list.filter((r) => r.user !== entry.user), entry].sort((a, b) => a.user.localeCompare(b.user)),
++      );
++    }
++  }
++
++  /** Saves the sheet's clerk limit (null for none). */
++  async save(clerkLimit: string | null): Promise<void> {
++    const { sheetId, user } = this.context();
++    const s = await this.send(
++      this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, { user, clerkLimit }),
++    );
++    if (this.session.sheetId() === sheetId) this.apply(s);
++  }
++
++  private apply(s: SettingsResponse): void {
++    this.clerkLimit.set(s.clerkLimit);
++    this.roles.set(s.roles);
++  }
++
++  private context(): { sheetId: string; user: string } {
++    const sheetId = this.session.sheetId();
++    const user = this.session.user();
++    if (!sheetId || !user) throw new Error('Load a sheet first.');
++    return { sheetId, user };
++  }
++
++  /** Sends a change; a refusal becomes an Error carrying the server's reason. */
++  private async send<T>(request: Observable<T>): Promise<T> {
++    try {
++      return await firstValueFrom(request);
++    } catch (e) {
++      const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
++      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+new file mode 100644
+index 00000000..7cef833a
+--- /dev/null
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -0,0 +1,129 @@
++import { Component, inject, signal } from '@angular/core';
++import { LIMIT, ROLES, SettingsStore } from './settings-store';
++
++// The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
++// and the role each user name has (clerk unless set to steward).
++@Component({
++  selector: 'app-settings',
++  template: `
++    <section aria-labelledby="settings-heading">
++      <h2 id="settings-heading">Settings</h2>
++      <form (submit)="save($event)" class="inline" aria-label="Sheet settings">
++        <label for="setting-clerk-limit">Clerk limit (blank for none)</label>
++        <input
++          id="setting-clerk-limit"
++          data-testid="setting-clerk-limit"
++          inputmode="decimal"
++          size="10"
++          [value]="limit()"
++          (input)="limit.set($any($event.target).value); settingsError.set(null)"
++        />
++        <span>In force: <strong data-testid="setting-clerk-limit-current">{{ store.clerkLimit() ?? '' }}</strong></span>
++        <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
++      </form>
++      @if (settingsError(); as err) {
++        <p role="alert" class="error" data-testid="settings-error">{{ err }}</p>
++      }
++      <form (submit)="setRole($event)" class="inline" aria-label="Set role">
++        <label for="role-form-user">User name</label>
++        <input
++          id="role-form-user"
++          data-testid="role-form-user"
++          [value]="roleUser()"
++          (input)="roleUser.set($any($event.target).value); roleError.set(null)"
++        />
++        <label for="role-form-role">Role (clerk or steward)</label>
++        <input
++          id="role-form-role"
++          data-testid="role-form-role"
++          list="role-options"
++          [value]="role()"
++          (input)="role.set($any($event.target).value); roleError.set(null)"
++        />
++        <datalist id="role-options">
++          @for (r of roles; track r) {
++            <option [value]="r"></option>
++          }
++        </datalist>
++        <button type="submit" data-testid="role-form-submit" [disabled]="busy()">Set role</button>
++      </form>
++      @if (roleError(); as err) {
++        <p role="alert" class="error" data-testid="role-form-error">{{ err }}</p>
++      }
++      <table aria-label="Roles">
++        <thead>
++          <tr><th scope="col">User</th><th scope="col">Role</th></tr>
++        </thead>
++        <tbody>
++          @for (r of store.roles(); track r.user) {
++            <tr [attr.data-testid]="'role-row-' + r.user">
++              <th scope="row" data-testid="role-user">{{ r.user }}</th>
++              <td data-testid="role-value">{{ r.role }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++    </section>
++  `,
++  styles: `
++    .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
++    .error { color: #b00020; }
++    table { border-collapse: collapse; margin-top: 0.5rem; }
++    th, td { text-align: left; padding: 0.15rem 0.75rem; border-bottom: 1px solid #ccc; }
++  `,
++})
++export class Settings {
++  protected readonly store = inject(SettingsStore);
++  protected readonly roles = ROLES;
++  protected readonly limit = signal('');
++  protected readonly roleUser = signal('');
++  protected readonly role = signal('');
++  protected readonly settingsError = signal<string | null>(null);
++  protected readonly roleError = signal<string | null>(null);
++  protected readonly busy = signal(false);
++
++  protected async save(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.busy()) return;
++    this.settingsError.set(null);
++    const limit = this.limit().trim();
++    if (limit && !LIMIT.test(limit)) {
++      this.settingsError.set('Enter a clerk limit of 0.00 or more, with at most two decimals.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.store.save(limit || null);
++    } catch (e) {
++      this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++
++  protected async setRole(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.busy()) return;
++    this.roleError.set(null);
++    const user = this.roleUser().trim();
++    const role = this.role().trim().toLowerCase();
++    if (!user || /\s/.test(user)) {
++      this.roleError.set('Enter a user name without spaces.');
++      return;
++    }
++    if (!(ROLES as readonly string[]).includes(role)) {
++      this.roleError.set('Choose a role of clerk or steward.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.store.setRole(user, role);
++      this.roleUser.set('');
++      this.role.set('');
++    } catch (e) {
++      this.roleError.set(e instanceof Error ? e.message : 'The change could not be saved.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index d5ca3260..ee8c37f3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -9,7 +9,7 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class ApplyStatusChange {
+     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
+-            Out<ClaimResponse> response) throws InvalidClaimException {
++            net.officefloor.hq.app.setting.SettingRepository settings, Out<ClaimResponse> response) throws InvalidClaimException {
+         ClaimStatus.Action action = request.action();
+         if (!action.allowedFrom(claim.status())) {
+             throw new InvalidClaimException(action.refusal + " This claim is "
+@@ -19,6 +19,17 @@ public class ApplyStatusChange {
+             // Four eyes: whoever opened a claim needs someone else to settle it.
+             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");
+         }
++        if (action == ClaimStatus.Action.SETTLE) {
++            // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any).
++            java.math.BigDecimal limit = settings.clerkLimit(claim.sheetId());
++            java.math.BigDecimal due = repository.figure(claim);
++            if (limit != null && due != null && due.compareTo(limit) > 0
++                    && !net.officefloor.hq.app.setting.SettingRepository.STEWARD.equals(
++                            settings.roleOf(claim.sheetId(), request.user()))) {
++                throw new InvalidClaimException("This claim's due of " + due.toPlainString()
++                        + " is above the clerk limit of " + limit.toPlainString() + ", so a steward must settle it.");
++            }
++        }
+         Claim changed = claim.withStatus(action.to, claim.number());
+         if (action == ClaimStatus.Action.SETTLE) {
+             // Settling fixes the due it shows now (a stated claim's bound figure, else its due at the rate
+diff --git a/src/main/java/net/officefloor/hq/app/setting/HandleInvalidSetting.java b/src/main/java/net/officefloor/hq/app/setting/HandleInvalidSetting.java
+new file mode 100644
+index 00000000..aff1ec0a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/HandleInvalidSetting.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.Map;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A refused role or setting is a 400 with the reason. */
++public class HandleInvalidSetting {
++    public void handle(@Parameter InvalidSettingException ex,
++            ObjectResponse<ResponseEntity<Map<String, String>>> response) {
++        response.send(new ResponseEntity<>(Map.of("error", ex.getMessage()), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/InvalidSettingException.java b/src/main/java/net/officefloor/hq/app/setting/InvalidSettingException.java
+new file mode 100644
+index 00000000..dfa002a6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/InvalidSettingException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.setting;
++
++/** A role or setting is missing or not allowed. */
++public class InvalidSettingException extends Exception {
++    private static final long serialVersionUID = 1L;
++
++    public InvalidSettingException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ListSettings.java b/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
+new file mode 100644
+index 00000000..5005c6ab
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Responds with the sheet's settings: its clerk limit and the roles set on it. */
++public class ListSettings {
++    public void list(@PathVariable("sheetId") String sheetId, SettingRepository repository,
++            ObjectResponse<SettingsResponse> response) {
++        response.send(SettingsResponse.of(sheetId == null ? "" : sheetId.trim(), repository));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordRoleSet.java b/src/main/java/net/officefloor/hq/app/setting/RecordRoleSet.java
+new file mode 100644
+index 00000000..b13211ea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordRoleSet.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the set role in the audit file, once every rule has let it through. */
++public class RecordRoleSet {
++    public void record(@Val ValidRole role, Audit audit) {
++        audit.record("ROLE_SET sheet=" + role.sheetId() + " by=" + role.by() + " user=" + role.user()
++                + " role=" + role.role());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
+new file mode 100644
+index 00000000..4262cc2c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the saved setting in the audit file, once every rule has let it through. */
++public class RecordSettingChanged {
++    public void record(@Val ValidSettings settings, Audit audit) {
++        audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
++                + SettingRepository.CLERK_LIMIT + " value=" + (settings.clerkLimit() == null ? "" : settings.clerkLimit()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithRole.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithRole.java
+new file mode 100644
+index 00000000..236f46c9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithRole.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with the role as set. */
++public class RespondWithRole {
++    public void respond(@Val ValidRole role, ObjectResponse<RoleResponse> response) {
++        response.send(new RoleResponse(role.user(), role.role()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+new file mode 100644
+index 00000000..aab05cf6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithSettings.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with the sheet's settings as they are now. */
++public class RespondWithSettings {
++    public void respond(@Val ValidSettings settings, SettingRepository repository,
++            ObjectResponse<SettingsResponse> response) {
++        response.send(SettingsResponse.of(settings.sheetId(), repository));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java b/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
+new file mode 100644
+index 00000000..775db191
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RoleRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** Body of a set of a user name's role: the signed-in user and the role (clerk or steward). */
++public record RoleRequest(String user, String role) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+new file mode 100644
+index 00000000..ad3f8859
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RoleResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** A user name's role on a sheet. */
++public record RoleResponse(String user, String role) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SaveRole.java b/src/main/java/net/officefloor/hq/app/setting/SaveRole.java
+new file mode 100644
+index 00000000..91604e46
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SaveRole.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the user name's role on the sheet, replacing any it had. */
++public class SaveRole {
++    public void save(@Val ValidRole role, SettingRepository repository) {
++        repository.setRole(role.sheetId(), role.user(), role.role(), role.by());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java b/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
+new file mode 100644
+index 00000000..732a2696
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the sheet's clerk limit (null for none). */
++public class SaveSettings {
++    public void save(@Val ValidSettings settings, SettingRepository repository) {
++        repository.setSetting(settings.sheetId(), SettingRepository.CLERK_LIMIT, settings.clerkLimit(), settings.by());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+new file mode 100644
+index 00000000..5fd0c870
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -0,0 +1,71 @@
++package net.officefloor.hq.app.setting;
++
++import java.math.BigDecimal;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Data access for a sheet's roles (by user name) and its settings (by key). */
++@Repository
++public class SettingRepository {
++
++    public static final String CLERK = "clerk";
++    public static final String STEWARD = "steward";
++    public static final String CLERK_LIMIT = "clerk-limit";
++
++    private final JdbcTemplate jdbc;
++
++    public SettingRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    public boolean sheetExists(String sheetId) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
++        return n != null && n > 0;
++    }
++
++    /** The user's role on the sheet: clerk unless set otherwise. */
++    public String roleOf(String sheetId, String user) {
++        List<String> found = jdbc.queryForList(
++                "SELECT role_name FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
++        return found.isEmpty() ? CLERK : found.get(0);
++    }
++
++    /** Every role set on the sheet, by user name. */
++    public List<RoleResponse> roles(String sheetId) {
++        return jdbc.query("SELECT user_name, role_name FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
++                (rs, n) -> new RoleResponse(rs.getString("user_name"), rs.getString("role_name")), sheetId);
++    }
++
++    public void setRole(String sheetId, String user, String role, String by) {
++        int n = jdbc.update("UPDATE sheet_role SET role_name = ?, set_by = ? WHERE sheet_id = ? AND user_name = ?",
++                role, by, sheetId, user);
++        if (n == 0) {
++            jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role_name, set_by) VALUES (?, ?, ?, ?)",
++                    sheetId, user, role, by);
++        }
++    }
++
++    /** The setting's value, or null when unset or blank. */
++    public String setting(String sheetId, String key) {
++        List<String> found = jdbc.queryForList(
++                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class,
++                sheetId, key);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    public void setSetting(String sheetId, String key, String value, String by) {
++        int n = jdbc.update("UPDATE sheet_setting SET setting_value = ?, set_by = ? WHERE sheet_id = ? AND setting_key = ?",
++                value, by, sheetId, key);
++        if (n == 0) {
++            jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, setting_value, set_by) VALUES (?, ?, ?, ?)",
++                    sheetId, key, value, by);
++        }
++    }
++
++    /** The sheet's clerk limit, or null for no limit. */
++    public BigDecimal clerkLimit(String sheetId) {
++        String v = setting(sheetId, CLERK_LIMIT);
++        return v == null || v.isEmpty() ? null : new BigDecimal(v);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+new file mode 100644
+index 00000000..b49462ba
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** Body of a save of the sheet's settings: the signed-in user and the clerk limit (blank for none). */
++public record SettingsRequest(String user, String clerkLimit) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+new file mode 100644
+index 00000000..d04b2813
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.List;
++
++/** A sheet's settings: its clerk limit (null for no limit) and the roles set on it. */
++public record SettingsResponse(String clerkLimit, List<RoleResponse> roles) {
++    static SettingsResponse of(String sheetId, SettingRepository repository) {
++        return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
++                repository.roles(sheetId));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidRole.java b/src/main/java/net/officefloor/hq/app/setting/ValidRole.java
+new file mode 100644
+index 00000000..df6c9d98
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidRole.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** A checked set of a role: who sets it, the sheet, the user name and the role. */
++public record ValidRole(String by, String sheetId, String user, String role) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
+new file mode 100644
+index 00000000..a1525ba0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** A checked save of the settings: who saves, the sheet and the clerk limit (null for none). */
++public record ValidSettings(String by, String sheetId, String clerkLimit) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+new file mode 100644
+index 00000000..e6221cf3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.Locale;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a set of a role before anything is written: a signed-in user, a loaded sheet, a name, clerk or steward. */
++public class ValidateRole {
++    public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("userName") String userName,
++            @RequestBody RoleRequest request, SettingRepository repository, Out<ValidRole> role)
++            throws InvalidSettingException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        String name = userName == null ? "" : userName.trim();
++        String r = request == null || request.role() == null ? "" : request.role().trim().toLowerCase(Locale.ROOT);
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidSettingException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidSettingException("Load the sheet first.");
++        }
++        if (name.isEmpty() || name.length() > 200 || name.contains(" ")) {
++            throw new InvalidSettingException("Enter a user name without spaces.");
++        }
++        if (!r.equals(SettingRepository.CLERK) && !r.equals(SettingRepository.STEWARD)) {
++            throw new InvalidSettingException("Choose a role of clerk or steward.");
++        }
++        role.set(new ValidRole(by, id, name, r));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+new file mode 100644
+index 00000000..27f75b31
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.setting;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.util.regex.Pattern;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a save of the settings: a signed-in user, a loaded sheet, a clerk limit of 0.00 or more (blank for none). */
++public class ValidateSettings {
++
++    private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
++
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
++            SettingRepository repository, Out<ValidSettings> settings) throws InvalidSettingException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        String limit = request == null || request.clerkLimit() == null ? "" : request.clerkLimit().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidSettingException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidSettingException("Load the sheet first.");
++        }
++        if (!limit.isEmpty() && !MONEY.matcher(limit).matches()) {
++            throw new InvalidSettingException("Enter a clerk limit of 0.00 or more, with at most two decimals.");
++        }
++        String value = limit.isEmpty() ? null
++                : new BigDecimal(limit).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
++        settings.set(new ValidSettings(by, id, value));
++    }
++}
+diff --git a/src/main/resources/db/migration/V19__roles_settings.sql b/src/main/resources/db/migration/V19__roles_settings.sql
+new file mode 100644
+index 00000000..69bc860a
+--- /dev/null
++++ b/src/main/resources/db/migration/V19__roles_settings.sql
+@@ -0,0 +1,16 @@
++-- The role a user name has on a sheet: clerk or steward. A name with no row is a clerk.
++CREATE TABLE sheet_role (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role_name VARCHAR(20)  NOT NULL CHECK (role_name IN ('clerk', 'steward')),
++    set_by    VARCHAR(200) NOT NULL,
++    PRIMARY KEY (sheet_id, user_name)
++);
++-- A sheet's settings by key (clerk-limit: two decimals; null means no limit). No row means unset.
++CREATE TABLE sheet_setting (
++    sheet_id      VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    setting_key   VARCHAR(50)  NOT NULL,
++    setting_value VARCHAR(200),
++    set_by        VARCHAR(200) NOT NULL,
++    PRIMARY KEY (sheet_id, setting_key)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.setting.InvalidSettingException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.setting.InvalidSettingException.yml
+new file mode 100644
+index 00000000..655393bf
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.setting.InvalidSettingException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.setting.HandleInvalidSetting
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles/{userName}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles/{userName}.PUT.yml
+new file mode 100644
+index 00000000..b20416d3
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles/{userName}.PUT.yml
+@@ -0,0 +1,15 @@
++# PUT /api/sheets/{sheetId}/roles/{userName} — set a user name's role (clerk or steward).
++validate:
++  class: net.officefloor.hq.app.setting.ValidateRole
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.setting.SaveRole
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.RecordRoleSet
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithRole
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.GET.yml
+new file mode 100644
+index 00000000..9ce36164
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/settings — the sheet's clerk limit and the roles set on it.
++list:
++  class: net.officefloor.hq.app.setting.ListSettings
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.PUT.yml
+new file mode 100644
+index 00000000..3861a20e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.PUT.yml
+@@ -0,0 +1,15 @@
++# PUT /api/sheets/{sheetId}/settings — save the sheet's clerk limit (two decimals, blank for none).
++validate:
++  class: net.officefloor.hq.app.setting.ValidateSettings
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.setting.SaveSettings
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.RecordSettingChanged
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithSettings
