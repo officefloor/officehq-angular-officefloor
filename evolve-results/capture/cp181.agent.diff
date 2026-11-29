@@ -1,0 +1,478 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 29331f93..3401baef 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -19,6 +19,8 @@ import { HolidaysStore } from '../holidays/holidays-store';
+ import { PlanGenerate } from '../plans/plan-generate';
+ import { PlansStore } from '../plans/plans-store';
+ import { VoidReasons } from '../void-reasons/void-reasons';
++import { Notes } from '../notes/notes';
++import { NotesStore } from '../notes/notes-store';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+ import { Templates } from '../templates/templates';
+@@ -41,7 +43,7 @@ function errorText(e: unknown, fallback: string): string {
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [TreeSearch, PlanGenerate, AuditViewer, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
++  imports: [TreeSearch, PlanGenerate, AuditViewer, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
+   template: `
+     <app-header-counters />
+     <app-consolidated />
+@@ -130,6 +132,7 @@ function errorText(e: unknown, fallback: string): string {
+         <app-rates />
+         <app-holidays />
+         <app-void-reasons />
++        <app-notes />
+         <app-templates />
+         <app-periods />
+         <app-plan-generate />
+@@ -173,6 +176,7 @@ export class Home {
+   protected readonly settings = inject(SettingsStore);
+   private readonly holidays = inject(HolidaysStore);
+   private readonly voidReasons = inject(VoidReasonsStore);
++  private readonly notes = inject(NotesStore);
+   private readonly templates = inject(TemplatesStore);
+   private readonly pools = inject(PoolsStore);
+   private readonly crews = inject(CrewsStore);
+@@ -219,7 +223,7 @@ export class Home {
+   private async reloadAll(): Promise<void> {
+     const sheetId = this.session.sheetId();
+     if (!sheetId) return;
+-    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId), this.voidReasons.load(sheetId), this.templates.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId), this.plans.load(sheetId)]);
++    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId), this.voidReasons.load(sheetId), this.notes.load(sheetId), this.templates.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId), this.plans.load(sheetId)]);
+   }
+ 
+   /** Shows the sheet as of the typed date, on this screen only. */
+diff --git a/src/main/frontend/src/app/features/notes/notes-store.ts b/src/main/frontend/src/app/features/notes/notes-store.ts
+new file mode 100644
+index 00000000..be448087
+--- /dev/null
++++ b/src/main/frontend/src/app/features/notes/notes-store.ts
+@@ -0,0 +1,49 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++export interface Note {
++  id: number;
++  /** The sheet's today when the note was added (yyyy-mm-dd). */
++  addedOn: string;
++  user: string;
++  text: string;
++}
++
++/** The notes on the active sheet, newest first, as the store holds them. */
++@Injectable({ providedIn: 'root' })
++export class NotesStore {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  readonly notes = signal<Note[]>([]);
++  private loads = 0;
++
++  /** Re-reads the notes of a sheet from the store (as of the as-of date, while one is set). */
++  async load(sheetId: string): Promise<void> {
++    const load = ++this.loads;
++    this.notes.set([]);
++    const notes = await firstValueFrom(this.http.get<Note[]>(`/api/sheets/${encodeURIComponent(sheetId)}/notes`));
++    if (load === this.loads) this.notes.set(notes);
++  }
++
++  /** Adds a note; a refusal becomes an Error carrying the server's reason. */
++  async add(text: string): Promise<void> {
++    const sheetId = this.session.sheetId();
++    const user = this.session.user();
++    if (!sheetId || !user) throw new Error('Load a sheet first.');
++    let added: Note;
++    try {
++      added = await firstValueFrom(
++        this.http.post<Note>(`/api/sheets/${encodeURIComponent(sheetId)}/notes`, { user, text }),
++      );
++    } catch (e) {
++      const why = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
++      throw new Error(typeof why === 'string' ? why : 'The note could not be added.');
++    }
++    if (this.session.sheetId() === sheetId) {
++      this.notes.update((list) => [added, ...list.filter((n) => n.id !== added.id)]);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/notes/notes.ts b/src/main/frontend/src/app/features/notes/notes.ts
+new file mode 100644
+index 00000000..678d2fbc
+--- /dev/null
++++ b/src/main/frontend/src/app/features/notes/notes.ts
+@@ -0,0 +1,61 @@
++import { Component, inject, signal } from '@angular/core';
++import { NotesStore } from './notes-store';
++
++// The sheet's notes: a form that adds one and the list, newest first.
++@Component({
++  selector: 'app-notes',
++  template: `
++    <section aria-labelledby="notes-heading">
++      <h2 id="notes-heading">Notes</h2>
++      <form (submit)="submit($event)" class="inline" aria-label="Add note">
++        <label for="note-text">Note</label>
++        <input
++          id="note-text"
++          data-testid="note-text"
++          size="40"
++          [value]="text()"
++          (input)="text.set($any($event.target).value); error.set(null)"
++        />
++        <button type="submit" data-testid="note-add" [disabled]="busy()">Add note</button>
++        @if (error(); as err) {
++          <p role="alert" class="error" data-testid="note-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="Notes on the sheet">
++        @for (n of store.notes(); track n.id) {
++          <li data-testid="note-line">{{ n.addedOn }} {{ n.user }}: {{ n.text }}</li>
++        }
++      </ul>
++    </section>
++  `,
++  styles: `
++    .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
++    .error { color: #b00020; margin: 0; }
++  `,
++})
++export class Notes {
++  protected readonly store = inject(NotesStore);
++  protected readonly text = signal('');
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++
++  protected async submit(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.busy()) return;
++    this.error.set(null);
++    const text = this.text().trim();
++    if (!text) {
++      this.error.set("Enter the note's text.");
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.store.add(text);
++      this.text.set('');
++    } catch (e) {
++      this.error.set(e instanceof Error ? e.message : 'The note could not be added.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/HandleInvalidNote.java b/src/main/java/net/officefloor/hq/app/note/HandleInvalidNote.java
+new file mode 100644
+index 00000000..504e6a09
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/HandleInvalidNote.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.note;
++
++import java.util.Map;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A refused add of a note is a 400 with the reason. */
++public class HandleInvalidNote {
++    public void handle(@Parameter InvalidNoteException ex,
++            ObjectResponse<ResponseEntity<Map<String, String>>> response) {
++        response.send(new ResponseEntity<>(Map.of("error", ex.getMessage()), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/InvalidNoteException.java b/src/main/java/net/officefloor/hq/app/note/InvalidNoteException.java
+new file mode 100644
+index 00000000..10361236
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/InvalidNoteException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.note;
++
++/** A note, its sheet or the signed-in user are missing or not allowed. */
++public class InvalidNoteException extends Exception {
++    private static final long serialVersionUID = 1L;
++
++    public InvalidNoteException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/ListNotes.java b/src/main/java/net/officefloor/hq/app/note/ListNotes.java
+new file mode 100644
+index 00000000..d31ae3a6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/ListNotes.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.note;
++
++import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Responds with the notes on the sheet, newest first (those added by the as-of date, when given). */
++public class ListNotes {
++    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
++            NoteRepository repository, ObjectResponse<List<NoteResponse>> response) {
++        String id = sheetId == null ? "" : sheetId.trim();
++        response.send(repository.list(id, AsOfDate.parse(asOf)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/NoteRepository.java b/src/main/java/net/officefloor/hq/app/note/NoteRepository.java
+new file mode 100644
+index 00000000..0d44c27e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/NoteRepository.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app.note;
++
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Data access for the notes on a sheet. */
++@Repository
++public class NoteRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public NoteRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    public boolean sheetExists(String sheetId) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
++        return n != null && n > 0;
++    }
++
++    /** The notes on the sheet, newest first; with a date, only those added while today was on or before it. */
++    public List<NoteResponse> list(String sheetId, LocalDate asOf) {
++        if (asOf == null) {
++            return jdbc.query("SELECT id, added_on, added_by, body FROM sheet_note WHERE sheet_id = ? ORDER BY id DESC",
++                    NoteRepository::row, sheetId);
++        }
++        return jdbc.query("SELECT id, added_on, added_by, body FROM sheet_note WHERE sheet_id = ? AND added_on <= ?"
++                + " ORDER BY id DESC", NoteRepository::row, sheetId, java.sql.Date.valueOf(asOf));
++    }
++
++    /** Adds the note, made on the sheet's today, and returns it as stored. */
++    public NoteResponse add(String sheetId, String text, String by) {
++        jdbc.update("INSERT INTO sheet_note (sheet_id, body, added_by, added_on) SELECT ?, ?, ?, today FROM sheet WHERE id = ?",
++                sheetId, text, by, sheetId);
++        return jdbc.queryForObject("SELECT id, added_on, added_by, body FROM sheet_note WHERE sheet_id = ?"
++                + " ORDER BY id DESC FETCH FIRST 1 ROWS ONLY", NoteRepository::row, sheetId);
++    }
++
++    private static NoteResponse row(ResultSet rs, int n) throws SQLException {
++        return new NoteResponse(rs.getLong(1), rs.getDate(2).toLocalDate().toString(), rs.getString(3), rs.getString(4));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/NoteRequest.java b/src/main/java/net/officefloor/hq/app/note/NoteRequest.java
+new file mode 100644
+index 00000000..cf28c6ad
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/NoteRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.note;
++
++/** Body of an add of a note: the signed-in user and the note's text. */
++public record NoteRequest(String user, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/NoteResponse.java b/src/main/java/net/officefloor/hq/app/note/NoteResponse.java
+new file mode 100644
+index 00000000..e90c3d91
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/NoteResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.note;
++
++/** A note as the screen sees it: its id, the sheet's today when added, who added it and its text. */
++public record NoteResponse(long id, String addedOn, String user, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/RecordNoteAdded.java b/src/main/java/net/officefloor/hq/app/note/RecordNoteAdded.java
+new file mode 100644
+index 00000000..d7f6d592
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/RecordNoteAdded.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.note;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the added note in the audit file, once every rule has let it through. */
++public class RecordNoteAdded {
++    public void record(@Val ValidNote note, Audit audit) {
++        audit.record("NOTE_ADDED sheet=" + note.sheetId() + " by=" + note.user() + " text=" + note.text());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/RespondWithNoteCreated.java b/src/main/java/net/officefloor/hq/app/note/RespondWithNoteCreated.java
+new file mode 100644
+index 00000000..e777a362
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/RespondWithNoteCreated.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.note;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** Responds 201 with the added note. */
++public class RespondWithNoteCreated {
++    public void respond(@Val NoteResponse note, ObjectResponse<ResponseEntity<NoteResponse>> response) {
++        response.send(new ResponseEntity<>(note, HttpStatus.CREATED));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/SaveNote.java b/src/main/java/net/officefloor/hq/app/note/SaveNote.java
+new file mode 100644
+index 00000000..72c4bd9e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/SaveNote.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.note;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the new note, made on the sheet's today, and publishes it as stored. */
++public class SaveNote {
++    public void save(@Val ValidNote note, NoteRepository repository, Out<NoteResponse> saved) {
++        saved.set(repository.add(note.sheetId(), note.text(), note.user()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/ValidNote.java b/src/main/java/net/officefloor/hq/app/note/ValidNote.java
+new file mode 100644
+index 00000000..5a3a0a02
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/ValidNote.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.note;
++
++/** A checked add of a note: who adds it, the sheet and the text (trimmed, single spaced). */
++public record ValidNote(String user, String sheetId, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/ValidateNote.java b/src/main/java/net/officefloor/hq/app/note/ValidateNote.java
+new file mode 100644
+index 00000000..e6f5d76e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/ValidateNote.java
+@@ -0,0 +1,35 @@
++package net.officefloor.hq.app.note;
++
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.setting.ViewerGuard;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Checks an add of a note before anything is written: a signed-in user, a loaded sheet, not a viewer nor
++ * an archived sheet, and a text that is not blank. Publishes the checked note.
++ */
++public class ValidateNote {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody NoteRequest request,
++            SettingRepository settings, NoteRepository repository, Out<ValidNote> note) throws InvalidNoteException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        // The text goes into one audit field, so it is kept to one line with single spaces.
++        String text = request == null || request.text() == null ? "" : request.text().trim().replaceAll("\\s+", " ");
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidNoteException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidNoteException("Load the sheet first.");
++        }
++        ViewerGuard.refuse(settings, id, by, InvalidNoteException::new);
++        if (text.isEmpty()) {
++            throw new InvalidNoteException("Enter the note's text.");
++        }
++        if (text.length() > 1000) {
++            throw new InvalidNoteException("Keep the note to 1000 characters.");
++        }
++        note.set(new ValidNote(by, id, text));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index bea786a4..2377aebd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -48,9 +48,9 @@ public class SheetCloner {
+                 to, by, Date.valueOf(today));
+         if (created == 0) return false;
+ 
+-        // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates (and their history)
++        // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates, notes (and their history)
+         for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_setting_log", "sheet_setting_dated_log",
+-                "sheet_role", "sheet_role_log", "rate", "rate_log", "rate_version", "holiday", "void_reason", "claim_template")) {
++                "sheet_role", "sheet_role_log", "rate", "rate_log", "rate_version", "holiday", "void_reason", "claim_template", "sheet_note")) {
+             copy(table, from, to, Map.of());
+         }
+ 
+diff --git a/src/main/resources/db/migration/V90__sheet_note.sql b/src/main/resources/db/migration/V90__sheet_note.sql
+new file mode 100644
+index 00000000..db4199f1
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__sheet_note.sql
+@@ -0,0 +1,8 @@
++-- The notes on a sheet, in the order added. added_on is the sheet's today when it was added.
++CREATE TABLE sheet_note (
++    id        BIGINT        GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id  VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    body      VARCHAR(1000) NOT NULL,
++    added_by  VARCHAR(200)  NOT NULL,
++    added_on  DATE          NOT NULL
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.note.InvalidNoteException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.note.InvalidNoteException.yml
+new file mode 100644
+index 00000000..9fd04103
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.note.InvalidNoteException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.note.HandleInvalidNote
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.GET.yml
+new file mode 100644
+index 00000000..a00b12f3
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.GET.yml
+@@ -0,0 +1,5 @@
++# GET /api/sheets/{sheetId}/notes — the notes on the sheet, newest first (as of a date: those added while
++# the sheet's today was on or before it).
++list:
++  class: net.officefloor.hq.app.note.ListNotes
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+new file mode 100644
+index 00000000..fcdfce18
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+@@ -0,0 +1,16 @@
++# POST /api/sheets/{sheetId}/notes — add a note to the sheet (not blank).
++validate:
++  class: net.officefloor.hq.app.note.ValidateNote
++  govern: [ transaction ]
++  next: save
++save:
++  class: net.officefloor.hq.app.note.SaveNote
++  govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.note.RecordNoteAdded
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.note.RespondWithNoteCreated
