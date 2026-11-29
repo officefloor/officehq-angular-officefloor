@@ -1,0 +1,160 @@
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index f42f17dc..79ce4d69 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -70,6 +70,8 @@ export interface Person {
+   clashing?: boolean | null;
+   /** The sheet the person was transferred from; blank for anyone else (null where not worked out). */
+   origin?: string | null;
++  /** One line per snapshot written for the person, oldest first: "<the day being left> <due-total>" (null where not worked out). */
++  snapshots?: string[] | null;
+ }
+ 
+ /** A person's tags, sorted; none for a person without. */
+@@ -207,7 +209,7 @@ export class PeopleStore {
+       this.people.update((list) => [
+         ...list.map((p) => {
+           const u = byId.get(p.id);
+-          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin } : p;
++          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin, snapshots: u.snapshots ?? p.snapshots } : p;
+         }),
+         ...result.people,
+       ]);
+@@ -471,7 +473,7 @@ export class PeopleStore {
+ 
+   private replace(sheetId: string, person: Person): void {
+     if (this.session.sheetId() === sheetId) {
+-      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin } : p)));
++      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin, snapshots: person.snapshots ?? p.snapshots } : p)));
+     }
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index abbe06a8..45a42e1a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -209,7 +209,7 @@ function csvField(v: string): string {
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
++            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of sorted(); track p.id) {
+@@ -240,6 +240,11 @@ function csvField(v: string): string {
+                     <div data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</div>
+                   }
+                 </td>
++                <td data-testid="person-snapshots">
++                  @for (line of p.snapshots ?? []; track $index) {
++                    <div data-testid="person-snapshot-line">{{ line }}</div>
++                  }
++                </td>
+                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-active">{{ totals.active().has(p.id) ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 78d70e63..b5fbde5a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -148,11 +148,27 @@ public class Rollup {
+         var today = people.today(sheetId);
+         BigDecimal cap = settings.cap(sheetId);
+         for (Person person : people.list(sheetId)) {
+-            audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total="
+-                    + text(figures(sheetId, person, today, cap).due()));
++            BigDecimal due = figures(sheetId, person, today, cap).due();
++            audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total=" + text(due));
++            jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, left_on, due_total) VALUES (?, ?, ?, ?)",
++                    sheetId, person.id(), today, due);
+         }
+     }
+ 
++    /**
++     * Every person's snapshot lines, oldest first, as "<the day being left> <due-total>" (n/a for none):
++     * all of them, or when an as-of date is given those for days before it.
++     */
++    public Map<Long, List<String>> snapshots(String sheetId, java.time.LocalDate asOf) {
++        Map<Long, List<String>> lines = new HashMap<>();
++        jdbc.query("SELECT person_id, left_on, due_total FROM person_snapshot WHERE sheet_id = ?"
++                + (asOf == null ? "" : " AND left_on < ?") + " ORDER BY id", rs -> {
++                    lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                            .add(rs.getDate(2).toLocalDate() + " " + text(money(rs.getBigDecimal(3))));
++                }, asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, asOf });
++        return lines;
++    }
++
+     /** The person's claimed, due-total and overdue-total figures on the date. */
+     private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap) {
+         BigDecimal claimed = ZERO;
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index b83b6169..383bbc24 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -9,12 +9,14 @@ import org.springframework.web.bind.annotation.RequestParam;
+ /** Responds with the people on the sheet, in the order they were added (as they stood on the as-of date, when given). */
+ public class ListPeople {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+-            PersonRepository repository, ObjectResponse<List<PersonResponse>> response) {
++            PersonRepository repository, net.officefloor.hq.app.Rollup rollup, ObjectResponse<List<PersonResponse>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+         var date = AsOfDate.parse(asOf);
+         java.util.Set<Long> clashing = repository.clashing(id);
+         java.util.Map<Long, String> origins = repository.origins(id);
++        java.util.Map<Long, List<String>> snapshots = rollup.snapshots(id, date);
+         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
+-                .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""))).toList());
++                .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""),
++                        snapshots.getOrDefault(p.id(), List.of()))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 9a48f41b..2b761a5e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -7,7 +7,7 @@ package net.officefloor.hq.app.person;
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom,
+         boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing, String origin,
+-        java.util.List<RetirementSpan> retirements, String tags) {
++        java.util.List<RetirementSpan> retirements, String tags, java.util.List<String> snapshots) {
+ 
+     /** A past retirement as the screen sees it: its from-date and the day unretired (yyyy-mm-dd). */
+     public record RetirementSpan(String from, String to) {
+@@ -34,6 +34,11 @@ public record PersonResponse(long id, String name, String grade, long version, i
+ 
+     /** As above, with the sheet they were transferred from (blank for none; null where not worked out: the screen keeps what it showed). */
+     public static PersonResponse from(Person person, Boolean clashing, String origin) {
++        return from(person, clashing, origin, null);
++    }
++
++    /** As above, with their snapshot lines, oldest first (null where not worked out: the screen keeps what it showed). */
++    public static PersonResponse from(Person person, Boolean clashing, String origin, java.util.List<String> snapshots) {
+         return new PersonResponse(person.id(), person.name(), person.grade(), person.version(),
+                 person.statementCount(), person.statedTotal(),
+                 person.statementDate() == null ? null : person.statementDate().toString(),
+@@ -45,6 +50,6 @@ public record PersonResponse(long id, String name, String grade, long version, i
+                 person.terms() == null ? "" : person.terms().toString(),
+                 person.contact() == null ? "" : person.contact(), clashing, origin,
+                 person.retirements().stream().map(r -> new RetirementSpan(r.from().toString(), r.to().toString())).toList(),
+-                person.tags() == null ? "" : person.tags());
++                person.tags() == null ? "" : person.tags(), snapshots);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V71__person_snapshot.sql b/src/main/resources/db/migration/V71__person_snapshot.sql
+new file mode 100644
+index 00000000..a1635ff6
+--- /dev/null
++++ b/src/main/resources/db/migration/V71__person_snapshot.sql
+@@ -0,0 +1,10 @@
++-- A person's due-total as it stood on a day the sheet's today left (written with each SNAPSHOT audit
++-- line): the day being left (left_on) and the due-total (null for n/a). Listed oldest first by id.
++CREATE TABLE person_snapshot (
++    id        BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id  VARCHAR(200)   NOT NULL,
++    person_id BIGINT         NOT NULL REFERENCES person (id) ON DELETE CASCADE,
++    left_on   DATE           NOT NULL,
++    due_total DECIMAL(14, 2)
++);
++CREATE INDEX person_snapshot_sheet ON person_snapshot (sheet_id, person_id);
