@@ -7,6 +7,7 @@ import { GRADES, PeopleStore, Person, PersonConflict, gradeOn } from './people-s
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { DueTotals } from '../summary/due-totals';
+import { PeriodsStore } from '../periods/periods-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
 // and the list of everyone in the order they were added.
@@ -95,7 +96,7 @@ import { DueTotals } from '../summary/due-totals';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -115,6 +116,9 @@ import { DueTotals } from '../summary/due-totals';
                 <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
                 <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
                 <td data-testid="person-excess" class="num">{{ excessOf(p) }}</td>
+                @for (per of periods.periods(); track per.id) {
+                  <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ totals.personPeriodTotal(per, p.id) }}</td>
+                }
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -196,6 +200,7 @@ export class People {
   protected readonly store = inject(PeopleStore);
   protected readonly claims = inject(ClaimsStore);
   protected readonly rates = inject(RatesStore);
+  protected readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
@@ -249,7 +254,7 @@ export class People {
     return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
   });
 
-  private readonly totals = inject(DueTotals);
+  protected readonly totals = inject(DueTotals);
   private readonly dueCents = this.totals.dueCents;
 
   /** Each person's overdue claims that count: how many, and the sum in cents of their figures. */

@@ -17,17 +17,24 @@ public class ClosePeriod {
         Period period = request.period();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         var holds = people.holdsBySheet(period.sheetId());
+        java.util.Map<Long, BigDecimal> perPerson = new java.util.LinkedHashMap<>();
+        for (var person : people.list(period.sheetId())) perPerson.put(person.id(), BigDecimal.ZERO.setScale(2));
         for (Claim claim : claims.list(period.sheetId())) {
             if (!claim.countsLive(holds.getOrDefault(claim.personId(), java.util.List.of())) || claim.date().isBefore(period.from()) || claim.date().isAfter(period.to())) {
                 continue;
             }
             BigDecimal figure = claims.due(claim);
-            if (figure != null) total = total.add(figure);
+            if (figure != null) {
+                total = total.add(figure);
+                perPerson.merge(claim.personId(), figure, BigDecimal::add);
+            }
         }
         total = total.setScale(2);
         if (!repository.close(period, total, request.user())) {
             throw new InvalidPeriodException("That period is already closed.");
         }
-        closed.set(new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total));
+        perPerson.replaceAll((k, v) -> v.setScale(2));
+        repository.fixPersonTotals(period, perPerson);
+        closed.set(new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson));
     }
 }

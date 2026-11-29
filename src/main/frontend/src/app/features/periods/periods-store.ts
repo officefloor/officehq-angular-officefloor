@@ -14,6 +14,8 @@ export interface Period {
   closed: boolean;
   /** The due-total fixed when it was closed, two decimals; null while open. */
   closedTotal: string | null;
+  /** Each person's due-total for it fixed when it was closed, by person id; empty while open. */
+  personTotals: Record<string, string>;
 }
 
 /** A date as yyyy-mm-dd. */

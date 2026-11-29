@@ -15,7 +15,7 @@ public class PeriodRepository {
 
     private static final RowMapper<Period> ROW = (rs, n) -> new Period(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getString("name"), rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
-            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"));
+            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), java.util.Map.of());
 
     private static final String COLUMNS = "id, sheet_id, name, from_date, to_date, closed, closed_total";
 
@@ -33,8 +33,23 @@ public class PeriodRepository {
 
     /** The periods on the sheet, by from-date. */
     public List<Period> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ?"
+        List<Period> periods = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ?"
                 + " ORDER BY from_date, id", ROW, sheetId);
+        java.util.Map<Long, java.util.Map<Long, BigDecimal>> totals = new java.util.HashMap<>();
+        jdbc.query("SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
+                + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?", rs -> {
+                    totals.computeIfAbsent(rs.getLong(1), k -> new java.util.HashMap<>()).put(rs.getLong(2),
+                            rs.getBigDecimal(3));
+                }, sheetId);
+        return periods.stream().map(p -> p.withPersonTotals(totals.getOrDefault(p.id(), java.util.Map.of()))).toList();
+    }
+
+    /** Fixes each person's due-total for the period (just closed). */
+    public void fixPersonTotals(Period period, java.util.Map<Long, BigDecimal> totals) {
+        for (var e : totals.entrySet()) {
+            jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)", period.id(),
+                    e.getKey(), e.getValue());
+        }
     }
 
     /** Whether a period of the name (ignoring case) is on the sheet. */
@@ -64,7 +79,7 @@ public class PeriodRepository {
             ps.setString(5, by);
             return ps;
         }, keys);
-        return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null);
+        return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null, java.util.Map.of());
     }
 
     /** The period on the sheet with the id. */
@@ -87,6 +102,7 @@ public class PeriodRepository {
 
     /** Reopens the closed period, dropping its fixed due-total; false when it was not closed. */
     public boolean reopen(Period period, String by) {
+        jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", period.id());
         return jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
                 + " WHERE sheet_id = ? AND id = ? AND closed", by, period.sheetId(), period.id()) == 1;
     }

@@ -2,7 +2,7 @@ import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { ClaimsStore, LateTerms, claimDueCents, countsLive, isBound, isOverdue, roundsHalfUp } from '../claims/claims-store';
 import { PeopleStore, gradeOn } from '../people/people-store';
-import { PeriodsStore } from '../periods/periods-store';
+import { Period, PeriodsStore } from '../periods/periods-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 
@@ -128,28 +128,48 @@ export class DueTotals {
   });
 
   /**
-   * Each open period's live due-total with two decimals: the figures of the claims that count whose
-   * date falls in it, leaving out open claims dated within a hold of their person (a claim with no figure is skipped).
+   * Each period's live due-total per person in cents (period id → person id → cents): the figures of
+   * the person's claims that count whose date falls in it, leaving out open claims dated within a hold
+   * of their person (a claim with no figure is skipped).
    */
-  readonly periodDue = computed(() => {
+  readonly periodPersonDue = computed(() => {
     const persons = new Map(this.people.people().map((p) => [p.id, p]));
     const held = this.claims.held();
     const floor = this.settings.floorCents();
     const late = this.late();
-    const totals = new Map<number, bigint>();
+    const totals = new Map<number, Map<number, bigint>>();
     for (const c of this.claims.claims()) {
       if (!countsLive(c, held)) continue;
       const period = this.periods.periodOf(c.date);
       const person = persons.get(c.personId);
       if (!period || person === undefined) continue;
       const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor, late);
-      if (figure !== null) totals.set(period.id, (totals.get(period.id) ?? 0n) + figure);
+      if (figure === null) continue;
+      let byPerson = totals.get(period.id);
+      if (!byPerson) totals.set(period.id, (byPerson = new Map()));
+      byPerson.set(c.personId, (byPerson.get(c.personId) ?? 0n) + figure);
     }
-    return new Map([...totals].map(([id, cents]) => [id, fixed2(cents)]));
+    return totals;
   });
 
-  /** A period's due-total as listed: fixed when closed, else live. */
-  periodTotal(period: { id: number; closed: boolean; closedTotal: string | null }): string {
-    return period.closed ? (period.closedTotal ?? '0.00') : (this.periodDue().get(period.id) ?? '0.00');
+  /** A person's due-total for a period in cents: fixed when it closed (0 for one added later), else live. */
+  private personPeriodCents(period: Period, personId: number): bigint {
+    if (period.closed) {
+      const fixed = period.personTotals?.[String(personId)];
+      return fixed ? BigInt(fixed.replace('.', '')) : 0n;
+    }
+    return this.periodPersonDue().get(period.id)?.get(personId) ?? 0n;
+  }
+
+  /** A person's due-total for a period with two decimals. */
+  personPeriodTotal(period: Period, personId: number): string {
+    return fixed2(this.personPeriodCents(period, personId));
+  }
+
+  /** A period's due-total as listed: the sum of the people's figures for it. */
+  periodTotal(period: Period): string {
+    let cents = 0n;
+    for (const p of this.people.people()) cents += this.personPeriodCents(period, p.id);
+    return fixed2(cents);
   }
 }
