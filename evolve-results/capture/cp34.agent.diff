@@ -1,0 +1,326 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index e63c0a79..7e819215 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -186,6 +186,8 @@ export class ClaimsStore {
+   private readonly session = inject(Session);
+ 
+   readonly claims = signal<Claim[]>([]);
++  /** The ids of the claims selected for a bulk action. */
++  readonly selected = signal<ReadonlySet<number>>(new Set());
+   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
+   private loads = 0;
+ 
+@@ -224,6 +226,7 @@ export class ClaimsStore {
+   async load(sheetId: string): Promise<void> {
+     const load = ++this.loads;
+     this.claims.set([]);
++    this.selected.set(new Set());
+     const claims = await firstValueFrom(
+       this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`),
+     );
+@@ -262,6 +265,38 @@ export class ClaimsStore {
+     }
+   }
+ 
++  /** Selects or unselects a claim for a bulk action. */
++  select(id: number, on: boolean): void {
++    this.selected.update((set) => {
++      const next = new Set(set);
++      if (on) next.add(id);
++      else next.delete(id);
++      return next;
++    });
++  }
++
++  /**
++   * Opens the selected claims together: each that can be opened is opened and numbered in list
++   * order; each that cannot is left as it is. The selection is cleared once the store has answered.
++   */
++  async bulkOpen(): Promise<{ opened: number; refused: number }> {
++    const { sheetId, user } = this.context();
++    const claimIds = [...this.selected()];
++    if (!claimIds.length) throw new Error('Select the claims to open.');
++    const result = await this.send(
++      this.http.post<{ opened: number; refused: number; claims: Claim[] }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-open`,
++        { user, claimIds },
++      ),
++    );
++    if (this.session.sheetId() === sheetId) {
++      const byId = new Map(result.claims.map((c) => [c.id, c]));
++      this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
++      this.selected.set(new Set());
++    }
++    return { opened: result.opened, refused: result.refused };
++  }
++
+   /** Takes in a claim the store has just added (by a quick-add), newest first. */
+   added(claim: Claim): void {
+     this.claims.update((list) => [claim, ...list]);
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0f2b3877..01db104f 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -56,11 +56,16 @@ import { DueTotals } from '../summary/due-totals';
+     @if (claims().length) {
+       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
+         <thead>
+-          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
++          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (c of claims(); track c.id) {
+             <tr [attr.data-testid]="'claim-row-' + c.id" [class.editing]="c.id === editing()?.id">
++              <td>
++                <input type="checkbox" data-testid="claim-select" [checked]="store.selected().has(c.id)"
++                  (change)="store.select(c.id, $any($event.target).checked)"
++                  [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date" />
++              </td>
+               <td data-testid="claim-number" class="num">{{ c.number ?? '' }}</td>
+               <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
+               <td data-testid="claim-date">{{ c.date }}</td>
+@@ -108,7 +113,7 @@ import { DueTotals } from '../summary/due-totals';
+   `,
+ })
+ export class PersonClaims {
+-  private readonly store = inject(ClaimsStore);
++  protected readonly store = inject(ClaimsStore);
+   readonly personId = input.required<number>();
+   readonly personName = input.required<string>();
+   private readonly rates = inject(RatesStore);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 508e50aa..bc7ad885 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -68,6 +68,18 @@ import { DueTotals } from '../summary/due-totals';
+         Show retired
+       </label>
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
++      <div class="inline bulk">
++        <button type="button" data-testid="bulk-open" (click)="bulkOpen()" [disabled]="bulkOpening()">
++          Open selected claims ({{ claims.selected().size }})
++        </button>
++        @if (bulkOpenResult(); as r) {
++          <span role="status">Opened <strong data-testid="bulk-opened">{{ r.opened }}</strong>,
++            refused <strong data-testid="bulk-refused">{{ r.refused }}</strong></span>
++        }
++      </div>
++      @if (bulkOpenError(); as err) {
++        <p role="alert" class="error" data-testid="bulk-open-error">{{ err }}</p>
++      }
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+@@ -144,6 +156,7 @@ import { DueTotals } from '../summary/due-totals';
+     td.num { text-align: right; }
+     td[data-testid='person-name'] { white-space: pre; }
+     tr.editing { background: #fff8d6; }
++    .bulk { margin-top: 0.5rem; }
+     .toggle { display: inline-flex; gap: 0.25rem; align-items: center; margin-top: 0.5rem; }
+     .retire, .patron { display: inline-flex; gap: 0.25rem; }
+     .retire input { width: 7rem; }
+@@ -168,6 +181,12 @@ export class People {
+   private readonly editingVersion = signal(0);
+   /** The refusal of the last action on each person's row, until the next action on that row. */
+   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
++  /** Whether a bulk open is in flight. */
++  protected readonly bulkOpening = signal(false);
++  /** How many the last bulk open opened and refused; cleared while the next one runs. */
++  protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
++  /** The refusal of the last bulk open, until the next one. */
++  protected readonly bulkOpenError = signal<string | null>(null);
+   /** The person whose statement is being taken. */
+   protected readonly stating = signal<number | null>(null);
+   /** The person being retired. */
+@@ -331,6 +350,21 @@ export class People {
+   }
+ 
+   /** Takes a statement of the person; a refusal shows on their row. */
++  /** Opens the selected claims together and shows how many were opened and refused. */
++  protected async bulkOpen(): Promise<void> {
++    if (this.bulkOpening()) return;
++    this.bulkOpenResult.set(null);
++    this.bulkOpenError.set(null);
++    this.bulkOpening.set(true);
++    try {
++      this.bulkOpenResult.set(await this.claims.bulkOpen());
++    } catch (e) {
++      this.bulkOpenError.set(e instanceof Error ? e.message : 'The change could not be saved.');
++    } finally {
++      this.bulkOpening.set(false);
++    }
++  }
++
+   protected async statement(person: Person): Promise<void> {
+     if (this.stating() === person.id) return;
+     this.setRowError(person.id, null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+new file mode 100644
+index 00000000..ff4edf39
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Opens each selected claim that can be opened, in list order: people in the order they were added
++ * (by id), newest claim first within a person. A claim that cannot be opened (not on the sheet, not a
++ * draft, or dated in a closed period) is left as it is and counted as refused. Each opening takes the
++ * sheet's next number and is recorded as a single opening would be: its CLAIM_OPENED line, then the
++ * figures it moved.
++ */
++public class BulkOpenClaims {
++    public void open(@Val ValidBulkOpen request, ClaimRepository repository, PeriodRepository periods,
++            Audit audit, Rollup rollup, Out<BulkOpened> result) {
++        List<Claim> found = new ArrayList<>();
++        int refused = 0;
++        for (long id : request.claimIds()) {
++            var claim = repository.find(request.sheetId(), id);
++            if (claim.isPresent()) found.add(claim.get());
++            else refused++;
++        }
++        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Claim::id, Comparator.reverseOrder()));
++        List<ClaimResponse> opened = new ArrayList<>();
++        for (Claim claim : found) {
++            if (!ClaimStatus.Action.OPEN.allowedFrom(claim.status())
++                    || periods.closedOn(request.sheetId(), claim.date()).isPresent()
++                    || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
++                refused++;
++                continue;
++            }
++            Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId()))
++                    .withOpenedBy(request.user());
++            repository.updateNumber(changed);
++            ClaimResponse response = ClaimResponse.from(changed);
++            audit.record(ClaimAudit.line(ClaimStatus.Action.OPEN.event, request.sheetId(), request.user(), response,
++                    changed.number(), repository));
++            rollup.record(request.sheetId(), request.user());
++            opened.add(response);
++        }
++        result.set(new BulkOpened(opened.size(), refused, opened));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenRequest.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenRequest.java
+new file mode 100644
+index 00000000..1b4b6d6e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++
++/** Body of a bulk open: the signed-in user and the ids of the selected claims. */
++public record BulkOpenRequest(String user, List<Long> claimIds) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpened.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpened.java
+new file mode 100644
+index 00000000..9224a41a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpened.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++
++/** The result of a bulk open: how many were opened and refused, and the opened claims as stored now. */
++public record BulkOpened(int opened, int refused, List<ClaimResponse> claims) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpened.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpened.java
+new file mode 100644
+index 00000000..369f8af7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpened.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with how many claims were opened and refused, and the opened claims. */
++public class RespondWithBulkOpened {
++    public void respond(@Val BulkOpened result, ObjectResponse<BulkOpened> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidBulkOpen.java b/src/main/java/net/officefloor/hq/app/claim/ValidBulkOpen.java
+new file mode 100644
+index 00000000..923234c0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidBulkOpen.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++
++/** A checked bulk open: the sheet, the user and the distinct selected claim ids. */
++public record ValidBulkOpen(String sheetId, String user, List<Long> claimIds) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateBulkOpen.java b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkOpen.java
+new file mode 100644
+index 00000000..a86ff70f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkOpen.java
+@@ -0,0 +1,32 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.ArrayList;
++import java.util.LinkedHashSet;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a bulk open before anything is written: a loaded sheet, a signed-in user, at least one claim. */
++public class ValidateBulkOpen {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
++            ClaimRepository repository, Out<ValidBulkOpen> body) throws InvalidClaimException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidClaimException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidClaimException("Load the sheet first.");
++        }
++        LinkedHashSet<Long> ids = new LinkedHashSet<>();
++        if (request.claimIds() != null) {
++            for (Long claimId : request.claimIds()) {
++                if (claimId != null) ids.add(claimId);
++            }
++        }
++        if (ids.isEmpty()) {
++            throw new InvalidClaimException("Select the claims to open.");
++        }
++        body.set(new ValidBulkOpen(id, by, new ArrayList<>(ids)));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-open.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-open.POST.yml
+new file mode 100644
+index 00000000..0cbb6681
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-open.POST.yml
+@@ -0,0 +1,14 @@
++# POST /api/sheets/{sheetId}/bulk-open — opens the selected claims together. Each claim that can be
++# opened is opened and numbered in list order (people in the order they were added, newest claim first
++# within a person); each that cannot is left as it is and counted as refused.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateBulkOpen
++  govern: [ transaction ]
++  next: open
++# Opens each claim in turn, recording its audit lines (and the figures it moved) as it goes.
++open:
++  class: net.officefloor.hq.app.claim.BulkOpenClaims
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithBulkOpened
