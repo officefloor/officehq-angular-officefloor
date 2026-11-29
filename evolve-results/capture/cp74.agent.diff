@@ -1,0 +1,982 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index f904378d..15df57f9 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -1,9 +1,10 @@
+ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+-import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
++import { asOfInterceptor } from './core/as-of-interceptor';
+ 
+-// The app's wiring: the router and the HTTP client.
++// The app's wiring: the router and the HTTP client (reads and changes go through the as-of view).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient()],
++  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor]))],
+ };
+diff --git a/src/main/frontend/src/app/core/as-of-interceptor.ts b/src/main/frontend/src/app/core/as-of-interceptor.ts
+new file mode 100644
+index 00000000..8efd6a46
+--- /dev/null
++++ b/src/main/frontend/src/app/core/as-of-interceptor.ts
+@@ -0,0 +1,20 @@
++import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
++import { inject } from '@angular/core';
++import { throwError } from 'rxjs';
++import { AS_OF_REFUSAL, Session } from './session';
++
++/** Loading a sheet by id (PUT /api/sheets/<id>): not a change, so allowed while an as-of date is set. */
++const SHEET_LOAD = /^\/api\/sheets\/[^/]+$/;
++
++/**
++ * While the screen shows the sheet as of a date, every read of the sheet asks for it as of that date,
++ * and every change is refused here, before it reaches the store, as the store would refuse it (so each
++ * form and action shows its own error and nothing is written).
++ */
++export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
++  const asOf = inject(Session).asOf();
++  if (asOf === null || !req.url.startsWith('/api/sheets/')) return next(req);
++  if (req.method === 'GET') return next(req.clone({ setParams: { asOf } }));
++  if (req.method === 'PUT' && SHEET_LOAD.test(req.url)) return next(req);
++  return throwError(() => new HttpErrorResponse({ status: 409, statusText: 'Conflict', url: req.url, error: { error: AS_OF_REFUSAL } }));
++};
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index d98ba009..d03894b7 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1,5 +1,5 @@
+ import { HttpClient } from '@angular/common/http';
+-import { Injectable, inject, signal } from '@angular/core';
++import { Injectable, computed, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ 
+ interface SheetResponse {
+@@ -8,8 +8,13 @@ interface SheetResponse {
+   today: string;
+   /** An archived sheet stays visible and changes no more. */
+   archived: boolean;
++  /** The sheet's today on which it was archived (yyyy-mm-dd); null while not archived. */
++  archivedOn: string | null;
+ }
+ 
++/** The refusal every change gets while the screen shows the sheet as of a date. */
++export const AS_OF_REFUSAL = 'The sheet is shown as of a date: clear the as-of date to make changes.';
++
+ /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
+ @Injectable({ providedIn: 'root' })
+ export class Session {
+@@ -17,10 +22,28 @@ export class Session {
+ 
+   readonly user = signal<string | null>(null);
+   readonly sheetId = signal<string | null>(null);
+-  /** The active sheet's today (yyyy-mm-dd). Use this — never the real clock — for dates. */
+-  readonly today = signal<string | null>(null);
+-  /** Whether the active sheet is archived. */
+-  readonly archived = signal(false);
++  /** The active sheet's today (yyyy-mm-dd) as the store holds it. */
++  readonly sheetToday = signal<string | null>(null);
++  /**
++   * The as-of date this screen shows the sheet at (yyyy-mm-dd), or null for the sheet as it is now.
++   * It belongs to this screen only: the sheet's figures are read as they stood at the end of that day,
++   * and every change is refused while it is set.
++   */
++  readonly asOf = signal<string | null>(null);
++  /**
++   * The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the sheet's
++   * today. Use this — never the real clock — for dates.
++   */
++  readonly today = computed(() => this.asOf() ?? this.sheetToday());
++  private readonly archivedNow = signal(false);
++  private readonly archivedOn = signal<string | null>(null);
++  /** Whether the active sheet is archived (as of the as-of date, while one is set). */
++  readonly archived = computed(() => {
++    const asOf = this.asOf();
++    if (asOf === null) return this.archivedNow();
++    const on = this.archivedOn();
++    return this.archivedNow() && on !== null && on <= asOf;
++  });
+ 
+   signIn(name: string): boolean {
+     const n = name.trim();
+@@ -39,8 +62,18 @@ export class Session {
+       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}`, { user }),
+     );
+     this.sheetId.set(sheet.id);
+-    this.today.set(sheet.today);
+-    this.archived.set(sheet.archived);
++    this.apply(sheet);
++  }
++
++  /** Shows the sheet as of the date (yyyy-mm-dd), or as it is now for null. */
++  setAsOf(date: string | null): void {
++    if (date === null) {
++      this.asOf.set(null);
++      return;
++    }
++    const d = date.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new Error('Enter the as-of date as yyyy-mm-dd.');
++    this.asOf.set(d);
+   }
+ 
+   /** Changes the active sheet's today. */
+@@ -53,7 +86,7 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { user, today }),
+     );
+-    if (this.sheetId() === sheet.id) this.today.set(sheet.today);
++    if (this.sheetId() === sheet.id) this.apply(sheet);
+   }
+ 
+   /** Archives the active sheet (a steward only); every change to it is refused after. */
+@@ -64,6 +97,12 @@ export class Session {
+     const sheet = await firstValueFrom(
+       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/archive`, { user }),
+     );
+-    if (this.sheetId() === sheet.id) this.archived.set(sheet.archived);
++    if (this.sheetId() === sheet.id) this.apply(sheet);
++  }
++
++  private apply(sheet: SheetResponse): void {
++    this.sheetToday.set(sheet.today);
++    this.archivedNow.set(sheet.archived);
++    this.archivedOn.set(sheet.archivedOn ?? null);
+   }
+ }
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 26f07c4f..b62e7572 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -50,7 +50,7 @@ function errorText(e: unknown, fallback: string): string {
+         <section aria-label="Sheet">
+           <h1>Sheet <span data-testid="sheet-current-id">{{ sheet }}</span></h1>
+           <form (submit)="saveToday($event)" class="inline" aria-label="Sheet today">
+-            <span>Today <strong data-testid="sheet-today">{{ session.today() }}</strong></span>
++            <span>Today <strong data-testid="sheet-today">{{ session.sheetToday() }}</strong></span>
+             <label for="sheet-today-input">Change today</label>
+             <input
+               id="sheet-today-input"
+@@ -61,6 +61,22 @@ function errorText(e: unknown, fallback: string): string {
+             />
+             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
+           </form>
++          <form (submit)="setAsOf($event)" class="inline" aria-label="As-of view">
++            <span>As of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></span>
++            <label for="asof-date">Show the sheet as of</label>
++            <input
++              id="asof-date"
++              type="date"
++              data-testid="asof-date"
++              [value]="asOfInput()"
++              (input)="asOfInput.set($any($event.target).value); asOfError.set(null)"
++            />
++            <button type="submit" data-testid="asof-set" [disabled]="loading()">Set as-of</button>
++            <button type="button" data-testid="asof-clear" [disabled]="loading()" (click)="clearAsOf()">Clear as-of</button>
++          </form>
++          @if (asOfError(); as err) {
++            <p role="alert" class="error" data-testid="asof-error">{{ err }}</p>
++          }
+           <div class="inline" aria-label="Sheet archive">
+             <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
+             <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
+@@ -109,6 +125,8 @@ export class Home {
+   protected readonly sheetError = signal<string | null>(null);
+   protected readonly loading = signal(false);
+   protected readonly todayInput = signal('');
++  protected readonly asOfInput = signal('');
++  protected readonly asOfError = signal<string | null>(null);
+ 
+   protected signIn(event: Event): void {
+     event.preventDefault();
+@@ -123,8 +141,7 @@ export class Home {
+     this.loading.set(true);
+     try {
+       await this.session.loadSheet(this.sheetInput());
+-      const sheetId = this.session.sheetId()!;
+-      await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId)]);
++      await this.reloadAll();
+     } catch (e) {
+       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
+     } finally {
+@@ -132,6 +149,46 @@ export class Home {
+     }
+   }
+ 
++  /** Re-reads everything on the active sheet (as of the as-of date, while one is set). */
++  private async reloadAll(): Promise<void> {
++    const sheetId = this.session.sheetId();
++    if (!sheetId) return;
++    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId)]);
++  }
++
++  /** Shows the sheet as of the typed date, on this screen only. */
++  protected async setAsOf(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.loading()) return;
++    this.asOfError.set(null);
++    try {
++      this.session.setAsOf(this.asOfInput());
++    } catch (e) {
++      this.asOfError.set(e instanceof Error ? e.message : 'Enter the as-of date as yyyy-mm-dd.');
++      return;
++    }
++    await this.reload('The sheet could not be shown as of that date.');
++  }
++
++  /** Shows the sheet as it is now again. */
++  protected async clearAsOf(): Promise<void> {
++    if (this.loading()) return;
++    this.asOfError.set(null);
++    this.session.setAsOf(null);
++    await this.reload('The sheet could not be loaded.');
++  }
++
++  private async reload(failure: string): Promise<void> {
++    this.loading.set(true);
++    try {
++      await this.reloadAll();
++    } catch {
++      this.asOfError.set(failure);
++    } finally {
++      this.loading.set(false);
++    }
++  }
++
+   protected async archive(): Promise<void> {
+     if (this.loading()) return;
+     this.sheetError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfDate.java b/src/main/java/net/officefloor/hq/app/AsOfDate.java
+new file mode 100644
+index 00000000..455780c4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AsOfDate.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++
++/**
++ * The as-of date a screen reads the sheet at: the sheet as it stood at the end of the last day on or
++ * before it (every change made while the sheet's today was on or before it), that date standing in for
++ * the sheet's today. Blank or malformed is none: the sheet as it is now.
++ */
++public final class AsOfDate {
++    private AsOfDate() {
++    }
++
++    /** The as-of date of a request parameter; null for none. */
++    public static LocalDate parse(String value) {
++        if (value == null || value.isBlank()) return null;
++        try {
++            return LocalDate.parse(value.trim());
++        } catch (DateTimeParseException e) {
++            return null;
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index fa14377f..d2cb73c1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -118,6 +118,27 @@ public class ClaimRepository {
+         return out;
+     }
+ 
++    /** Every claim on the sheet as it stood at the end of the date (see {@link #asOf}), newest first. */
++    public List<Claim> listAsOf(String sheetId, LocalDate date) {
++        java.util.Map<Long, Claim> then = asOf(sheetId, date);
++        List<Claim> out = new java.util.ArrayList<>();
++        for (Long id : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", Long.class, sheetId)) {
++            Claim c = then.get(id);
++            if (c != null) out.add(c);
++        }
++        return out;
++    }
++
++    /** Every claim's status log lines on the sheet logged on or before the date, by claim id, oldest first. */
++    public java.util.Map<Long, List<String>> logsAsOf(String sheetId, LocalDate date) {
++        java.util.Map<Long, List<String>> logs = new java.util.HashMap<>();
++        jdbc.query("SELECT claim_id, status, logged_by, log_date, due FROM claim_log WHERE sheet_id = ? AND log_date <= ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> logs
++                        .computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>()).add(logLine(rs)),
++                sheetId, Date.valueOf(date));
++        return logs;
++    }
++
+     /** Binds the claim to its stated figure, or unbinds it. */
+     public void updateStated(Claim claim) {
+         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE sheet_id = ? AND id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+index f719f472..5818c38c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -1,14 +1,23 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with every claim on the sheet, newest first. */
++/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks). */
+ public class ListClaims {
+-    public void list(@PathVariable("sheetId") String sheetId, ClaimRepository repository,
+-            ObjectResponse<List<ClaimResponse>> response) {
++    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
++            ClaimRepository repository, ObjectResponse<List<ClaimResponse>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
++        var date = AsOfDate.parse(asOf);
++        if (date != null) {
++            var logs = repository.logsAsOf(id, date);
++            response.send(repository.listAsOf(id, date).stream()
++                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of()))).toList());
++            return;
++        }
+         var logs = repository.logsOf(id);
+         var locks = repository.locksOf(id);
+         response.send(repository.list(id).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+index 4ef27a6b..18892998 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+@@ -1,14 +1,18 @@
+ package net.officefloor.hq.app.period;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the periods on the sheet, by from-date. */
++/** Responds with the periods on the sheet, by from-date (as they stood on the as-of date, when given). */
+ public class ListPeriods {
+-    public void list(@PathVariable("sheetId") String sheetId, PeriodRepository repository,
+-            ObjectResponse<List<PeriodResponse>> response) {
++    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
++            PeriodRepository repository, ObjectResponse<List<PeriodResponse>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+-        response.send(repository.list(id).stream().map(PeriodResponse::from).toList());
++        var date = AsOfDate.parse(asOf);
++        response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
++                .map(PeriodResponse::from).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 5b975344..6e8fbfab 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -51,6 +51,64 @@ public class PeriodRepository {
+             jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)", period.id(),
+                     e.getKey(), e.getValue());
+         }
++        logState(period.sheetId(), period.id());
++    }
++
++    /** Keeps the period's closed state as it stands now in its history, as made on the sheet's today. */
++    private void logState(String sheetId, long periodId) {
++        StringBuilder totals = new StringBuilder();
++        jdbc.query("SELECT person_id, total FROM period_person_total WHERE period_id = ? ORDER BY person_id", rs -> {
++            if (totals.length() > 0) totals.append(',');
++            totals.append(rs.getLong(1)).append('=').append(rs.getBigDecimal(2).toPlainString());
++        }, periodId);
++        jdbc.update("INSERT INTO period_log (sheet_id, period_id, closed, soft, closed_total, person_totals, made_on)"
++                + " SELECT p.sheet_id, p.id, p.closed, p.soft, p.closed_total, ?, s.today FROM period p"
++                + " JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ? AND p.id = ?", totals.toString(), sheetId, periodId);
++    }
++
++    /**
++     * The periods on the sheet as they stood at the end of the last change made while the sheet's today
++     * was on or before the date, by from-date: those added by then, each closed or open as it was then.
++     */
++    public List<Period> listAsOf(String sheetId, LocalDate date) {
++        java.util.Map<Long, Period> latest = new java.util.HashMap<>();
++        jdbc.query("SELECT period_id, closed, soft, closed_total, person_totals FROM period_log WHERE sheet_id = ?"
++                + " AND made_on <= ? ORDER BY id", rs -> {
++                    java.util.Map<Long, BigDecimal> totals = new java.util.HashMap<>();
++                    String text = rs.getString("person_totals");
++                    if (text != null && !text.isEmpty()) {
++                        for (String pair : text.split(",")) {
++                            String[] kv = pair.split("=");
++                            totals.put(Long.parseLong(kv[0]), new BigDecimal(kv[1]));
++                        }
++                    }
++                    latest.put(rs.getLong("period_id"), new Period(rs.getLong("period_id"), sheetId, null, null, null,
++                            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), totals, rs.getBoolean("soft")));
++                }, sheetId, java.sql.Date.valueOf(date));
++        java.util.Set<Long> logged = new java.util.HashSet<>(jdbc.queryForList(
++                "SELECT DISTINCT period_id FROM period_log WHERE sheet_id = ?", Long.class, sheetId));
++        List<Period> periods = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND added_on <= ?"
++                + " ORDER BY from_date, id", ROW, sheetId, java.sql.Date.valueOf(date));
++        java.util.Map<Long, java.util.Map<Long, BigDecimal>> now = new java.util.HashMap<>();
++        jdbc.query("SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
++                + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?", rs -> {
++                    now.computeIfAbsent(rs.getLong(1), k -> new java.util.HashMap<>()).put(rs.getLong(2), rs.getBigDecimal(3));
++                }, sheetId);
++        List<Period> out = new java.util.ArrayList<>();
++        for (Period p : periods) {
++            Period then = latest.get(p.id());
++            if (then != null) {
++                out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), then.closed(), then.closedTotal(),
++                        then.closed() ? then.personTotals() : java.util.Map.of(), then.soft()));
++            } else if (logged.contains(p.id())) {
++                // closed only after the date: open then
++                out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), false, null, java.util.Map.of(), false));
++            } else {
++                // never closed since the history began: as it is now
++                out.add(p.withPersonTotals(now.getOrDefault(p.id(), java.util.Map.of())));
++            }
++        }
++        return out;
+     }
+ 
+     /** Whether a period of the name (ignoring case) is on the sheet. */
+@@ -71,13 +129,15 @@ public class PeriodRepository {
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             var ps = con.prepareStatement(
+-                    "INSERT INTO period (sheet_id, name, from_date, to_date, added_by) VALUES (?, ?, ?, ?, ?)",
++                    "INSERT INTO period (sheet_id, name, from_date, to_date, added_by, added_on)"
++                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
+                     new String[] { "id" });
+             ps.setString(1, sheetId);
+             ps.setString(2, name);
+             ps.setObject(3, from);
+             ps.setObject(4, to);
+             ps.setString(5, by);
++            ps.setString(6, sheetId);
+             return ps;
+         }, keys);
+         return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null, java.util.Map.of(), false);
+@@ -108,7 +168,9 @@ public class PeriodRepository {
+     /** Reopens the closed period, dropping its fixed due-total; false when it was not closed. */
+     public boolean reopen(Period period, String by) {
+         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", period.id());
+-        return jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
++        boolean reopened = jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
+                 + " WHERE sheet_id = ? AND id = ? AND closed", by, period.sheetId(), period.id()) == 1;
++        if (reopened) logState(period.sheetId(), period.id());
++        return reopened;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPatrons.java b/src/main/java/net/officefloor/hq/app/person/ListPatrons.java
+index 0f5feef3..ef692b12 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPatrons.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPatrons.java
+@@ -1,14 +1,17 @@
+ package net.officefloor.hq.app.person;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with every person's patrons on the sheet, as person/patron id pairs. */
++/** Responds with every person's patrons on the sheet, as person/patron id pairs (as named by the as-of date, when given). */
+ public class ListPatrons {
+-    public void list(@PathVariable("sheetId") String sheetId, PersonRepository repository,
+-            ObjectResponse<List<PatronLink>> response) {
++    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
++            PersonRepository repository, ObjectResponse<List<PatronLink>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+-        response.send(repository.patrons(id));
++        var date = AsOfDate.parse(asOf);
++        response.send(date == null ? repository.patrons(id) : repository.patronsAsOf(id, date));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index c175bec0..bc3b14e5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -1,14 +1,18 @@
+ package net.officefloor.hq.app.person;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the people on the sheet, in the order they were added. */
++/** Responds with the people on the sheet, in the order they were added (as they stood on the as-of date, when given). */
+ public class ListPeople {
+-    public void list(@PathVariable("sheetId") String sheetId, PersonRepository repository,
+-            ObjectResponse<List<PersonResponse>> response) {
++    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
++            PersonRepository repository, ObjectResponse<List<PersonResponse>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+-        response.send(repository.list(id).stream().map(PersonResponse::from).toList());
++        var date = AsOfDate.parse(asOf);
++        response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
++                .map(PersonResponse::from).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 9cb1a283..a188b3eb 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -53,6 +53,76 @@ public class PersonRepository {
+                 .withHolds(holds.getOrDefault(p.id(), List.of()))).toList();
+     }
+ 
++    /**
++     * The people on the sheet as they stood at the end of the last change made while the sheet's today
++     * was on or before the date, in the order they were added: those added by then, with the names,
++     * terms, grades, holds, retirement and statements they had then, the date standing in for the
++     * sheet's today in the grade in force.
++     */
++    public List<Person> listAsOf(String sheetId, java.time.LocalDate date) {
++        java.sql.Date d = java.sql.Date.valueOf(date);
++        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND added_on <= ? ORDER BY id",
++                ROW, sheetId, d);
++        if (people.isEmpty()) return people;
++        Map<Long, Object[]> edits = new HashMap<>();
++        java.util.Set<Long> edited = new java.util.HashSet<>();
++        jdbc.query("SELECT person_id, name, terms, made_on FROM person_edit_log WHERE sheet_id = ? ORDER BY id", rs -> {
++            long id = rs.getLong(1);
++            edited.add(id);
++            if (!rs.getDate(4).toLocalDate().isAfter(date)) edits.put(id, new Object[] { rs.getString(2), rs.getObject(3) });
++        }, sheetId);
++        Map<Long, Map<String, PersonGrade>> grades = new HashMap<>();
++        jdbc.query("SELECT person_id, grade, from_date FROM person_grade_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id", rs -> {
++            java.time.LocalDate from = rs.getObject(3, java.time.LocalDate.class);
++            grades.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashMap<>())
++                    .put(String.valueOf(from), new PersonGrade(rs.getString(2), from));
++        }, sheetId, d);
++        Map<Long, List<PersonHold>> holds = new HashMap<>();
++        jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? AND made_on <= ? ORDER BY id", rs -> {
++            holds.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new PersonHold(
++                    rs.getObject(2, java.time.LocalDate.class), rs.getObject(3, java.time.LocalDate.class)));
++        }, sheetId, d);
++        Map<Long, java.time.LocalDate> retired = new HashMap<>();
++        jdbc.query("SELECT person_id, retired_from FROM person_retire_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id", rs -> {
++            retired.put(rs.getLong(1), rs.getObject(2, java.time.LocalDate.class));
++        }, sheetId, d);
++        Map<Long, StatedEntry> stated = new HashMap<>();
++        Map<Long, Integer> statedSeq = new HashMap<>();
++        jdbc.query("SELECT person_id, seq, due_total, stated_on FROM person_statement_log WHERE sheet_id = ? AND made_on <= ?"
++                + " AND (cancelled_on IS NULL OR cancelled_on > ?) ORDER BY id", rs -> {
++                    long id = rs.getLong(1);
++                    statedSeq.put(id, rs.getInt(2));
++                    stated.put(id, new StatedEntry(rs.getString(3), rs.getObject(4, java.time.LocalDate.class)));
++                }, sheetId, d, d);
++        List<Person> out = new ArrayList<>();
++        for (Person p : people) {
++            String name = p.name();
++            Integer terms = p.terms();
++            if (edits.containsKey(p.id())) {
++                name = (String) edits.get(p.id())[0];
++                terms = (Integer) edits.get(p.id())[1];
++            } else if (edited.contains(p.id())) {
++                continue; // first saved after the date
++            }
++            List<PersonGrade> dated = new ArrayList<>(grades.getOrDefault(p.id(), Map.of()).values());
++            dated.sort(java.util.Comparator.comparing(PersonGrade::from, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())));
++            if (dated.isEmpty()) dated = grades(sheetId, p.id());
++            String grade = Person.gradeOn(dated, date);
++            StatedEntry st = stated.get(p.id());
++            out.add(new Person(p.id(), sheetId, name, grade == null ? p.grade() : grade, p.version(),
++                    st == null ? 0 : statedSeq.get(p.id()), st == null ? null : st.dueTotal(), st == null ? null : st.date(),
++                    retired.get(p.id()), holds.getOrDefault(p.id(), List.of()), dated, terms));
++        }
++        return out;
++    }
++
++    /** Every person's patrons on the sheet named while its today was on or before the date. */
++    public List<PatronLink> patronsAsOf(String sheetId, java.time.LocalDate date) {
++        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? AND made_on <= ?"
++                + " ORDER BY created_at, person_id, patron_id",
++                (rs, n) -> new PatronLink(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId, java.sql.Date.valueOf(date));
++    }
++
+     /** The person with their dated grades, and the grade in force on the sheet's today. */
+     private Person withGrades(Person p) {
+         List<PersonGrade> grades = grades(p.sheetId(), p.id());
+@@ -108,6 +178,24 @@ public class PersonRepository {
+         jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, stated_on) VALUES (?, ?, ?, ?, ?)",
+                 person.sheetId(), person.id(), person.statementCount(), person.statedTotal(),
+                 java.sql.Date.valueOf(person.statementDate()));
++        cancelLogged(person.sheetId(), person.id(), person.statementCount());
++        jdbc.update("INSERT INTO person_statement_log (sheet_id, person_id, seq, due_total, stated_on, made_on)"
++                + " SELECT ?, ?, ?, ?, ?, today FROM sheet WHERE id = ?",
++                person.sheetId(), person.id(), person.statementCount(), person.statedTotal(),
++                java.sql.Date.valueOf(person.statementDate()), person.sheetId());
++    }
++
++    /** Marks the person's standing statements numbered from the number on as cancelled on the sheet's today. */
++    private void cancelLogged(String sheetId, long personId, int fromSeq) {
++        jdbc.update("UPDATE person_statement_log SET cancelled_on = (SELECT today FROM sheet WHERE id = ?)"
++                + " WHERE sheet_id = ? AND person_id = ? AND seq >= ? AND cancelled_on IS NULL",
++                sheetId, sheetId, personId, fromSeq);
++    }
++
++    /** Logs the name and terms the person is saved with now, as made on the sheet's today. */
++    private void logEdit(String sheetId, long personId, String name, Integer terms) {
++        jdbc.update("INSERT INTO person_edit_log (sheet_id, person_id, name, terms, made_on)"
++                + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, personId, name, terms, sheetId);
+     }
+ 
+     /** A statement as kept in the history: its due-total (two decimals, or n/a) and date. */
+@@ -127,6 +215,7 @@ public class PersonRepository {
+     public void cancelStatement(Person person, int cancelledSeq) {
+         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?",
+                 person.sheetId(), person.id(), cancelledSeq);
++        cancelLogged(person.sheetId(), person.id(), cancelledSeq);
+         jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ? AND id = ?",
+                 person.statementCount(), person.statedTotal(),
+                 person.statementDate() == null ? null : java.sql.Date.valueOf(person.statementDate()),
+@@ -186,6 +275,7 @@ public class PersonRepository {
+             return ps;
+         }, keys);
+         long id = keys.getKey().longValue();
++        logEdit(sheetId, id, name, terms);
+         // the grade a person is first given applies from the beginning of time
+         recordGrade(sheetId, id, grade, null, by);
+         return new Person(id, sheetId, name, grade, 0L, 0, null, null, null, List.of(),
+@@ -231,8 +321,10 @@ public class PersonRepository {
+      * the edit was made from. Whether it was saved.
+      */
+     public boolean update(Person person, long fromVersion) {
+-        return jdbc.update("UPDATE person SET name = ?, version = ?, terms = ? WHERE sheet_id = ? AND id = ? AND version = ?",
++        boolean saved = jdbc.update("UPDATE person SET name = ?, version = ?, terms = ? WHERE sheet_id = ? AND id = ? AND version = ?",
+                 person.name(), person.version(), person.terms(), person.sheetId(), person.id(), fromVersion) == 1;
++        if (saved) logEdit(person.sheetId(), person.id(), person.name(), person.terms());
++        return saved;
+     }
+ 
+     /** Every person's patrons on the sheet, in the order they were named. */
+@@ -249,8 +341,8 @@ public class PersonRepository {
+ 
+     /** Names the patron for the person. */
+     public void addPatron(String sheetId, long personId, long patronId, String by) {
+-        jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id, created_by) VALUES (?, ?, ?, ?)",
+-                sheetId, personId, patronId, by);
++        jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id, created_by, made_on)"
++                + " VALUES (?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))", sheetId, personId, patronId, by, sheetId);
+     }
+ 
+     /** Starts the user watching the person; whether they were not watching before. */
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ListRates.java b/src/main/java/net/officefloor/hq/app/rate/ListRates.java
+index 8e2e4f07..f728f69f 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ListRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ListRates.java
+@@ -1,14 +1,18 @@
+ package net.officefloor.hq.app.rate;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the rates set on the sheet, by grade. */
++/** Responds with the rates set on the sheet, by grade (as they stood on the as-of date, when given). */
+ public class ListRates {
+-    public void list(@PathVariable("sheetId") String sheetId, RateRepository repository,
+-            ObjectResponse<List<RateResponse>> response) {
++    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
++            RateRepository repository, ObjectResponse<List<RateResponse>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+-        response.send(repository.list(id).stream().map(RateResponse::from).toList());
++        var date = AsOfDate.parse(asOf);
++        response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
++                .map(RateResponse::from).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index 3eaafdb4..edee5fad 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -31,6 +31,21 @@ public class RateRepository {
+                 + " ORDER BY grade, from_date NULLS FIRST", ROW, sheetId);
+     }
+ 
++    /**
++     * The rates set on the sheet as they stood at the end of the last change made while its today was on
++     * or before the date (the latest set of each grade and from-date), by grade and then from-date.
++     */
++    public List<Rate> listAsOf(String sheetId, java.time.LocalDate date) {
++        java.util.Map<String, Rate> byKey = new java.util.LinkedHashMap<>();
++        jdbc.query("SELECT sheet_id, grade, pct, from_date, to_date FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
++                    Rate r = ROW.mapRow(rs, 0);
++                    byKey.put(r.grade() + "|" + r.from(), r);
++                }, sheetId, java.sql.Date.valueOf(date));
++        return byKey.values().stream().sorted(java.util.Comparator.comparing(Rate::grade)
++                .thenComparing(Rate::from, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))).toList();
++    }
++
+     /**
+      * Sets the grade's rate from the from-date (null for the beginning of time) through the to-date
+      * (null for no end), replacing any it had from then.
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ListSettings.java b/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
+index 5005c6ab..5716cdfb 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
+@@ -1,12 +1,16 @@
+ package net.officefloor.hq.app.setting;
+ 
++import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the sheet's settings: its clerk limit and the roles set on it. */
++/** Responds with the sheet's settings: its clerk limit and the roles set on it (as they stood on the as-of date, when given). */
+ public class ListSettings {
+-    public void list(@PathVariable("sheetId") String sheetId, SettingRepository repository,
+-            ObjectResponse<SettingsResponse> response) {
+-        response.send(SettingsResponse.of(sheetId == null ? "" : sheetId.trim(), repository));
++    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
++            SettingRepository repository, ObjectResponse<SettingsResponse> response) {
++        String id = sheetId == null ? "" : sheetId.trim();
++        var date = AsOfDate.parse(asOf);
++        response.send(date == null ? SettingsResponse.of(id, repository) : SettingsResponse.asOf(id, repository, date));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 5d78da3c..5e0296f9 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -132,6 +132,8 @@ public class SettingRepository {
+             jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role_name, set_by) VALUES (?, ?, ?, ?)",
+                     sheetId, user, role, by);
+         }
++        jdbc.update("INSERT INTO sheet_role_log (sheet_id, user_name, role_name, made_on)"
++                + " SELECT ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, user, role, sheetId);
+     }
+ 
+     /** The actions whose roles the permission matrix sets (setting perm-<action>; not dated). */
+@@ -267,6 +269,48 @@ public class SettingRepository {
+         return best == null ? null : byFrom.get(best);
+     }
+ 
++    /** The setting's value as of the date: a dated key's in force on it, an undated key's as saved by then. */
++    public String settingAsOfDate(String sheetId, String key, LocalDate date) {
++        return isDated(key) ? settingOnAsOf(sheetId, key, date, date) : settingAsOf(sheetId, key, date);
++    }
++
++    /** Every role set on the sheet by the date (the latest of each user), by user name. */
++    public List<RoleResponse> rolesAsOf(String sheetId, LocalDate date) {
++        Map<String, String> byUser = new java.util.TreeMap<>();
++        jdbc.query("SELECT user_name, role_name FROM sheet_role_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> byUser.put(rs.getString(1), rs.getString(2)),
++                sheetId, java.sql.Date.valueOf(date));
++        return byUser.entrySet().stream().map(e -> new RoleResponse(e.getKey(), e.getValue())).toList();
++    }
++
++    /** Every delegation made on the sheet by the date, oldest first. */
++    public List<DelegationResponse> delegationsAsOf(String sheetId, LocalDate date) {
++        return jdbc.query("SELECT id, user_name, from_date, to_date, delegated_by FROM sheet_delegation"
++                + " WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
++                (rs, n) -> new DelegationResponse(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
++                        rs.getDate(4).toLocalDate().toString(), rs.getString(5)),
++                sheetId, java.sql.Date.valueOf(date));
++    }
++
++    /** Every value recorded for the dated keys by the date (the latest of each from-date), by key, oldest from-date first. */
++    public Map<String, List<DatedValue>> historyAsOf(String sheetId, LocalDate date) {
++        Map<String, java.util.TreeMap<LocalDate, String>> byKey = new LinkedHashMap<>();
++        for (String key : DATED) byKey.put(key, new java.util.TreeMap<>());
++        jdbc.query("SELECT setting_key, from_date, setting_value FROM sheet_setting_dated_log WHERE sheet_id = ?"
++                + " AND made_on <= ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> byKey
++                        .computeIfAbsent(rs.getString(1), k -> new java.util.TreeMap<>())
++                        .put(rs.getDate(2).toLocalDate(), rs.getString(3)),
++                sheetId, java.sql.Date.valueOf(date));
++        Map<String, List<DatedValue>> out = new LinkedHashMap<>();
++        byKey.forEach((key, values) -> {
++            List<DatedValue> list = new ArrayList<>();
++            values.forEach((from, v) -> list.add(new DatedValue(from.toString(), v)));
++            out.put(key, list);
++        });
++        return out;
++    }
++
+     /** Records a dated setting's value from the date, replacing a value already recorded from that date. */
+     public void setSettingFrom(String sheetId, String key, LocalDate from, String value, String by) {
+         java.sql.Date d = java.sql.Date.valueOf(from);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 9f3b14af..cbba5cd9 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -16,4 +16,25 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+                 repository.setting(sheetId, SettingRepository.PROOF_THRESHOLD), repository.perms(sheetId), repository.graceDays(sheetId),
+                 repository.delegations(sheetId));
+     }
++
++    /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
++    static SettingsResponse asOf(String sheetId, SettingRepository repository, java.time.LocalDate date) {
++        java.util.function.Function<String, String> v = key -> repository.settingAsOfDate(sheetId, key, date);
++        java.util.function.BiFunction<String, String, String> or = (key, dflt) -> {
++            String x = v.apply(key);
++            return x == null || x.isEmpty() ? dflt : x;
++        };
++        java.util.Map<String, String> gradeTerms = new java.util.LinkedHashMap<>();
++        for (String g : SettingRepository.GRADES) gradeTerms.put(g, or.apply(SettingRepository.gradeTermsKey(g), ""));
++        java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
++        for (String a : SettingRepository.PERM_ACTIONS) perms.put(SettingRepository.permKey(a), or.apply(SettingRepository.permKey(a), ""));
++        return new SettingsResponse(v.apply(SettingRepository.CLERK_LIMIT),
++                new java.math.BigDecimal(or.apply(SettingRepository.FLOOR, SettingRepository.DEFAULT_FLOOR)).setScale(2).toPlainString(),
++                Integer.parseInt(or.apply(SettingRepository.TERMS, SettingRepository.DEFAULT_TERMS)),
++                repository.rolesAsOf(sheetId, date),
++                new java.math.BigDecimal(or.apply(SettingRepository.LATE_PCT, SettingRepository.DEFAULT_LATE_PCT)).setScale(2).toPlainString(),
++                or.apply(SettingRepository.POLICY_DATE, ""), or.apply(SettingRepository.PERIOD_NUMBERING_FROM, ""), gradeTerms,
++                v.apply(SettingRepository.CAP), repository.historyAsOf(sheetId, date), v.apply(SettingRepository.PROOF_THRESHOLD),
++                perms, or.apply(SettingRepository.GRACE_DAYS, ""), repository.delegationsAsOf(sheetId, date));
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java b/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java
+index f526c8ca..fc962ed6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java
+@@ -31,6 +31,6 @@ public class ArchiveSheet {
+             throw new InvalidSheetException(ViewerGuard.ARCHIVED);
+         }
+         audit.record("SHEET_ARCHIVED sheet=" + id + " by=" + by);
+-        sheet.set(new SheetResponse(id, repository.today(id).toString(), true));
++        sheet.set(SheetResponse.of(id, repository));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java b/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java
+index b9b3c51c..00e71517 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java
+@@ -17,6 +17,6 @@ public class OpenSheet {
+             throw new InvalidSheetException("Sign in first");
+         }
+         repository.openOrCreate(id, by);
+-        sheet.set(new SheetResponse(id, repository.today(id).toString(), repository.archived(id)));
++        sheet.set(SheetResponse.of(id, repository));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 6225c640..3dd591cf 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -39,7 +39,7 @@ public class SetSheetToday {
+         }
+         autoClose(id, by, today, viewerRoles, periods, claims, people, audit);
+         rollup.record(id, by);
+-        sheet.set(new SheetResponse(id, today.toString(), repository.archived(id)));
++        sheet.set(SheetResponse.of(id, repository));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index dd17e64f..45accf05 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -39,8 +39,14 @@ public class SheetRepository {
+         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id));
+     }
+ 
++    /** The sheet's today on which it was archived; null while not archived. */
++    public LocalDate archivedOn(String id) {
++        java.util.List<Date> on = jdbc.queryForList("SELECT archived_on FROM sheet WHERE id = ? AND archived", Date.class, id);
++        return on.isEmpty() || on.get(0) == null ? null : on.get(0).toLocalDate();
++    }
++
+     /** Archives the sheet; returns false when there is no such sheet or it is archived already. */
+     public boolean archive(String id) {
+-        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) > 0;
++        return jdbc.update("UPDATE sheet SET archived = TRUE, archived_on = today WHERE id = ? AND archived = FALSE", id) > 0;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index a781ff45..7fd089f4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -1,5 +1,14 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The sheet as the screen sees it; today is yyyy-mm-dd; archived when it changes no more. */
+-public record SheetResponse(String id, String today, boolean archived) {
++/**
++ * The sheet as the screen sees it; today is yyyy-mm-dd; archived when it changes no more, and the
++ * sheet's today on which it was archived (yyyy-mm-dd; null while not archived).
++ */
++public record SheetResponse(String id, String today, boolean archived, String archivedOn) {
++
++    /** The sheet as the store holds it now. */
++    public static SheetResponse of(String id, SheetRepository repository) {
++        java.time.LocalDate on = repository.archivedOn(id);
++        return new SheetResponse(id, repository.today(id).toString(), repository.archived(id), on == null ? null : on.toString());
++    }
+ }
+diff --git a/src/main/resources/db/migration/V45__as_of_view.sql b/src/main/resources/db/migration/V45__as_of_view.sql
+new file mode 100644
+index 00000000..fd710fa1
+--- /dev/null
++++ b/src/main/resources/db/migration/V45__as_of_view.sql
+@@ -0,0 +1,65 @@
++-- History for the as-of view: what V44 did not keep yet, each change with "made on", the sheet's
++-- today when it was made. Anything stored before this history began counts as made at the beginning
++-- of time (0001-01-01).
++
++-- The day the sheet was archived (null while not archived).
++ALTER TABLE sheet ADD COLUMN archived_on DATE;
++UPDATE sheet SET archived_on = DATE '0001-01-01' WHERE archived;
++
++-- The day a period was added.
++ALTER TABLE period ADD COLUMN added_on DATE DEFAULT DATE '0001-01-01' NOT NULL;
++
++-- A period's closed state after each close, soft close or reopen, in the order made; person_totals
++-- holds each person's fixed due-total as "<person id>=<total>" separated by commas.
++CREATE TABLE period_log (
++    id            BIGINT         GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id      VARCHAR(200)   NOT NULL REFERENCES sheet (id),
++    period_id     BIGINT         NOT NULL REFERENCES period (id),
++    closed        BOOLEAN        NOT NULL,
++    soft          BOOLEAN        NOT NULL,
++    closed_total  DECIMAL(15, 2),
++    person_totals VARCHAR(10000) NOT NULL,
++    made_on       DATE           NOT NULL
++);
++CREATE INDEX period_log_sheet ON period_log (sheet_id, id);
++
++-- Each name and terms a person was saved with (on add and every edit), in the order saved.
++CREATE TABLE person_edit_log (
++    id        BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    name      VARCHAR(200) NOT NULL,
++    terms     INT,
++    made_on   DATE         NOT NULL
++);
++CREATE INDEX person_edit_log_sheet ON person_edit_log (sheet_id, person_id, id);
++
++-- Every statement taken, with the day it was taken and the day it was cancelled (null while it stands).
++CREATE TABLE person_statement_log (
++    id           BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id     VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id    BIGINT       NOT NULL REFERENCES person (id),
++    seq          INT          NOT NULL,
++    due_total    VARCHAR(20),
++    stated_on    DATE,
++    made_on      DATE         NOT NULL,
++    cancelled_on DATE
++);
++CREATE INDEX person_statement_log_sheet ON person_statement_log (sheet_id, person_id, id);
++INSERT INTO person_statement_log (sheet_id, person_id, seq, due_total, stated_on, made_on)
++    SELECT sheet_id, person_id, seq, due_total, stated_on, DATE '0001-01-01' FROM person_statement ORDER BY seq;
++
++-- The day a patron was named.
++ALTER TABLE person_patron ADD COLUMN made_on DATE DEFAULT DATE '0001-01-01' NOT NULL;
++
++-- Each role set on the sheet, in the order set.
++CREATE TABLE sheet_role_log (
++    id        BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role_name VARCHAR(20)  NOT NULL,
++    made_on   DATE         NOT NULL
++);
++CREATE INDEX sheet_role_log_sheet ON sheet_role_log (sheet_id, id);
++INSERT INTO sheet_role_log (sheet_id, user_name, role_name, made_on)
++    SELECT sheet_id, user_name, role_name, DATE '0001-01-01' FROM sheet_role;
