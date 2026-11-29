@@ -47,6 +47,26 @@ public class PeriodRepository {
                 .withPersonCarried(carried.getOrDefault(p.id(), java.util.Map.of()))).toList();
     }
 
+    /** Each period's opening balances on the sheet, by period id then person id. */
+    public java.util.Map<Long, java.util.Map<Long, BigDecimal>> openingsOf(String sheetId) {
+        java.util.Map<Long, java.util.Map<Long, BigDecimal>> openings = new java.util.HashMap<>();
+        jdbc.query("SELECT t.period_id, t.person_id, t.amount FROM period_person_opening t"
+                + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?", rs -> {
+                    openings.computeIfAbsent(rs.getLong(1), k -> new java.util.HashMap<>()).put(rs.getLong(2),
+                            rs.getBigDecimal(3));
+                }, sheetId);
+        return openings;
+    }
+
+    /** Adds the amount to the person's opening balance for the period. */
+    public void addOpening(long periodId, long personId, BigDecimal amount) {
+        if (jdbc.update("UPDATE period_person_opening SET amount = amount + ? WHERE period_id = ? AND person_id = ?",
+                amount, periodId, personId) == 0) {
+            jdbc.update("INSERT INTO period_person_opening (period_id, person_id, amount) VALUES (?, ?, ?)",
+                    periodId, personId, amount);
+        }
+    }
+
     /** Each period's fixed carried figures on the sheet, by period id then person id. */
     private java.util.Map<Long, java.util.Map<Long, BigDecimal>> carriedOf(String sheetId) {
         java.util.Map<Long, java.util.Map<Long, BigDecimal>> carried = new java.util.HashMap<>();

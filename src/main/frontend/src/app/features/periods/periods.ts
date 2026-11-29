@@ -4,12 +4,13 @@ import { DueTotals } from '../summary/due-totals';
 import { SettingsStore } from '../settings/settings-store';
 import { FigurePipe } from '../../core/figure';
 import { Session } from '../../core/session';
+import { PasteOpenings } from './paste-openings';
 
 // The periods on the sheet: a form that adds one, and each period with the due-total of the claims
 // that count whose date falls in it.
 @Component({
   selector: 'app-periods',
-  imports: [FigurePipe],
+  imports: [FigurePipe, PasteOpenings],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -95,6 +96,7 @@ import { Session } from '../../core/session';
       @if (genError(); as err) {
         <p role="alert" class="error" data-testid="period-generate-error">{{ err }}</p>
       }
+      <app-paste-openings />
       @if (store.periods().length) {
         <table aria-label="Periods">
           <thead>

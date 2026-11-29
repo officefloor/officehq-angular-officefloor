@@ -18,6 +18,8 @@ export interface Period {
   personTotals: Record<string, string>;
   /** Each person's carried figure for it fixed when it was closed, by person id; empty while open. */
   personCarried?: Record<string, string>;
+  /** Each person's opening balance for it, by person id: counted in their live carried figure while open. */
+  personOpening?: Record<string, string>;
   /** Whether a closed period is soft-closed: its figures are fixed, but its claims can still change. */
   soft: boolean;
   /** The most OPEN or PENDING claims one person may have in it; null for no cap. */
@@ -145,7 +147,31 @@ export class PeriodsStore {
       throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
     }
     if (this.session.sheetId() === sheetId) {
-      this.periods.update((list) => list.map((p) => (p.id === period.id ? period : p)));
+      this.periods.update((list) =>
+        list.map((p) => (p.id === period.id ? { ...period, personOpening: p.personOpening } : p)),
+      );
     }
+  }
+
+  /**
+   * Pastes opening balances: lines of name,period,amount, each adding its amount to the person's
+   * carried figure for the period. Every line is checked first; one bad line refuses them all. Resolves
+   * to how many lines went through, with the periods re-read.
+   */
+  async pasteOpenings(text: string): Promise<number> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    let result: { added: number };
+    try {
+      result = await firstValueFrom(
+        this.http.post<{ added: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/openings`, { user, text }),
+      );
+    } catch (e) {
+      const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
+      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
+    }
+    if (this.session.sheetId() === sheetId) await this.load(sheetId);
+    return result.added;
   }
 }

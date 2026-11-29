@@ -485,7 +485,9 @@ export class DueTotals {
    */
   personPeriodCarried(period: Period, personId: number): string {
     if (period.closed) return period.personCarried?.[String(personId)] ?? '0.00';
-    return fixed2(this.carriedPersonDue().get(period.id)?.get(personId) ?? 0n);
+    const opening = period.personOpening?.[String(personId)];
+    const openingCents = opening ? BigInt(opening.replace('.', '')) : 0n;
+    return fixed2((this.carriedPersonDue().get(period.id)?.get(personId) ?? 0n) + openingCents);
   }
 
   /** A person's due-total for a period with two decimals. */

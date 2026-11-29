@@ -77,6 +77,10 @@ public final class PeriodCloser {
             BigDecimal figure = claims.due(claim);
             if (figure != null) carried.merge(claim.personId(), figure, BigDecimal::add);
         }
+        repository.openingsOf(period.sheetId()).getOrDefault(period.id(), java.util.Map.of())
+                .forEach((person, amount) -> {
+                    if (carried.containsKey(person)) carried.merge(person, amount, BigDecimal::add);
+                });
         carried.replaceAll((k, v) -> v.setScale(2));
         return carried;
     }

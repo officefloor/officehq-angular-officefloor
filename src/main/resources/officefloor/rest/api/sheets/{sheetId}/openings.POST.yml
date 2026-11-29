@@ -1,0 +1,10 @@
+# POST /api/sheets/{sheetId}/openings — paste opening balances: lines of name,period,amount, each adding
+# its amount to the person's carried figure for the period. Every line is checked first; one bad line
+# refuses the whole paste.
+validate:
+  class: net.officefloor.hq.app.period.ValidateOpenings
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.period.AddOpenings
+  govern: [ transaction ]
