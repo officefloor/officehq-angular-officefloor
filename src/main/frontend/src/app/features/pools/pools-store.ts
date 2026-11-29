@@ -37,7 +37,7 @@ export type MemberChoice = { personId: number } | { memberPoolId: number };
 export interface Pool {
   id: number;
   name: string;
-  /** The total of the members' shares (a retired member's share counts as 0.00; a member not current is left out), two decimals. */
+  /** The total of the members' shares (a retired member's share counts as given; a member not current is left out), two decimals. */
   totalShare: string;
   /** Whether the shares total exactly 100.00. */
   balanced: boolean;

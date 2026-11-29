@@ -140,7 +140,7 @@ public class PoolRepository {
                                 memberPool, from, to, current);
                     }
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(member);
-                    if (!retired && current) totals.merge(poolId, share, BigDecimal::add);
+                    if (current) totals.merge(poolId, share, BigDecimal::add);
                 }, sheetId);
         BigDecimal sheetPot = pot(sheetId);
         Set<Long> held = heldToday(sheetId);
@@ -193,10 +193,12 @@ public class PoolRepository {
 
     /**
      * Each member's cut of the pot. A retired member, or a person with a hold in force on the sheet's
-     * today, cuts 0.00; every other member (one with a cut) gets the pot times their share over the
+     * today, is left out of the cuts and cuts 0.00, their share spread over the other members in
+     * proportion to theirs; every other member (one with a cut) gets the pot times their share over the
      * shares of the members with a cut added up, half to even to two decimals. The remainder goes to the
      * member with a cut with the largest share, the earliest added on a tie, so the cuts total the pot.
-     * When no member is left with a cut, each cuts 0.00. A member whose dates do not include the sheet's
+     * When every member is retired, the pool shows no cuts (each stays blank); otherwise, when no member
+     * is left with a cut (all held, or held and retired), each cuts 0.00. A member whose dates do not include the sheet's
      * today is left out entirely: their cut stays blank.
      */
     private static List<PoolResponse.Member> cuts(BigDecimal pot, List<PoolResponse.Member> members, Set<Long> held) {
@@ -212,6 +214,14 @@ public class PoolRepository {
         int largest = -1;
         BigDecimal largestShare = null;
         boolean any = shares.signum() > 0;
+        boolean allRetired = true;
+        boolean anyCurrent = false;
+        for (PoolResponse.Member m : members) {
+            if (!m.current()) continue;
+            anyCurrent = true;
+            if (!m.retired()) allRetired = false;
+        }
+        if (anyCurrent && allRetired) return members;
         for (int i = 0; i < members.size(); i++) {
             BigDecimal cut = BigDecimal.ZERO.setScale(2);
             if (any && cutting[i]) {
