@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › today permission › today permission (17.6s)
-  ✓  2 [chromium] › acceptance.spec.ts:39:7 › today permission › today permission scenario 1 (52.4s)
-  ✓  3 [chromium] › acceptance.spec.ts:488:7 › today permission › today permission scenario 2 (17.4s)
-  ✓  4 [chromium] › acceptance.spec.ts:902:7 › today permission › today permission scenario 3 (1.4m)
+  ✓  1 [chromium] › acceptance.spec.ts:6:7 › merge undo › merge undo (28.5s)
+  ✓  2 [chromium] › acceptance.spec.ts:138:7 › merge undo › merge undo scenario 1 (30.3s)
+  ✓  3 [chromium] › acceptance.spec.ts:874:7 › merge undo › merge undo scenario 2 (31.1s)
+  ✓  4 [chromium] › acceptance.spec.ts:1465:7 › merge undo › merge undo scenario 3 (34.4s)
 
-  Slow test file: [chromium] › acceptance.spec.ts (2.9m)
+  Slow test file: [chromium] › acceptance.spec.ts (2.1m)
   Consider splitting slow test files to speed up parallel execution
-  4 passed (3.0m)
+  4 passed (2.1m)

@@ -13,12 +13,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * A steward merges a person into another on the sheet (see {@link PersonRepository#merge}): neither
  * the same person nor either of them retired. The merged person leaves the sheet. Audits PERSON_MERGED
- * and the figures it moves. A refused merge writes nothing. Responds with the person merged into.
+ * and the figures it moves. The merge is kept so it can be undone ({@link UndoMerge}). A refused merge writes nothing. Responds with the person merged into.
  */
 public class MergePerson {
     public void merge(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody MergeRequest request, SheetRepository sheets, PersonRepository people, Audit audit,
-            Rollup rollup, SettingRepository settings, ObjectResponse<PersonResponse> response)
+            Rollup rollup, SettingRepository settings, MergeLogRepository mergeLog, ObjectResponse<PersonResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -44,7 +44,9 @@ public class MergePerson {
         if (into.retiredFrom() != null)
             throw new InvalidSheetException(into.name() + " is retired; no one can be merged into them.");
         Rollup.Snapshot before = rollup.snapshot(id);
+        long mergeId = mergeLog.record(id, from.id(), into.id(), from.name(), sheets.today(id), by);
         people.merge(id, from.id(), into.id(), from.name());
+        mergeLog.merged(id, mergeId, into.id(), from.name());
         audit.record("PERSON_MERGED sheet=" + id + " by=" + by + " from=" + from.name() + " into=" + into.name());
         rollup.report(id, by, before);
         response.send(people.find(id, into.id()));

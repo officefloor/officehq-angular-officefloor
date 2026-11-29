@@ -987,6 +987,15 @@ const PERSON_COLUMNS = [
             >
               Merge
             </button>
+            <button
+              type="button"
+              data-testid="person-merge-undo"
+              [attr.aria-label]="'Undo the last merge into ' + p.name"
+              [disabled]="merging() !== null"
+              (click)="undoMerge(p)"
+            >
+              Undo merge
+            </button>
             <label [attr.for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
             <input
               [id]="'person-transfer-to-' + p.id"
@@ -2264,6 +2273,36 @@ export class People {
       });
     } finally {
       this.transferring.set(null);
+    }
+  }
+
+  /** Undo the last merge into the person: the merged person is back with the claims and aliases that were theirs. */
+  protected async undoMerge(p: Person): Promise<void> {
+    if (this.merging() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.merging.set(p.id);
+    try {
+      await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/merge-undo`, { by }));
+      if (this.session.sheet() === sheet) {
+        await this.fetch(sheet);
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The merge could not be undone.',
+      });
+    } finally {
+      this.merging.set(null);
     }
   }
 
