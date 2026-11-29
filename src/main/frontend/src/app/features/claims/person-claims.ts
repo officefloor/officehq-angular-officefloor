@@ -137,6 +137,11 @@ import { DueTotals } from '../summary/due-totals';
                   [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
                 <button type="button" data-testid="claim-remind" (click)="remind(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
+                <input data-testid="claim-inline-amount" inputmode="decimal" size="6" [value]="inlineAmounts().get(c.id) ?? ''"
+                  (input)="setInlineAmount(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'New amount for claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-inline-save" (click)="saveInline(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Save new amount of claim of ' + c.amount + ' on ' + c.date">Save amount</button>
                 @if (c.id === editing()?.id) {
                   <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
                 } @else {
@@ -321,6 +326,45 @@ export class PersonClaims {
       if (!amount) throw new Error('Enter the amount to split off.');
       await this.store.split(claim.id, amount);
       this.setSplitAmount(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The amount typed in each claim's row, until it is saved. */
+  protected readonly inlineAmounts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setInlineAmount(id: number, amount: string): void {
+    this.setRowError(id, null);
+    this.inlineAmounts.update((amounts) => {
+      const next = new Map(amounts);
+      if (amount) next.set(id, amount);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /**
+   * Saves the amount typed in the row as an edit of the claim, keeping its date, note and correction:
+   * the store applies the claim form's rules (and records the edit as the form does).
+   */
+  protected async saveInline(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const amount = (this.inlineAmounts().get(claim.id) ?? '').trim();
+      if (!amount) throw new Error('Enter an amount.');
+      if (!AMOUNT.test(amount)) throw new Error('Enter an amount with at most two decimals.');
+      if (amount.startsWith('-') && !claim.corrects) {
+        throw new Error('A negative amount is a correction: name the number of the settled claim it corrects.');
+      }
+      await this.store.edit(claim.id, { amount, date: claim.date, note: claim.note, corrects: claim.corrects ?? '' });
+      this.setInlineAmount(claim.id, '');
+      // The save released this user's lock: an editor open on the claim closes.
+      if (this.editingId() === claim.id) this.reset();
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
