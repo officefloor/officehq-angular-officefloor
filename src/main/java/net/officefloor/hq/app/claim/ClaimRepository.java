@@ -402,12 +402,22 @@ public class ClaimRepository {
     /**
      * Moves the claim to another person, only if it is still with the person and in the status it was
      * read with: it loses any figure a statement bound it to and is listed as its new person's newest
-     * claim. Whether it was moved.
+     * claim; when it has a number, it is given the next number in its sequence (taken only once the move went through, so a refused move never
+     * takes one; its old number is never given again). The moved claim, or null when it was not moved.
      */
-    public boolean reassign(Claim claim, long toPersonId) {
-        return kept(jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+    public Claim reassign(Claim claim, long toPersonId) {
+        boolean moved = jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
                 + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND person_id = ? AND status = ?",
-                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1, claim.sheetId(), claim.id());
+                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1;
+        if (!moved) return null;
+        Claim result = claim.withPerson(toPersonId);
+        if (claim.number() != null) {
+            String number = nextNumber(claim.sheetId(), claim.dueBy());
+            jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", number, claim.sheetId(), claim.id());
+            result = result.withStatus(result.status(), number);
+        }
+        snapshot(claim.sheetId(), claim.id());
+        return result;
     }
 
     /**

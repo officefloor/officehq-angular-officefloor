@@ -4,7 +4,8 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Moves a draft, open or pending claim to another person: it keeps its number and date, loses any
+ * Moves a draft, open or pending claim to another person: it keeps its date, takes the next number in its sequence when it has one (its old number is never
+ * given again; a draft gets none), loses any
  * figure a statement bound it to (live again until its new person's next statement), and is listed
  * as its new person's newest claim. A settled or voided claim cannot move.
  */
@@ -35,10 +36,11 @@ public class ApplyReassign {
         }
         String from = repository.personName(request.sheetId(), claim.personId());
         String to = repository.personName(request.sheetId(), request.toPersonId());
-        if (!repository.reassign(claim, request.toPersonId())) {
+        Claim moved = repository.reassign(claim, request.toPersonId());
+        if (moved == null) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }
-        response.set(ClaimResponse.from(claim.withPerson(request.toPersonId()), repository));
+        response.set(ClaimResponse.from(moved, repository));
         reassignment.set(new Reassignment(from, to));
     }
 }
