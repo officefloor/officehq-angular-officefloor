@@ -63,11 +63,16 @@ interface SettingsResponse {
 }
 
 /** The actions of the permission matrix (setting perm-<action>). */
-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 
 /** The standing rule of an action whose permission entry is blank. */
 function defaultPerm(action: string): string {
   return action === 'reassign' || action === 'reopen' ? 'steward' : 'clerk,steward';
+}
+
+/** How an action of the permission matrix reads after "Roles that may". */
+function permLabel(action: string): string {
+  return action === 'today' ? "change the sheet's today" : action;
 }
 
 /** The grades that may have their own terms. */
@@ -520,7 +525,7 @@ function errorText(err: unknown, fallback: string): string {
         <fieldset>
           <legend>Permissions (comma separated roles: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
-            <label [for]="'setting-perm-' + a">Roles that may {{ a }} (blank: {{ defaultPerm(a) }})</label>
+            <label [for]="'setting-perm-' + a">Roles that may {{ permLabel(a) }} (blank: {{ defaultPerm(a) }})</label>
             <input
               [id]="'setting-perm-' + a"
               [attr.data-testid]="'setting-perm-' + a"
@@ -563,7 +568,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Note threshold in force (blank: none): <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span></p>
       <p>Review threshold in force (blank: none): <span data-testid="setting-review-threshold-current">{{ reviewThreshold() ?? '' }}</span></p>
       @for (a of permActions; track a) {
-        <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
+        <p>Roles that may {{ permLabel(a) }} (blank: {{ defaultPerm(a) }}):
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
       }
       <p>Pot (blank: none): <span data-testid="setting-pot-current">{{ session.pot() ?? '' }}</span></p>
@@ -700,6 +705,7 @@ export class Settings {
   protected readonly proofKinds = signal('');
   protected readonly permActions = PERM_ACTIONS;
   protected readonly defaultPerm = defaultPerm;
+  protected readonly permLabel = permLabel;
   /** The permission entries typed since the last save, by action. */
   protected readonly permInputs = signal<Record<string, string>>({});
   /** Each action's permission entry as set; '' when blank. */

@@ -17,6 +17,8 @@ public class SetSheetToday {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseViewer(id, by);
+        // The permission matrix's today entry (blank: anyone but a viewer) decides who may change it.
+        if (!settings.allowed(id, "today", by)) throw new InvalidSheetException("Your role may not change the sheet's today.");
         String raw = request == null || request.today() == null ? "" : request.today().trim();
         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter today as yyyy-mm-dd.");
         LocalDate today;

@@ -467,7 +467,7 @@ public class SettingRepository {
     }
 
     /** The actions whose roles are set by the permission matrix (perm-&lt;action&gt;). */
-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
     /** The roles a user may hold. */
     public static final List<String> ROLES = List.of("clerk", "steward");
 

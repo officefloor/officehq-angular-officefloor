@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * already recorded; a save from a from-date already recorded replaces that value. SETTING_CHANGED
  * ends with from=&lt;date&gt; when a from-date was given.
  * <p>
- * perm-&lt;action&gt; (open, settle, void, reassign, close, reopen; not dated) takes the comma separated
+ * perm-&lt;action&gt; (open, settle, void, reassign, close, reopen, today; not dated) takes the comma separated
  * roles that may take the action, or blank for the standing rule.
  * <p>
  * entry-date (not dated) takes a yyyy-mm-dd date, or blank for off: while set it is the default date
