@@ -8,6 +8,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -30,8 +31,11 @@ public class Rollup {
     private final PersonRepository people;
     private final ClaimRepository claims;
     private final Audit audit;
+    private final SettingRepository settings;
 
-    public Rollup(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, Audit audit) {
+    public Rollup(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, Audit audit,
+            SettingRepository settings) {
+        this.settings = settings;
         this.jdbc = jdbc;
         this.people = people;
         this.claims = claims;
@@ -48,6 +52,7 @@ public class Rollup {
                     before.put(rs.getLong(1), new Figures(rs.getBigDecimal(2).setScale(2), money(rs.getBigDecimal(3))));
                 }, sheetId);
         var today = people.today(sheetId);
+        BigDecimal cap = settings.cap(sheetId);
         BigDecimal claimedBefore = ZERO, dueBefore = ZERO, claimedAfter = ZERO, dueAfter = ZERO;
         for (Figures f : before.values()) {
             claimedBefore = claimedBefore.add(f.claimed());
@@ -69,7 +74,8 @@ public class Rollup {
                 if (figure != null && !claim.date().isAfter(today)) fixed = true;
             }
             Figures now = new Figures(claimed.setScale(2),
-                    fixed || people.hasRateOn(sheetId, person.grade(), today) ? due.setScale(2) : null);
+                    fixed || people.hasRateOn(sheetId, person.grade(), today)
+                            ? SettingRepository.capped(due.setScale(2), cap) : null);
             claimedAfter = claimedAfter.add(now.claimed());
             if (now.due() != null) dueAfter = dueAfter.add(now.due());
             Figures was = before.get(person.id());

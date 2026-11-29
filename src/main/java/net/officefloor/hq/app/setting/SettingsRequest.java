@@ -9,5 +9,5 @@ import java.util.List;
  * the keys terms-<grade> the save changes.
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, List<String> keys, String latePct,
-        String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms) {
+        String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap) {
 }

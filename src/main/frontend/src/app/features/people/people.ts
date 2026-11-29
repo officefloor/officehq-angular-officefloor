@@ -83,7 +83,7 @@ import { DueTotals } from '../summary/due-totals';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -102,6 +102,7 @@ import { DueTotals } from '../summary/due-totals';
                 <td data-testid="person-overdue-total" class="num">{{ overdueTotalOf(p) }}</td>
                 <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
                 <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
+                <td data-testid="person-excess" class="num">{{ excessOf(p) }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -245,6 +246,11 @@ export class People {
 
   /** Everyone's due-total added up, skipping those that are n/a. */
   protected readonly dueTotal = this.totals.dueTotal;
+
+  /** How far the sum of the person's figures is above the cap; 0.00 when not (or n/a). */
+  protected excessOf(person: Person): string {
+    return fixed2(this.totals.excessCents().get(person.id) ?? 0n);
+  }
 
   protected dueOf(person: Person): string {
     const due = this.dueCents().get(person.id);

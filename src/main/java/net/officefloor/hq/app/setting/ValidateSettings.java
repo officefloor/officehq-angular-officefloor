@@ -38,6 +38,8 @@ public class ValidateSettings {
         String numbering = request == null || request.periodNumberingFrom() == null ? ""
                 : request.periodNumberingFrom().trim();
         boolean setNumbering = keys.contains(SettingRepository.PERIOD_NUMBERING_FROM);
+        String cap = request == null || request.cap() == null ? "" : request.cap().trim();
+        boolean setCap = keys.contains(SettingRepository.CAP);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -62,6 +64,9 @@ public class ValidateSettings {
         if (setNumbering && !numbering.isEmpty() && !isDate(numbering)) {
             throw new InvalidSettingException("Enter a period numbering date as yyyy-mm-dd, or leave it blank for off.");
         }
+        if (setCap && !cap.isEmpty() && !MONEY.matcher(cap).matches()) {
+            throw new InvalidSettingException("Enter a cap of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
         java.util.Map<String, String> gradeTerms = new java.util.LinkedHashMap<>();
         for (String g : SettingRepository.GRADES) {
             if (!keys.contains(SettingRepository.gradeTermsKey(g))) continue;
@@ -82,7 +87,8 @@ public class ValidateSettings {
                 setFloor ? floorValue : null, setTerms,
                 setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null,
                 setLate, setLate ? lateValue : null, setPolicy, setPolicy ? policy : null,
-                setNumbering, setNumbering ? numbering : null, gradeTerms));
+                setNumbering, setNumbering ? numbering : null, gradeTerms, setCap,
+                setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null));
     }
 
     private static boolean isDate(String value) {

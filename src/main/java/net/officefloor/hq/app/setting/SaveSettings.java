@@ -25,6 +25,9 @@ public class SaveSettings {
         if (settings.setTerms()) {
             repository.setSetting(settings.sheetId(), SettingRepository.TERMS, settings.terms(), settings.by());
         }
+        if (settings.setCap()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.CAP, settings.cap(), settings.by());
+        }
         settings.gradeTerms().forEach((grade, days) -> repository.setSetting(settings.sheetId(),
                 SettingRepository.gradeTermsKey(grade), days, settings.by()));
     }

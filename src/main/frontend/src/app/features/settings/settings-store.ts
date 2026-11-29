@@ -24,6 +24,8 @@ interface SettingsResponse {
   periodNumberingFrom: string;
   /** Each grade's own terms in whole days, by grade; blank for a grade that uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
+  /** Two decimals: the most a person's due-total may be; null for none. */
+  cap?: string | null;
 }
 
 /** The grades that may have terms of their own. */
@@ -55,6 +57,7 @@ export interface SettingsChange {
   latePct?: string | null;
   policyDate?: string | null;
   periodNumberingFrom?: string | null;
+  cap?: string | null;
   /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
   gradeTerms?: Record<string, string | null>;
 }
@@ -90,6 +93,15 @@ export class SettingsStore {
   readonly periodNumberingFrom = signal<string>('');
   /** Each grade's own terms as set, by grade; blank for a grade that uses the sheet's terms. */
   readonly gradeTerms = signal<Record<string, string>>({});
+  /** The cap in force (two decimals); null for none. */
+  readonly cap = signal<string | null>(null);
+  /** The cap in cents; null for none. */
+  readonly capCents = computed(() => {
+    const cap = this.cap();
+    if (cap === null || cap === '') return null;
+    const [whole, frac = ''] = cap.split('.');
+    return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+  });
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -103,6 +115,7 @@ export class SettingsStore {
     this.policyDate.set('');
     this.periodNumberingFrom.set('');
     this.gradeTerms.set({});
+    this.cap.set(null);
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -136,6 +149,7 @@ export class SettingsStore {
     if ('latePct' in change) keys.push('late-pct');
     if ('policyDate' in change) keys.push('policy-date');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
+    if ('cap' in change) keys.push('cap');
     const gradeTerms: Record<string, string | null> = {};
     for (const [grade, days] of Object.entries(change.gradeTerms ?? {})) {
       keys.push(`terms-${grade}`);
@@ -150,6 +164,7 @@ export class SettingsStore {
         latePct: change.latePct ?? null,
         policyDate: change.policyDate ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
+        cap: change.cap ?? null,
         gradeTerms,
         keys,
       }),
@@ -165,6 +180,7 @@ export class SettingsStore {
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.gradeTerms.set(s.gradeTerms ?? {});
+    this.cap.set(s.cap ?? null);
     this.roles.set(s.roles);
   }
 

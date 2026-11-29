@@ -17,7 +17,8 @@ import net.officefloor.plugin.variable.Val;
  * statement on the person with the sheet's today.
  */
 public class TakeStatement {
-    public void take(@Val Person person, ClaimRepository claims, PersonRepository people, Out<Statement> statement) {
+    public void take(@Val Person person, ClaimRepository claims, PersonRepository people,
+            net.officefloor.hq.app.setting.SettingRepository settings, Out<Statement> statement) {
         var today = people.today(person.sheetId());
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean fixed = false;
@@ -51,7 +52,7 @@ public class TakeStatement {
             after.add(ClaimResponse.from(changed, claims));
         }
         String dueTotal = fixed || people.hasRateOn(person.sheetId(), person.grade(), today)
-                ? total.setScale(2).toPlainString()
+                ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId())).toPlainString()
                 : "n/a";
         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
                 person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades());

@@ -39,6 +39,22 @@ export class DueTotals {
    */
   readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
+    const cap = this.settings.capCents();
+    for (const [id, total] of this.rawDueCents()) map.set(id, cap !== null && total > cap ? cap : total);
+    return map;
+  });
+
+  /** Each person's excess in cents: how far the sum of their figures is above the cap (0 otherwise, and for n/a). */
+  readonly excessCents = computed(() => {
+    const map = new Map<number, bigint>();
+    const capped = this.dueCents();
+    for (const [id, total] of this.rawDueCents()) map.set(id, total - (capped.get(id) ?? total));
+    return map;
+  });
+
+  /** Each person's due-total in cents before the cap: as dueCents, uncapped. */
+  private readonly rawDueCents = computed(() => {
+    const map = new Map<number, bigint>();
     const rates = this.rates.byGrade();
     const byPerson = this.claims.byPerson();
     const held = this.claims.held();

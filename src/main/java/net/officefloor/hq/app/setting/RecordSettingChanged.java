@@ -37,6 +37,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.PERIOD_NUMBERING_FROM + " value=" + settings.periodNumberingFrom());
         }
+        if (settings.setCap()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.CAP + " value=" + (settings.cap() == null ? "" : settings.cap()));
+        }
         rollup.record(settings.sheetId(), settings.by());
     }
 }

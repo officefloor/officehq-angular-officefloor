@@ -84,6 +84,17 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           (focus)="numberingTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ store.periodNumberingFrom() }}</strong></span>
+        <label for="setting-cap">Cap on a person's due-total (blank for none)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          size="10"
+          [value]="cap()"
+          (input)="cap.set($any($event.target).value); capTouched.set(true); settingsError.set(null)"
+          (focus)="capTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-cap-current">{{ store.cap() ?? '' }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -161,6 +172,9 @@ export class Settings {
   /** Shows the period numbering date in force until edited, so clearing it is a change. */
   protected readonly numberingFrom = linkedSignal(() => this.store.periodNumberingFrom());
   protected readonly numberingTouched = signal(false);
+  /** Shows the cap in force until edited, so clearing it is a change. */
+  protected readonly cap = linkedSignal(() => this.store.cap() ?? '');
+  protected readonly capTouched = signal(false);
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -232,7 +246,15 @@ export class Settings {
       }
       change.periodNumberingFrom = from || null;
     }
-    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
+    if (this.capTouched()) {
+      const cap = this.cap().trim();
+      if (cap && !LIMIT.test(cap)) {
+        this.settingsError.set('Enter a cap of 0.00 or more, with at most two decimals, or leave it blank for none.');
+        return;
+      }
+      change.cap = cap || null;
+    }
+    if (!this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -243,6 +265,7 @@ export class Settings {
       this.lateTouched.set(false);
       this.policyTouched.set(false);
       this.numberingTouched.set(false);
+      this.capTouched.set(false);
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

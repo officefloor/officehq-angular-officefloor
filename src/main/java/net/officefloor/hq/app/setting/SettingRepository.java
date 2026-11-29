@@ -16,6 +16,8 @@ public class SettingRepository {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    /** The most a person's due-total may be (two decimals); blank for none. */
+    public static final String CAP = "cap";
     /** From this date (on or before the sheet's today) an opened claim is numbered within its period; blank for off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The late percent a sheet starts with. */
@@ -85,6 +87,17 @@ public class SettingRepository {
     public BigDecimal clerkLimit(String sheetId) {
         String v = setting(sheetId, CLERK_LIMIT);
         return v == null || v.isEmpty() ? null : new BigDecimal(v);
+    }
+
+    /** The sheet's cap: the most a person's due-total may be, or null for none. */
+    public BigDecimal cap(String sheetId) {
+        String v = setting(sheetId, CAP);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The due-total capped at the cap (null for none); an n/a due-total (null) stays n/a. */
+    public static BigDecimal capped(BigDecimal due, BigDecimal cap) {
+        return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap;
     }
 
     /** The sheet's floor: the least a claim's live due may be (1.00 until set). */

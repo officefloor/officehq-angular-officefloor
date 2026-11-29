@@ -9,5 +9,5 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         String floor, boolean setTerms, String terms,
         boolean setLatePct, String latePct, boolean setPolicyDate, String policyDate,
         boolean setPeriodNumberingFrom, String periodNumberingFrom,
-        java.util.Map<String, String> gradeTerms) {
+        java.util.Map<String, String> gradeTerms, boolean setCap, String cap) {
 }
