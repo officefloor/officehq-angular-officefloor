@@ -6,14 +6,14 @@ import net.officefloor.plugin.variable.Val;
 public class SaveSettings {
     public void save(@Val ValidSettings settings, SettingRepository repository) {
         if (settings.setClerkLimit()) {
-            repository.setSetting(settings.sheetId(), SettingRepository.CLERK_LIMIT, settings.clerkLimit(),
+            saveDated(settings, repository, SettingRepository.CLERK_LIMIT, settings.clerkLimit(),
                     settings.by());
         }
         if (settings.setFloor()) {
-            repository.setSetting(settings.sheetId(), SettingRepository.FLOOR, settings.floor(), settings.by());
+            saveDated(settings, repository, SettingRepository.FLOOR, settings.floor(), settings.by());
         }
         if (settings.setLatePct()) {
-            repository.setSetting(settings.sheetId(), SettingRepository.LATE_PCT, settings.latePct(), settings.by());
+            saveDated(settings, repository, SettingRepository.LATE_PCT, settings.latePct(), settings.by());
         }
         if (settings.setPolicyDate()) {
             repository.setSetting(settings.sheetId(), SettingRepository.POLICY_DATE, settings.policyDate(), settings.by());
@@ -23,12 +23,19 @@ public class SaveSettings {
                     settings.periodNumberingFrom(), settings.by());
         }
         if (settings.setTerms()) {
-            repository.setSetting(settings.sheetId(), SettingRepository.TERMS, settings.terms(), settings.by());
+            saveDated(settings, repository, SettingRepository.TERMS, settings.terms(), settings.by());
         }
         if (settings.setCap()) {
-            repository.setSetting(settings.sheetId(), SettingRepository.CAP, settings.cap(), settings.by());
+            saveDated(settings, repository, SettingRepository.CAP, settings.cap(), settings.by());
         }
-        settings.gradeTerms().forEach((grade, days) -> repository.setSetting(settings.sheetId(),
+        settings.gradeTerms().forEach((grade, days) -> saveDated(settings, repository,
                 SettingRepository.gradeTermsKey(grade), days, settings.by()));
+    }
+
+    /** Records a dated setting's value from its from-date, the sheet's today when none was given. */
+    private static void saveDated(ValidSettings settings, SettingRepository repository, String key, String value, String by) {
+        String from = settings.fromOf(key);
+        repository.setSettingFrom(settings.sheetId(), key,
+                from == null ? repository.today(settings.sheetId()) : java.time.LocalDate.parse(from), value, by);
     }
 }

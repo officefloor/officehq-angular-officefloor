@@ -21,12 +21,13 @@ export class DueTotals {
 
   /** The sheet's today and late percent: what a late charge follows; and how each claim rounds. */
   readonly late = computed<LateTerms>(() => {
+    this.settings.history();
     const today = this.session.today();
     const policy = this.settings.policyDate();
     const byPerson = this.claims.byPerson();
     return {
       today,
-      latePct: this.settings.lateHundredths(),
+      latePct: (c) => this.settings.lateHundredthsOn(c.date),
       halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today),
     };
   });
@@ -58,7 +59,7 @@ export class DueTotals {
     const rates = this.rates.byGrade();
     const byPerson = this.claims.byPerson();
     const held = this.claims.held();
-    const floor = this.settings.floorCents();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
     const late = this.late();
     for (const p of this.people.people()) {
       const sheetToday = this.session.today() ?? '';
@@ -69,7 +70,7 @@ export class DueTotals {
         if (!countsLive(c, held)) continue;
         if (c.settledDue !== null || (isBound(c) && c.statedDue !== null)) frozen = true;
         const grade = gradeOn(p, c.date);
-        const due = claimDueCents(c, this.rates.rateOn(grade, c.date), floor, late);
+        const due = claimDueCents(c, this.rates.rateOn(grade, c.date), floor(c.date), late);
         if (due !== null) total += due;
         // a claim priced under another grade, the one in force on its date, keeps its figure
         if (due !== null && grade !== today) frozen = true;
@@ -92,7 +93,7 @@ export class DueTotals {
     const map = new Map<number, { count: number; cents: bigint }>();
     const byPerson = this.claims.byPerson();
     const held = this.claims.held();
-    const floor = this.settings.floorCents();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
     const late = this.late();
     const { today } = late;
     for (const p of this.people.people()) {
@@ -101,7 +102,7 @@ export class DueTotals {
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held) || !isOverdue(c, today)) continue;
         count++;
-        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor, late);
+        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor(c.date), late);
         if (figure !== null) cents += figure;
       }
       map.set(p.id, { count, cents });
@@ -135,7 +136,7 @@ export class DueTotals {
   readonly periodPersonDue = computed(() => {
     const persons = new Map(this.people.people().map((p) => [p.id, p]));
     const held = this.claims.held();
-    const floor = this.settings.floorCents();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
     const late = this.late();
     const totals = new Map<number, Map<number, bigint>>();
     for (const c of this.claims.claims()) {
@@ -143,7 +144,7 @@ export class DueTotals {
       const period = this.periods.periodOf(c.date);
       const person = persons.get(c.personId);
       if (!period || person === undefined) continue;
-      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor, late);
+      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
       if (figure === null) continue;
       let byPerson = totals.get(period.id);
       if (!byPerson) totals.set(period.id, (byPerson = new Map()));

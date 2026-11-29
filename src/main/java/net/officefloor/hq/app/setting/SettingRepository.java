@@ -1,7 +1,11 @@
 package net.officefloor.hq.app.setting;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -66,15 +70,60 @@ public class SettingRepository {
         }
     }
 
-    /** The setting's value, or null when unset or blank. */
+    /** The keys whose values are dated: each recorded from a from-date. */
+    public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
+            gradeTermsKey("C"), CLERK_LIMIT, CAP);
+
+    /** Whether the key's values are dated. */
+    public static boolean isDated(String key) {
+        return DATED.contains(key);
+    }
+
+    /** The sheet's today. */
+    public LocalDate today(String sheetId) {
+        List<java.sql.Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId);
+        return found.isEmpty() || found.get(0) == null ? LocalDate.now() : found.get(0).toLocalDate();
+    }
+
+    /**
+     * The setting's value: for a dated key the one in force on the sheet's today; null when unset
+     * (or, for a dated key, when nothing is recorded on or before today).
+     */
     public String setting(String sheetId, String key) {
+        if (isDated(key)) return settingOn(sheetId, key, today(sheetId));
         List<String> found = jdbc.queryForList(
                 "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class,
                 sheetId, key);
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** A dated setting's value in force on the date: the one with the latest from-date on or before it; null for none. */
+    public String settingOn(String sheetId, String key, LocalDate date) {
+        List<String> found = jdbc.queryForList("SELECT setting_value FROM sheet_setting_dated WHERE sheet_id = ?"
+                + " AND setting_key = ? AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY",
+                String.class, sheetId, key, java.sql.Date.valueOf(date));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Every value recorded for the dated keys, by key, oldest from-date first. */
+    public Map<String, List<DatedValue>> history(String sheetId) {
+        Map<String, List<DatedValue>> out = new LinkedHashMap<>();
+        for (String key : DATED) out.put(key, new ArrayList<>());
+        jdbc.query("SELECT setting_key, from_date, setting_value FROM sheet_setting_dated WHERE sheet_id = ?"
+                + " ORDER BY setting_key, from_date",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+                        .add(new DatedValue(rs.getDate(2).toLocalDate().toString(), rs.getString(3))),
+                sheetId);
+        return out;
+    }
+
+    /** Saves an undated setting, or a dated one from the sheet's today. */
     public void setSetting(String sheetId, String key, String value, String by) {
+        if (isDated(key)) {
+            setSettingFrom(sheetId, key, today(sheetId), value, by);
+            return;
+        }
         int n = jdbc.update("UPDATE sheet_setting SET setting_value = ?, set_by = ? WHERE sheet_id = ? AND setting_key = ?",
                 value, by, sheetId, key);
         if (n == 0) {
@@ -83,13 +132,24 @@ public class SettingRepository {
         }
     }
 
-    /** The sheet's clerk limit, or null for no limit. */
+    /** Records a dated setting's value from the date, replacing a value already recorded from that date. */
+    public void setSettingFrom(String sheetId, String key, LocalDate from, String value, String by) {
+        java.sql.Date d = java.sql.Date.valueOf(from);
+        int n = jdbc.update("UPDATE sheet_setting_dated SET setting_value = ?, set_by = ? WHERE sheet_id = ?"
+                + " AND setting_key = ? AND from_date = ?", value, by, sheetId, key, d);
+        if (n == 0) {
+            jdbc.update("INSERT INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_value, set_by)"
+                    + " VALUES (?, ?, ?, ?, ?)", sheetId, key, d, value, by);
+        }
+    }
+
+    /** The sheet's clerk limit in force on its today, or null for no limit. */
     public BigDecimal clerkLimit(String sheetId) {
         String v = setting(sheetId, CLERK_LIMIT);
         return v == null || v.isEmpty() ? null : new BigDecimal(v);
     }
 
-    /** The sheet's cap: the most a person's due-total may be, or null for none. */
+    /** The sheet's cap in force on its today: the most a person's due-total may be, or null for none. */
     public BigDecimal cap(String sheetId) {
         String v = setting(sheetId, CAP);
         return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
@@ -100,15 +160,25 @@ public class SettingRepository {
         return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap;
     }
 
-    /** The sheet's floor: the least a claim's live due may be (1.00 until set). */
+    /** The sheet's floor in force on its today. */
     public BigDecimal floor(String sheetId) {
-        String v = setting(sheetId, FLOOR);
+        return floorOn(sheetId, today(sheetId));
+    }
+
+    /** The floor in force on the date: the least a claim's live due may be (1.00 before any from-date). */
+    public BigDecimal floorOn(String sheetId, LocalDate date) {
+        String v = settingOn(sheetId, FLOOR, date);
         return new BigDecimal(v == null || v.isEmpty() ? DEFAULT_FLOOR : v).setScale(2);
     }
 
-    /** The sheet's late percent: charged on an overdue claim's figure per full 30 days (0.00 until set). */
+    /** The sheet's late percent in force on its today. */
     public BigDecimal latePct(String sheetId) {
-        String v = setting(sheetId, LATE_PCT);
+        return latePctOn(sheetId, today(sheetId));
+    }
+
+    /** The late percent in force on the date: charged on an overdue claim's figure per full 30 days (0.00 before any from-date). */
+    public BigDecimal latePctOn(String sheetId, LocalDate date) {
+        String v = settingOn(sheetId, LATE_PCT, date);
         return new BigDecimal(v == null || v.isEmpty() ? DEFAULT_LATE_PCT : v).setScale(2);
     }
 
@@ -124,19 +194,34 @@ public class SettingRepository {
         return v == null ? "" : v;
     }
 
-    /** The sheet's terms in days: a claim is due by its date plus these (14 until set). */
+    /** The sheet's terms in force on its today. */
     public int terms(String sheetId) {
-        String v = setting(sheetId, TERMS);
+        return termsOn(sheetId, today(sheetId));
+    }
+
+    /** The sheet's terms in days in force on the date: a claim is due by its date plus these (14 before any from-date). */
+    public int termsOn(String sheetId, LocalDate date) {
+        String v = settingOn(sheetId, TERMS, date);
         return Integer.parseInt(v == null || v.isEmpty() ? DEFAULT_TERMS : v);
     }
 
-    /** Each grade's own terms in days as set, by grade; blank for a grade that uses the sheet's terms. */
-    public java.util.Map<String, String> gradeTerms(String sheetId) {
-        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+    /** The terms of a grade in force on the date: its own when it has them then, else the sheet's. */
+    public int gradeTermsOn(String sheetId, String grade, LocalDate date) {
+        String own = grade == null ? null : settingOn(sheetId, gradeTermsKey(grade.trim()), date);
+        return own != null && !own.isEmpty() ? Integer.parseInt(own) : termsOn(sheetId, date);
+    }
+
+    /** Each grade's own terms in days in force on the sheet's today, by grade; blank for a grade that uses the sheet's terms. */
+    public Map<String, String> gradeTerms(String sheetId) {
+        Map<String, String> out = new LinkedHashMap<>();
         for (String g : GRADES) {
             String v = setting(sheetId, gradeTermsKey(g));
             out.put(g, v == null ? "" : v);
         }
         return out;
+    }
+
+    /** A dated setting's value from its from-date (yyyy-mm-dd); the value null or blank for none / the default. */
+    public record DatedValue(String from, String value) {
     }
 }

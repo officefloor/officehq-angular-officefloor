@@ -26,7 +26,18 @@ interface SettingsResponse {
   gradeTerms?: Record<string, string>;
   /** Two decimals: the most a person's due-total may be; null for none. */
   cap?: string | null;
+  /** Every value recorded for each dated key, oldest from-date first. */
+  history?: Record<string, DatedValue[]>;
 }
+
+/** A dated setting's value from its from-date (yyyy-mm-dd); null or blank for none / the default. */
+export interface DatedValue {
+  from: string;
+  value: string | null;
+}
+
+/** The keys whose values are dated: each is recorded from a from-date. */
+export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap'] as const;
 
 /** The grades that may have terms of their own. */
 export const GRADES = ['A', 'B', 'C'] as const;
@@ -60,6 +71,14 @@ export interface SettingsChange {
   cap?: string | null;
   /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
   gradeTerms?: Record<string, string | null>;
+  /** By dated key, the from-date its value is recorded from; absent or blank for the sheet's today. */
+  froms?: Record<string, string>;
+}
+
+/** Two decimals as hundredths. */
+function hundredthsOf(value: string): bigint {
+  const [whole, frac = ''] = value.split('.');
+  return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
 }
 
 /** A policy date: yyyy-mm-dd. */
@@ -71,36 +90,53 @@ export class SettingsStore {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
 
-  readonly clerkLimit = signal<string | null>(null);
-  readonly floor = signal<string>(DEFAULT_FLOOR);
-  /** The floor in cents. */
-  readonly floorCents = computed(() => {
-    const [whole, frac = ''] = this.floor().split('.');
-    return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
-  });
-  /** The terms in force, in whole days. */
-  readonly terms = signal<string>(DEFAULT_TERMS);
-  /** The late percent in force, two decimals. */
-  readonly latePct = signal<string>(DEFAULT_LATE_PCT);
-  /** The late percent in hundredths of a percent. */
-  readonly lateHundredths = computed(() => {
-    const [whole, frac = ''] = this.latePct().split('.');
-    return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
-  });
+  /** Every value recorded for each dated key, oldest from-date first. */
+  readonly history = signal<Record<string, DatedValue[]>>({});
+
+  /** The value of a dated key in force on the date: the latest from-date on or before it; undefined for none. */
+  valueOn(key: string, date: string | null): string | null | undefined {
+    if (date === null) return undefined;
+    let found: string | null | undefined;
+    for (const v of this.history()[key] ?? []) if (v.from <= date) found = v.value;
+    return found;
+  }
+
+  private onToday(key: string): string | null | undefined {
+    return this.valueOn(key, this.session.today());
+  }
+
+  /** The clerk limit in force on the sheet's today; null for no limit. */
+  readonly clerkLimit = computed(() => this.onToday('clerk-limit') || null);
+  /** The floor in force on the sheet's today. */
+  readonly floor = computed(() => this.onToday('floor') || DEFAULT_FLOOR);
+  /** The floor in force on the date, in cents (1.00 before any from-date). */
+  floorCentsOn(date: string): bigint {
+    return hundredthsOf(this.valueOn('floor', date) || DEFAULT_FLOOR);
+  }
+  /** The terms in force on the sheet's today, in whole days. */
+  readonly terms = computed(() => this.onToday('terms') || DEFAULT_TERMS);
+  /** The late percent in force on the sheet's today, two decimals. */
+  readonly latePct = computed(() => this.onToday('late-pct') || DEFAULT_LATE_PCT);
+  /** The late percent in force on the date, in hundredths of a percent (0.00 before any from-date). */
+  lateHundredthsOn(date: string): bigint {
+    return hundredthsOf(this.valueOn('late-pct', date) || DEFAULT_LATE_PCT);
+  }
   /** The policy date as set (yyyy-mm-dd); blank for the sheet's today. */
   readonly policyDate = signal<string>('');
   /** The period numbering date as set (yyyy-mm-dd); blank for off. */
   readonly periodNumberingFrom = signal<string>('');
-  /** Each grade's own terms as set, by grade; blank for a grade that uses the sheet's terms. */
-  readonly gradeTerms = signal<Record<string, string>>({});
-  /** The cap in force (two decimals); null for none. */
-  readonly cap = signal<string | null>(null);
+  /** Each grade's own terms in force on the sheet's today, by grade; blank for a grade that uses the sheet's terms. */
+  readonly gradeTerms = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) out[g] = this.onToday(`terms-${g}`) ?? '';
+    return out;
+  });
+  /** The cap in force on the sheet's today (two decimals); null for none. */
+  readonly cap = computed(() => this.onToday('cap') || null);
   /** The cap in cents; null for none. */
   readonly capCents = computed(() => {
     const cap = this.cap();
-    if (cap === null || cap === '') return null;
-    const [whole, frac = ''] = cap.split('.');
-    return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+    return cap === null ? null : hundredthsOf(cap);
   });
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
@@ -108,14 +144,9 @@ export class SettingsStore {
   /** Re-reads a sheet's settings from the store. */
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
-    this.clerkLimit.set(null);
-    this.floor.set(DEFAULT_FLOOR);
-    this.terms.set(DEFAULT_TERMS);
-    this.latePct.set(DEFAULT_LATE_PCT);
+    this.history.set({});
     this.policyDate.set('');
     this.periodNumberingFrom.set('');
-    this.gradeTerms.set({});
-    this.cap.set(null);
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -167,20 +198,16 @@ export class SettingsStore {
         cap: change.cap ?? null,
         gradeTerms,
         keys,
+        froms: change.froms ?? {},
       }),
     );
     if (this.session.sheetId() === sheetId) this.apply(s);
   }
 
   private apply(s: SettingsResponse): void {
-    this.clerkLimit.set(s.clerkLimit);
-    this.floor.set(s.floor ?? DEFAULT_FLOOR);
-    this.terms.set(s.terms === null || s.terms === undefined ? DEFAULT_TERMS : String(s.terms));
-    this.latePct.set(s.latePct ?? DEFAULT_LATE_PCT);
+    this.history.set(s.history ?? {});
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
-    this.gradeTerms.set(s.gradeTerms ?? {});
-    this.cap.set(s.cap ?? null);
     this.roles.set(s.roles);
   }
 

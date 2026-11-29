@@ -13,21 +13,23 @@ public class RecordSettingChanged {
         if (settings.setClerkLimit()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.CLERK_LIMIT + " value="
-                    + (settings.clerkLimit() == null ? "" : settings.clerkLimit()));
+                    + (settings.clerkLimit() == null ? "" : settings.clerkLimit())
+                    + settings.fromText(SettingRepository.CLERK_LIMIT));
         }
         if (settings.setFloor()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
-                    + SettingRepository.FLOOR + " value=" + settings.floor());
+                    + SettingRepository.FLOOR + " value=" + settings.floor() + settings.fromText(SettingRepository.FLOOR));
         }
         if (settings.setTerms()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
-                    + SettingRepository.TERMS + " value=" + settings.terms());
+                    + SettingRepository.TERMS + " value=" + settings.terms() + settings.fromText(SettingRepository.TERMS));
         }
         settings.gradeTerms().forEach((grade, days) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()
-                + " by=" + settings.by() + " key=" + SettingRepository.gradeTermsKey(grade) + " value=" + days));
+                + " by=" + settings.by() + " key=" + SettingRepository.gradeTermsKey(grade) + " value=" + days
+                + settings.fromText(SettingRepository.gradeTermsKey(grade))));
         if (settings.setLatePct()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
-                    + SettingRepository.LATE_PCT + " value=" + settings.latePct());
+                    + SettingRepository.LATE_PCT + " value=" + settings.latePct() + settings.fromText(SettingRepository.LATE_PCT));
         }
         if (settings.setPolicyDate()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
@@ -39,7 +41,8 @@ public class RecordSettingChanged {
         }
         if (settings.setCap()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
-                    + SettingRepository.CAP + " value=" + (settings.cap() == null ? "" : settings.cap()));
+                    + SettingRepository.CAP + " value=" + (settings.cap() == null ? "" : settings.cap())
+                    + settings.fromText(SettingRepository.CAP));
         }
         rollup.record(settings.sheetId(), settings.by());
     }

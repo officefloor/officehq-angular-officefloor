@@ -25,9 +25,11 @@ public class ClaimRepository {
             rs.getString("corrects"), rs.getDate("due_by").toLocalDate());
 
     private final JdbcTemplate jdbc;
+    private final net.officefloor.hq.app.setting.SettingRepository settings;
 
-    public ClaimRepository(JdbcTemplate jdbc) {
+    public ClaimRepository(JdbcTemplate jdbc, net.officefloor.hq.app.setting.SettingRepository settings) {
         this.jdbc = jdbc;
+        this.settings = settings;
     }
 
     /** Whether the sheet has been loaded (and so exists). */
@@ -95,7 +97,7 @@ public class ClaimRepository {
 
     /**
      * The late charge on an overdue claim (open or pending, its due-by, fixed when it was created, before
-     * the sheet's today): the sheet's late percent of its figure for every full 30 days it is overdue,
+     * the sheet's today): the late percent in force on the claim's date of its figure for every full 30 days it is overdue,
      * rounded to whole cents as {@link #rounding} says; zero otherwise. Never bound by a statement: it follows the
      * sheet's today.
      */
@@ -106,7 +108,7 @@ public class ClaimRepository {
         long days = java.time.temporal.ChronoUnit.DAYS.between(claim.dueBy(), today(claim.sheetId()));
         long periods = days > 0 ? days / 30 : 0;
         if (periods == 0) return zero;
-        BigDecimal pct = latePct(claim.sheetId());
+        BigDecimal pct = settings.latePctOn(claim.sheetId(), claim.date());
         return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
                 .setScale(2, rounding(claim));
     }
@@ -132,31 +134,16 @@ public class ClaimRepository {
         return found.isEmpty() ? claim.date() : found.get(0);
     }
 
-    /** The sheet's late percent (0.00 until set). */
-    private BigDecimal latePct(String sheetId) {
-        String v = settingValue(sheetId, "late-pct");
-        return new BigDecimal(v == null || v.isEmpty() ? "0.00" : v).setScale(2);
-    }
-
     /**
      * The terms in days a claim of the person dated on the date takes: those of the person's grade in
-     * force on that date (the setting terms-<grade>), or the sheet's terms when that grade has none (14
-     * until set).
+     * force on that date (the setting terms-<grade> in force then), or the sheet's terms in force then when
+     * that grade has none (14 before any from-date).
      */
     public int termsOn(String sheetId, long personId, LocalDate date) {
         List<String> grade = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
                 + " AND (g.from_date IS NULL OR g.from_date <= ?)"
                 + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class, sheetId, personId, date);
-        if (!grade.isEmpty()) {
-            String own = settingValue(sheetId, "terms-" + grade.get(0).trim());
-            if (own != null && !own.isEmpty()) return Integer.parseInt(own);
-        }
-        return settingInt(sheetId, "terms", 14);
-    }
-
-    private int settingInt(String sheetId, String key, int otherwise) {
-        String v = settingValue(sheetId, key);
-        return v == null || v.isEmpty() ? otherwise : Integer.parseInt(v);
+        return settings.gradeTermsOn(sheetId, grade.isEmpty() ? null : grade.get(0), date);
     }
 
     private String settingValue(String sheetId, String key) {
@@ -260,7 +247,7 @@ public class ClaimRepository {
     /**
      * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
      * from-date is the latest on or before it; no from-date is the beginning of time; none after that rate's to-date): the amount
-     * times the rate divided by 100, rounded to whole cents as {@link #rounding} says, and at least the sheet's floor;
+     * times the rate divided by 100, rounded to whole cents as {@link #rounding} says, and at least the floor in force on the claim's date;
      * null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
@@ -279,17 +266,8 @@ public class ClaimRepository {
                 .stream().filter(java.util.Objects::nonNull).findFirst()
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
                 // A correction's due has no floor.
-                .map(due -> claim.isCorrection() ? due : due.max(floor(claim.sheetId())))
+                .map(due -> claim.isCorrection() ? due : due.max(settings.floorOn(claim.sheetId(), claim.date())))
                 .orElse(null);
-    }
-
-    /** The sheet's floor: the least a claim's live due may be (1.00 until set). */
-    private BigDecimal floor(String sheetId) {
-        List<String> found = jdbc.queryForList(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'floor'", String.class,
-                sheetId);
-        String v = found.isEmpty() ? null : found.get(0);
-        return new BigDecimal(v == null || v.isEmpty() ? "1.00" : v).setScale(2);
     }
 
     /** Whether the person has a settled claim with that number on the sheet. */

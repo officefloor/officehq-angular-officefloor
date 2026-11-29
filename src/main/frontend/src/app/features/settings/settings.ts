@@ -19,6 +19,15 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           [value]="limit()"
           (input)="limit.set($any($event.target).value); limitTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from (blank for today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['clerk-limit'] ?? ''"
+          (input)="setFrom('clerk-limit', $any($event.target).value); limitTouched.set(true)"
+        />
         <span>In force: <strong data-testid="setting-clerk-limit-current">{{ store.clerkLimit() ?? '' }}</strong></span>
         <label for="setting-floor">Floor (least live due; blank for 1.00)</label>
         <input
@@ -29,6 +38,15 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           [value]="floor()"
           (input)="floor.set($any($event.target).value); floorTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-floor-from">Floor from (blank for today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['floor'] ?? ''"
+          (input)="setFrom('floor', $any($event.target).value); floorTouched.set(true)"
+        />
         <span>In force: <strong data-testid="setting-floor-current">{{ store.floor() }}</strong></span>
         <label for="setting-terms">Terms in days (blank for 14)</label>
         <input
@@ -38,6 +56,15 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           size="6"
           [value]="terms()"
           (input)="terms.set($any($event.target).value); termsTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-terms-from">Terms from (blank for today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['terms'] ?? ''"
+          (input)="setFrom('terms', $any($event.target).value); termsTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
         @for (g of grades; track g) {
@@ -50,6 +77,15 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
             [value]="gradeTerms()[g] ?? ''"
             (input)="setGradeTerms(g, $any($event.target).value)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Terms for grade {{ g }} from (blank for today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            size="12"
+            [value]="froms()['terms-' + g] ?? ''"
+            (input)="setFrom('terms-' + g, $any($event.target).value); touchGradeTerms(g)"
+          />
           <span>In force: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ store.gradeTerms()[g] ?? '' }}</strong></span>
         }
         <label for="setting-late-pct">Late percent per 30 days overdue (blank for 0.00)</label>
@@ -60,6 +96,15 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           size="8"
           [value]="latePct()"
           (input)="latePct.set($any($event.target).value); lateTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-late-pct-from">Late percent from (blank for today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['late-pct'] ?? ''"
+          (input)="setFrom('late-pct', $any($event.target).value); lateTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-late-pct-current">{{ store.latePct() }}</strong></span>
         <label for="setting-policy-date">Rounding policy date (blank for today)</label>
@@ -93,6 +138,15 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           [value]="cap()"
           (input)="cap.set($any($event.target).value); capTouched.set(true); settingsError.set(null)"
           (focus)="capTouched.set(true)"
+        />
+        <label for="setting-cap-from">Cap from (blank for today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['cap'] ?? ''"
+          (input)="setFrom('cap', $any($event.target).value); capTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-cap-current">{{ store.cap() ?? '' }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
@@ -175,6 +229,8 @@ export class Settings {
   /** Shows the cap in force until edited, so clearing it is a change. */
   protected readonly cap = linkedSignal(() => this.store.cap() ?? '');
   protected readonly capTouched = signal(false);
+  /** The from-date typed for each dated key, by key; blank for the sheet's today. */
+  protected readonly froms = signal<Record<string, string>>({});
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -254,6 +310,17 @@ export class Settings {
       }
       change.cap = cap || null;
     }
+    const froms: Record<string, string> = {};
+    for (const [key, value] of Object.entries(this.froms())) {
+      const from = value.trim();
+      if (!from) continue;
+      if (!DATE.test(from)) {
+        this.settingsError.set(`Enter the from-date of ${key} as yyyy-mm-dd, or leave it blank for the sheet's today.`);
+        return;
+      }
+      froms[key] = from;
+    }
+    change.froms = froms;
     if (!this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
@@ -266,11 +333,22 @@ export class Settings {
       this.policyTouched.set(false);
       this.numberingTouched.set(false);
       this.capTouched.set(false);
+      this.froms.set({});
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected setFrom(key: string, value: string): void {
+    this.froms.update((all) => ({ ...all, [key]: value }));
+    this.settingsError.set(null);
+  }
+
+  /** Marks a grade's terms for the save, keeping what was typed for them. */
+  protected touchGradeTerms(grade: string): void {
+    this.gradeTerms.update((all) => ({ ...all, [grade]: all[grade] ?? '' }));
   }
 
   protected setGradeTerms(grade: string, value: string): void {

@@ -67,6 +67,18 @@ public class ValidateSettings {
         if (setCap && !cap.isEmpty() && !MONEY.matcher(cap).matches()) {
             throw new InvalidSettingException("Enter a cap of 0.00 or more, with at most two decimals, or leave it blank for none.");
         }
+        java.util.Map<String, String> froms = new java.util.HashMap<>();
+        if (request.froms() != null) {
+            for (String key : SettingRepository.DATED) {
+                String from = request.froms().get(key) == null ? "" : request.froms().get(key).trim();
+                if (from.isEmpty() || !keys.contains(key)) continue;
+                if (!isDate(from)) {
+                    throw new InvalidSettingException("Enter the from-date of " + key
+                            + " as yyyy-mm-dd, or leave it blank for the sheet's today.");
+                }
+                froms.put(key, from);
+            }
+        }
         java.util.Map<String, String> gradeTerms = new java.util.LinkedHashMap<>();
         for (String g : SettingRepository.GRADES) {
             if (!keys.contains(SettingRepository.gradeTermsKey(g))) continue;
@@ -88,7 +100,8 @@ public class ValidateSettings {
                 setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null,
                 setLate, setLate ? lateValue : null, setPolicy, setPolicy ? policy : null,
                 setNumbering, setNumbering ? numbering : null, gradeTerms, setCap,
-                setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null));
+                setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
+                froms));
     }
 
     private static boolean isDate(String value) {

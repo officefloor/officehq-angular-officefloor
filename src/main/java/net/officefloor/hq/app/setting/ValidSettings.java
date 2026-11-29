@@ -9,5 +9,17 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         String floor, boolean setTerms, String terms,
         boolean setLatePct, String latePct, boolean setPolicyDate, String policyDate,
         boolean setPeriodNumberingFrom, String periodNumberingFrom,
-        java.util.Map<String, String> gradeTerms, boolean setCap, String cap) {
+        java.util.Map<String, String> gradeTerms, boolean setCap, String cap,
+        java.util.Map<String, String> froms) {
+
+    /** The from-date given for the key, or null when none was given (the sheet's today). */
+    public String fromOf(String key) {
+        return froms.get(key);
+    }
+
+    /** ' from=<date>' when a from-date was given for the key, else blank: the end of its audit line. */
+    public String fromText(String key) {
+        String from = froms.get(key);
+        return from == null ? "" : " from=" + from;
+    }
 }

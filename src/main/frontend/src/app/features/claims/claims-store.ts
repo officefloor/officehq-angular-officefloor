@@ -108,7 +108,8 @@ export function isOverdue(claim: Claim, today: string | null): boolean {
  */
 export interface LateTerms {
   today: string | null;
-  latePct: bigint;
+  /** The late percent, in hundredths, a claim's late charge takes: the one in force on its date. */
+  latePct: (claim: Claim) => bigint;
   halfUp: (claim: Claim) => boolean;
 }
 
@@ -141,7 +142,7 @@ export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms):
   const overdueDays = daysFromCivil(ty, tm, td) - daysFromCivil(y, m, d);
   if (overdueDays <= 0) return 0n;
   const periods = BigInt(Math.floor(overdueDays / 30));
-  return dueCents(figure * periods, late.latePct, late.halfUp(claim));
+  return dueCents(figure * periods, late.latePct(claim), late.halfUp(claim));
 }
 
 /** What the claim is due in cents: its figure plus its late charge; null when it has no figure. */
