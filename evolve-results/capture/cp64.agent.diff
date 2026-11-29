@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index cce65a52..31b5c7db 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+ import { Injectable, computed, inject, signal } from '@angular/core';
+ import { Observable, firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+-import { dueCents, flooredDueCents, hundredths } from '../rates/rates-store';
++import { dueCents, hundredths } from '../rates/rates-store';
+ 
+ export interface Claim {
+   id: number;
+@@ -138,16 +138,14 @@ export function countsAsOf(
+ 
+ /**
+  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
+- * otherwise its live due at the given rate (hundredths of a percent); null when it has none.
++ * otherwise its rate figure at the given rate (hundredths of a percent), with no floor (the floor is
++ * applied last, see claimDueCents); null when it has none.
+  */
+-export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigint, halfUp = false): bigint | null {
++export function figureCents(claim: Claim, rate: bigint | null, halfUp = false): bigint | null {
+   if (claim.settledDue !== null) return hundredths(claim.settledDue);
+   if (isBound(claim)) return claim.statedDue === null ? null : hundredths(claim.statedDue);
+   if (rate === null) return null;
+-  // A correction's due has no floor.
+-  return isCorrection(claim)
+-    ? dueCents(hundredths(claim.amount), rate, halfUp)
+-    : flooredDueCents(hundredths(claim.amount), rate, floorCents, halfUp);
++  return dueCents(hundredths(claim.amount), rate, halfUp);
+ }
+ 
+ /** Whether a claim is overdue on the sheet's today: open and not deferred, with its due-by before today. */
+@@ -220,10 +218,16 @@ function civilFromDays(z: number): string {
+   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+ }
+ 
+-/** What the claim is due in cents: its figure plus its late charge; null when it has no figure. */
++/**
++ * What the claim is due in cents: the greater of the floor in force on its date (in cents) and its
++ * figure plus its late charge, the floor applied last; a settled claim's figure is frozen, and a
++ * correction takes no floor and no charge; null when it has no figure.
++ */
+ export function claimDueCents(claim: Claim, rate: bigint | null, floorCents: bigint, late: LateTerms): bigint | null {
+-  const figure = figureCents(claim, rate, floorCents, late.halfUp(claim));
+-  return figure === null ? null : figure + lateCents(claim, figure, late);
++  const figure = figureCents(claim, rate, late.halfUp(claim));
++  if (figure === null || claim.settledDue !== null || isCorrection(claim)) return figure;
++  const due = figure + lateCents(claim, figure, late);
++  return due < floorCents ? floorCents : due;
+ }
+ 
+ function daysFromCivil(y: number, m: number, d: number): number {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 5a9fb62f..9df2db84 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -202,8 +202,8 @@ export class PersonClaims {
+ 
+   /**
+    * The claim's due with two decimals: fixed when it was settled, else the figure a statement bound
+-   * it to, otherwise at the grade's rate in force on the claim's date (at least the sheet's floor), or n/a when no rate of the
+-   * grade applies on that date; an overdue claim's late charge is added on top.
++   * it to, otherwise at the grade's rate in force on the claim's date, or n/a when no rate of the
++   * grade applies on that date; an overdue claim's late charge is added on top, and the floor in force on its date applied last.
+    */
+   protected due(claim: Claim): string {
+     const cents = claimDueCents(claim, this.rates.rateOn(gradeOn(this.person(), claim.date), claim.date), this.settings.floorCentsOn(claim.date), this.late());
+diff --git a/src/main/frontend/src/app/features/rates/rates-store.ts b/src/main/frontend/src/app/features/rates/rates-store.ts
+index aeef9b1f..d4de7500 100644
+--- a/src/main/frontend/src/app/features/rates/rates-store.ts
++++ b/src/main/frontend/src/app/features/rates/rates-store.ts
+@@ -51,12 +51,6 @@ export function dueCents(amountCents: bigint, rateHundredths: bigint, halfUp = f
+   return q;
+ }
+ 
+-/** The live due in cents: the due at the rate, but at least the floor (in cents). */
+-export function flooredDueCents(amountCents: bigint, rateHundredths: bigint, floorCents: bigint, halfUp = false): bigint {
+-  const due = dueCents(amountCents, rateHundredths, halfUp);
+-  return due < floorCents ? floorCents : due;
+-}
+-
+ /** The rate for each grade on the active sheet, as the store holds them. */
+ @Injectable({ providedIn: 'root' })
+ export class RatesStore {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 0d47e349..ab8532c5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -94,13 +94,16 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * What the claim is due now: its figure plus its late charge. A settled claim's settled due already
+-     * holds the charge frozen in when it was settled; null when it has no figure (n/a).
++     * What the claim is due now: the greater of the floor in force on its date and its figure (the rate
++     * figure, or the figure a statement bound) plus its late charge, the floor applied last. A settled
++     * claim's settled due is frozen as it was settled; a correction takes no floor and no late charge;
++     * null when it has no figure (n/a).
+      */
+     public BigDecimal due(Claim claim) {
+         BigDecimal figure = figure(claim);
+         if (figure == null || claim.settledDue() != null) return figure;
+-        return figure.add(lateCharge(claim, figure));
++        if (claim.isCorrection()) return figure;
++        return figure.add(lateCharge(claim, figure)).max(settings.floorOn(claim.sheetId(), claim.date()));
+     }
+ 
+     /**
+@@ -321,8 +324,8 @@ public class ClaimRepository {
+     /**
+      * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
+      * from-date is the latest on or before it; no from-date is the beginning of time; none after that rate's to-date): the amount
+-     * times the rate divided by 100, rounded to whole cents as {@link #rounding} says, and at least the floor in force on the claim's date;
+-     * null when no rate applies.
++     * times the rate divided by 100, rounded to whole cents as {@link #rounding} says (the rate figure, with no floor: {@link #due}
++     * applies the floor last); null when no rate applies.
+      */
+     public BigDecimal currentDue(Claim claim) {
+         return jdbc.query("SELECT r.pct, r.to_date FROM rate r WHERE r.sheet_id = ? AND r.grade = ("
+@@ -339,8 +342,7 @@ public class ClaimRepository {
+                 claim.date())
+                 .stream().filter(java.util.Objects::nonNull).findFirst()
+                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
+-                // A correction's due has no floor.
+-                .map(due -> claim.isCorrection() ? due : due.max(settings.floorOn(claim.sheetId(), claim.date())))
++                // The floor is applied last, in due(), after the late charge.
+                 .orElse(null);
+     }
+ 
