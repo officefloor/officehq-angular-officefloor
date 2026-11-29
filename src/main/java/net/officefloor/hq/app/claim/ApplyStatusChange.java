@@ -128,6 +128,15 @@ public class ApplyStatusChange {
                         + (settledOn == null ? "." : " (" + settledOn + ")."));
             }
         }
+        if (action == ClaimStatus.Action.RESTORE) {
+            // A deleted draft can be restored only on the sheet's today it was deleted.
+            java.time.LocalDate deletedOn = repository.loggedOn(claim.sheetId(), claim.id(), ClaimStatus.DELETED);
+            java.time.LocalDate today = repository.today(claim.sheetId());
+            if (deletedOn == null || !deletedOn.equals(today)) {
+                throw new InvalidClaimException("A deleted claim can be restored only on the day it was deleted"
+                        + (deletedOn == null ? "." : " (" + deletedOn + ")."));
+            }
+        }
         if (action == ClaimStatus.Action.RESETTLE && !steward) {
             throw new InvalidClaimException("Only a steward can re-settle a settled claim.");
         }

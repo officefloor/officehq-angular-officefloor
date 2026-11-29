@@ -3,10 +3,11 @@ package net.officefloor.hq.app.claim;
 /**
  * Where a claim is in its life. Only OPEN, PENDING and SETTLED claims count toward claimed and due. A
  * PENDING claim is one a clerk settled above the clerk limit: it waits for a steward to approve it
- * (SETTLED) or reject it (back to OPEN), and is otherwise handled like an OPEN one.
+ * (SETTLED) or reject it (back to OPEN), and is otherwise handled like an OPEN one. A DELETED claim is a
+ * deleted draft: it counts nowhere and can only be restored (back to DRAFT) on the sheet's today it was deleted.
  */
 public enum ClaimStatus {
-    DRAFT, OPEN, PENDING, SETTLED, VOID;
+    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED;
 
     /** Whether the claim is open or waiting on a steward: both are live, go overdue and are held. */
     public boolean isOpen() {
@@ -20,7 +21,9 @@ public enum ClaimStatus {
         VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open, pending or settled claim can be voided."),
         APPROVE(ClaimStatus.SETTLED, "CLAIM_APPROVED", "Only a pending claim can be approved."),
         REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected."),
-        RESETTLE(ClaimStatus.SETTLED, "CLAIM_RESETTLED", "Only a settled claim can be re-settled.");
+        RESETTLE(ClaimStatus.SETTLED, "CLAIM_RESETTLED", "Only a settled claim can be re-settled."),
+        DELETE(ClaimStatus.DELETED, "CLAIM_DELETED", "Only a draft claim can be deleted."),
+        RESTORE(ClaimStatus.DRAFT, "CLAIM_RESTORED", "Only a deleted claim can be restored.");
 
         final ClaimStatus to;
         final String event;
@@ -39,6 +42,8 @@ public enum ClaimStatus {
                 case VOID -> from == DRAFT || from.isOpen() || from == ClaimStatus.SETTLED;
                 case APPROVE, REJECT -> from == PENDING;
                 case RESETTLE -> from == ClaimStatus.SETTLED;
+                case DELETE -> from == DRAFT;
+                case RESTORE -> from == DELETED;
             };
         }
     }

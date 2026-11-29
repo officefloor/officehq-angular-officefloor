@@ -7,7 +7,8 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyProof {
     public void apply(@Val ValidProof request, @Val Claim claim, ClaimRepository repository,
             Out<ClaimResponse> response) throws InvalidClaimException {
-        if (claim.status() == ClaimStatus.SETTLED || claim.status() == ClaimStatus.VOID) {
+        if (claim.status() == ClaimStatus.SETTLED || claim.status() == ClaimStatus.VOID
+                || claim.status() == ClaimStatus.DELETED) {
             throw new InvalidClaimException("A proof cannot be added to a " + claim.status().name().toLowerCase()
                     + " claim.");
         }

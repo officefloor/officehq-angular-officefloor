@@ -289,7 +289,7 @@ public class ClaimRepository {
         record Fix(long id, long personId, LocalDate date, LocalDate dueBy, Integer terms) {
         }
         List<Fix> fixes = jdbc.query("SELECT id, person_id, claim_date, due_by, fixed_terms FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ? ORDER BY id",
+                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ? ORDER BY id",
                 (rs, n) -> new Fix(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
                         (Integer) rs.getObject(5)),
                 sheetId, Date.valueOf(holiday));
@@ -583,6 +583,13 @@ public class ClaimRepository {
     public LocalDate settledOn(String sheetId, long claimId) {
         List<Date> dates = jdbc.queryForList("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
                 + " AND status = 'SETTLED' ORDER BY id DESC", Date.class, sheetId, claimId);
+        return dates.isEmpty() ? null : dates.get(0).toLocalDate();
+    }
+
+    /** The sheet's today on which the claim last moved to the status, as its status log records it; null when never. */
+    public LocalDate loggedOn(String sheetId, long claimId, ClaimStatus status) {
+        List<Date> dates = jdbc.queryForList("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
+                + " AND status = ? ORDER BY id DESC", Date.class, sheetId, claimId, status.name());
         return dates.isEmpty() ? null : dates.get(0).toLocalDate();
     }
 

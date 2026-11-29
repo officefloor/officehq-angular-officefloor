@@ -159,6 +159,10 @@ import { TemplatesStore } from '../templates/templates-store';
                   [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
                 <button type="button" data-testid="claim-resettle" (click)="change(c, 'resettle')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+                <button type="button" data-testid="claim-delete" (click)="change(c, 'delete')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Delete claim of ' + c.amount + ' on ' + c.date">Delete</button>
+                <button type="button" data-testid="claim-restore" (click)="change(c, 'restore')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Restore claim of ' + c.amount + ' on ' + c.date">Restore</button>
                 <input data-testid="claim-reject-reason" size="10" [value]="rejectReasons().get(c.id) ?? ''"
                   (input)="setRejectReason(c.id, $any($event.target).value)"
                   [attr.aria-label]="'Reason for rejecting claim of ' + c.amount + ' on ' + c.date" />
