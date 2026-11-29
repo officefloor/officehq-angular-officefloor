@@ -21,8 +21,9 @@ public class ValidateRate {
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
 
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("grade") String grade,
-            @RequestBody RateRequest request, RateRepository repository, Out<ValidRate> rate)
+            @RequestBody RateRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles, RateRepository repository, Out<ValidRate> rate)
             throws InvalidRateException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidRateException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String g = grade == null ? "" : grade.trim();

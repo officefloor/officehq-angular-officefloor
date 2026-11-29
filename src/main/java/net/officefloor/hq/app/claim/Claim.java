@@ -43,9 +43,9 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
                 bound ? due : null, corrects, dueBy, deferredUntil, proofs);
     }
 
-    /** The claim deferred until the date, unbound from any statement. */
+    /** The claim deferred until the date; it keeps what a statement bound it to (a deferred claim counts in no total). */
     Claim withDeferredUntil(LocalDate until) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, false, null,
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, until, proofs);
     }
 

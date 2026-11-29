@@ -11,8 +11,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * yyyy-mm-dd (blank for the sheet's today) and an optional to-date as yyyy-mm-dd, not before it.
  */
 public class ValidateHold {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody HoldRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody HoldRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             PersonRepository repository, Out<ValidHold> body) throws InvalidPersonException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidPersonException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String fromText = request == null || request.from() == null ? "" : request.from().trim();

@@ -10,8 +10,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ValidatePerson {
 
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             PersonRepository repository, Out<PersonRequest> body) throws InvalidPersonException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidPersonException::new);
         body.set(PersonChecks.check(sheetId, request, repository));
     }
 }

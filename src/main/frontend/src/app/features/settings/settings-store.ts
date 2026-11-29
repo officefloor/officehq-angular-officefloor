@@ -44,8 +44,8 @@ export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', '
 /** The grades that may have terms of their own. */
 export const GRADES = ['A', 'B', 'C'] as const;
 
-/** The roles a user name may have: clerk is the default for any name. */
-export const ROLES = ['clerk', 'steward'] as const;
+/** The roles a user name may have: clerk is the default for any name; a viewer sees everything and changes nothing. */
+export const ROLES = ['clerk', 'steward', 'viewer'] as const;
 
 /** The actions the permission matrix sets the roles of (setting perm-<action>; not dated). */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;

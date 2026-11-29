@@ -10,9 +10,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * person on the sheet to move it to.
  */
 public class ValidateReassign {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ReassignRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ReassignRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             ClaimRepository repository, SettingRepository settings, Out<ValidReassign> body)
             throws InvalidClaimException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         if (by.isEmpty() || by.length() > 200) {

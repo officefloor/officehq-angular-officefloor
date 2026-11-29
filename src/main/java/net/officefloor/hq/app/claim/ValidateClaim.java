@@ -21,8 +21,9 @@ public class ValidateClaim {
     /** A claim number: 1 or more, digits only (sheet-wide), or a period's (or X) number: <name>-<n>. */
     private static final Pattern NUMBER = Pattern.compile("\\d{1,9}|\\S.{0,199}-\\d{1,9}");
 
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             ClaimRepository repository, Out<ValidClaim> body) throws InvalidClaimException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
         body.set(check(sheetId, request, repository));
     }
 

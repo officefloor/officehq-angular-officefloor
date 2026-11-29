@@ -7,8 +7,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** Checks a status change before anything is written: a loaded sheet, a signed-in user, a known action. */
 public class ValidateStatusChange {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatusChangeRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatusChangeRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             ClaimRepository repository, Out<ValidStatusChange> body) throws InvalidClaimException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String action = request == null || request.action() == null ? "" : request.action().trim();

@@ -33,6 +33,11 @@ public class BulkSettleClaims {
         ApplyStatusChange apply = new ApplyStatusChange();
         RecordStatusChanged record = new RecordStatusChanged();
         List<ClaimResponse> settled = new ArrayList<>();
+        // A viewer changes nothing: every selected claim is refused.
+        if (settings.isViewer(request.sheetId(), request.user())) {
+            result.set(new BulkSettled(0, refused + found.size(), settled));
+            return;
+        }
         for (Claim claim : found) {
             ClaimResponse[] changed = new ClaimResponse[1];
             try {

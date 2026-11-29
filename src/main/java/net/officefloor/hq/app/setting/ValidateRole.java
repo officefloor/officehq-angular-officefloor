@@ -5,11 +5,12 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Checks a set of a role before anything is written: a signed-in user, a loaded sheet, a name, clerk or steward. */
+/** Checks a set of a role before anything is written: a signed-in user, a loaded sheet, a name, clerk, steward or viewer. */
 public class ValidateRole {
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("userName") String userName,
-            @RequestBody RoleRequest request, SettingRepository repository, Out<ValidRole> role)
+            @RequestBody RoleRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles, SettingRepository repository, Out<ValidRole> role)
             throws InvalidSettingException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidSettingException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String name = userName == null ? "" : userName.trim();
@@ -23,8 +24,9 @@ public class ValidateRole {
         if (name.isEmpty() || name.length() > 200 || name.contains(" ")) {
             throw new InvalidSettingException("Enter a user name without spaces.");
         }
-        if (!r.equals(SettingRepository.CLERK) && !r.equals(SettingRepository.STEWARD)) {
-            throw new InvalidSettingException("Choose a role of clerk or steward.");
+        if (!r.equals(SettingRepository.CLERK) && !r.equals(SettingRepository.STEWARD)
+                && !r.equals(SettingRepository.VIEWER)) {
+            throw new InvalidSettingException("Choose a role of clerk, steward or viewer.");
         }
         role.set(new ValidRole(by, id, name, r));
     }

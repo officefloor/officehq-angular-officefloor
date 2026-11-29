@@ -19,8 +19,9 @@ public class ValidateSettings {
 
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
 
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             SettingRepository repository, Out<ValidSettings> settings) throws InvalidSettingException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidSettingException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String limit = request == null || request.clerkLimit() == null ? "" : request.clerkLimit().trim();

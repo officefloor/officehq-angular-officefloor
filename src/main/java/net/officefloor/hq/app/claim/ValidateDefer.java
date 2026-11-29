@@ -8,8 +8,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** Checks a deferral before anything is written: a loaded sheet, a signed-in user, a date after the sheet's today. */
 public class ValidateDefer {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody DeferRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody DeferRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             ClaimRepository repository, Out<ValidDefer> body) throws InvalidClaimException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String until = request == null || request.until() == null ? "" : request.until().trim();

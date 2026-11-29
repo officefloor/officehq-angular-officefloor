@@ -16,9 +16,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * surrounding spaces.
  */
 public class ValidateQuickAdd {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             PersonRepository people, ClaimRepository claims, PeriodRepository periods,
             Out<ValidQuickAdd> body) throws InvalidClaimException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
         String user = request == null ? null : request.user();
         String name = request == null ? null : request.name();
         String amount = request == null ? null : request.amount();

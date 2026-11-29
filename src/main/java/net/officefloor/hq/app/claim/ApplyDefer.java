@@ -3,7 +3,7 @@ package net.officefloor.hq.app.claim;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Defers an open claim until the date, unbinding it from any statement; a claim that is not open is refused. */
+/** Defers an open claim until the date; a claim that is not open is refused. */
 public class ApplyDefer {
     public void apply(@Val ValidDefer request, @Val Claim claim, ClaimRepository repository,
             Out<ClaimResponse> response) throws InvalidClaimException {

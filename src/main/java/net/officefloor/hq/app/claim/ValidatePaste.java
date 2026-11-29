@@ -15,9 +15,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * A line is name,amount,date,note; the note may hold commas and may be absent. Blank lines are skipped.
  */
 public class ValidatePaste {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             PersonRepository people, ClaimRepository claims, PeriodRepository periods,
             Out<ValidPaste> body) throws InvalidClaimException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
         String user = request == null ? null : request.user();
         String text = request == null || request.text() == null ? "" : request.text();
         List<ValidPaste.Line> lines = new ArrayList<>();

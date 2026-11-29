@@ -12,9 +12,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ValidateClose {
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("periodId") String periodId,
-            @RequestBody CloseRequest request, PeriodRepository repository, SettingRepository settings,
+            @RequestBody CloseRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles, PeriodRepository repository, SettingRepository settings,
             Out<ValidClose> close)
             throws InvalidPeriodException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidPeriodException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         if (by.isEmpty() || by.length() > 200) {

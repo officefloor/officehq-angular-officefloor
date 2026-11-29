@@ -15,6 +15,8 @@ public class SettingRepository {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
+    /** A viewer sees every screen and figure and can change nothing. */
+    public static final String VIEWER = "viewer";
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
@@ -55,6 +57,12 @@ public class SettingRepository {
         List<String> found = jdbc.queryForList(
                 "SELECT role_name FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
         return found.isEmpty() ? CLERK : found.get(0);
+    }
+
+    /** Whether the user is a viewer on the sheet (a blank user or sheet is not). */
+    public boolean isViewer(String sheetId, String user) {
+        if (sheetId == null || user == null || sheetId.isBlank() || user.isBlank()) return false;
+        return VIEWER.equals(roleOf(sheetId.trim(), user.trim()));
     }
 
     /** Every role set on the sheet, by user name. */

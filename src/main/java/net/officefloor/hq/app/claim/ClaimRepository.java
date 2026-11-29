@@ -204,11 +204,11 @@ public class ClaimRepository {
     }
 
     /**
-     * Defers the claim until its deferred-until date and unbinds it from any statement, only while it is
-     * still open: whether it was deferred.
+     * Defers the claim until its deferred-until date, keeping what a statement bound it to, only while it
+     * is still open: whether it was deferred.
      */
     public boolean defer(Claim claim) {
-        return jdbc.update("UPDATE claim SET deferred_until = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
+        return jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ?"
                 + " AND status = 'OPEN'", Date.valueOf(claim.deferredUntil()), claim.sheetId(), claim.id()) == 1;
     }
 

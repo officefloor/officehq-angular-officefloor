@@ -3,7 +3,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
 // the floor, the terms (days from a claim's date to its due-by), each grade's own terms
-// and the role each user name has (clerk unless set to steward).
+// and the role each user name has (clerk unless set to steward or viewer).
 @Component({
   selector: 'app-settings',
   template: `
@@ -197,7 +197,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           [value]="roleUser()"
           (input)="roleUser.set($any($event.target).value); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk or steward)</label>
+        <label for="role-form-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -446,7 +446,7 @@ export class Settings {
       return;
     }
     if (!(ROLES as readonly string[]).includes(role)) {
-      this.roleError.set('Choose a role of clerk or steward.');
+      this.roleError.set('Choose a role of clerk, steward or viewer.');
       return;
     }
     this.busy.set(true);

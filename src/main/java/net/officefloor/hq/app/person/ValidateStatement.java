@@ -6,8 +6,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** Checks a statement before anything is written: a loaded sheet and a signed-in user. */
 public class ValidateStatement {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatementRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatementRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             PersonRepository repository, Out<ValidStatement> body) throws InvalidPersonException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidPersonException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         if (by.isEmpty() || by.length() > 200) {
