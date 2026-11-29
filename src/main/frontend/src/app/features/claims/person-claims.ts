@@ -7,6 +7,7 @@ import { PeriodsStore } from '../periods/periods-store';
 import { PeopleStore, Person, gradeOn } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
 import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+import { TemplatesStore } from '../templates/templates-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
@@ -66,6 +67,18 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
     </form>
+    <div class="inline" role="group" [attr.aria-label]="'Add claim from template for ' + personName()">
+      <select data-testid="claim-template-select" [attr.aria-label]="'Template for a claim of ' + personName()"
+        (change)="template.set($any($event.target).value); error.set(null)">
+        <option value="" [selected]="!template()">Template…</option>
+        @for (t of templates.templates(); track t.name) {
+          <option [value]="t.name" [selected]="template() === t.name">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" (click)="addFromTemplate()" [disabled]="busy()">
+        Add from template
+      </button>
+    </div>
     @if (error(); as err) {
       <p role="alert" class="error" data-testid="claim-form-error">{{ err }}</p>
     }
@@ -244,6 +257,9 @@ export class PersonClaims {
   protected readonly tags = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly templates = inject(TemplatesStore);
+  /** The template chosen in the row's template select. */
+  protected readonly template = signal('');
   private readonly editingId = signal<number | null>(null);
   /** The refusal of the last action on each claim's row, until the next action on that row. */
   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
@@ -710,6 +726,25 @@ export class PersonClaims {
       this.reset();
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Adds a DRAFT claim with the chosen template's amount and note as they are now, by the claim form's rules. */
+  protected async addFromTemplate(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    const template = this.template();
+    if (!template) {
+      this.error.set('Choose a template.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.store.addFromTemplate(this.personId(), template);
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'The claim could not be added.');
     } finally {
       this.busy.set(false);
     }

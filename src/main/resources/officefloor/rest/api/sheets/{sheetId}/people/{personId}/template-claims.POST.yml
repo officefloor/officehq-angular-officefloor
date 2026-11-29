@@ -1,0 +1,17 @@
+# POST /api/sheets/{sheetId}/people/{personId}/template-claims — add a DRAFT claim with the named
+# template's amount and note as they are now, with no date, by every rule of the claim form.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateTemplateClaim
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.claim.AddClaim
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaimCreated

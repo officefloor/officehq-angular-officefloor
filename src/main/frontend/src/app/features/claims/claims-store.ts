@@ -409,6 +409,18 @@ export class ClaimsStore {
     if (this.session.sheetId() === sheetId) this.claims.update((list) => [claim, ...list]);
   }
 
+  /** Adds a DRAFT claim to the person with the named template's amount and note as the store holds them now. */
+  async addFromTemplate(personId: number, template: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${personId}/template-claims`,
+        { user, template },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) this.claims.update((list) => [claim, ...list]);
+  }
+
   async edit(id: number, values: ClaimValues): Promise<void> {
     const { sheetId, user } = this.context();
     const claim = await this.send(
