@@ -33,10 +33,14 @@ export function fixed2(total: bigint): string {
 
 /**
  * The due on an amount in cents at a rate in hundredths of a percent, in cents: the amount times
- * the rate divided by 100, rounded half up (away from zero) to whole cents.
+ * the rate divided by 100, rounded half to even to whole cents (1.025 -> 1.02, 1.035 -> 1.04).
  */
 export function dueCents(amountCents: bigint, rateHundredths: bigint): bigint {
-  return (amountCents * rateHundredths + 5000n) / 10000n;
+  const product = amountCents * rateHundredths;
+  const q = product / 10000n;
+  const r = product % 10000n;
+  if (r > 5000n || (r === 5000n && q % 2n === 1n)) return q + 1n;
+  return q;
 }
 
 /** The rate for each grade on the active sheet, as the store holds them. */

@@ -1,8 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore } from '../claims/claims-store';
+import { ClaimsStore, counts } from '../claims/claims-store';
 import { PersonClaims } from '../claims/person-claims';
 import { GRADES, PeopleStore, Person } from './people-store';
-import { NA, RatesStore, dueCents, fixed2 } from '../rates/rates-store';
+import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
 // and the list of everyone in the order they were added.
@@ -96,14 +96,29 @@ export class People {
     return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
   });
 
-  /** Each person's due-total in cents at the grade's rate in force today; absent when none is. */
+  /**
+   * Each person's due-total in cents: the sum of the rounded figures of their claims that count (a
+   * settled claim's frozen figure, otherwise its live due; a claim with no figure is skipped).
+   * Absent (n/a) when the grade has no rate today, unless a settled claim keeps a figure.
+   */
   private readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
     const rates = this.rates.byGrade();
-    const claimed = this.claims.claimedCents();
+    const byPerson = this.claims.byPerson();
     for (const p of this.store.people()) {
-      const rate = rates.get(p.grade);
-      if (rate !== undefined) map.set(p.id, dueCents(BigInt(claimed.get(p.id) ?? 0), rate));
+      let total = 0n;
+      let frozen = false;
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!counts(c.status)) continue;
+        if (c.settledDue !== null) {
+          frozen = true;
+          total += hundredths(c.settledDue);
+          continue;
+        }
+        const rate = this.rates.rateOn(p.grade, c.date);
+        if (rate !== null) total += dueCents(hundredths(c.amount), rate);
+      }
+      if (rates.has(p.grade) || frozen) map.set(p.id, total);
     }
     return map;
   });
