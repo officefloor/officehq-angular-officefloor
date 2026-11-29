@@ -53,6 +53,8 @@ public class ValidateSettings {
         boolean setPot = keys.contains(SettingRepository.POT);
         String parent = request == null || request.parent() == null ? "" : request.parent().trim();
         boolean setParent = keys.contains(SettingRepository.PARENT);
+        String fiscal = request == null || request.fiscalStartMonth() == null ? "" : request.fiscalStartMonth().trim();
+        boolean setFiscal = keys.contains(SettingRepository.FISCAL_START_MONTH);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -102,6 +104,10 @@ public class ValidateSettings {
             if (repository.ancestors(parent).contains(id)) {
                 throw new InvalidSettingException("The parent sheet has this sheet as an ancestor.");
             }
+        }
+        if (setFiscal && !fiscal.isEmpty()
+                && (!fiscal.matches("\\d{1,2}") || Integer.parseInt(fiscal) < 1 || Integer.parseInt(fiscal) > 12)) {
+            throw new InvalidSettingException("Enter a fiscal start month of 1 to 12, or leave it blank for 1.");
         }
         if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
             throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
@@ -185,7 +191,9 @@ public class ValidateSettings {
                 setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 setEntry, setEntry ? entry : null, gradeGrace, gradeProof,
                 setPot, setPot ? (pot.isEmpty() ? "" : new BigDecimal(pot).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null,
-                setParent, setParent ? parent : null));
+                setParent, setParent ? parent : null,
+                setFiscal, setFiscal ? (fiscal.isEmpty() ? String.valueOf(SettingRepository.DEFAULT_FISCAL_START_MONTH)
+                        : String.valueOf(Integer.parseInt(fiscal))) : null));
     }
 
     private static boolean isDate(String value) {

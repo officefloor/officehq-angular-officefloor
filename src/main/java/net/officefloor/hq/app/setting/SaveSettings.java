@@ -31,6 +31,9 @@ public class SaveSettings {
         if (settings.setParent()) {
             repository.setSetting(settings.sheetId(), SettingRepository.PARENT, settings.parent(), settings.by());
         }
+        if (settings.setFiscalStartMonth()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.FISCAL_START_MONTH, settings.fiscalStartMonth(), settings.by());
+        }
         if (settings.setGraceDays()) {
             repository.setSetting(settings.sheetId(), SettingRepository.GRACE_DAYS, settings.graceDays(), settings.by());
         }

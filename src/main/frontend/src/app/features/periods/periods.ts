@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { DATE, PeriodsStore } from './periods-store';
 import { DueTotals } from '../summary/due-totals';
+import { SettingsStore } from '../settings/settings-store';
 
 // The periods on the sheet: a form that adds one, and each period with the due-total of the claims
 // that count whose date falls in it.
@@ -66,13 +67,26 @@ import { DueTotals } from '../summary/due-totals';
           }
         </output>
       </form>
+      <form (submit)="generateFy($event)" class="inline" aria-label="Generate a fiscal year's periods">
+        <label for="period-generate-fy-year">Generate fiscal year (yyyy)</label>
+        <input
+          id="period-generate-fy-year"
+          data-testid="period-generate-fy-year"
+          size="6"
+          inputmode="numeric"
+          placeholder="yyyy"
+          [value]="fyYear()"
+          (input)="fyYear.set($any($event.target).value); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
+      </form>
       @if (genError(); as err) {
         <p role="alert" class="error" data-testid="period-generate-error">{{ err }}</p>
       }
       @if (store.periods().length) {
         <table aria-label="Periods">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Actions</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Actions</th></tr>
           </thead>
           <tbody>
             @for (p of store.periods(); track p.id) {
@@ -82,6 +96,7 @@ import { DueTotals } from '../summary/due-totals';
                 <td data-testid="period-to">{{ p.to }}</td>
                 <td class="num" data-testid="period-due-total">{{ totals.periodTotal(p) }}</td>
                 <td data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</td>
+                <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
                 <td>
                   @if (!p.closed || p.soft) {
                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
@@ -122,6 +137,9 @@ export class Periods {
 
   protected readonly totals = inject(DueTotals);
 
+  protected readonly settings = inject(SettingsStore);
+  /** The fiscal year typed for a fiscal-year generate (yyyy). */
+  protected readonly fyYear = signal('');
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
   protected readonly genError = signal<string | null>(null);
@@ -151,6 +169,33 @@ export class Periods {
     this.generating.set(true);
     try {
       this.generated.set(await this.store.generate(from || null, to));
+    } catch (e) {
+      this.genError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  /** The fiscal year a date (yyyy-mm-dd) falls in: FY<yyyy>, named by the calendar year its first day falls in. */
+  protected fiscalYear(date: string): string {
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    return 'FY' + String(month >= this.settings.fiscalStartMonth() ? year : year - 1).padStart(4, '0');
+  }
+
+  protected async generateFy(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const year = this.fyYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Enter a fiscal year as yyyy.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.store.generateFiscalYear(year));
     } catch (e) {
       this.genError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

@@ -38,6 +38,10 @@ public class SettingRepository {
     public static final String POT = "pot";
     /** The sheet whose rates this sheet falls back on (a sheet id, not dated); blank for none. */
     public static final String PARENT = "parent";
+    /** The month (1 to 12, not dated) a fiscal year starts in; 1 unless set. */
+    public static final String FISCAL_START_MONTH = "fiscal-start-month";
+    /** The fiscal start month a sheet starts with. */
+    public static final int DEFAULT_FISCAL_START_MONTH = 1;
     /** How many levels up a sheet's rates fall back through its parents. */
     public static final int PARENT_LEVELS = 3;
     /** The late percent a sheet starts with. */
@@ -206,6 +210,18 @@ public class SettingRepository {
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
         return DATED.contains(key);
+    }
+
+    /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+    public int fiscalStartMonth(String sheetId) {
+        String v = setting(sheetId, FISCAL_START_MONTH);
+        if (v == null || v.isBlank()) return DEFAULT_FISCAL_START_MONTH;
+        try {
+            int m = Integer.parseInt(v.trim());
+            return m >= 1 && m <= 12 ? m : DEFAULT_FISCAL_START_MONTH;
+        } catch (NumberFormatException e) {
+            return DEFAULT_FISCAL_START_MONTH;
+        }
     }
 
     /** The sheet's parent sheet id; blank for none. */

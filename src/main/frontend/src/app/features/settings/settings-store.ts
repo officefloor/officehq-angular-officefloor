@@ -35,6 +35,8 @@ interface SettingsResponse {
   pot?: string;
   /** The parent sheet id whose rates this sheet falls back on; blank for none. */
   parent?: string;
+  /** The month (1 to 12) a fiscal year starts in; 1 unless set. */
+  fiscalStartMonth?: number;
   /** yyyy-mm-dd: from this date claims opened are numbered within their period; blank for off. */
   periodNumberingFrom: string;
   /** Whole days after an open period's to-date before a change of today closes it; blank for off. */
@@ -106,6 +108,8 @@ export interface SettingsChange {
   pot?: string | null;
   /** A sheet id; null or blank for none. */
   parent?: string | null;
+  /** 1 to 12; null or blank for 1. */
+  fiscalStartMonth?: string | null;
   periodNumberingFrom?: string | null;
   /** Whole days; null or blank for off. */
   graceDays?: string | null;
@@ -180,6 +184,8 @@ export class SettingsStore {
   readonly pot = signal<string>('');
   /** The parent sheet id as set: a grade with no rate in force falls back on its rates; blank for none. */
   readonly parent = signal<string>('');
+  /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+  readonly fiscalStartMonth = signal<number>(1);
   /** The period numbering date as set (yyyy-mm-dd); blank for off. */
   readonly periodNumberingFrom = signal<string>('');
   /** The grace days as set (whole days); blank for off. */
@@ -233,6 +239,7 @@ export class SettingsStore {
     this.entryDate.set('');
     this.pot.set('');
     this.parent.set('');
+    this.fiscalStartMonth.set(1);
     this.periodNumberingFrom.set('');
     this.graceDays.set('');
     this.roles.set([]);
@@ -286,6 +293,7 @@ export class SettingsStore {
     if ('entryDate' in change) keys.push('entry-date');
     if ('pot' in change) keys.push('pot');
     if ('parent' in change) keys.push('parent');
+    if ('fiscalStartMonth' in change) keys.push('fiscal-start-month');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
     if ('graceDays' in change) keys.push('grace-days');
     if ('cap' in change) keys.push('cap');
@@ -318,6 +326,7 @@ export class SettingsStore {
         entryDate: change.entryDate ?? null,
         pot: change.pot ?? null,
         parent: change.parent ?? null,
+        fiscalStartMonth: change.fiscalStartMonth ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
         graceDays: change.graceDays ?? null,
         cap: change.cap ?? null,
@@ -340,6 +349,7 @@ export class SettingsStore {
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
     this.parent.set(s.parent ?? '');
+    this.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
     this.roles.set(s.roles);

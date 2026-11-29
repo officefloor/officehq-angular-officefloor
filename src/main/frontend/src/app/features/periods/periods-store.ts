@@ -74,6 +74,18 @@ export class PeriodsStore {
    * to how many were made; the store refuses a to-date before the from-date.
    */
   async generate(from: string | null, to: string): Promise<number> {
+    return this.generateAt('generate', { from, to });
+  }
+
+  /**
+   * Generates the twelve monthly periods of fiscal year FY<year> (from the sheet's fiscal start month in
+   * that year), exactly as the period generator does. Resolves to how many were made.
+   */
+  async generateFiscalYear(year: string): Promise<number> {
+    return this.generateAt('generate-fy', { year });
+  }
+
+  private async generateAt(path: string, body: Record<string, unknown>): Promise<number> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');
@@ -81,8 +93,8 @@ export class PeriodsStore {
     try {
       result = await firstValueFrom(
         this.http.post<{ made: number; periods: Period[] }>(
-          `/api/sheets/${encodeURIComponent(sheetId)}/periods/generate`,
-          { user, from, to },
+          `/api/sheets/${encodeURIComponent(sheetId)}/periods/${path}`,
+          { user, ...body },
         ),
       );
     } catch (e) {

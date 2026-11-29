@@ -72,6 +72,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.PARENT + " value=" + settings.parent());
         }
+        if (settings.setFiscalStartMonth()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.FISCAL_START_MONTH + " value=" + settings.fiscalStartMonth());
+        }
         settings.perms().forEach((key, roles) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by="
                 + settings.by() + " key=" + key + " value=" + roles));
         settings.gradeGrace().forEach((grade, days) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()

@@ -1,0 +1,18 @@
+# POST /api/sheets/{sheetId}/periods/generate-fy — make the twelve monthly periods of fiscal year FY<yyyy>
+# (from the sheet's fiscal start month in that year), exactly as the period generator does: named yyyy-mm,
+# a month already named or overlapping a period is left out.
+validate:
+  class: net.officefloor.hq.app.period.ValidateGenerateFy
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only periods that were made are recorded.
+audit:
+  class: net.officefloor.hq.app.period.RecordPeriodsGenerated
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGenerated
