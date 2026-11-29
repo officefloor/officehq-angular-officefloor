@@ -22,6 +22,8 @@ interface SettingsResponse {
   policyDate: string;
   /** yyyy-mm-dd: from this date claims opened are numbered within their period; blank for off. */
   periodNumberingFrom: string;
+  /** Whole days after an open period's to-date before a change of today closes it; blank for off. */
+  graceDays?: string;
   /** Each grade's own terms in whole days, by grade; blank for a grade that uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
   /** Two decimals: the most a person's due-total may be; null for none. */
@@ -82,6 +84,8 @@ export interface SettingsChange {
   latePct?: string | null;
   policyDate?: string | null;
   periodNumberingFrom?: string | null;
+  /** Whole days; null or blank for off. */
+  graceDays?: string | null;
   cap?: string | null;
   /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
   proofThreshold?: string | null;
@@ -143,6 +147,8 @@ export class SettingsStore {
   readonly policyDate = signal<string>('');
   /** The period numbering date as set (yyyy-mm-dd); blank for off. */
   readonly periodNumberingFrom = signal<string>('');
+  /** The grace days as set (whole days); blank for off. */
+  readonly graceDays = signal<string>('');
   /** Each grade's own terms in force on the sheet's today, by grade; blank for a grade that uses the sheet's terms. */
   readonly gradeTerms = computed(() => {
     const out: Record<string, string> = {};
@@ -169,6 +175,7 @@ export class SettingsStore {
     this.history.set({});
     this.policyDate.set('');
     this.periodNumberingFrom.set('');
+    this.graceDays.set('');
     this.roles.set([]);
     this.perms.set({});
     const s = await firstValueFrom(
@@ -203,6 +210,7 @@ export class SettingsStore {
     if ('latePct' in change) keys.push('late-pct');
     if ('policyDate' in change) keys.push('policy-date');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
+    if ('graceDays' in change) keys.push('grace-days');
     if ('cap' in change) keys.push('cap');
     if ('proofThreshold' in change) keys.push('proof-threshold');
     const gradeTerms: Record<string, string | null> = {};
@@ -220,6 +228,7 @@ export class SettingsStore {
         latePct: change.latePct ?? null,
         policyDate: change.policyDate ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
+        graceDays: change.graceDays ?? null,
         cap: change.cap ?? null,
         proofThreshold: change.proofThreshold ?? null,
         gradeTerms,
@@ -235,6 +244,7 @@ export class SettingsStore {
     this.history.set(s.history ?? {});
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
+    this.graceDays.set(s.graceDays ?? '');
     this.roles.set(s.roles);
     this.perms.set(s.perms ?? {});
   }

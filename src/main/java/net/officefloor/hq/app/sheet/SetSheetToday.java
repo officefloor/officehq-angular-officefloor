@@ -9,7 +9,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Changes the sheet's today. A missing or malformed date is refused and changes nothing. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
-            SheetRepository repository, net.officefloor.hq.app.Rollup rollup, Out<SheetResponse> sheet) throws InvalidSheetException {
+            SheetRepository repository, net.officefloor.hq.app.Rollup rollup,
+            net.officefloor.hq.app.period.PeriodRepository periods, net.officefloor.hq.app.claim.ClaimRepository claims,
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.Audit audit,
+            Out<SheetResponse> sheet) throws InvalidSheetException {
         net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidSheetException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
@@ -29,7 +32,32 @@ public class SetSheetToday {
         if (!repository.setToday(id, today)) {
             throw new InvalidSheetException("Load the sheet first");
         }
+        autoClose(id, by, today, viewerRoles, periods, claims, people, audit);
         rollup.record(id, by);
         sheet.set(new SheetResponse(id, today.toString()));
+    }
+
+    /**
+     * With grace days set, closes every open period whose to-date plus the grace days is before the new
+     * today, in order of their to-dates, as a close by hand would, each recorded with auto=yes.
+     */
+    private static void autoClose(String id, String by, LocalDate today, net.officefloor.hq.app.setting.SettingRepository settings,
+            net.officefloor.hq.app.period.PeriodRepository periods, net.officefloor.hq.app.claim.ClaimRepository claims,
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.Audit audit) throws InvalidSheetException {
+        String grace = settings.graceDays(id);
+        if (grace.isEmpty()) return;
+        int days = Integer.parseInt(grace);
+        var due = periods.list(id).stream().filter(p -> !p.closed() && p.to().plusDays(days).isBefore(today))
+                .sorted(java.util.Comparator.comparing(net.officefloor.hq.app.period.Period::to)
+                        .thenComparing(net.officefloor.hq.app.period.Period::id))
+                .toList();
+        for (var period : due) {
+            try {
+                var closed = net.officefloor.hq.app.period.PeriodCloser.closeNow(period, by, periods, claims, people);
+                audit.record(net.officefloor.hq.app.period.PeriodCloser.line(closed, by) + " auto=yes");
+            } catch (net.officefloor.hq.app.period.InvalidPeriodException e) {
+                throw new InvalidSheetException(e.getMessage());
+            }
+        }
     }
 }

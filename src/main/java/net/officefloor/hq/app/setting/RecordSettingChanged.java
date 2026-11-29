@@ -39,6 +39,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.PERIOD_NUMBERING_FROM + " value=" + settings.periodNumberingFrom());
         }
+        if (settings.setGraceDays()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.GRACE_DAYS + " value=" + settings.graceDays());
+        }
         if (settings.setCap()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.CAP + " value=" + (settings.cap() == null ? "" : settings.cap())

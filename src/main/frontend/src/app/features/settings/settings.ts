@@ -129,6 +129,17 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (focus)="numberingTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ store.periodNumberingFrom() }}</strong></span>
+        <label for="setting-grace-days">Grace days before a period closes itself (blank for off)</label>
+        <input
+          id="setting-grace-days"
+          data-testid="setting-grace-days"
+          inputmode="numeric"
+          size="6"
+          [value]="graceDays()"
+          (input)="graceDays.set($any($event.target).value); graceTouched.set(true); settingsError.set(null)"
+          (focus)="graceTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-grace-days-current">{{ store.graceDays() }}</strong></span>
         <label for="setting-cap">Cap on a person's due-total (blank for none)</label>
         <input
           id="setting-cap"
@@ -261,6 +272,9 @@ export class Settings {
   /** Shows the period numbering date in force until edited, so clearing it is a change. */
   protected readonly numberingFrom = linkedSignal(() => this.store.periodNumberingFrom());
   protected readonly numberingTouched = signal(false);
+  /** Shows the grace days in force until edited, so clearing them is a change. */
+  protected readonly graceDays = linkedSignal(() => this.store.graceDays());
+  protected readonly graceTouched = signal(false);
   /** Shows the cap in force until edited, so clearing it is a change. */
   protected readonly cap = linkedSignal(() => this.store.cap() ?? '');
   protected readonly capTouched = signal(false);
@@ -344,6 +358,14 @@ export class Settings {
       }
       change.periodNumberingFrom = from || null;
     }
+    if (this.graceTouched()) {
+      const grace = this.graceDays().trim();
+      if (grace && !DAYS.test(grace)) {
+        this.settingsError.set('Enter grace days of 0 or more whole days, or leave them blank for off.');
+        return;
+      }
+      change.graceDays = grace || null;
+    }
     if (this.capTouched()) {
       const cap = this.cap().trim();
       if (cap && !LIMIT.test(cap)) {
@@ -383,7 +405,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -394,6 +416,7 @@ export class Settings {
       this.lateTouched.set(false);
       this.policyTouched.set(false);
       this.numberingTouched.set(false);
+      this.graceTouched.set(false);
       this.capTouched.set(false);
       this.proofTouched.set(false);
       this.froms.set({});

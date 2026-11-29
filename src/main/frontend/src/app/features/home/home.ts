@@ -124,6 +124,9 @@ export class Home {
     this.loading.set(true);
     try {
       await this.session.setToday(this.todayInput());
+      // A change of today may close periods past their grace days.
+      const sheetId = this.session.sheetId();
+      if (sheetId) await this.periods.load(sheetId);
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : "The sheet's today could not be changed.");
     } finally {

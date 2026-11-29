@@ -43,6 +43,8 @@ public class ValidateSettings {
         boolean setCap = keys.contains(SettingRepository.CAP);
         String proof = request == null || request.proofThreshold() == null ? "" : request.proofThreshold().trim();
         boolean setProof = keys.contains(SettingRepository.PROOF_THRESHOLD);
+        String grace = request == null || request.graceDays() == null ? "" : request.graceDays().trim();
+        boolean setGrace = keys.contains(SettingRepository.GRACE_DAYS);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -72,6 +74,9 @@ public class ValidateSettings {
         }
         if (setProof && !proof.isEmpty() && !MONEY.matcher(proof).matches()) {
             throw new InvalidSettingException("Enter a proof threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
+        if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
+            throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
         }
         java.util.Map<String, String> froms = new java.util.HashMap<>();
         if (request.froms() != null) {
@@ -127,7 +132,7 @@ public class ValidateSettings {
                 setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 froms, setProof,
                 setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                perms));
+                perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null));
     }
 
     private static boolean isDate(String value) {

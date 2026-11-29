@@ -22,6 +22,9 @@ public class SaveSettings {
             repository.setSetting(settings.sheetId(), SettingRepository.PERIOD_NUMBERING_FROM,
                     settings.periodNumberingFrom(), settings.by());
         }
+        if (settings.setGraceDays()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.GRACE_DAYS, settings.graceDays(), settings.by());
+        }
         if (settings.setTerms()) {
             saveDated(settings, repository, SettingRepository.TERMS, settings.terms(), settings.by());
         }
