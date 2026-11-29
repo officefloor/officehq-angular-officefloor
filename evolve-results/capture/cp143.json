@@ -1,0 +1,64 @@
+{
+  "checkpoint": 143,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp143_fiscal-year",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "30a42c6293935e7dcc9a11fe817afabf54b75f8c",
+  "reset_sha": "",
+  "preagent_sha": "b8cc0277ec861e3e49a6f59775ef3f5389084d7c",
+  "prev_sha": "b8cc0277ec861e3e49a6f59775ef3f5389084d7c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1227488,
+    "input_tokens": 46,
+    "output_tokens": 12601,
+    "cache_read_tokens": 1252204,
+    "cache_creation_tokens": 77513,
+    "num_turns": 23,
+    "duration_ms": 294236,
+    "duration_api_ms": 113414,
+    "model": "claude-opus-5-5",
+    "session_id": "e72cf2ac-3da1-4420-a71d-f6ae08a8530d",
+    "stop_reason": "success",
+    "result_text": "I've added the fiscal year start month setting, the fiscal year shown on each period, and the button that generates a fiscal year's twelve months. `bin/e2e` passes all 4 tests in the spec.\n\n**Setting.** \"Fiscal year start month\" now sits on the settings screen. It starts at 1 and applies to the whole sheet (no from-date). Saving it writes `SETTING_CHANGED \u2026 key=fiscal-start-month value=<month>` to the audit file. Anything other than a whole number from 1 to 12 is refused: the settings error shows and nothing is saved or audited. Both the screen and the server check this.\n\n**Fiscal year on each period.** The periods table has a new \"Fiscal year\" column (`period-fy`). It works out FY<yyyy> from the period's from-date, named by the calendar year the fiscal year starts in. With a start month of 4, 2026-04 through 2027-03 is FY2026. The screen calculates this from the setting, so changing the setting updates every row.\n\n**Generating a fiscal year.** There's a new year box and \"Generate fiscal year\" button. They call a new endpoint, `POST /api/sheets/{sheetId}/periods/generate-fy`, which runs the existing period generator from the start month for twelve months. The rules and `PERIOD_ADDED` audit lines are the same as before. The number made shows in the same `period-generated` count, and errors use `period-generate-error`.\n\nChoices of mine that aren't in the request:\n- **Generator count.** The count can be under 12 because the generator skips a month whose name is already taken or that overlaps an existing period. In the test, FY2026 made 11 because a period covering April 2026 already existed, and pressing again made 0.\n- **Blank setting.** Saving the setting blank puts it back to 1.\n- **Leading zero.** \"04\" is accepted and saved as 4.\n\nOn the server, the setting is new code in the `setting` package (`SettingRepository`, `ValidateSettings`, `SaveSettings`, `RecordSettingChanged` and the request/response records). The fiscal-year generate is the new `ValidateGenerateFy.java` and `FyGenerateRequest.java` plus `periods/generate-fy.POST.yml`. On the front end, the changes are in `periods.ts`, `periods-store.ts`, `settings.ts` and `settings-store.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1227488,
+        "num_turns": 23,
+        "duration_ms": 294236,
+        "duration_api_ms": 113414,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp143.agent.jsonl",
+  "agent_diff_file": "cp143.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
