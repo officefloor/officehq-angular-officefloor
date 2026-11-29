@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index b335152f..6878da49 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -10,6 +10,7 @@ import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+ import { DueTotals, addDays } from '../summary/due-totals';
+ import { PeriodsStore } from '../periods/periods-store';
++import { PoolsStore } from '../pools/pools-store';
+ 
+ // The people on the sheet: one form that adds a person, or edits one when its editor is open,
+ // and the list of everyone in the order they were added.
+@@ -80,6 +81,7 @@ import { PeriodsStore } from '../periods/periods-store';
+       <p>Open total <strong data-testid="rollup-open-total">{{ totals.openTotal() }}</strong></p>
+       <p>Overdue <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong>
+         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
++      <p>Cut total <strong data-testid="rollup-cut-total">{{ pools.sheetCutTotal() }}</strong></p>
+       <label class="toggle">
+         <input
+           type="checkbox"
+@@ -157,7 +159,7 @@ import { PeriodsStore } from '../periods/periods-store';
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of shown(); track p.id) {
+@@ -175,6 +177,7 @@ import { PeriodsStore } from '../periods/periods-store';
+                 <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
+                 <td data-testid="person-settled-total" class="num">{{ settledOf(p) }}</td>
+                 <td data-testid="person-open-total" class="num">{{ openOf(p) }}</td>
++                <td data-testid="person-cut-total" class="num">{{ pools.cutTotalOf(p.id) }}</td>
+                 <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
+                 <td data-testid="person-stated-total" class="num">{{ p.statedTotal ?? '' }}</td>
+                 <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
+@@ -318,6 +321,7 @@ import { PeriodsStore } from '../periods/periods-store';
+ export class People {
+   protected readonly store = inject(PeopleStore);
+   protected readonly claims = inject(ClaimsStore);
++  protected readonly pools = inject(PoolsStore);
+   protected readonly rates = inject(RatesStore);
+   protected readonly periods = inject(PeriodsStore);
+   private readonly settings = inject(SettingsStore);
+diff --git a/src/main/frontend/src/app/features/pools/pools-store.ts b/src/main/frontend/src/app/features/pools/pools-store.ts
+index 5d88ac70..4cd00eb7 100644
+--- a/src/main/frontend/src/app/features/pools/pools-store.ts
++++ b/src/main/frontend/src/app/features/pools/pools-store.ts
+@@ -1,7 +1,8 @@
+ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+-import { Injectable, inject, signal } from '@angular/core';
++import { Injectable, computed, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
++import { fixed2, hundredths } from '../rates/rates-store';
+ 
+ export interface PoolMember {
+   /** The person's id; null when the member is another pool. */
+@@ -47,6 +48,30 @@ export class PoolsStore {
+   readonly pools = signal<Pool[]>([]);
+   private loads = 0;
+ 
++  /** Each person's cut total in hundredths: their cuts across every pool they are in (a blank cut adds nothing). */
++  private readonly cutHundredths = computed(() => {
++    const totals = new Map<number, bigint>();
++    for (const pool of this.pools()) {
++      for (const m of pool.members) {
++        if (m.personId === null || !m.cut) continue;
++        totals.set(m.personId, (totals.get(m.personId) ?? 0n) + hundredths(m.cut));
++      }
++    }
++    return totals;
++  });
++
++  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
++  readonly sheetCutTotal = computed(() => {
++    let sum = 0n;
++    for (const v of this.cutHundredths().values()) sum += v;
++    return fixed2(sum);
++  });
++
++  /** A person's cut total, two decimals. */
++  cutTotalOf(personId: number): string {
++    return fixed2(this.cutHundredths().get(personId) ?? 0n);
++  }
++
+   /** Re-reads the pools of a sheet from the store. */
+   async load(sheetId: string): Promise<void> {
+     const load = ++this.loads;
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 4d6c2a49..28c3e080 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class TransferPerson {
+     public void transfer(@Val ValidTransfer request, @Val Person person, PersonRepository repository,
+-            ClaimRepository claims, Rollup rollup, Out<Transferred> transferred) throws InvalidPersonException {
++            ClaimRepository claims, Rollup rollup, net.officefloor.hq.app.sheet.SheetRepository sheets, Out<Transferred> transferred) throws InvalidPersonException {
+         // lock both sheets, always in the same order, so concurrent transfers between them take turns
+         String first = request.sheetId().compareTo(request.toSheetId()) < 0 ? request.sheetId() : request.toSheetId();
+         String second = first.equals(request.sheetId()) ? request.toSheetId() : request.sheetId();
+@@ -41,6 +41,8 @@ public class TransferPerson {
+         if (repository.contactTaken(to, current.contact(), null)) {
+             throw new InvalidPersonException("The contact " + current.contact() + " is already on sheet " + to + ".");
+         }
++        // a sheet id never used starts an empty sheet, as loading it would
++        sheets.openOrCreate(to, request.user());
+         Rollup.Figures departed = rollup.forget(request.sheetId(), current.id());
+         claims.transferAll(request.sheetId(), current.id(), to);
+         repository.transfer(request.sheetId(), current, to);
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateTransfer.java b/src/main/java/net/officefloor/hq/app/person/ValidateTransfer.java
+index 51d4ced2..dfa58db8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateTransfer.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateTransfer.java
+@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Checks a transfer before anything is written: a loaded sheet, a signed-in steward, and another sheet's
+- * id that has been loaded and is not archived.
++ * id that is not archived (an id never used starts an empty sheet, as loading it would).
+  */
+ public class ValidateTransfer {
+     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody TransferRequest request,
+@@ -32,8 +32,8 @@ public class ValidateTransfer {
+         if (to.equals(id)) {
+             throw new InvalidPersonException("A person cannot be transferred to the sheet they are on.");
+         }
+-        if (!repository.sheetExists(to)) {
+-            throw new InvalidPersonException("There is no sheet " + to + " to transfer to.");
++        if (to.length() > 200) {
++            throw new InvalidPersonException("Enter a sheet id of at most 200 characters.");
+         }
+         if (settings.isArchived(to)) {
+             throw new InvalidPersonException("Sheet " + to + " is archived: no one can be transferred to it.");
