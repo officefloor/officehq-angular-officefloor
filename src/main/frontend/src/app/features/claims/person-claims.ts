@@ -42,7 +42,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -54,6 +54,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
               <td data-testid="claim-due" class="num">{{ due(c) }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
               <td data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</td>
+              <td data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
@@ -120,11 +121,13 @@ export class PersonClaims {
   });
 
   /**
-   * The claim's due with two decimals: fixed when it was settled, otherwise at the grade's rate in
-   * force on the claim's date, or n/a when no rate of the grade applies on that date.
+   * The claim's due with two decimals: fixed when it was settled, else the figure a statement bound
+   * it to, otherwise at the grade's rate in force on the claim's date, or n/a when no rate of the
+   * grade applies on that date.
    */
   protected due(claim: Claim): string {
     if (claim.settledDue !== null) return claim.settledDue;
+    if (claim.stated) return claim.statedDue ?? NA;
     const rate = this.rates.rateOn(this.grade(), claim.date);
     return rate === null ? NA : fixed2(dueCents(hundredths(claim.amount), rate));
   }

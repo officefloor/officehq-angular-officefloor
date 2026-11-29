@@ -46,7 +46,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
       @if (store.people().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of store.people(); track p.id) {
@@ -55,9 +55,17 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
                 <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
+                <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
+                <td data-testid="person-stated-total" class="num">{{ p.statedTotal ?? '' }}</td>
+                <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
+                  <button type="button" data-testid="person-statement" (click)="statement(p)"
+                    [disabled]="stating() === p.id" [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  @if (rowErrors().get(p.id); as err) {
+                    <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
+                  }
                 </td>
                 <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               </tr>
@@ -92,6 +100,10 @@ export class People {
   private readonly editingId = signal<number | null>(null);
   /** The version of the person the open editor loaded; a save is made from it. */
   private readonly editingVersion = signal(0);
+  /** The refusal of the last action on each person's row, until the next action on that row. */
+  protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
+  /** The person whose statement is being taken. */
+  protected readonly stating = signal<number | null>(null);
   /** The person whose editor is open, while they are still on the sheet. */
   protected readonly editing = computed(() => {
     const id = this.editingId();
@@ -100,8 +112,9 @@ export class People {
 
   /**
    * Each person's due-total in cents: the sum of the rounded figures of their claims that count (a
-   * settled claim's frozen figure, otherwise its live due; a claim with no figure is skipped).
-   * Absent (n/a) when the grade has no rate today, unless a settled claim keeps a figure.
+   * settled claim's frozen figure, else the figure a statement bound it to, otherwise its live due;
+   * a claim with no figure is skipped). Absent (n/a) when the grade has no rate today, unless a
+   * settled or stated claim keeps a figure.
    */
   private readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
@@ -115,6 +128,13 @@ export class People {
         if (c.settledDue !== null) {
           frozen = true;
           total += hundredths(c.settledDue);
+          continue;
+        }
+        if (c.stated) {
+          if (c.statedDue !== null) {
+            frozen = true;
+            total += hundredths(c.statedDue);
+          }
           continue;
         }
         const rate = this.rates.rateOn(p.grade, c.date);
@@ -133,7 +153,31 @@ export class People {
     return due === undefined ? NA : fixed2(due);
   }
 
+  /** Takes a statement of the person; a refusal shows on their row. */
+  protected async statement(person: Person): Promise<void> {
+    if (this.stating() === person.id) return;
+    this.setRowError(person.id, null);
+    this.stating.set(person.id);
+    try {
+      await this.store.statement(person.id);
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The statement could not be taken.');
+    } finally {
+      this.stating.set(null);
+    }
+  }
+
+  private setRowError(id: number, error: string | null): void {
+    this.rowErrors.update((errors) => {
+      const next = new Map(errors);
+      if (error === null) next.delete(id);
+      else next.set(id, error);
+      return next;
+    });
+  }
+
   protected open(person: Person): void {
+    this.setRowError(person.id, null);
     this.editingId.set(person.id);
     this.editingVersion.set(person.version);
     this.name.set(person.name);

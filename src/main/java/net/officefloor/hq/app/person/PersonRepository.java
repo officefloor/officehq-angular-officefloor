@@ -13,7 +13,11 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final RowMapper<Person> ROW = (rs, n) -> new Person(rs.getLong("id"),
-            rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"));
+            rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
+            rs.getInt("statement_count"), rs.getString("stated_total"),
+            rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate());
+
+    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date";
 
     private final JdbcTemplate jdbc;
 
@@ -29,12 +33,41 @@ public class PersonRepository {
 
     /** The people on the sheet, in the order they were added. */
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id", ROW,
+        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id", ROW,
                 sheetId);
     }
 
+    /**
+     * Reads the person and locks their row until the transaction ends, so two statements of the same
+     * person are taken one after the other.
+     */
+    public Optional<Person> findForUpdate(String sheetId, long id) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND id = ? FOR UPDATE", ROW,
+                sheetId, id).stream().findFirst();
+    }
+
+    /** Records a statement taken of the person: one more taken, with its due-total and date. */
+    public void recordStatement(Person person) {
+        jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ? AND id = ?",
+                person.statementCount(), person.statedTotal(), java.sql.Date.valueOf(person.statementDate()),
+                person.sheetId(), person.id());
+    }
+
+    /** The sheet's today. */
+    public java.time.LocalDate today(String sheetId) {
+        return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId).toLocalDate();
+    }
+
+    /** Whether the grade has a rate in force on the date (one whose from-date is on or before it, or none). */
+    public boolean hasRateOn(String sheetId, String grade, java.time.LocalDate date) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)",
+                Integer.class, sheetId, grade, java.sql.Date.valueOf(date));
+        return n != null && n > 0;
+    }
+
     public Optional<Person> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?", ROW,
+        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND id = ?", ROW,
                 sheetId, id).stream().findFirst();
     }
 
@@ -58,7 +91,7 @@ public class PersonRepository {
             ps.setString(4, by);
             return ps;
         }, keys);
-        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L);
+        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L, 0, null, null);
     }
 
     /**

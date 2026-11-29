@@ -15,13 +15,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
             rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
             (Integer) rs.getObject("claim_number", Integer.class), rs.getBigDecimal("settled_due"),
-            rs.getString("opened_by"));
+            rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"));
 
     private final JdbcTemplate jdbc;
 
@@ -52,6 +52,28 @@ public class ClaimRepository {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId).toLocalDate();
     }
 
+    /** The person's claims, newest first. */
+    public List<Claim> listOfPerson(String sheetId, long personId) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+                ROW, sheetId, personId);
+    }
+
+    /** Binds the claim to its stated figure, or unbinds it. */
+    public void updateStated(Claim claim) {
+        jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE sheet_id = ? AND id = ?",
+                claim.stated(), claim.statedDue(), claim.sheetId(), claim.id());
+    }
+
+    /**
+     * The figure the claim shows and totals now: its settled due when settled with one, else the
+     * figure a statement bound it to, else its live due; null when it has none (n/a).
+     */
+    public BigDecimal figure(Claim claim) {
+        if (claim.settledDue() != null) return claim.settledDue();
+        if (claim.stated()) return claim.statedDue();
+        return currentDue(claim);
+    }
+
     /** Every claim on the sheet, newest first. */
     public List<Claim> list(String sheetId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ROW, sheetId);
@@ -77,7 +99,7 @@ public class ClaimRepository {
             ps.setString(6, by);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
     }
 
     public void update(Claim claim) {

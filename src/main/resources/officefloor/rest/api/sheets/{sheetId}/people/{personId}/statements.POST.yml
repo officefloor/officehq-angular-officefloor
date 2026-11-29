@@ -1,0 +1,21 @@
+# POST /api/sheets/{sheetId}/people/{personId}/statements — take a statement of a person: record
+# their due-total now and bind each of their counting claims to the figure it has now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateStatement
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPersonForStatement
+  govern: [ transaction ]
+  next: take
+take:
+  class: net.officefloor.hq.app.person.TakeStatement
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordStatement
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithStatement

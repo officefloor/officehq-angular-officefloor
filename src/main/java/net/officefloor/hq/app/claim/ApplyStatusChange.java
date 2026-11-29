@@ -21,8 +21,9 @@ public class ApplyStatusChange {
         }
         Claim changed = claim.withStatus(action.to, action == ClaimStatus.Action.VOID ? null : claim.number());
         if (action == ClaimStatus.Action.SETTLE) {
-            // Settling fixes the due at the rate it has now; with no rate (n/a) it stays live.
-            changed = changed.withSettledDue(repository.currentDue(claim));
+            // Settling fixes the due it shows now (a stated claim's bound figure, else its due at the rate
+            // it has now); with no figure (n/a) it stays live.
+            changed = changed.withSettledDue(repository.figure(claim));
         }
         if (!repository.updateStatus(changed, claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");

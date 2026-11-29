@@ -18,6 +18,10 @@ export interface Claim {
   settledDue: string | null;
   /** The signed-in user who opened the claim; null until it is opened. They may not settle it. */
   openedBy: string | null;
+  /** Whether the person's last statement binds the claim to a figure. */
+  stated: boolean;
+  /** The figure with two decimals a statement bound the claim to; null when not stated or bound with none (n/a). */
+  statedDue: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -127,6 +131,12 @@ export class ClaimsStore {
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
     }
+  }
+
+  /** Takes in a person's claims as the store holds them now (after a statement rebound them). */
+  replacePerson(personId: number, claims: Claim[]): void {
+    const byId = new Map(claims.map((c) => [c.id, c]));
+    this.claims.update((list) => list.map((c) => (c.personId === personId ? (byId.get(c.id) ?? c) : c)));
   }
 
   private context(): { sheetId: string; user: string } {

@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Claim, ClaimsStore } from '../claims/claims-store';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
@@ -12,6 +13,12 @@ export interface Person {
   grade: Grade;
   /** The version of the person as stored; an edit is made from it. */
   version: number;
+  /** How many statements were taken of the person. */
+  statementCount: number;
+  /** The last statement's due-total (two decimals, or n/a); null before any. */
+  statedTotal: string | null;
+  /** The last statement's date (the sheet's today when taken), yyyy-mm-dd; null before any. */
+  statementDate: string | null;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -31,6 +38,7 @@ export interface PersonValues {
 export class PeopleStore {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly claims = inject(ClaimsStore);
 
   readonly people = signal<Person[]>([]);
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
@@ -73,6 +81,20 @@ export class PeopleStore {
       throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
     }
     this.replace(sheetId, person);
+  }
+
+  /** Takes a statement of the person: their due-total now, binding their counting claims to their figures. */
+  async statement(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const taken = await this.send(
+      this.http.post<{ person: Person; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/statements`,
+        { user },
+      ),
+    );
+    if (this.session.sheetId() !== sheetId) return;
+    this.claims.replacePerson(id, taken.claims);
+    this.replace(sheetId, taken.person);
   }
 
   private replace(sheetId: string, person: Person): void {
