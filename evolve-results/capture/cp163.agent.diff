@@ -1,0 +1,276 @@
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index 79ce4d69..e87b28b6 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -72,6 +72,8 @@ export interface Person {
+   origin?: string | null;
+   /** One line per snapshot written for the person, oldest first: "<the day being left> <due-total>" (null where not worked out). */
+   snapshots?: string[] | null;
++  /** One line per statement still standing, oldest first by date: "<statement date> <due-total>" (null where not worked out). */
++  statementLines?: string[] | null;
+ }
+ 
+ /** A person's tags, sorted; none for a person without. */
+@@ -209,7 +211,7 @@ export class PeopleStore {
+       this.people.update((list) => [
+         ...list.map((p) => {
+           const u = byId.get(p.id);
+-          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin, snapshots: u.snapshots ?? p.snapshots } : p;
++          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin, snapshots: u.snapshots ?? p.snapshots, statementLines: u.statementLines ?? p.statementLines } : p;
+         }),
+         ...result.people,
+       ]);
+@@ -473,7 +475,7 @@ export class PeopleStore {
+ 
+   private replace(sheetId: string, person: Person): void {
+     if (this.session.sheetId() === sheetId) {
+-      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin, snapshots: person.snapshots ?? p.snapshots } : p)));
++      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin, snapshots: person.snapshots ?? p.snapshots, statementLines: person.statementLines ?? p.statementLines } : p)));
+     }
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7c6325e6..91048b3a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -223,7 +223,7 @@ function csvField(v: string): string {
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
++            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">Statement lines</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of sorted(); track p.id) {
+@@ -259,6 +259,11 @@ function csvField(v: string): string {
+                     <div data-testid="person-snapshot-line">{{ line }}</div>
+                   }
+                 </td>
++                <td data-testid="person-statement-lines">
++                  @for (line of p.statementLines ?? []; track $index) {
++                    <div data-testid="person-statement-line-line">{{ line }}</div>
++                  }
++                </td>
+                 @if (shows('hold')) { <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td> }
+                 <td data-testid="person-active">{{ totals.active().has(p.id) ? 'yes' : 'no' }}</td>
+                 @if (shows('overdue-count')) { <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td> }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+index 23677476..b923edaa 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -6,7 +6,7 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks, and only the settle batches made by then). */
++/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks, and only the settle batches and reminders made by then). */
+ public class ListClaims {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+             ClaimRepository repository, ObjectResponse<List<ClaimResponse>> response) {
+@@ -17,8 +17,11 @@ public class ListClaims {
+             var comments = repository.commentsAsOf(id, date);
+             var seqs = repository.addedSeqsOf(id);
+             var batches = repository.batchesAsOf(id, date);
++            // a reminder is made on the sheet's today: one made by the date shows
++            var reminders = repository.remindersOf(id);
++            reminders.values().removeIf(on -> java.time.LocalDate.parse(on).isAfter(date));
+             response.send(repository.listAsOf(id, date).stream()
+-                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withSeq(seqs.get(c.id()))).toList());
++                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withSeq(seqs.get(c.id()))).toList());
+             return;
+         }
+         var logs = repository.logsOf(id);
+diff --git a/src/main/java/net/officefloor/hq/app/person/CancelStatement.java b/src/main/java/net/officefloor/hq/app/person/CancelStatement.java
+index 2b66055f..85bab150 100644
+--- a/src/main/java/net/officefloor/hq/app/person/CancelStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/CancelStatement.java
+@@ -35,7 +35,8 @@ public class CancelStatement {
+                 count, previous == null ? null : previous.dueTotal(), previous == null ? null : previous.date(),
+                 person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags());
+         people.cancelStatement(restored, person.statementCount());
+-        statement.set(new Statement(PersonResponse.from(restored), after, 0));
++        statement.set(new Statement(PersonResponse.from(restored, null, null, null,
++                people.statementLines(restored.sheetId(), null).getOrDefault(restored.id(), List.of())), after, 0));
+         cancelled.set(new CancelledStatement(person.name(), cancelledTotal));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index 383bbc24..52fa0628 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -15,8 +15,9 @@ public class ListPeople {
+         java.util.Set<Long> clashing = repository.clashing(id);
+         java.util.Map<Long, String> origins = repository.origins(id);
+         java.util.Map<Long, List<String>> snapshots = rollup.snapshots(id, date);
++        java.util.Map<Long, List<String>> statements = repository.statementLines(id, date);
+         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
+                 .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""),
+-                        snapshots.getOrDefault(p.id(), List.of()))).toList());
++                        snapshots.getOrDefault(p.id(), List.of()), statements.getOrDefault(p.id(), List.of()))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 5bfef779..0cb28aab 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -248,6 +248,56 @@ public class PersonRepository {
+                 sheetId, personId, seq).stream().findFirst().orElse(null);
+     }
+ 
++    /**
++     * Every person's statement lines, one per statement still standing, as "<statement date> <due-total>",
++     * oldest first by date (in the order taken on the same date), those a merge or transfer brought over
++     * among them. When an as-of date is given, those standing at the end of the last change made while the
++     * sheet's today was on or before it: as logged then, numbered up to the count the person had then.
++     */
++    public Map<Long, List<String>> statementLines(String sheetId, java.time.LocalDate asOf) {
++        record Line(int seq, java.time.LocalDate date, String dueTotal) {
++        }
++        Map<Long, Map<Integer, Line>> kept = new HashMap<>();
++        jdbc.query("SELECT person_id, seq, due_total, stated_on FROM person_statement WHERE sheet_id = ?", rs -> {
++            int seq = rs.getInt(2);
++            kept.computeIfAbsent(rs.getLong(1), k -> new HashMap<>())
++                    .put(seq, new Line(seq, rs.getObject(4, java.time.LocalDate.class), rs.getString(3)));
++        }, sheetId);
++        Map<Long, Map<Integer, Line>> standing = kept;
++        if (asOf != null) {
++            java.sql.Date d = java.sql.Date.valueOf(asOf);
++            Map<Long, Map<Integer, Line>> logged = new HashMap<>();
++            Map<Long, Integer> counts = new HashMap<>();
++            jdbc.query("SELECT person_id, seq, due_total, stated_on FROM person_statement_log WHERE sheet_id = ? AND made_on <= ?"
++                    + " AND (cancelled_on IS NULL OR cancelled_on > ?) ORDER BY id", rs -> {
++                        long id = rs.getLong(1);
++                        int seq = rs.getInt(2);
++                        counts.put(id, seq);
++                        logged.computeIfAbsent(id, k -> new HashMap<>())
++                                .put(seq, new Line(seq, rs.getObject(4, java.time.LocalDate.class), rs.getString(3)));
++                    }, sheetId, d, d);
++            standing = new HashMap<>();
++            for (var e : counts.entrySet()) {
++                Map<Integer, Line> lines = new HashMap<>();
++                Map<Integer, Line> log = logged.getOrDefault(e.getKey(), Map.of());
++                Map<Integer, Line> now = kept.getOrDefault(e.getKey(), Map.of());
++                for (int seq = 1; seq <= e.getValue(); seq++) {
++                    Line line = log.containsKey(seq) ? log.get(seq) : now.get(seq);
++                    if (line != null) lines.put(seq, line);
++                }
++                standing.put(e.getKey(), lines);
++            }
++        }
++        Map<Long, List<String>> out = new HashMap<>();
++        for (var e : standing.entrySet()) {
++            out.put(e.getKey(), e.getValue().values().stream()
++                    .sorted(java.util.Comparator.comparing(Line::date, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
++                            .thenComparingInt(Line::seq))
++                    .map(l -> l.date() + " " + (l.dueTotal() == null ? "n/a" : l.dueTotal())).toList());
++        }
++        return out;
++    }
++
+     /** Cancels the person's statement with the number: drops it from the history and puts the one before it back. */
+     public void cancelStatement(Person person, int cancelledSeq) {
+         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?",
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 2b761a5e..dee0635e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -2,12 +2,13 @@ package net.officefloor.hq.app.person;
+ 
+ /**
+  * A person as the screen sees it, with their statement count and the last statement's due-total and
+- * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days (blank for none), their contact (blank for none), their past retirements (oldest first), their tags (sorted and comma separated; blank for none), and whether their name or an alias is also used on another sheet of the sheet's tree (null where not worked out: the screen keeps what it showed).
++ * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days (blank for none), their contact (blank for none), their past retirements (oldest first), their tags (sorted and comma separated; blank for none), their snapshot lines and statement lines ("<date> <due-total>", oldest first; null where not worked out), and whether their name or an alias is also used on another sheet of the sheet's tree (null where not worked out: the screen keeps what it showed).
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom,
+         boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing, String origin,
+-        java.util.List<RetirementSpan> retirements, String tags, java.util.List<String> snapshots) {
++        java.util.List<RetirementSpan> retirements, String tags, java.util.List<String> snapshots,
++        java.util.List<String> statementLines) {
+ 
+     /** A past retirement as the screen sees it: its from-date and the day unretired (yyyy-mm-dd). */
+     public record RetirementSpan(String from, String to) {
+@@ -39,6 +40,12 @@ public record PersonResponse(long id, String name, String grade, long version, i
+ 
+     /** As above, with their snapshot lines, oldest first (null where not worked out: the screen keeps what it showed). */
+     public static PersonResponse from(Person person, Boolean clashing, String origin, java.util.List<String> snapshots) {
++        return from(person, clashing, origin, snapshots, null);
++    }
++
++    /** As above, with their statement lines, one per statement still standing, oldest first by date (null where not worked out). */
++    public static PersonResponse from(Person person, Boolean clashing, String origin, java.util.List<String> snapshots,
++            java.util.List<String> statementLines) {
+         return new PersonResponse(person.id(), person.name(), person.grade(), person.version(),
+                 person.statementCount(), person.statedTotal(),
+                 person.statementDate() == null ? null : person.statementDate().toString(),
+@@ -50,6 +57,6 @@ public record PersonResponse(long id, String name, String grade, long version, i
+                 person.terms() == null ? "" : person.terms().toString(),
+                 person.contact() == null ? "" : person.contact(), clashing, origin,
+                 person.retirements().stream().map(r -> new RetirementSpan(r.from().toString(), r.to().toString())).toList(),
+-                person.tags() == null ? "" : person.tags(), snapshots);
++                person.tags() == null ? "" : person.tags(), snapshots, statementLines);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index 753edee3..de6a26a2 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -62,7 +62,8 @@ public class TakeStatement {
+         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
+                 person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags());
+         people.recordStatement(stated);
+-        statement.set(new Statement(PersonResponse.from(stated), after, bound));
++        statement.set(new Statement(PersonResponse.from(stated, null, null, null,
++                people.statementLines(stated.sheetId(), null).getOrDefault(stated.id(), List.of())), after, bound));
+     }
+ 
+     /**
+@@ -93,6 +94,7 @@ public class TakeStatement {
+                 person.statementCount() + 1, result.dueTotal(), date, person.retiredFrom(), person.holds(), person.grades(),
+                 person.terms(), person.contact(), person.retirements(), person.tags());
+         people.recordStatement(stated);
+-        statement.set(new Statement(PersonResponse.from(stated), after, bound));
++        statement.set(new Statement(PersonResponse.from(stated, null, null, null,
++                people.statementLines(stated.sheetId(), null).getOrDefault(stated.id(), List.of())), after, bound));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+index 6d9930dd..9f56c35e 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+@@ -1,23 +1,19 @@
+ package net.officefloor.hq.app.rate;
+ 
+ import java.util.List;
+-import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /**
+  * Responds with the rates set on each of the sheet's ancestors, nearest first (up to three levels): a
+- * grade with no rate in force on the sheet falls back on them. None in an as-of view.
++ * grade with no rate in force on the sheet falls back on them. An as-of view gets them as they stand now
++ * (the as-of date is this sheet's history; an ancestor's rates are not part of it).
+  */
+ public class ListInheritedRates {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+             RateRepository repository, ObjectResponse<List<List<RateResponse>>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+-        if (AsOfDate.parse(asOf) != null) {
+-            response.send(List.of());
+-            return;
+-        }
+         response.send(repository.inherited(id).stream()
+                 .map(level -> level.stream().map(r -> RateResponse.from(r, repository.logOf(r.sheetId(), null))).toList()).toList());
+     }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/inherited-rates.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/inherited-rates.GET.yml
+index 7e4d4011..585b32f6 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/inherited-rates.GET.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/inherited-rates.GET.yml
+@@ -1,4 +1,4 @@
+-# GET /api/sheets/{sheetId}/inherited-rates — the rates set on each of the sheet's ancestors (parent first, up to three levels); none in an as-of view.
++# GET /api/sheets/{sheetId}/inherited-rates — the rates set on each of the sheet's ancestors (parent first, up to three levels) (as they stand now, also in an as-of view).
+ list:
+   class: net.officefloor.hq.app.rate.ListInheritedRates
+   govern: [ readonly-transaction ]
