@@ -50,7 +50,7 @@ function errorText(e: unknown, fallback: string): string {
         <section aria-label="Sheet">
           <h1>Sheet <span data-testid="sheet-current-id">{{ sheet }}</span></h1>
           <form (submit)="saveToday($event)" class="inline" aria-label="Sheet today">
-            <span>Today <strong data-testid="sheet-today">{{ session.today() }}</strong></span>
+            <span>Today <strong data-testid="sheet-today">{{ session.sheetToday() }}</strong></span>
             <label for="sheet-today-input">Change today</label>
             <input
               id="sheet-today-input"
@@ -61,6 +61,22 @@ function errorText(e: unknown, fallback: string): string {
             />
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
+          <form (submit)="setAsOf($event)" class="inline" aria-label="As-of view">
+            <span>As of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></span>
+            <label for="asof-date">Show the sheet as of</label>
+            <input
+              id="asof-date"
+              type="date"
+              data-testid="asof-date"
+              [value]="asOfInput()"
+              (input)="asOfInput.set($any($event.target).value); asOfError.set(null)"
+            />
+            <button type="submit" data-testid="asof-set" [disabled]="loading()">Set as-of</button>
+            <button type="button" data-testid="asof-clear" [disabled]="loading()" (click)="clearAsOf()">Clear as-of</button>
+          </form>
+          @if (asOfError(); as err) {
+            <p role="alert" class="error" data-testid="asof-error">{{ err }}</p>
+          }
           <div class="inline" aria-label="Sheet archive">
             <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
             <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
@@ -109,6 +125,8 @@ export class Home {
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly todayInput = signal('');
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal<string | null>(null);
 
   protected signIn(event: Event): void {
     event.preventDefault();
@@ -123,10 +141,49 @@ export class Home {
     this.loading.set(true);
     try {
       await this.session.loadSheet(this.sheetInput());
-      const sheetId = this.session.sheetId()!;
-      await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId)]);
+      await this.reloadAll();
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  /** Re-reads everything on the active sheet (as of the as-of date, while one is set). */
+  private async reloadAll(): Promise<void> {
+    const sheetId = this.session.sheetId();
+    if (!sheetId) return;
+    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId)]);
+  }
+
+  /** Shows the sheet as of the typed date, on this screen only. */
+  protected async setAsOf(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.loading()) return;
+    this.asOfError.set(null);
+    try {
+      this.session.setAsOf(this.asOfInput());
+    } catch (e) {
+      this.asOfError.set(e instanceof Error ? e.message : 'Enter the as-of date as yyyy-mm-dd.');
+      return;
+    }
+    await this.reload('The sheet could not be shown as of that date.');
+  }
+
+  /** Shows the sheet as it is now again. */
+  protected async clearAsOf(): Promise<void> {
+    if (this.loading()) return;
+    this.asOfError.set(null);
+    this.session.setAsOf(null);
+    await this.reload('The sheet could not be loaded.');
+  }
+
+  private async reload(failure: string): Promise<void> {
+    this.loading.set(true);
+    try {
+      await this.reloadAll();
+    } catch {
+      this.asOfError.set(failure);
     } finally {
       this.loading.set(false);
     }

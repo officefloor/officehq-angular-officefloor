@@ -132,6 +132,8 @@ public class SettingRepository {
             jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role_name, set_by) VALUES (?, ?, ?, ?)",
                     sheetId, user, role, by);
         }
+        jdbc.update("INSERT INTO sheet_role_log (sheet_id, user_name, role_name, made_on)"
+                + " SELECT ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, user, role, sheetId);
     }
 
     /** The actions whose roles the permission matrix sets (setting perm-<action>; not dated). */
@@ -265,6 +267,48 @@ public class SettingRepository {
             if (!from.isAfter(day) && (best == null || from.isAfter(best))) best = from;
         }
         return best == null ? null : byFrom.get(best);
+    }
+
+    /** The setting's value as of the date: a dated key's in force on it, an undated key's as saved by then. */
+    public String settingAsOfDate(String sheetId, String key, LocalDate date) {
+        return isDated(key) ? settingOnAsOf(sheetId, key, date, date) : settingAsOf(sheetId, key, date);
+    }
+
+    /** Every role set on the sheet by the date (the latest of each user), by user name. */
+    public List<RoleResponse> rolesAsOf(String sheetId, LocalDate date) {
+        Map<String, String> byUser = new java.util.TreeMap<>();
+        jdbc.query("SELECT user_name, role_name FROM sheet_role_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> byUser.put(rs.getString(1), rs.getString(2)),
+                sheetId, java.sql.Date.valueOf(date));
+        return byUser.entrySet().stream().map(e -> new RoleResponse(e.getKey(), e.getValue())).toList();
+    }
+
+    /** Every delegation made on the sheet by the date, oldest first. */
+    public List<DelegationResponse> delegationsAsOf(String sheetId, LocalDate date) {
+        return jdbc.query("SELECT id, user_name, from_date, to_date, delegated_by FROM sheet_delegation"
+                + " WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
+                (rs, n) -> new DelegationResponse(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
+                        rs.getDate(4).toLocalDate().toString(), rs.getString(5)),
+                sheetId, java.sql.Date.valueOf(date));
+    }
+
+    /** Every value recorded for the dated keys by the date (the latest of each from-date), by key, oldest from-date first. */
+    public Map<String, List<DatedValue>> historyAsOf(String sheetId, LocalDate date) {
+        Map<String, java.util.TreeMap<LocalDate, String>> byKey = new LinkedHashMap<>();
+        for (String key : DATED) byKey.put(key, new java.util.TreeMap<>());
+        jdbc.query("SELECT setting_key, from_date, setting_value FROM sheet_setting_dated_log WHERE sheet_id = ?"
+                + " AND made_on <= ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> byKey
+                        .computeIfAbsent(rs.getString(1), k -> new java.util.TreeMap<>())
+                        .put(rs.getDate(2).toLocalDate(), rs.getString(3)),
+                sheetId, java.sql.Date.valueOf(date));
+        Map<String, List<DatedValue>> out = new LinkedHashMap<>();
+        byKey.forEach((key, values) -> {
+            List<DatedValue> list = new ArrayList<>();
+            values.forEach((from, v) -> list.add(new DatedValue(from.toString(), v)));
+            out.put(key, list);
+        });
+        return out;
     }
 
     /** Records a dated setting's value from the date, replacing a value already recorded from that date. */

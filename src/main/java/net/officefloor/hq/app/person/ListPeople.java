@@ -1,14 +1,18 @@
 package net.officefloor.hq.app.person;
 
 import java.util.List;
+import net.officefloor.hq.app.AsOfDate;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 
-/** Responds with the people on the sheet, in the order they were added. */
+/** Responds with the people on the sheet, in the order they were added (as they stood on the as-of date, when given). */
 public class ListPeople {
-    public void list(@PathVariable("sheetId") String sheetId, PersonRepository repository,
-            ObjectResponse<List<PersonResponse>> response) {
+    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+            PersonRepository repository, ObjectResponse<List<PersonResponse>> response) {
         String id = sheetId == null ? "" : sheetId.trim();
-        response.send(repository.list(id).stream().map(PersonResponse::from).toList());
+        var date = AsOfDate.parse(asOf);
+        response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
+                .map(PersonResponse::from).toList());
     }
 }

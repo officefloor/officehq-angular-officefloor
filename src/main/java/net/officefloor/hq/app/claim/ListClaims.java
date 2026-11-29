@@ -1,14 +1,23 @@
 package net.officefloor.hq.app.claim;
 
 import java.util.List;
+import net.officefloor.hq.app.AsOfDate;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 
-/** Responds with every claim on the sheet, newest first. */
+/** Responds with every claim on the sheet, newest first (as they stood on the as-of date, when given: no locks). */
 public class ListClaims {
-    public void list(@PathVariable("sheetId") String sheetId, ClaimRepository repository,
-            ObjectResponse<List<ClaimResponse>> response) {
+    public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+            ClaimRepository repository, ObjectResponse<List<ClaimResponse>> response) {
         String id = sheetId == null ? "" : sheetId.trim();
+        var date = AsOfDate.parse(asOf);
+        if (date != null) {
+            var logs = repository.logsAsOf(id, date);
+            response.send(repository.listAsOf(id, date).stream()
+                    .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of()))).toList());
+            return;
+        }
         var logs = repository.logsOf(id);
         var locks = repository.locksOf(id);
         response.send(repository.list(id).stream()

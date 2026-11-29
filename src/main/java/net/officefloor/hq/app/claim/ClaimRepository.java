@@ -118,6 +118,27 @@ public class ClaimRepository {
         return out;
     }
 
+    /** Every claim on the sheet as it stood at the end of the date (see {@link #asOf}), newest first. */
+    public List<Claim> listAsOf(String sheetId, LocalDate date) {
+        java.util.Map<Long, Claim> then = asOf(sheetId, date);
+        List<Claim> out = new java.util.ArrayList<>();
+        for (Long id : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", Long.class, sheetId)) {
+            Claim c = then.get(id);
+            if (c != null) out.add(c);
+        }
+        return out;
+    }
+
+    /** Every claim's status log lines on the sheet logged on or before the date, by claim id, oldest first. */
+    public java.util.Map<Long, List<String>> logsAsOf(String sheetId, LocalDate date) {
+        java.util.Map<Long, List<String>> logs = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, logged_by, log_date, due FROM claim_log WHERE sheet_id = ? AND log_date <= ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> logs
+                        .computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>()).add(logLine(rs)),
+                sheetId, Date.valueOf(date));
+        return logs;
+    }
+
     /** Binds the claim to its stated figure, or unbinds it. */
     public void updateStated(Claim claim) {
         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE sheet_id = ? AND id = ?",

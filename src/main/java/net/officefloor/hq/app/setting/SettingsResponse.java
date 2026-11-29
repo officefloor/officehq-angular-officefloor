@@ -16,4 +16,25 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 repository.setting(sheetId, SettingRepository.PROOF_THRESHOLD), repository.perms(sheetId), repository.graceDays(sheetId),
                 repository.delegations(sheetId));
     }
+
+    /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
+    static SettingsResponse asOf(String sheetId, SettingRepository repository, java.time.LocalDate date) {
+        java.util.function.Function<String, String> v = key -> repository.settingAsOfDate(sheetId, key, date);
+        java.util.function.BiFunction<String, String, String> or = (key, dflt) -> {
+            String x = v.apply(key);
+            return x == null || x.isEmpty() ? dflt : x;
+        };
+        java.util.Map<String, String> gradeTerms = new java.util.LinkedHashMap<>();
+        for (String g : SettingRepository.GRADES) gradeTerms.put(g, or.apply(SettingRepository.gradeTermsKey(g), ""));
+        java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+        for (String a : SettingRepository.PERM_ACTIONS) perms.put(SettingRepository.permKey(a), or.apply(SettingRepository.permKey(a), ""));
+        return new SettingsResponse(v.apply(SettingRepository.CLERK_LIMIT),
+                new java.math.BigDecimal(or.apply(SettingRepository.FLOOR, SettingRepository.DEFAULT_FLOOR)).setScale(2).toPlainString(),
+                Integer.parseInt(or.apply(SettingRepository.TERMS, SettingRepository.DEFAULT_TERMS)),
+                repository.rolesAsOf(sheetId, date),
+                new java.math.BigDecimal(or.apply(SettingRepository.LATE_PCT, SettingRepository.DEFAULT_LATE_PCT)).setScale(2).toPlainString(),
+                or.apply(SettingRepository.POLICY_DATE, ""), or.apply(SettingRepository.PERIOD_NUMBERING_FROM, ""), gradeTerms,
+                v.apply(SettingRepository.CAP), repository.historyAsOf(sheetId, date), v.apply(SettingRepository.PROOF_THRESHOLD),
+                perms, or.apply(SettingRepository.GRACE_DAYS, ""), repository.delegationsAsOf(sheetId, date));
+    }
 }

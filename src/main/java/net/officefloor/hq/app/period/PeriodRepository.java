@@ -51,6 +51,64 @@ public class PeriodRepository {
             jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)", period.id(),
                     e.getKey(), e.getValue());
         }
+        logState(period.sheetId(), period.id());
+    }
+
+    /** Keeps the period's closed state as it stands now in its history, as made on the sheet's today. */
+    private void logState(String sheetId, long periodId) {
+        StringBuilder totals = new StringBuilder();
+        jdbc.query("SELECT person_id, total FROM period_person_total WHERE period_id = ? ORDER BY person_id", rs -> {
+            if (totals.length() > 0) totals.append(',');
+            totals.append(rs.getLong(1)).append('=').append(rs.getBigDecimal(2).toPlainString());
+        }, periodId);
+        jdbc.update("INSERT INTO period_log (sheet_id, period_id, closed, soft, closed_total, person_totals, made_on)"
+                + " SELECT p.sheet_id, p.id, p.closed, p.soft, p.closed_total, ?, s.today FROM period p"
+                + " JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ? AND p.id = ?", totals.toString(), sheetId, periodId);
+    }
+
+    /**
+     * The periods on the sheet as they stood at the end of the last change made while the sheet's today
+     * was on or before the date, by from-date: those added by then, each closed or open as it was then.
+     */
+    public List<Period> listAsOf(String sheetId, LocalDate date) {
+        java.util.Map<Long, Period> latest = new java.util.HashMap<>();
+        jdbc.query("SELECT period_id, closed, soft, closed_total, person_totals FROM period_log WHERE sheet_id = ?"
+                + " AND made_on <= ? ORDER BY id", rs -> {
+                    java.util.Map<Long, BigDecimal> totals = new java.util.HashMap<>();
+                    String text = rs.getString("person_totals");
+                    if (text != null && !text.isEmpty()) {
+                        for (String pair : text.split(",")) {
+                            String[] kv = pair.split("=");
+                            totals.put(Long.parseLong(kv[0]), new BigDecimal(kv[1]));
+                        }
+                    }
+                    latest.put(rs.getLong("period_id"), new Period(rs.getLong("period_id"), sheetId, null, null, null,
+                            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), totals, rs.getBoolean("soft")));
+                }, sheetId, java.sql.Date.valueOf(date));
+        java.util.Set<Long> logged = new java.util.HashSet<>(jdbc.queryForList(
+                "SELECT DISTINCT period_id FROM period_log WHERE sheet_id = ?", Long.class, sheetId));
+        List<Period> periods = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND added_on <= ?"
+                + " ORDER BY from_date, id", ROW, sheetId, java.sql.Date.valueOf(date));
+        java.util.Map<Long, java.util.Map<Long, BigDecimal>> now = new java.util.HashMap<>();
+        jdbc.query("SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
+                + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?", rs -> {
+                    now.computeIfAbsent(rs.getLong(1), k -> new java.util.HashMap<>()).put(rs.getLong(2), rs.getBigDecimal(3));
+                }, sheetId);
+        List<Period> out = new java.util.ArrayList<>();
+        for (Period p : periods) {
+            Period then = latest.get(p.id());
+            if (then != null) {
+                out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), then.closed(), then.closedTotal(),
+                        then.closed() ? then.personTotals() : java.util.Map.of(), then.soft()));
+            } else if (logged.contains(p.id())) {
+                // closed only after the date: open then
+                out.add(new Period(p.id(), sheetId, p.name(), p.from(), p.to(), false, null, java.util.Map.of(), false));
+            } else {
+                // never closed since the history began: as it is now
+                out.add(p.withPersonTotals(now.getOrDefault(p.id(), java.util.Map.of())));
+            }
+        }
+        return out;
     }
 
     /** Whether a period of the name (ignoring case) is on the sheet. */
@@ -71,13 +129,15 @@ public class PeriodRepository {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date, added_by) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO period (sheet_id, name, from_date, to_date, added_by, added_on)"
+                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setObject(3, from);
             ps.setObject(4, to);
             ps.setString(5, by);
+            ps.setString(6, sheetId);
             return ps;
         }, keys);
         return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null, java.util.Map.of(), false);
@@ -108,7 +168,9 @@ public class PeriodRepository {
     /** Reopens the closed period, dropping its fixed due-total; false when it was not closed. */
     public boolean reopen(Period period, String by) {
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", period.id());
-        return jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
+        boolean reopened = jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
                 + " WHERE sheet_id = ? AND id = ? AND closed", by, period.sheetId(), period.id()) == 1;
+        if (reopened) logState(period.sheetId(), period.id());
+        return reopened;
     }
 }

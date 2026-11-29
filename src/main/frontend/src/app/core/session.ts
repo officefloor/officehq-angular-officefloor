@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 interface SheetResponse {
@@ -8,7 +8,12 @@ interface SheetResponse {
   today: string;
   /** An archived sheet stays visible and changes no more. */
   archived: boolean;
+  /** The sheet's today on which it was archived (yyyy-mm-dd); null while not archived. */
+  archivedOn: string | null;
 }
+
+/** The refusal every change gets while the screen shows the sheet as of a date. */
+export const AS_OF_REFUSAL = 'The sheet is shown as of a date: clear the as-of date to make changes.';
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
 @Injectable({ providedIn: 'root' })
@@ -17,10 +22,28 @@ export class Session {
 
   readonly user = signal<string | null>(null);
   readonly sheetId = signal<string | null>(null);
-  /** The active sheet's today (yyyy-mm-dd). Use this — never the real clock — for dates. */
-  readonly today = signal<string | null>(null);
-  /** Whether the active sheet is archived. */
-  readonly archived = signal(false);
+  /** The active sheet's today (yyyy-mm-dd) as the store holds it. */
+  readonly sheetToday = signal<string | null>(null);
+  /**
+   * The as-of date this screen shows the sheet at (yyyy-mm-dd), or null for the sheet as it is now.
+   * It belongs to this screen only: the sheet's figures are read as they stood at the end of that day,
+   * and every change is refused while it is set.
+   */
+  readonly asOf = signal<string | null>(null);
+  /**
+   * The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the sheet's
+   * today. Use this — never the real clock — for dates.
+   */
+  readonly today = computed(() => this.asOf() ?? this.sheetToday());
+  private readonly archivedNow = signal(false);
+  private readonly archivedOn = signal<string | null>(null);
+  /** Whether the active sheet is archived (as of the as-of date, while one is set). */
+  readonly archived = computed(() => {
+    const asOf = this.asOf();
+    if (asOf === null) return this.archivedNow();
+    const on = this.archivedOn();
+    return this.archivedNow() && on !== null && on <= asOf;
+  });
 
   signIn(name: string): boolean {
     const n = name.trim();
@@ -39,8 +62,18 @@ export class Session {
       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}`, { user }),
     );
     this.sheetId.set(sheet.id);
-    this.today.set(sheet.today);
-    this.archived.set(sheet.archived);
+    this.apply(sheet);
+  }
+
+  /** Shows the sheet as of the date (yyyy-mm-dd), or as it is now for null. */
+  setAsOf(date: string | null): void {
+    if (date === null) {
+      this.asOf.set(null);
+      return;
+    }
+    const d = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new Error('Enter the as-of date as yyyy-mm-dd.');
+    this.asOf.set(d);
   }
 
   /** Changes the active sheet's today. */
@@ -53,7 +86,7 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { user, today }),
     );
-    if (this.sheetId() === sheet.id) this.today.set(sheet.today);
+    if (this.sheetId() === sheet.id) this.apply(sheet);
   }
 
   /** Archives the active sheet (a steward only); every change to it is refused after. */
@@ -64,6 +97,12 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/archive`, { user }),
     );
-    if (this.sheetId() === sheet.id) this.archived.set(sheet.archived);
+    if (this.sheetId() === sheet.id) this.apply(sheet);
+  }
+
+  private apply(sheet: SheetResponse): void {
+    this.sheetToday.set(sheet.today);
+    this.archivedNow.set(sheet.archived);
+    this.archivedOn.set(sheet.archivedOn ?? null);
   }
 }

@@ -31,6 +31,6 @@ public class ArchiveSheet {
             throw new InvalidSheetException(ViewerGuard.ARCHIVED);
         }
         audit.record("SHEET_ARCHIVED sheet=" + id + " by=" + by);
-        sheet.set(new SheetResponse(id, repository.today(id).toString(), true));
+        sheet.set(SheetResponse.of(id, repository));
     }
 }

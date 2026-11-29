@@ -39,8 +39,14 @@ public class SheetRepository {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id));
     }
 
+    /** The sheet's today on which it was archived; null while not archived. */
+    public LocalDate archivedOn(String id) {
+        java.util.List<Date> on = jdbc.queryForList("SELECT archived_on FROM sheet WHERE id = ? AND archived", Date.class, id);
+        return on.isEmpty() || on.get(0) == null ? null : on.get(0).toLocalDate();
+    }
+
     /** Archives the sheet; returns false when there is no such sheet or it is archived already. */
     public boolean archive(String id) {
-        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) > 0;
+        return jdbc.update("UPDATE sheet SET archived = TRUE, archived_on = today WHERE id = ? AND archived = FALSE", id) > 0;
     }
 }

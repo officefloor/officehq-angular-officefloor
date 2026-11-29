@@ -32,6 +32,21 @@ public class RateRepository {
     }
 
     /**
+     * The rates set on the sheet as they stood at the end of the last change made while its today was on
+     * or before the date (the latest set of each grade and from-date), by grade and then from-date.
+     */
+    public List<Rate> listAsOf(String sheetId, java.time.LocalDate date) {
+        java.util.Map<String, Rate> byKey = new java.util.LinkedHashMap<>();
+        jdbc.query("SELECT sheet_id, grade, pct, from_date, to_date FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    Rate r = ROW.mapRow(rs, 0);
+                    byKey.put(r.grade() + "|" + r.from(), r);
+                }, sheetId, java.sql.Date.valueOf(date));
+        return byKey.values().stream().sorted(java.util.Comparator.comparing(Rate::grade)
+                .thenComparing(Rate::from, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))).toList();
+    }
+
+    /**
      * Sets the grade's rate from the from-date (null for the beginning of time) through the to-date
      * (null for no end), replacing any it had from then.
      */
