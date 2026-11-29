@@ -353,7 +353,7 @@ export class PersonClaims {
   /** Whether a claim is late in review (in REVIEW past the sheet's review SLA). */
   protected readonly reviewLate = inject(DueTotals).reviewLate;
 
-  /** The claim's due-by: fixed when it was created, from the terms of its person's grade in force on its date. */
+  /** The claim's due-by: fixed when it was created, from the terms in force on the day it was created (its person's own, their grade's that day, else the sheet's). */
   protected dueByOf(claim: Claim): string {
     return claim.dueBy;
   }

@@ -10,7 +10,8 @@ import java.time.LocalDate;
  * Stated says the person's last statement bound it; its stated due is the figure it was bound to
  * (null when it had none then, n/a). Corrects is the number of the settled claim of the same person a
  * correction (a claim with a negative amount) corrects; null for any other claim. Its due-by is fixed
- * when it is created, from the terms of its person's grade in force on its date, and never moves.
+ * when it is created, from the terms in force on the day it is created (the sheet's today then): its
+ * person's own, else those of the grade they had that day, else the sheet's; it never moves.
  * Deferred-until is the date an open claim was deferred to (null when never deferred): until the
  * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
  * statement leaves it unbound; from that day on it is an open claim like any other. Proofs is the number
