@@ -4,6 +4,7 @@ import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { fixed2 } from '../rates/rates-store';
 import { DueTotals } from './due-totals';
+import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 
 // The sheet at a glance: per grade, per period and per status, worked out from what the list shows.
 @Component({
@@ -62,6 +63,19 @@ import { DueTotals } from './due-totals';
             }
           </tbody>
         </table>
+        <table aria-label="By void reason">
+          <thead><tr><th scope="col">Void reason</th><th scope="col">Voided claims</th></tr></thead>
+          <tbody>
+            @for (r of byVoidReason(); track r.reason) {
+              <tr>
+                <th scope="row">{{ r.reason }}</th>
+                <td class="num" [attr.data-testid]="'summary-void-' + r.reason + '-count'">{{ r.count }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="2">No void reasons.</td></tr>
+            }
+          </tbody>
+        </table>
       </div>
     </section>
   `,
@@ -77,6 +91,10 @@ export class Summary {
   private readonly people = inject(PeopleStore);
   private readonly periods = inject(PeriodsStore);
   private readonly totals = inject(DueTotals);
+  private readonly voidReasons = inject(VoidReasonsStore);
+
+  /** Per reason on the sheet's list: how many VOID claims were voided with it. */
+  protected readonly byVoidReason = this.voidReasons.reasons;
 
   /** Per grade: the people on it today (retired people left out) and their due-totals added up (n/a skipped), and how many of them are active. */
   protected readonly byGrade = computed(() => {

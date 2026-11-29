@@ -1,0 +1,16 @@
+# POST /api/sheets/{sheetId}/void-reasons — add a void reason (not blank, not already on the list).
+validate:
+  class: net.officefloor.hq.app.voidreason.ValidateVoidReason
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.voidreason.SaveVoidReason
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.voidreason.RecordVoidReasonAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.voidreason.RespondWithVoidReasonCreated

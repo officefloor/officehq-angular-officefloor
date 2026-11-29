@@ -14,6 +14,8 @@ import { Summary } from '../summary/summary';
 import { HeaderCounters } from '../header/header-counters';
 import { Holidays } from '../holidays/holidays';
 import { HolidaysStore } from '../holidays/holidays-store';
+import { VoidReasons } from '../void-reasons/void-reasons';
+import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 
 /** The server's reason for a refusal when it gave one, else the fallback. */
 function errorText(e: unknown, fallback: string): string {
@@ -28,7 +30,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, Holidays, People, Periods, Rates, Settings, Summary],
+  imports: [HeaderCounters, Holidays, People, Periods, Rates, Settings, Summary, VoidReasons],
   template: `
     <app-header-counters />
     @if (session.user(); as user) {
@@ -87,6 +89,7 @@ function errorText(e: unknown, fallback: string): string {
         <app-settings />
         <app-rates />
         <app-holidays />
+        <app-void-reasons />
         <app-periods />
         <app-people />
         <app-summary />
@@ -123,6 +126,7 @@ export class Home {
   private readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
   private readonly holidays = inject(HolidaysStore);
+  private readonly voidReasons = inject(VoidReasonsStore);
   protected readonly nameInput = signal('');
   protected readonly sheetInput = signal('');
   protected readonly signinError = signal<string | null>(null);
@@ -157,7 +161,7 @@ export class Home {
   private async reloadAll(): Promise<void> {
     const sheetId = this.session.sheetId();
     if (!sheetId) return;
-    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId)]);
+    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId), this.voidReasons.load(sheetId)]);
   }
 
   /** Shows the sheet as of the typed date, on this screen only. */

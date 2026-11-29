@@ -1,0 +1,5 @@
+# GET /api/sheets/{sheetId}/void-reasons — the void reasons on the sheet, in the order added, each with
+# the count of VOID claims voided with it.
+list:
+  class: net.officefloor.hq.app.voidreason.ListVoidReasons
+  govern: [ readonly-transaction ]

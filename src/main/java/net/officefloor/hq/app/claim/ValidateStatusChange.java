@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Checks a status change before anything is written: a loaded sheet, a signed-in user, a known action. */
 public class ValidateStatusChange {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatusChangeRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
-            ClaimRepository repository, Out<ValidStatusChange> body) throws InvalidClaimException {
+            ClaimRepository repository, net.officefloor.hq.app.voidreason.VoidReasonRepository voidReasons,
+            Out<ValidStatusChange> body) throws InvalidClaimException {
         net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
@@ -34,6 +35,18 @@ public class ValidateStatusChange {
             }
             if (reason.length() > 200) {
                 throw new InvalidClaimException("Keep the reason to 200 characters.");
+            }
+        }
+        if (parsed == ClaimStatus.Action.VOID) {
+            // While the sheet has void reasons, a void needs one chosen from the list.
+            java.util.List<String> reasons = voidReasons.reasons(id);
+            if (!reasons.isEmpty()) {
+                String given = request.reason() == null ? "" : request.reason().trim().replaceAll("\\s+", " ");
+                if (given.isEmpty()) {
+                    throw new InvalidClaimException("Choose a reason for voiding the claim.");
+                }
+                reason = reasons.stream().filter(given::equals).findFirst()
+                        .orElseThrow(() -> new InvalidClaimException("Choose a void reason from the sheet's list."));
             }
         }
         body.set(new ValidStatusChange(id, by, parsed, reason));

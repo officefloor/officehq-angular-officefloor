@@ -6,6 +6,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { PeopleStore, Person, gradeOn } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
+import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
@@ -115,6 +116,15 @@ import { DueTotals } from '../summary/due-totals';
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
                 <button type="button" data-testid="claim-settle" (click)="change(c, 'settle')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+                @if (voidReasons.required()) {
+                  <select data-testid="claim-void-reason" (change)="setVoidReason(c.id, $any($event.target).value)"
+                    [attr.aria-label]="'Reason for voiding claim of ' + c.amount + ' on ' + c.date">
+                    <option value="" [selected]="!voidReasonOf(c.id)">Void reason…</option>
+                    @for (r of voidReasons.reasons(); track r.reason) {
+                      <option [value]="r.reason" [selected]="voidReasonOf(c.id) === r.reason">{{ r.reason }}</option>
+                    }
+                  </select>
+                }
                 <button type="button" data-testid="claim-void" (click)="change(c, 'void')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
                 <button type="button" data-testid="claim-approve" (click)="change(c, 'approve')" [disabled]="changing() === c.id"
@@ -224,6 +234,9 @@ export class PersonClaims {
   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
   /** The reason typed for rejecting each pending claim, until the claim is rejected. */
   protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
+  protected readonly voidReasons = inject(VoidReasonsStore);
+  /** The void reason chosen for each claim, until the claim is voided. */
+  protected readonly chosenVoidReasons = signal<ReadonlyMap<number, string>>(new Map());
   /** The claim whose status change is in flight. */
   protected readonly changing = signal<number | null>(null);
 
@@ -430,6 +443,11 @@ export class PersonClaims {
         if (!reason) throw new Error('Give a reason for rejecting the claim.');
         await this.store.changeStatus(claim.id, action, reason);
         this.setRejectReason(claim.id, '');
+      } else if (action === 'void') {
+        const reason = this.voidReasons.required() ? this.voidReasonOf(claim.id) : undefined;
+        await this.store.changeStatus(claim.id, action, reason || undefined);
+        this.setVoidReason(claim.id, '');
+        void this.voidReasons.refresh();
       } else {
         await this.store.changeStatus(claim.id, action);
       }
@@ -464,6 +482,20 @@ export class PersonClaims {
     } finally {
       this.changing.set(null);
     }
+  }
+
+  protected voidReasonOf(id: number): string {
+    return this.chosenVoidReasons().get(id) ?? '';
+  }
+
+  protected setVoidReason(id: number, reason: string): void {
+    this.setRowError(id, null);
+    this.chosenVoidReasons.update((chosen) => {
+      const next = new Map(chosen);
+      if (reason) next.set(id, reason);
+      else next.delete(id);
+      return next;
+    });
   }
 
   protected setRejectReason(id: number, reason: string): void {

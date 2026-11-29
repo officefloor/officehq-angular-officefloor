@@ -21,6 +21,9 @@ public class RecordStatusChanged {
         } else if (action == ClaimStatus.Action.REJECT) {
             tail = " reason=" + request.reason();
         }
+        if (action == ClaimStatus.Action.VOID && request.reason() != null) {
+            tail += " reason=" + request.reason();
+        }
         // A voided claim keeps its number, so its line carries it (a voided draft has none).
         audit.record(ClaimAudit.line(event, request.sheetId(), request.user(), changed, changed.number(), repository)
                 + tail);

@@ -15,7 +15,8 @@ import net.officefloor.plugin.variable.Val;
  */
 public class ApplyStatusChange {
     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
-            SettingRepository settings, Out<ClaimResponse> response,
+            SettingRepository settings, net.officefloor.hq.app.voidreason.VoidReasonRepository voidReasons,
+            Out<ClaimResponse> response,
             Out<Resettlement> resettlement) throws InvalidClaimException {
         ClaimStatus.Action action = request.action();
         if (!action.allowedFrom(claim.status())) {
@@ -113,6 +114,9 @@ public class ApplyStatusChange {
             changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
                     .withOpenedBy(request.user());
             repository.updateNumber(changed);
+        }
+        if (action == ClaimStatus.Action.VOID && request.reason() != null) {
+            voidReasons.recordVoid(claim.sheetId(), claim.id(), request.reason());
         }
         repository.log(changed, request.user());
         resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
