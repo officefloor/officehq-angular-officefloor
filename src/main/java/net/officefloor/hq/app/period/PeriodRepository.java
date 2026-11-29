@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.period;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -12,7 +14,10 @@ import org.springframework.stereotype.Repository;
 public class PeriodRepository {
 
     private static final RowMapper<Period> ROW = (rs, n) -> new Period(rs.getLong("id"), rs.getString("sheet_id"),
-            rs.getString("name"), rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class));
+            rs.getString("name"), rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
+            rs.getBoolean("closed"), rs.getBigDecimal("closed_total"));
+
+    private static final String COLUMNS = "id, sheet_id, name, from_date, to_date, closed, closed_total";
 
     private final JdbcTemplate jdbc;
 
@@ -28,7 +33,7 @@ public class PeriodRepository {
 
     /** The periods on the sheet, by from-date. */
     public List<Period> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date FROM period WHERE sheet_id = ?"
+        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ?"
                 + " ORDER BY from_date, id", ROW, sheetId);
     }
 
@@ -59,6 +64,24 @@ public class PeriodRepository {
             ps.setString(5, by);
             return ps;
         }, keys);
-        return new Period(keys.getKey().longValue(), sheetId, name, from, to);
+        return new Period(keys.getKey().longValue(), sheetId, name, from, to, false, null);
+    }
+
+    /** The period on the sheet with the id. */
+    public Optional<Period> find(String sheetId, long id) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND id = ?", ROW, sheetId, id)
+                .stream().findFirst();
+    }
+
+    /** The closed period on the sheet whose dates contain the date, if any. */
+    public Optional<Period> closedOn(String sheetId, LocalDate date) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND closed"
+                + " AND from_date <= ? AND to_date >= ?", ROW, sheetId, date, date).stream().findFirst();
+    }
+
+    /** Closes the period with its due-total fixed; false when it was already closed. */
+    public boolean close(Period period, BigDecimal total, String by) {
+        return jdbc.update("UPDATE period SET closed = TRUE, closed_total = ?, closed_by = ?"
+                + " WHERE sheet_id = ? AND id = ? AND NOT closed", total, by, period.sheetId(), period.id()) == 1;
     }
 }

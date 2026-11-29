@@ -10,6 +10,10 @@ export interface Period {
   from: string;
   /** yyyy-mm-dd, inclusive. */
   to: string;
+  /** Whether the period is closed: no claim dated inside it can change. */
+  closed: boolean;
+  /** The due-total fixed when it was closed, two decimals; null while open. */
+  closedTotal: string | null;
 }
 
 /** A date as yyyy-mm-dd. */
@@ -57,6 +61,25 @@ export class PeriodsStore {
       this.periods.update((list) =>
         [...list, period].sort((a, b) => a.from.localeCompare(b.from) || a.id - b.id),
       );
+    }
+  }
+
+  /** Closes a period, fixing its due-total; the store refuses one already closed. */
+  async close(id: number): Promise<void> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    let period: Period;
+    try {
+      period = await firstValueFrom(
+        this.http.put<Period>(`/api/sheets/${encodeURIComponent(sheetId)}/periods/${id}/close`, { user }),
+      );
+    } catch (e) {
+      const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
+      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
+    }
+    if (this.session.sheetId() === sheetId) {
+      this.periods.update((list) => list.map((p) => (p.id === period.id ? period : p)));
     }
   }
 }

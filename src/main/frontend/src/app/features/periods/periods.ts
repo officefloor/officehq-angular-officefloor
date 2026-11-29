@@ -45,7 +45,7 @@ import { DATE, PeriodsStore } from './periods-store';
       @if (store.periods().length) {
         <table aria-label="Periods">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Actions</th></tr>
           </thead>
           <tbody>
             @for (p of store.periods(); track p.id) {
@@ -53,7 +53,17 @@ import { DATE, PeriodsStore } from './periods-store';
                 <th scope="row" data-testid="period-name">{{ p.name }}</th>
                 <td data-testid="period-from">{{ p.from }}</td>
                 <td data-testid="period-to">{{ p.to }}</td>
-                <td class="num" data-testid="period-due-total">{{ dueTotal().get(p.id) ?? '0.00' }}</td>
+                <td class="num" data-testid="period-due-total">{{ p.closed ? p.closedTotal : (dueTotal().get(p.id) ?? '0.00') }}</td>
+                <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+                <td>
+                  @if (!p.closed) {
+                    <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
+                      [attr.aria-label]="'Close period ' + p.name">Close</button>
+                  }
+                  @if (rowErrors().get(p.id); as err) {
+                    <p role="alert" class="error" data-testid="period-error">{{ err }}</p>
+                  }
+                </td>
               </tr>
             }
           </tbody>
@@ -79,6 +89,8 @@ export class Periods {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly closing = signal<number | null>(null);
+  protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
 
   /**
    * Each period's due-total with two decimals: the figures of the claims that count whose date falls
@@ -97,6 +109,28 @@ export class Periods {
     }
     return new Map([...totals].map(([id, cents]) => [id, fixed2(cents)]));
   });
+
+  protected async close(id: number): Promise<void> {
+    if (this.closing() !== null) return;
+    this.setRowError(id, null);
+    this.closing.set(id);
+    try {
+      await this.store.close(id);
+    } catch (e) {
+      this.setRowError(id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.closing.set(null);
+    }
+  }
+
+  private setRowError(id: number, error: string | null): void {
+    this.rowErrors.update((errors) => {
+      const next = new Map(errors);
+      if (error === null) next.delete(id);
+      else next.set(id, error);
+      return next;
+    });
+  }
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
