@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.dao.DuplicateKeyException;
@@ -17,11 +18,12 @@ public class ApplyPerson {
         if (repository.nameTaken(person.sheetId(), request.name(), person.id())) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
-        Person edited = new Person(person.id(), person.sheetId(), request.name(), request.grade(),
-                person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(), person.retiredFrom(), person.held());
+        Person renamed = new Person(person.id(), person.sheetId(), request.name(), person.grade(),
+                person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(),
+                person.retiredFrom(), person.held(), person.grades());
         boolean saved;
         try {
-            saved = repository.update(edited, person.version());
+            saved = repository.update(renamed, person.version());
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
@@ -29,6 +31,14 @@ public class ApplyPerson {
             Person current = repository.find(person.sheetId(), person.id()).orElse(person);
             throw new PersonConflictException(PersonResponse.from(current));
         }
+        // A save records the form's grade from its from-date (blank: the sheet's today), keeping the
+        // grades already recorded; leaving the grade as the row showed it, with no from-date, records nothing.
+        boolean dated = request.gradeFrom() != null && !request.gradeFrom().isEmpty();
+        if (dated || !request.grade().equals(person.grade())) {
+            LocalDate from = dated ? LocalDate.parse(request.gradeFrom()) : repository.today(person.sheetId());
+            repository.recordGrade(person.sheetId(), person.id(), request.grade(), from, request.user());
+        }
+        Person edited = repository.find(person.sheetId(), person.id()).orElse(renamed);
         response.set(PersonResponse.from(edited));
     }
 }

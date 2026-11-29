@@ -32,6 +32,14 @@ public final class PersonChecks {
         if (!GRADES.contains(grade)) {
             throw new InvalidPersonException("Choose a grade of A, B or C.");
         }
-        return new PersonRequest(by, name, grade, request == null ? null : request.version());
+        String from = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        if (!from.isEmpty()) {
+            try {
+                from = java.time.LocalDate.parse(from).toString();
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidPersonException("Enter the from-date as yyyy-mm-dd.");
+            }
+        }
+        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from);
     }
 }

@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
+import { Person, gradeOn } from '../people/people-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
@@ -103,8 +104,8 @@ export class PersonClaims {
   private readonly settings = inject(SettingsStore);
   protected readonly periods = inject(PeriodsStore);
   private readonly session = inject(Session);
-  /** The person's grade: each claim's due uses the grade's rate in force on the claim's date. */
-  readonly grade = input.required<string>();
+  /** The person: each claim's due uses the rate, in force on the claim's date, of their grade in force on that date. */
+  readonly person = input.required<Person>();
 
   protected readonly ids = {
     amount: `claim-amount-${crypto.randomUUID()}`,
@@ -135,7 +136,7 @@ export class PersonClaims {
    * grade applies on that date; an overdue claim's late charge is added on top.
    */
   protected due(claim: Claim): string {
-    const cents = claimDueCents(claim, this.rates.rateOn(this.grade(), claim.date), this.settings.floorCents(), this.late());
+    const cents = claimDueCents(claim, this.rates.rateOn(gradeOn(this.person(), claim.date), claim.date), this.settings.floorCents(), this.late());
     return cents === null ? NA : fixed2(cents);
   }
 

@@ -7,10 +7,32 @@ import { Claim, ClaimsStore } from '../claims/claims-store';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
+/** A grade a person holds from its from-date on (yyyy-mm-dd; null for the beginning of time). */
+export interface GradeFrom {
+  grade: Grade;
+  from: string | null;
+}
+
+/**
+ * The grade in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or before it,
+ * a grade with no from-date applying from the beginning of time; the stored grade when none does.
+ */
+export function gradeOn(person: Person, date: string): Grade {
+  let best: GradeFrom | undefined;
+  for (const g of person.grades ?? []) {
+    if (g.from !== null && g.from > date) continue;
+    if (!best || (best.from ?? '') <= (g.from ?? '')) best = g;
+  }
+  return best?.grade ?? person.grade;
+}
+
 export interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today when the person was read. */
   grade: Grade;
+  /** Every grade recorded for the person, oldest first. */
+  grades: GradeFrom[];
   /** The version of the person as stored; an edit is made from it. */
   version: number;
   /** How many statements were taken of the person. */
@@ -37,6 +59,8 @@ export class PersonConflict extends Error {
 export interface PersonValues {
   name: string;
   grade: string;
+  /** The date the grade is recorded from (yyyy-mm-dd); blank for the sheet's today. */
+  gradeFrom: string;
 }
 
 /** The people on the active sheet, in the order they were added, as the store holds them. */

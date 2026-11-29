@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ClaimsStore, claimDueCents, countsLive } from '../claims/claims-store';
 import { Session } from '../../core/session';
-import { PeopleStore } from '../people/people-store';
+import { PeopleStore, gradeOn } from '../people/people-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
 import { DATE, PeriodsStore } from './periods-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -101,7 +101,7 @@ export class Periods {
    * in it, leaving out a held person's open claims (a claim with no figure is skipped).
    */
   protected readonly dueTotal = computed(() => {
-    const grades = new Map(this.people.people().map((p) => [p.id, p.grade]));
+    const persons = new Map(this.people.people().map((p) => [p.id, p]));
     const held = this.claims.held();
     const floor = this.settings.floorCents();
     const late = {
@@ -113,9 +113,9 @@ export class Periods {
     for (const c of this.claims.claims()) {
       if (!countsLive(c, held)) continue;
       const period = this.store.periodOf(c.date);
-      const grade = grades.get(c.personId);
-      if (!period || grade === undefined) continue;
-      const figure = claimDueCents(c, this.rates.rateOn(grade, c.date), floor, late);
+      const person = persons.get(c.personId);
+      if (!period || person === undefined) continue;
+      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor, late);
       if (figure !== null) totals.set(period.id, (totals.get(period.id) ?? 0n) + figure);
     }
     return new Map([...totals].map(([id, cents]) => [id, fixed2(cents)]));

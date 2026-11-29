@@ -3,7 +3,7 @@ import { ClaimsStore, LateTerms, claimDueCents, countsLive, isOverdue } from '..
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
-import { GRADES, PeopleStore, Person, PersonConflict } from './people-store';
+import { GRADES, PeopleStore, Person, PersonConflict, gradeOn } from './people-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 
@@ -34,6 +34,14 @@ import { SettingsStore } from '../settings/settings-store';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from</label>
+        <input
+          id="person-form-grade-from"
+          type="date"
+          data-testid="person-form-grade-from"
+          [value]="gradeFrom()"
+          (input)="gradeFrom.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
         </button>
@@ -67,7 +75,7 @@ import { SettingsStore } from '../settings/settings-store';
             @for (p of shown(); track p.id) {
               <tr [attr.data-testid]="'person-row-' + p.id" [class.editing]="p.id === editing()?.id">
                 <td data-testid="person-name">{{ p.name }}</td>
-                <td data-testid="person-grade">{{ p.grade }}</td>
+                <td data-testid="person-grade">{{ gradeToday(p) }}</td>
                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
                 <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
                 <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
@@ -116,7 +124,7 @@ import { SettingsStore } from '../settings/settings-store';
                     <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
                   }
                 </td>
-                <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
+                <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>
               </tr>
             }
           </tbody>
@@ -149,6 +157,8 @@ export class People {
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
+  /** The date the form's grade is recorded from; blank for the sheet's today. */
+  protected readonly gradeFrom = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly editingId = signal<number | null>(null);
@@ -192,7 +202,7 @@ export class People {
    * Each person's due-total in cents: the sum of the rounded figures of their claims that count, a
    * held person's open claims left out (a settled claim's frozen figure, else the figure a statement
    * bound it to, otherwise its live due; a claim with no figure is skipped). Absent (n/a) when the grade has no rate today, unless a
-   * settled or stated claim keeps a figure.
+   * settled or stated claim, or one priced under another grade in force on its date, keeps a figure.
    */
   private readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
@@ -202,15 +212,19 @@ export class People {
     const floor = this.settings.floorCents();
     const late = this.late();
     for (const p of this.store.people()) {
+      const today = gradeOn(p, this.session.today() ?? '');
       let total = 0n;
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held)) continue;
         if (c.settledDue !== null || (c.stated && c.statedDue !== null)) frozen = true;
-        const due = claimDueCents(c, this.rates.rateOn(p.grade, c.date), floor, late);
+        const grade = gradeOn(p, c.date);
+        const due = claimDueCents(c, this.rates.rateOn(grade, c.date), floor, late);
         if (due !== null) total += due;
+        // a claim priced under another grade, the one in force on its date, keeps its figure
+        if (due !== null && grade !== today) frozen = true;
       }
-      if (rates.has(p.grade) || frozen) map.set(p.id, total);
+      if (rates.has(today) || frozen) map.set(p.id, total);
     }
     return map;
   });
@@ -232,7 +246,7 @@ export class People {
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held) || !isOverdue(c, terms, today)) continue;
         count++;
-        const figure = claimDueCents(c, this.rates.rateOn(p.grade, c.date), floor, late);
+        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor, late);
         if (figure !== null) cents += figure;
       }
       map.set(p.id, { count, cents });
@@ -394,7 +408,8 @@ export class People {
     this.editingId.set(person.id);
     this.editingVersion.set(person.version);
     this.name.set(person.name);
-    this.grade.set(person.grade);
+    this.grade.set(this.gradeToday(person));
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -406,7 +421,7 @@ export class People {
     event.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
-    const values = { name: this.name().trim(), grade: this.grade() };
+    const values = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom().trim() };
     if (!values.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -421,7 +436,7 @@ export class People {
       if (e instanceof PersonConflict) {
         // the form shows the stored values; opening the editor again edits from them
         this.name.set(e.current.name);
-        this.grade.set(e.current.grade);
+        this.grade.set(this.gradeToday(e.current));
       }
       this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
@@ -433,6 +448,12 @@ export class People {
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set(null);
+  }
+
+  /** The person's grade in force on the sheet's today. */
+  protected gradeToday(person: Person): string {
+    return gradeOn(person, this.session.today() ?? '');
   }
 }

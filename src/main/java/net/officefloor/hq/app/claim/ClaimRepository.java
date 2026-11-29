@@ -177,16 +177,20 @@ public class ClaimRepository {
     }
 
     /**
-     * The due on the claim at its person's grade rate in force on the claim's date (the rate whose
+     * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
      * from-date is the latest on or before it; no from-date is the beginning of time): the amount
      * times the rate divided by 100, rounded half to even to whole cents, and at least the sheet's floor;
      * null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
-        return jdbc.query("SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                + " WHERE p.sheet_id = ? AND p.id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
+        return jdbc.query("SELECT r.pct FROM rate r WHERE r.sheet_id = ? AND r.grade = ("
+                + "SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+                + " AND (g.from_date IS NULL OR g.from_date <= ?)"
+                + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)"
+                + " AND (r.from_date IS NULL OR r.from_date <= ?)"
                 + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
-                (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(), claim.personId(), claim.date())
+                (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(), claim.sheetId(), claim.personId(), claim.date(),
+                claim.date())
                 .stream().findFirst()
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN))
                 .map(due -> due.max(floor(claim.sheetId())))
