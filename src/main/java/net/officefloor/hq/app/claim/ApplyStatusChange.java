@@ -36,6 +36,11 @@ public class ApplyStatusChange {
                         + "): add a proof before it is " + (action == ClaimStatus.Action.SETTLE ? "settled." : "approved."));
             }
         }
+        if (action == ClaimStatus.Action.OPEN && !NoteRule.allowsOpen(claim, repository, settings)) {
+            throw new InvalidClaimException("This claim's due is above the note threshold ("
+                    + settings.noteThresholdOn(claim.sheetId(), claim.date()).toPlainString()
+                    + "): add a note before it is opened.");
+        }
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
         String perm = switch (action) {
             case OPEN -> "open";

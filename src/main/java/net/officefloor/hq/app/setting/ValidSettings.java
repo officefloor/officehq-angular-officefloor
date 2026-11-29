@@ -11,7 +11,8 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         boolean setPeriodNumberingFrom, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, boolean setCap, String cap,
         java.util.Map<String, String> froms, boolean setProofThreshold, String proofThreshold,
-        java.util.Map<String, String> perms, boolean setGraceDays, String graceDays) {
+        java.util.Map<String, String> perms, boolean setGraceDays, String graceDays,
+        boolean setNoteThreshold, String noteThreshold) {
 
     /** The from-date given for the key, or null when none was given (the sheet's today). */
     public String fromOf(String key) {

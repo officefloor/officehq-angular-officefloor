@@ -180,6 +180,26 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="setFrom('proof-threshold', $any($event.target).value); proofTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-proof-threshold-current">{{ store.proofThreshold() ?? '' }}</strong></span>
+        <label for="setting-note-threshold">Note threshold: a claim due above it needs a note to be opened (blank for none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          size="10"
+          [value]="noteThreshold()"
+          (input)="noteThreshold.set($any($event.target).value); noteTouched.set(true); settingsError.set(null)"
+          (focus)="noteTouched.set(true)"
+        />
+        <label for="setting-note-threshold-from">Note threshold from (blank for today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['note-threshold'] ?? ''"
+          (input)="setFrom('note-threshold', $any($event.target).value); noteTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-note-threshold-current">{{ store.noteThreshold() ?? '' }}</strong></span>
         <fieldset class="inline">
           <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -317,6 +337,9 @@ export class Settings {
   /** Shows the proof threshold in force until edited, so clearing it is a change. */
   protected readonly proofThreshold = linkedSignal(() => this.store.proofThreshold() ?? '');
   protected readonly proofTouched = signal(false);
+  /** Shows the note threshold in force until edited, so clearing it is a change. */
+  protected readonly noteThreshold = linkedSignal(() => this.store.noteThreshold() ?? '');
+  protected readonly noteTouched = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly defaultPerms = DEFAULT_PERMS;
   /** Each action's roles as typed since the last save, by action; the actions worked in are saved. */
@@ -422,6 +445,14 @@ export class Settings {
       }
       change.proofThreshold = proof || null;
     }
+    if (this.noteTouched()) {
+      const note = this.noteThreshold().trim();
+      if (note && !LIMIT.test(note)) {
+        this.settingsError.set('Enter a note threshold of 0.00 or more, with at most two decimals, or leave it blank for none.');
+        return;
+      }
+      change.noteThreshold = note || null;
+    }
     const perms = this.perms();
     if (Object.keys(perms).length > 0) {
       change.perms = {};
@@ -445,7 +476,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -459,6 +490,7 @@ export class Settings {
       this.graceTouched.set(false);
       this.capTouched.set(false);
       this.proofTouched.set(false);
+      this.noteTouched.set(false);
       this.froms.set({});
       this.perms.set({});
     } catch (e) {

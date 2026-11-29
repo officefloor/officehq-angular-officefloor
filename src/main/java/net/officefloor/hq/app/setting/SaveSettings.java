@@ -34,6 +34,9 @@ public class SaveSettings {
         if (settings.setProofThreshold()) {
             saveDated(settings, repository, SettingRepository.PROOF_THRESHOLD, settings.proofThreshold(), settings.by());
         }
+        if (settings.setNoteThreshold()) {
+            saveDated(settings, repository, SettingRepository.NOTE_THRESHOLD, settings.noteThreshold(), settings.by());
+        }
         settings.perms().forEach((key, roles) -> repository.setSetting(settings.sheetId(), key, roles, settings.by()));
         settings.gradeTerms().forEach((grade, days) -> saveDated(settings, repository,
                 SettingRepository.gradeTermsKey(grade), days, settings.by()));

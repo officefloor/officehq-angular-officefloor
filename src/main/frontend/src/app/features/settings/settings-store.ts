@@ -52,7 +52,7 @@ export interface DatedValue {
 }
 
 /** The keys whose values are dated: each is recorded from a from-date. */
-export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold'] as const;
+export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold'] as const;
 
 /** The grades that may have terms of their own. */
 export const GRADES = ['A', 'B', 'C'] as const;
@@ -100,6 +100,8 @@ export interface SettingsChange {
   cap?: string | null;
   /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
   proofThreshold?: string | null;
+  /** Two decimals: above it a claim needs a note to be opened; null or blank for none. */
+  noteThreshold?: string | null;
   /** Each action's permitted roles to save, by key perm-<action>; blank for the standing rule. */
   perms?: Record<string, string>;
   /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
@@ -175,6 +177,8 @@ export class SettingsStore {
   });
   /** The proof threshold in force on the sheet's today (two decimals); null for none. */
   readonly proofThreshold = computed(() => this.onToday('proof-threshold') || null);
+  /** The note threshold in force on the sheet's today (two decimals); null for none. */
+  readonly noteThreshold = computed(() => this.onToday('note-threshold') || null);
   /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
   readonly perms = signal<Record<string, string>>({});
   readonly roles = signal<RoleEntry[]>([]);
@@ -241,6 +245,7 @@ export class SettingsStore {
     if ('graceDays' in change) keys.push('grace-days');
     if ('cap' in change) keys.push('cap');
     if ('proofThreshold' in change) keys.push('proof-threshold');
+    if ('noteThreshold' in change) keys.push('note-threshold');
     const gradeTerms: Record<string, string | null> = {};
     for (const [grade, days] of Object.entries(change.gradeTerms ?? {})) {
       keys.push(`terms-${grade}`);
@@ -259,6 +264,7 @@ export class SettingsStore {
         graceDays: change.graceDays ?? null,
         cap: change.cap ?? null,
         proofThreshold: change.proofThreshold ?? null,
+        noteThreshold: change.noteThreshold ?? null,
         gradeTerms,
         keys,
         froms: change.froms ?? {},

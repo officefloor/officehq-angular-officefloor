@@ -6,7 +6,8 @@ import java.util.List;
 public record SettingsResponse(String clerkLimit, String floor, int terms, List<RoleResponse> roles, String latePct, String policyDate,
         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, List<SettingRepository.DatedValue>> history, String proofThreshold,
-        java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations) {
+        java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations,
+        String noteThreshold) {
     static SettingsResponse of(String sheetId, SettingRepository repository) {
         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
@@ -14,7 +15,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 repository.periodNumberingFrom(sheetId), repository.gradeTerms(sheetId),
                 repository.setting(sheetId, SettingRepository.CAP), repository.history(sheetId),
                 repository.setting(sheetId, SettingRepository.PROOF_THRESHOLD), repository.perms(sheetId), repository.graceDays(sheetId),
-                repository.delegations(sheetId));
+                repository.delegations(sheetId), repository.setting(sheetId, SettingRepository.NOTE_THRESHOLD));
     }
 
     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
@@ -35,6 +36,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 new java.math.BigDecimal(or.apply(SettingRepository.LATE_PCT, SettingRepository.DEFAULT_LATE_PCT)).setScale(2).toPlainString(),
                 or.apply(SettingRepository.POLICY_DATE, ""), or.apply(SettingRepository.PERIOD_NUMBERING_FROM, ""), gradeTerms,
                 v.apply(SettingRepository.CAP), repository.historyAsOf(sheetId, date), v.apply(SettingRepository.PROOF_THRESHOLD),
-                perms, or.apply(SettingRepository.GRACE_DAYS, ""), repository.delegationsAsOf(sheetId, date));
+                perms, or.apply(SettingRepository.GRACE_DAYS, ""), repository.delegationsAsOf(sheetId, date),
+                v.apply(SettingRepository.NOTE_THRESHOLD));
     }
 }

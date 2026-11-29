@@ -43,6 +43,8 @@ public class ValidateSettings {
         boolean setCap = keys.contains(SettingRepository.CAP);
         String proof = request == null || request.proofThreshold() == null ? "" : request.proofThreshold().trim();
         boolean setProof = keys.contains(SettingRepository.PROOF_THRESHOLD);
+        String note = request == null || request.noteThreshold() == null ? "" : request.noteThreshold().trim();
+        boolean setNote = keys.contains(SettingRepository.NOTE_THRESHOLD);
         String grace = request == null || request.graceDays() == null ? "" : request.graceDays().trim();
         boolean setGrace = keys.contains(SettingRepository.GRACE_DAYS);
         if (by.isEmpty() || by.length() > 200) {
@@ -74,6 +76,9 @@ public class ValidateSettings {
         }
         if (setProof && !proof.isEmpty() && !MONEY.matcher(proof).matches()) {
             throw new InvalidSettingException("Enter a proof threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
+        if (setNote && !note.isEmpty() && !MONEY.matcher(note).matches()) {
+            throw new InvalidSettingException("Enter a note threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
         }
         if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
             throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
@@ -132,7 +137,8 @@ public class ValidateSettings {
                 setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 froms, setProof,
                 setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null));
+                perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null,
+                setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null));
     }
 
     private static boolean isDate(String value) {

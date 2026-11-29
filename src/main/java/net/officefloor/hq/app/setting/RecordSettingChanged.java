@@ -54,6 +54,12 @@ public class RecordSettingChanged {
                     + (settings.proofThreshold() == null ? "" : settings.proofThreshold())
                     + settings.fromText(SettingRepository.PROOF_THRESHOLD));
         }
+        if (settings.setNoteThreshold()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.NOTE_THRESHOLD + " value="
+                    + (settings.noteThreshold() == null ? "" : settings.noteThreshold())
+                    + settings.fromText(SettingRepository.NOTE_THRESHOLD));
+        }
         settings.perms().forEach((key, roles) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by="
                 + settings.by() + " key=" + key + " value=" + roles));
         rollup.record(settings.sheetId(), settings.by());

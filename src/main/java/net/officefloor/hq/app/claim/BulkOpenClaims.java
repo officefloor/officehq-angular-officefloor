@@ -35,6 +35,7 @@ public class BulkOpenClaims {
         for (Claim claim : found) {
             if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
                     || periods.closedOn(request.sheetId(), claim.date()).isPresent()
+                    || !NoteRule.allowsOpen(claim, repository, settings)
                     || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
                 refused++;
                 continue;

@@ -26,6 +26,8 @@ public class SettingRepository {
     public static final String CAP = "cap";
     /** The due above which a claim needs a proof to be settled or approved (two decimals); blank for none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
+    /** The due above which a claim needs a note to be opened (two decimals); blank for none. */
+    public static final String NOTE_THRESHOLD = "note-threshold";
     /** From this date (on or before the sheet's today) an opened claim is numbered within its period; blank for off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** Days after an open period's to-date before a change of today closes it (whole days, not dated); blank for off. */
@@ -180,7 +182,7 @@ public class SettingRepository {
 
     /** The keys whose values are dated: each recorded from a from-date. */
     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
-            gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD);
+            gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
 
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
@@ -339,6 +341,12 @@ public class SettingRepository {
     /** The proof threshold in force on the date, or null for none. */
     public BigDecimal proofThresholdOn(String sheetId, LocalDate date) {
         String v = settingOn(sheetId, PROOF_THRESHOLD, date);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The note threshold in force on the date, or null for none. */
+    public BigDecimal noteThresholdOn(String sheetId, LocalDate date) {
+        String v = settingOn(sheetId, NOTE_THRESHOLD, date);
         return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
     }
 
