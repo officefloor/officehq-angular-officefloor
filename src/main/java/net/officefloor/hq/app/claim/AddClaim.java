@@ -17,7 +17,9 @@ public class AddClaim {
         ClosedPeriods.refuse(periods, request.sheetId(), date);
         RetiredPeople.refuse(repository, request.sheetId(), person, date);
         Corrections.refuse(repository, request.sheetId(), person, request.amount(), request.corrects());
-        claim.set(repository.insert(request.sheetId(), person, request.amount(), date, request.note(),
-                request.user(), request.corrects()));
+        Claim added = repository.insert(request.sheetId(), person, request.amount(), date, request.note(),
+                request.user(), request.corrects());
+        repository.log(added, request.user());
+        claim.set(added);
     }
 }

@@ -8,8 +8,8 @@ import org.springframework.http.ResponseEntity;
 
 /** Responds 201 with the person and the added claim. */
 public class RespondWithQuickAdded {
-    public void respond(@Val QuickAdded added, ObjectResponse<ResponseEntity<QuickAddResponse>> response) {
+    public void respond(@Val QuickAdded added, ClaimRepository repository, ObjectResponse<ResponseEntity<QuickAddResponse>> response) {
         response.send(new ResponseEntity<>(new QuickAddResponse(PersonResponse.from(added.person()),
-                ClaimResponse.from(added.claim()), added.personAdded()), HttpStatus.CREATED));
+                ClaimResponse.from(added.claim(), repository), added.personAdded()), HttpStatus.CREATED));
     }
 }

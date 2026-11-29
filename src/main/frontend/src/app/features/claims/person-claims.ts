@@ -55,7 +55,7 @@ import { DueTotals } from '../summary/due-totals';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -72,6 +72,15 @@ import { DueTotals } from '../summary/due-totals';
               <td data-testid="claim-corrects" class="num">{{ c.corrects ?? '' }}</td>
               <td data-testid="claim-due" class="num">{{ due(c) }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
+              <td>
+                @if (c.log?.length) {
+                  <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+                    @for (line of c.log; track $index) {
+                      <li data-testid="claim-log-line">{{ line }}</li>
+                    }
+                  </ol>
+                }
+              </td>
               <td data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</td>
               <td data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</td>
               <td data-testid="claim-period">{{ periods.periodOf(c.date)?.name ?? '' }}</td>
@@ -118,6 +127,7 @@ import { DueTotals } from '../summary/due-totals';
     }
   `,
   styles: `
+    .claim-log { margin: 0; padding-left: 1.2em; font-size: 0.85em; white-space: nowrap; }
     .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
     .error { color: #b00020; }
     table { border-collapse: collapse; margin-top: 0.5rem; }

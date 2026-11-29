@@ -25,7 +25,7 @@ public class ApplyClaim {
             throw new InvalidClaimException(refusal(repository.find(claim.sheetId(), claim.id())
                     .map(Claim::status).orElse(ClaimStatus.VOID)));
         }
-        response.set(ClaimResponse.from(edited));
+        response.set(ClaimResponse.from(edited, repository));
     }
 
     static String refusal(ClaimStatus status) {

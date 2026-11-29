@@ -44,7 +44,7 @@ public class TakeStatement {
                 changed = claim.withStated(false, null);
             }
             claims.updateStated(changed);
-            after.add(ClaimResponse.from(changed));
+            after.add(ClaimResponse.from(changed, claims));
         }
         String dueTotal = fixed || people.hasRateOn(person.sheetId(), person.grade(), today)
                 ? total.setScale(2).toPlainString()

@@ -61,6 +61,7 @@ public class ApplyStatusChange {
                     .withOpenedBy(request.user());
             repository.updateNumber(changed);
         }
-        response.set(ClaimResponse.from(changed));
+        repository.log(changed, request.user());
+        response.set(ClaimResponse.from(changed, repository));
     }
 }

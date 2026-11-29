@@ -20,6 +20,7 @@ public class AddQuickClaim {
             }
         }
         var claim = claims.insert(c.sheetId(), person.id(), c.amount(), request.date(), c.note(), c.user(), null);
+        claims.log(claim, c.user());
         added.set(new QuickAdded(person, claim, adding));
     }
 }

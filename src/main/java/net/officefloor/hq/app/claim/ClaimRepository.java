@@ -224,6 +224,38 @@ public class ClaimRepository {
                 claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.sheetId(), claim.id()) == 1;
     }
 
+    /**
+     * Writes the claim's status log line for the status it is in now: who made the change, the sheet's
+     * today, and the claim's due as computed at this moment (null for n/a).
+     */
+    public void log(Claim claim, String by) {
+        BigDecimal due = due(claim);
+        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, logged_by, log_date, due) VALUES (?, ?, ?, ?, ?, ?)",
+                claim.sheetId(), claim.id(), claim.status().name(), by, Date.valueOf(today(claim.sheetId())), due);
+    }
+
+    /** The claim's status log lines, oldest first: {@code <STATUS> by <user> on <date> due=<due>}. */
+    public List<String> logOf(String sheetId, long claimId) {
+        return jdbc.query("SELECT status, logged_by, log_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                (rs, n) -> logLine(rs), sheetId, claimId);
+    }
+
+    /** Every claim's status log lines on the sheet, by claim id, oldest first. */
+    public java.util.Map<Long, List<String>> logsOf(String sheetId) {
+        java.util.Map<Long, List<String>> logs = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, logged_by, log_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> logs
+                        .computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>()).add(logLine(rs)),
+                sheetId);
+        return logs;
+    }
+
+    private static String logLine(java.sql.ResultSet rs) throws java.sql.SQLException {
+        BigDecimal due = rs.getBigDecimal("due");
+        return rs.getString("status") + " by " + rs.getString("logged_by") + " on "
+                + rs.getDate("log_date").toLocalDate() + " due=" + (due == null ? "n/a" : due.setScale(2).toPlainString());
+    }
+
     /** Moves the claim to its status, only if it is still in the status it was read with. */
     public boolean updateStatus(Claim claim, ClaimStatus from) {
         return jdbc.update(

@@ -9,6 +9,8 @@ public class ListClaims {
     public void list(@PathVariable("sheetId") String sheetId, ClaimRepository repository,
             ObjectResponse<List<ClaimResponse>> response) {
         String id = sheetId == null ? "" : sheetId.trim();
-        response.send(repository.list(id).stream().map(ClaimResponse::from).toList());
+        var logs = repository.logsOf(id);
+        response.send(repository.list(id).stream()
+                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of()))).toList());
     }
 }

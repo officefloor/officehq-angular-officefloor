@@ -27,6 +27,8 @@ export interface Claim {
   corrects: string | null;
   /** yyyy-mm-dd: fixed when the claim was created, from the terms of its person's grade in force on its date. */
   dueBy: string;
+  /** The status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
+  log: string[];
 }
 
 /** Whether the claim is a correction: its amount is below zero. */

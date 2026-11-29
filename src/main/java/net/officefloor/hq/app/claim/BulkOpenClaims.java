@@ -38,7 +38,8 @@ public class BulkOpenClaims {
             Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.date()))
                     .withOpenedBy(request.user());
             repository.updateNumber(changed);
-            ClaimResponse response = ClaimResponse.from(changed);
+            repository.log(changed, request.user());
+            ClaimResponse response = ClaimResponse.from(changed, repository);
             audit.record(ClaimAudit.line(ClaimStatus.Action.OPEN.event, request.sheetId(), request.user(), response,
                     changed.number(), repository));
             rollup.record(request.sheetId(), request.user());

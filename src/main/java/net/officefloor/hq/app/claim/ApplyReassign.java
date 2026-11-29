@@ -29,7 +29,7 @@ public class ApplyReassign {
         if (!repository.reassign(claim, request.toPersonId())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }
-        response.set(ClaimResponse.from(claim.withPerson(request.toPersonId())));
+        response.set(ClaimResponse.from(claim.withPerson(request.toPersonId()), repository));
         reassignment.set(new Reassignment(from, to));
     }
 }
