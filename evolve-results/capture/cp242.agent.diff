@@ -1,0 +1,82 @@
+diff --git a/e2e.log b/e2e.log
+index a72d7aeb..144870f8 100644
+--- a/e2e.log
++++ b/e2e.log
+@@ -2,11 +2,29 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
+ 
+ Running 4 tests using 1 worker
+ 
+-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › as of roles › as of roles (14.4s)
+-  ✓  2 [chromium] › acceptance.spec.ts:42:7 › as of roles › as of roles scenario 1 (37.4s)
+-  ✓  3 [chromium] › acceptance.spec.ts:622:7 › as of roles › as of roles scenario 2 (37.5s)
+-  ✓  4 [chromium] › acceptance.spec.ts:1070:7 › as of roles › as of roles scenario 3 (35.0s)
+-
+-  Slow test file: [chromium] › acceptance.spec.ts (2.1m)
+-  Consider splitting slow test files to speed up parallel execution
+-  4 passed (2.1m)
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › person timeline › person timeline (12.3s)
++  ✓  2 [chromium] › acceptance.spec.ts:47:7 › person timeline › person timeline scenario 1 (32.9s)
++  ✘  3 [chromium] › acceptance.spec.ts:534:7 › person timeline › person timeline scenario 2 (36.6s)
++  ✓  4 [chromium] › acceptance.spec.ts:1322:7 › person timeline › person timeline scenario 3 (39.8s)
++
++
++  1) [chromium] › acceptance.spec.ts:534:7 › person timeline › person timeline scenario 2 ──────────
++
++    Error: the screen refused this action (its error element appeared)
++
++       at ../support/ui.ts:25
++
++      23 |  *  lands on the arranging line rather than on a later assertion. */
++      24 | export function must(id: string | null): string {
++    > 25 |   if (id === null) throw new Error('the screen refused this action (its error element appeared)');
++         |                          ^
++      26 |   return id;
++      27 | }
++      28 |
++
++        at Object.must (/home/daniel/ui-work/runs/202611221-ao/sandbox/officehq-angular-officefloor/e2e/support/ui.ts:25:26)
++        at /home/daniel/ui-work/runs/202611221-ao/sandbox/officehq-angular-officefloor/e2e/specs/acceptance.spec.ts:633:24
++
++  1 failed
++    [chromium] › acceptance.spec.ts:534:7 › person timeline › person timeline scenario 2 ───────────
++  3 passed (2.1m)
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d4825d60..e0e56a2a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -854,6 +854,11 @@ const PERSON_COLUMNS = [
+                 <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+               }
+             </ul>
++            <ul [attr.aria-label]="'Timeline of ' + p.name">
++              @for (t of timelineOf(p); track $index) {
++                <li data-testid="person-timeline-line">{{ t }}</li>
++              }
++            </ul>
+             <ul [attr.aria-label]="'Snapshots of ' + p.name">
+               @for (s of p.snapshots ?? []; track $index) {
+                 <li data-testid="person-snapshot-line">{{ s }}</li>
+@@ -1260,6 +1265,23 @@ export class People {
+   protected readonly claims = signal<Claim[]>([]);
+   /** Tags once carried by claims that have since left the sheet. */
+   protected readonly tagsLeft = signal<string[]>([]);
++  /**
++   * A person's timeline: one line per dated thing about them, by date, and on a date their grade
++   * changes, then claims, then holds, then retirements, then unretirements (alike lines by text).
++   */
++  protected timelineOf(p: Person): string[] {
++    const items: { date: string; rank: number; text: string }[] = [];
++    for (const g of p.grades ?? []) if (g.from) items.push({ date: g.from, rank: 0, text: `grade ${g.grade}` });
++    for (const c of this.claimsByPerson().get(p.id) ?? []) items.push({ date: c.date, rank: 1, text: `claim ${c.amount} ${c.status}` });
++    for (const h of p.holds ?? []) items.push({ date: h.from, rank: 2, text: h.to ? `hold to ${h.to}` : 'hold' });
++    for (const r of p.retirements ?? []) {
++      items.push({ date: r.from, rank: 3, text: 'retired' });
++      items.push({ date: r.to, rank: 4, text: 'unretired' });
++    }
++    if (p.retiredFrom) items.push({ date: p.retiredFrom, rank: 3, text: 'retired' });
++    items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank - b.rank || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
++    return items.map((i) => `${i.date} ${i.text}`);
++  }
+   protected readonly claimsByPerson = computed(() => {
+     const by = new Map<number, Claim[]>();
+     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
