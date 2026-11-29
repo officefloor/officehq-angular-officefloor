@@ -172,12 +172,17 @@ public class StatementAsOf {
         private BigDecimal lateCharge(Claim claim, BigDecimal figure) {
             BigDecimal zero = BigDecimal.ZERO.setScale(2);
             if (!claim.status().isOpen() || claim.isCorrection() || claim.deferredOn(today)) return zero;
-            long days = ChronoUnit.DAYS.between(claim.dueBy(), today);
+            // counted from the due-by plus the grace days, in force on its date, of its person's grade then
+            String grade = Person.gradeOn(grades, claim.date());
+            String g = grade == null ? null
+                    : settings.settingOnAsOf(sheetId, SettingRepository.gradeGraceKey(grade.trim()), claim.date(), today);
+            LocalDate from = claim.dueBy().plusDays(g == null || g.isEmpty() ? 0 : Integer.parseInt(g));
+            long days = ChronoUnit.DAYS.between(from, today);
             long periods = days > 0 ? days / 30 : 0;
             RoundingMode mode = rounding(claim);
             BigDecimal total = zero;
             for (long n = 1; n <= periods; n++) {
-                String v = settings.settingOnAsOf(sheetId, SettingRepository.LATE_PCT, claim.dueBy().plusDays(30 * n), today);
+                String v = settings.settingOnAsOf(sheetId, SettingRepository.LATE_PCT, from.plusDays(30 * n), today);
                 BigDecimal pct = new BigDecimal(v == null || v.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT : v);
                 if (pct.signum() == 0) continue;
                 total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));

@@ -110,6 +110,16 @@ public class ValidateSettings {
             }
             gradeTerms.put(g, v.isEmpty() ? "" : String.valueOf(Integer.parseInt(v)));
         }
+        java.util.Map<String, String> gradeGrace = new java.util.LinkedHashMap<>();
+        for (String g : SettingRepository.GRADES) {
+            if (!keys.contains(SettingRepository.gradeGraceKey(g))) continue;
+            String v = request.gradeGrace() == null || request.gradeGrace().get(g) == null ? ""
+                    : request.gradeGrace().get(g).trim();
+            if (!v.isEmpty() && !DAYS.matcher(v).matches()) {
+                throw new InvalidSettingException("Enter grace days for grade " + g + " of 0 or more whole days, or leave them blank for none.");
+            }
+            gradeGrace.put(g, v.isEmpty() ? "" : String.valueOf(Integer.parseInt(v)));
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         for (String action : SettingRepository.PERM_ACTIONS) {
             String key = SettingRepository.permKey(action);
@@ -144,7 +154,7 @@ public class ValidateSettings {
                 setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null,
                 setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                setEntry, setEntry ? entry : null));
+                setEntry, setEntry ? entry : null, gradeGrace));
     }
 
     private static boolean isDate(String value) {

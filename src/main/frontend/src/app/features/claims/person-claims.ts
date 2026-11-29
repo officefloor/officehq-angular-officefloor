@@ -231,9 +231,9 @@ export class PersonClaims {
     return claim.dueBy;
   }
 
-  /** Whether the claim is open with its due-by before the sheet's today. */
+  /** Whether the claim is open with its due-by, plus its grade's grace days, before the sheet's today. */
   protected overdue(claim: Claim): boolean {
-    return isOverdue(claim, this.session.today());
+    return isOverdue(claim, this.session.today(), this.late().overdueFrom(claim));
   }
 
   /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after it. */

@@ -66,6 +66,9 @@ public class RecordSettingChanged {
         }
         settings.perms().forEach((key, roles) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by="
                 + settings.by() + " key=" + key + " value=" + roles));
+        settings.gradeGrace().forEach((grade, days) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()
+                + " by=" + settings.by() + " key=" + SettingRepository.gradeGraceKey(grade) + " value=" + days
+                + settings.fromText(SettingRepository.gradeGraceKey(grade))));
         rollup.record(settings.sheetId(), settings.by());
     }
 }

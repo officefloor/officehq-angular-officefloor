@@ -155,9 +155,12 @@ export function figureCents(claim: Claim, rate: bigint | null, halfUp = false): 
   return dueCents(hundredths(claim.amount), rate, halfUp);
 }
 
-/** Whether a claim is overdue on the sheet's today: open and not deferred, with its due-by before today. */
-export function isOverdue(claim: Claim, today: string | null): boolean {
-  return isOpenStatus(claim.status) && today !== null && claim.dueBy < today && !isDeferred(claim, today);
+/**
+ * Whether a claim is overdue on the sheet's today: open and not deferred, with the date it goes overdue
+ * after (its due-by plus its grade's grace, see LateTerms.overdueFrom; the due-by when not given) before today.
+ */
+export function isOverdue(claim: Claim, today: string | null, overdueFrom: string = claim.dueBy): boolean {
+  return isOpenStatus(claim.status) && today !== null && overdueFrom < today && !isDeferred(claim, today);
 }
 
 /**
@@ -168,6 +171,11 @@ export interface LateTerms {
   today: string | null;
   /** The late percent, in hundredths, in force on a date (yyyy-mm-dd): what a 30-day boundary on it charges. */
   latePct: (date: string) => bigint;
+  /**
+   * The date (yyyy-mm-dd) a claim goes overdue after: its due-by plus the grace days, in force on its date,
+   * of its person's grade in force on that date. The late charge's 30-day boundaries count from it.
+   */
+  overdueFrom: (claim: Claim) => string;
   halfUp: (claim: Claim) => boolean;
 }
 
@@ -197,7 +205,7 @@ export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms):
   if (figure === null || claim.settledDue !== null || late.today === null || !isOpenStatus(claim.status)) return 0n;
   if (isCorrection(claim)) return 0n; // a correction never takes a late charge
   if (isDeferred(claim, late.today)) return 0n; // a deferred claim is not overdue
-  const [y, m, d] = claim.dueBy.split('-').map(Number);
+  const [y, m, d] = late.overdueFrom(claim).split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const overdueDays = daysFromCivil(ty, tm, td) - daysFromCivil(y, m, d);
   if (overdueDays <= 0) return 0n;

@@ -189,17 +189,33 @@ public class ClaimRepository {
         LocalDate today = today(claim.sheetId());
         // A deferred claim is not overdue.
         if (claim.deferredOn(today)) return zero;
-        long days = java.time.temporal.ChronoUnit.DAYS.between(claim.dueBy(), today);
+        LocalDate from = overdueFrom(claim);
+        long days = java.time.temporal.ChronoUnit.DAYS.between(from, today);
         long periods = days > 0 ? days / 30 : 0;
         if (periods == 0) return zero;
         java.math.RoundingMode mode = rounding(claim);
         BigDecimal total = zero;
         for (long n = 1; n <= periods; n++) {
-            BigDecimal pct = settings.latePctOn(claim.sheetId(), claim.dueBy().plusDays(30 * n));
+            BigDecimal pct = settings.latePctOn(claim.sheetId(), from.plusDays(30 * n));
             if (pct.signum() == 0) continue;
             total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
         }
         return total;
+    }
+
+    /**
+     * The date a claim goes overdue after (it is overdue once this is before the sheet's today): its due-by plus
+     * the grace days in force on its date of its person's grade in force on that date (none when that grade has none).
+     * The late charge's 30-day boundaries count from it too.
+     */
+    public LocalDate overdueFrom(Claim claim) {
+        if (claim.dueBy() == null) return null;
+        List<String> grade = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+                + " AND (g.from_date IS NULL OR g.from_date <= ?)"
+                + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class, claim.sheetId(),
+                claim.personId(), Date.valueOf(claim.date()));
+        if (grade.isEmpty()) return claim.dueBy();
+        return claim.dueBy().plusDays(settings.gradeGraceOn(claim.sheetId(), grade.get(0), claim.date()));
     }
 
     /**

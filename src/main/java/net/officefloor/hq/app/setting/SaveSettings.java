@@ -43,6 +43,8 @@ public class SaveSettings {
         settings.perms().forEach((key, roles) -> repository.setSetting(settings.sheetId(), key, roles, settings.by()));
         settings.gradeTerms().forEach((grade, days) -> saveDated(settings, repository,
                 SettingRepository.gradeTermsKey(grade), days, settings.by()));
+        settings.gradeGrace().forEach((grade, days) -> saveDated(settings, repository,
+                SettingRepository.gradeGraceKey(grade), days, settings.by()));
     }
 
     /** Records a dated setting's value from its from-date, the sheet's today when none was given. */

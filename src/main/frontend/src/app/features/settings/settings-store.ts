@@ -54,7 +54,7 @@ export interface DatedValue {
 }
 
 /** The keys whose values are dated: each is recorded from a from-date. */
-export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold'] as const;
+export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
 
 /** The grades that may have terms of their own. */
 export const GRADES = ['A', 'B', 'C'] as const;
@@ -110,6 +110,8 @@ export interface SettingsChange {
   perms?: Record<string, string>;
   /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
   gradeTerms?: Record<string, string | null>;
+  /** Each grade's grace days to save, by grade; null or blank for none. */
+  gradeGrace?: Record<string, string | null>;
   /** By dated key, the from-date its value is recorded from; absent or blank for the sheet's today. */
   froms?: Record<string, string>;
 }
@@ -174,6 +176,17 @@ export class SettingsStore {
     for (const g of GRADES) out[g] = this.onToday(`terms-${g}`) ?? '';
     return out;
   });
+  /** Each grade's grace days in force on the sheet's today, by grade; blank for none. */
+  readonly gradeGrace = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) out[g] = this.onToday(`grace-${g}`) ?? '';
+    return out;
+  });
+  /** The grace days of the grade in force on the date (0 when it has none then). */
+  graceDaysOn(grade: string, date: string): number {
+    const v = this.valueOn(`grace-${grade}`, date);
+    return v ? Number(v) : 0;
+  }
   /** The cap in force on the sheet's today (two decimals); null for none. */
   readonly cap = computed(() => this.onToday('cap') || null);
   /** The cap in cents; null for none. */
@@ -259,6 +272,11 @@ export class SettingsStore {
       keys.push(`terms-${grade}`);
       gradeTerms[grade] = days ?? null;
     }
+    const gradeGrace: Record<string, string | null> = {};
+    for (const [grade, days] of Object.entries(change.gradeGrace ?? {})) {
+      keys.push(`grace-${grade}`);
+      gradeGrace[grade] = days ?? null;
+    }
     for (const key of Object.keys(change.perms ?? {})) keys.push(key);
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
@@ -275,6 +293,7 @@ export class SettingsStore {
         proofThreshold: change.proofThreshold ?? null,
         noteThreshold: change.noteThreshold ?? null,
         gradeTerms,
+        gradeGrace,
         keys,
         froms: change.froms ?? {},
         perms: change.perms ?? {},

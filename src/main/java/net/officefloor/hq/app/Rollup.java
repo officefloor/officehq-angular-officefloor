@@ -119,8 +119,8 @@ public class Rollup {
             claimed = claimed.add(claim.amount());
             BigDecimal figure = claims.due(claim);
             if (figure != null) due = due.add(figure);
-            // overdue: open or pending with its due-by before the sheet's today
-            if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claim.dueBy().isBefore(today)) {
+            // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today
+            if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) {
                 overdue = overdue.add(figure);
             }
             if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;

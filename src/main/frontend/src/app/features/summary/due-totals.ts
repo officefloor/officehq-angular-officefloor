@@ -63,9 +63,15 @@ export class DueTotals {
     const today = this.session.today();
     const policy = this.settings.policyDate();
     const byPerson = this.claims.byPerson();
+    const persons = new Map(this.people.people().map((p) => [p.id, p]));
     return {
       today,
       latePct: (date) => this.settings.lateHundredthsOn(date),
+      overdueFrom: (c) => {
+        const person = persons.get(c.personId);
+        const grace = person ? this.settings.graceDaysOn(gradeOn(person, c.date), c.date) : 0;
+        return grace ? addDays(c.dueBy, grace) : c.dueBy;
+      },
       halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today),
     };
   });
@@ -170,7 +176,7 @@ export class DueTotals {
       let count = 0;
       let cents = 0n;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!countsLive(c, held, today) || !isOverdue(c, today)) continue;
+        if (!countsLive(c, held, today) || !isOverdue(c, today, late.overdueFrom(c))) continue;
         count++;
         const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor(c.date), late);
         if (figure !== null) cents += figure;

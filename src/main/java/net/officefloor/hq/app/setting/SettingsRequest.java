@@ -8,10 +8,12 @@ import java.util.List;
  * the clerk limit only); and each grade's own terms, by grade (blank for the sheet's terms), saved for
  * the keys terms-<grade> the save changes; and, by dated key, the from-date (yyyy-mm-dd) its value is
  * recorded from (blank for the sheet's today); and, by key perm-<action>, the roles that may do it
- * (comma separated; blank for the standing rule).
+ * (comma separated; blank for the standing rule); and each grade's grace days, by grade (blank for none),
+ * saved for the keys grace-<grade> the save changes.
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, List<String> keys, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, String> froms, String proofThreshold,
-        java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate) {
+        java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+        java.util.Map<String, String> gradeGrace) {
 }

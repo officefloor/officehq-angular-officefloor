@@ -42,6 +42,11 @@ public class SettingRepository {
     public static String gradeTermsKey(String grade) {
         return TERMS + "-" + grade;
     }
+
+    /** The setting key of a grade's grace days (dated like the floor; blank for none). */
+    public static String gradeGraceKey(String grade) {
+        return "grace-" + grade;
+    }
     /** The terms (days from a claim's date to its due-by) a sheet starts with. */
     public static final String DEFAULT_TERMS = "14";
     /** The floor a sheet starts with. */
@@ -184,7 +189,8 @@ public class SettingRepository {
 
     /** The keys whose values are dated: each recorded from a from-date. */
     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
-            gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
+            gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, gradeGraceKey("A"), gradeGraceKey("B"),
+            gradeGraceKey("C"));
 
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
@@ -418,6 +424,12 @@ public class SettingRepository {
     public int gradeTermsOn(String sheetId, String grade, LocalDate date) {
         String own = grade == null ? null : settingOn(sheetId, gradeTermsKey(grade.trim()), date);
         return own != null && !own.isEmpty() ? Integer.parseInt(own) : termsOn(sheetId, date);
+    }
+
+    /** The grace days of a grade in force on the date: 0 when it has none then (or no grade is given). */
+    public int gradeGraceOn(String sheetId, String grade, LocalDate date) {
+        String v = grade == null ? null : settingOn(sheetId, gradeGraceKey(grade.trim()), date);
+        return v == null || v.isEmpty() ? 0 : Integer.parseInt(v);
     }
 
     /** Each grade's own terms in days in force on the sheet's today, by grade; blank for a grade that uses the sheet's terms. */
