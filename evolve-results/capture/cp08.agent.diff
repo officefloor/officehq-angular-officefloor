@@ -1,0 +1,439 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index dc8d72ec..8cd02af6 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -11,6 +11,18 @@ export interface Claim {
+   /** yyyy-mm-dd */
+   date: string;
+   note: string;
++  status: ClaimStatus;
++}
++
++/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
++
++/** A status change asked for on the screen. */
++export type ClaimAction = 'open' | 'settle' | 'void';
++
++/** Whether a claim in this status counts toward claimed, due and every total. */
++export function counts(status: ClaimStatus): boolean {
++  return status === 'OPEN' || status === 'SETTLED';
+ }
+ 
+ export interface ClaimValues {
+@@ -55,10 +67,10 @@ export class ClaimsStore {
+     return map;
+   });
+ 
+-  /** Each person's claimed, in cents. */
++  /** Each person's claimed, in cents: only open and settled claims count. */
+   readonly claimedCents = computed(() => {
+     const map = new Map<number, number>();
+-    for (const c of this.claims()) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
++    for (const c of this.claims()) if (counts(c.status)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+     return map;
+   });
+ 
+@@ -100,6 +112,17 @@ export class ClaimsStore {
+     }
+   }
+ 
++  /** Opens, settles or voids a claim; the store refuses a change its status does not allow. */
++  async changeStatus(id: number, action: ClaimAction): Promise<void> {
++    const { sheetId, user } = this.context();
++    const claim = await this.send(
++      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action }),
++    );
++    if (this.session.sheetId() === sheetId) {
++      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
++    }
++  }
++
+   private context(): { sheetId: string; user: string } {
+     const sheetId = this.session.sheetId();
+     const user = this.session.user();
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index a6fe1d01..7d9c7042 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,5 +1,5 @@
+ import { Component, computed, inject, input, signal } from '@angular/core';
+-import { AMOUNT, Claim, ClaimsStore } from './claims-store';
++import { AMOUNT, Claim, ClaimAction, ClaimsStore } from './claims-store';
+ import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
+ 
+ // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
+@@ -42,7 +42,7 @@ import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
+     @if (claims().length) {
+       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
+         <thead>
+-          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
++          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (c of claims(); track c.id) {
+@@ -51,13 +51,23 @@ import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
+               <td data-testid="claim-date">{{ c.date }}</td>
+               <td data-testid="claim-note">{{ c.note }}</td>
+               <td data-testid="claim-due" class="num">{{ due(c) }}</td>
++              <td data-testid="claim-status">{{ c.status }}</td>
+               <td>
++                <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
++                  [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
++                <button type="button" data-testid="claim-settle" (click)="change(c, 'settle')" [disabled]="changing() === c.id"
++                  [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
++                <button type="button" data-testid="claim-void" (click)="change(c, 'void')" [disabled]="changing() === c.id"
++                  [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+                 @if (c.id === editing()?.id) {
+                   <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+                 } @else {
+                   <button type="button" data-testid="claim-edit" (click)="open(c)"
+                     [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
+                 }
++                @if (rowErrors().get(c.id); as err) {
++                  <p role="alert" class="error" data-testid="claim-error">{{ err }}</p>
++                }
+               </td>
+             </tr>
+           }
+@@ -94,6 +104,10 @@ export class PersonClaims {
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+   private readonly editingId = signal<number | null>(null);
++  /** The refusal of the last action on each claim's row, until the next action on that row. */
++  protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
++  /** The claim whose status change is in flight. */
++  protected readonly changing = signal<number | null>(null);
+ 
+   protected readonly claims = computed(() => this.store.byPerson().get(this.personId()) ?? []);
+   /** The claim whose editor is open, while it is still on the sheet. */
+@@ -108,7 +122,29 @@ export class PersonClaims {
+     return rate === null ? NA : fixed2(dueCents(hundredths(claim.amount), rate));
+   }
+ 
++  protected async change(claim: Claim, action: ClaimAction): Promise<void> {
++    this.setRowError(claim.id, null);
++    this.changing.set(claim.id);
++    try {
++      await this.store.changeStatus(claim.id, action);
++    } catch (e) {
++      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
++    } finally {
++      this.changing.set(null);
++    }
++  }
++
++  private setRowError(id: number, error: string | null): void {
++    this.rowErrors.update((errors) => {
++      const next = new Map(errors);
++      if (error === null) next.delete(id);
++      else next.set(id, error);
++      return next;
++    });
++  }
++
+   protected open(claim: Claim): void {
++    this.setRowError(claim.id, null);
+     this.editingId.set(claim.id);
+     this.amount.set(claim.amount);
+     this.date.set(claim.date);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 875ab847..425e379d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -9,7 +9,7 @@ public class ApplyClaim {
+             Out<ClaimResponse> response) {
+         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
+         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
+-                request.note());
++                request.note(), claim.status());
+         repository.update(edited);
+         response.set(ClaimResponse.from(edited));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+new file mode 100644
+index 00000000..a40bc1f2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Moves the claim to its new status, refusing a change its stored status does not allow. */
++public class ApplyStatusChange {
++    public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
++            Out<ClaimResponse> response) throws InvalidClaimException {
++        if (!request.action().allowedFrom(claim.status())) {
++            throw new InvalidClaimException(request.action().refusal + " This claim is "
++                    + claim.status().name().toLowerCase() + ".");
++        }
++        Claim changed = claim.withStatus(request.action().to);
++        if (!repository.updateStatus(changed, claim.status())) {
++            throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
++        }
++        response.set(ClaimResponse.from(changed));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 1b02cd6e..3212610d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -4,5 +4,10 @@ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ 
+ /** A claim made by a person on a sheet, as stored. */
+-public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
++public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
++        ClaimStatus status) {
++
++    Claim withStatus(ClaimStatus to) {
++        return new Claim(id, sheetId, personId, amount, date, note, to);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+index de0d3259..1ce6ebf5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+@@ -6,8 +6,13 @@ final class ClaimAudit {
+     }
+ 
+     static String line(String event, ValidClaim request, ClaimResponse claim, ClaimRepository repository) {
+-        return event + " sheet=" + request.sheetId() + " by=" + request.user() + " person="
+-                + repository.personName(request.sheetId(), claim.personId()) + " amount=" + claim.amount()
++        return line(event, request.sheetId(), request.user(), claim, repository);
++    }
++
++    static String line(String event, String sheetId, String user, ClaimResponse claim,
++            ClaimRepository repository) {
++        return event + " sheet=" + sheetId + " by=" + user + " person="
++                + repository.personName(sheetId, claim.personId()) + " amount=" + claim.amount()
+                 + " date=" + claim.date();
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index d8dc3ec0..13799259 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -15,11 +15,11 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note";
++    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status";
+ 
+     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
+             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
+-            rs.getString("note"));
++            rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")));
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -75,11 +75,17 @@ public class ClaimRepository {
+             ps.setString(6, by);
+             return ps;
+         }, keys);
+-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note);
++        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT);
+     }
+ 
+     public void update(Claim claim) {
+         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
+                 claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.sheetId(), claim.id());
+     }
++
++    /** Moves the claim to its status, only if it is still in the status it was read with. */
++    public boolean updateStatus(Claim claim, ClaimStatus from) {
++        return jdbc.update("UPDATE claim SET status = ? WHERE sheet_id = ? AND id = ? AND status = ?",
++                claim.status().name(), claim.sheetId(), claim.id(), from.name()) == 1;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index ab65b880..0ea202c2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,10 +1,11 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen sees it: the amount with two decimals, the date as yyyy-mm-dd. */
+-public record ClaimResponse(long id, long personId, String amount, String date, String note) {
++public record ClaimResponse(long id, long personId, String amount, String date, String note,
++        String status) {
+ 
+     static ClaimResponse from(Claim claim) {
+         return new ClaimResponse(claim.id(), claim.personId(), claim.amount().setScale(2).toPlainString(),
+-                claim.date().toString(), claim.note());
++                claim.date().toString(), claim.note(), claim.status().name());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+new file mode 100644
+index 00000000..67c2410d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.claim;
++
++/** Where a claim is in its life. Only OPEN and SETTLED claims count toward claimed and due. */
++public enum ClaimStatus {
++    DRAFT, OPEN, SETTLED, VOID;
++
++    /** A status change asked for on the screen: the status it leads to, its audit event and from where. */
++    public enum Action {
++        OPEN(ClaimStatus.OPEN, "CLAIM_OPENED", "Only a draft claim can be opened."),
++        SETTLE(ClaimStatus.SETTLED, "CLAIM_SETTLED", "Only an open claim can be settled."),
++        VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft or open claim can be voided.");
++
++        final ClaimStatus to;
++        final String event;
++        final String refusal;
++
++        Action(ClaimStatus to, String event, String refusal) {
++            this.to = to;
++            this.event = event;
++            this.refusal = refusal;
++        }
++
++        boolean allowedFrom(ClaimStatus from) {
++            return switch (this) {
++                case OPEN -> from == DRAFT;
++                case SETTLE -> from == ClaimStatus.OPEN;
++                case VOID -> from == DRAFT || from == ClaimStatus.OPEN;
++            };
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/LoadClaimForStatus.java b/src/main/java/net/officefloor/hq/app/claim/LoadClaimForStatus.java
+new file mode 100644
+index 00000000..1764a30b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/LoadClaimForStatus.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Loads the claim whose status changes from the sheet; a claim not on the sheet is refused. */
++public class LoadClaimForStatus {
++    public void load(@PathVariable("claimId") String claimId, @Val ValidStatusChange request,
++            ClaimRepository repository, Out<Claim> claim) throws InvalidClaimException {
++        long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
++        claim.set(repository.find(request.sheetId(), id)
++                .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet.")));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+new file mode 100644
+index 00000000..221681f8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the status change in the audit file, once every rule has let it through. */
++public class RecordStatusChanged {
++    public void record(@Val ValidStatusChange request, @Val ClaimResponse changed, ClaimRepository repository,
++            Audit audit) {
++        audit.record(ClaimAudit.line(request.action().event, request.sheetId(), request.user(), changed,
++                repository));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/StatusChangeRequest.java b/src/main/java/net/officefloor/hq/app/claim/StatusChangeRequest.java
+new file mode 100644
+index 00000000..7be10d34
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/StatusChangeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Body of a status change of a claim: the signed-in user and the action (open, settle or void). */
++public record StatusChangeRequest(String user, String action) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ValidStatusChange.java
+new file mode 100644
+index 00000000..32384f33
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidStatusChange.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** A checked status change of a claim. */
++public record ValidStatusChange(String sheetId, String user, ClaimStatus.Action action) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
+new file mode 100644
+index 00000000..c5c70811
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.Locale;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a status change before anything is written: a loaded sheet, a signed-in user, a known action. */
++public class ValidateStatusChange {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatusChangeRequest request,
++            ClaimRepository repository, Out<ValidStatusChange> body) throws InvalidClaimException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        String action = request == null || request.action() == null ? "" : request.action().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidClaimException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidClaimException("Load the sheet first.");
++        }
++        ClaimStatus.Action parsed;
++        try {
++            parsed = ClaimStatus.Action.valueOf(action.toUpperCase(Locale.ROOT));
++        } catch (IllegalArgumentException e) {
++            throw new InvalidClaimException("Choose open, settle or void.");
++        }
++        body.set(new ValidStatusChange(id, by, parsed));
++    }
++}
+diff --git a/src/main/resources/db/migration/V7__claim_status.sql b/src/main/resources/db/migration/V7__claim_status.sql
+new file mode 100644
+index 00000000..ee2086cf
+--- /dev/null
++++ b/src/main/resources/db/migration/V7__claim_status.sql
+@@ -0,0 +1,3 @@
++-- A claim's status: DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID.
++-- SETTLED and VOID are final. Only OPEN and SETTLED claims count toward claimed and due.
++ALTER TABLE claim ADD COLUMN status VARCHAR(10) DEFAULT 'DRAFT' NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+new file mode 100644
+index 00000000..04c041e6
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+@@ -0,0 +1,21 @@
++# PUT /api/sheets/{sheetId}/claims/{claimId}/status — open, settle or void a claim.
++# Validate first, then load the claim and check the change is allowed from its stored status.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateStatusChange
++  govern: [ transaction ]
++  next: load
++load:
++  class: net.officefloor.hq.app.claim.LoadClaimForStatus
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ApplyStatusChange
++  govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.claim.RecordStatusChanged
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
