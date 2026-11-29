@@ -40,6 +40,9 @@ public class SaveSettings {
         if (settings.setGraceDays()) {
             repository.setSetting(settings.sheetId(), SettingRepository.GRACE_DAYS, settings.graceDays(), settings.by());
         }
+        if (settings.setEscalateAfter()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.ESCALATE_AFTER, settings.escalateAfter(), settings.by());
+        }
         if (settings.setTerms()) {
             saveDated(settings, repository, SettingRepository.TERMS, settings.terms(), settings.by());
         }

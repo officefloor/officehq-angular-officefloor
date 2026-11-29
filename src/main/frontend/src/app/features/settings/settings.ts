@@ -199,6 +199,17 @@ import { FigurePipe } from '../../core/figure';
           (focus)="graceTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-grace-days-current">{{ (store.graceDays()) | figure: figLocale() }}</strong></span>
+        <label for="setting-escalate-after">Days between reminders after which a reminder escalates its claim (blank for off)</label>
+        <input
+          id="setting-escalate-after"
+          data-testid="setting-escalate-after"
+          inputmode="numeric"
+          size="6"
+          [value]="escalateAfter()"
+          (input)="escalateAfter.set($any($event.target).value); escalateTouched.set(true); settingsError.set(null)"
+          (focus)="escalateTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-escalate-after-current">{{ (store.escalateAfter()) | figure: figLocale() }}</strong></span>
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} after a claim's due-by (blank for none)</label>
           <input
@@ -496,6 +507,8 @@ export class Settings {
   /** Shows the grace days in force until edited, so clearing them is a change. */
   protected readonly graceDays = linkedSignal(() => this.store.graceDays());
   protected readonly graceTouched = signal(false);
+  protected readonly escalateAfter = linkedSignal(() => this.store.escalateAfter());
+  protected readonly escalateTouched = signal(false);
   /** Shows the cap in force until edited, so clearing it is a change. */
   protected readonly cap = linkedSignal(() => this.store.cap() ?? '');
   protected readonly capTouched = signal(false);
@@ -658,6 +671,14 @@ export class Settings {
       }
       change.graceDays = grace || null;
     }
+    if (this.escalateTouched()) {
+      const gap = this.escalateAfter().trim();
+      if (gap && !DAYS.test(gap)) {
+        this.settingsError.set('Enter an escalation gap of 0 or more whole days, or leave it blank for off.');
+        return;
+      }
+      change.escalateAfter = gap || null;
+    }
     if (this.capTouched()) {
       const cap = this.cap().trim();
       if (cap && !LIMIT.test(cap)) {
@@ -721,7 +742,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -748,6 +769,7 @@ export class Settings {
       this.fiscalTouched.set(false);
       this.numberingTouched.set(false);
       this.graceTouched.set(false);
+      this.escalateTouched.set(false);
       this.capTouched.set(false);
       this.proofTouched.set(false);
       this.noteTouched.set(false);

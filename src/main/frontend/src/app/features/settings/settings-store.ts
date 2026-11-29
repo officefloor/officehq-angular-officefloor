@@ -43,6 +43,8 @@ interface SettingsResponse {
   periodNumberingFrom: string;
   /** Whole days after an open period's to-date before a change of today closes it; blank for off. */
   graceDays?: string;
+  /** Whole days between reminders after which a reminder escalates its claim; blank for off. */
+  escalateAfter?: string;
   /** Each grade's own terms in whole days, by grade; blank for a grade that uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
   /** Two decimals: the most a person's due-total may be; null for none. */
@@ -120,6 +122,8 @@ export interface SettingsChange {
   periodNumberingFrom?: string | null;
   /** Whole days; null or blank for off. */
   graceDays?: string | null;
+  /** Whole days; null or blank for off. */
+  escalateAfter?: string | null;
   cap?: string | null;
   /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
   proofThreshold?: string | null;
@@ -203,6 +207,8 @@ export class SettingsStore {
   readonly periodNumberingFrom = signal<string>('');
   /** The grace days as set (whole days); blank for off. */
   readonly graceDays = signal<string>('');
+  /** The escalation gap as set (whole days); blank for off. */
+  readonly escalateAfter = signal<string>('');
   /** Each grade's own terms in force on the sheet's today, by grade; blank for a grade that uses the sheet's terms. */
   readonly gradeTerms = computed(() => {
     const out: Record<string, string> = {};
@@ -264,6 +270,7 @@ export class SettingsStore {
     this.fiscalStartMonth.set(1);
     this.periodNumberingFrom.set('');
     this.graceDays.set('');
+    this.escalateAfter.set('');
     this.roles.set([]);
     this.delegations.set([]);
     this.perms.set({});
@@ -319,6 +326,7 @@ export class SettingsStore {
     if ('fiscalStartMonth' in change) keys.push('fiscal-start-month');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
     if ('graceDays' in change) keys.push('grace-days');
+    if ('escalateAfter' in change) keys.push('escalate-after');
     if ('cap' in change) keys.push('cap');
     if ('proofThreshold' in change) keys.push('proof-threshold');
     if ('noteThreshold' in change) keys.push('note-threshold');
@@ -355,6 +363,7 @@ export class SettingsStore {
         fiscalStartMonth: change.fiscalStartMonth ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
         graceDays: change.graceDays ?? null,
+        escalateAfter: change.escalateAfter ?? null,
         cap: change.cap ?? null,
         proofThreshold: change.proofThreshold ?? null,
         noteThreshold: change.noteThreshold ?? null,
@@ -381,6 +390,7 @@ export class SettingsStore {
     this.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
+    this.escalateAfter.set(s.escalateAfter ?? '');
     this.roles.set(s.roles);
     this.delegations.set(s.delegations ?? []);
     this.perms.set(s.perms ?? {});

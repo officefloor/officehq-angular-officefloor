@@ -42,6 +42,8 @@ public class SettingRepository {
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** Days after an open period's to-date before a change of today closes it (whole days, not dated); blank for off. */
     public static final String GRACE_DAYS = "grace-days";
+    /** The escalation gap (whole days, not dated): a reminder this many days or more after the previous one escalates the claim; blank for off. */
+    public static final String ESCALATE_AFTER = "escalate-after";
     /** The pot shared out among a balanced pool's members (two decimals, not dated); blank for none. */
     public static final String POT = "pot";
     /** The due-total above which a person crossing it writes an ALERT (two decimals, not dated); blank for off. */
@@ -512,6 +514,12 @@ public class SettingRepository {
     /** The sheet's grace days as set (whole days), or blank for off. */
     public String graceDays(String sheetId) {
         String v = setting(sheetId, GRACE_DAYS);
+        return v == null ? "" : v;
+    }
+
+    /** The sheet's escalation gap as set (whole days), or blank for off. */
+    public String escalateAfter(String sheetId) {
+        String v = setting(sheetId, ESCALATE_AFTER);
         return v == null ? "" : v;
     }
 

@@ -43,6 +43,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.GRACE_DAYS + " value=" + settings.graceDays());
         }
+        if (settings.setEscalateAfter()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.ESCALATE_AFTER + " value=" + settings.escalateAfter());
+        }
         if (settings.setCap()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.CAP + " value=" + (settings.cap() == null ? "" : settings.cap())

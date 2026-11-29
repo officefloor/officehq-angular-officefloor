@@ -587,6 +587,12 @@ public class ClaimRepository {
                 claim.status().name(), Date.valueOf(day)) == 1;
     }
 
+    /** Escalates the claim, only when it was never escalated before: whether it was escalated now. */
+    public boolean escalate(Claim claim) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE sheet_id = ? AND id = ? AND escalated = FALSE",
+                claim.sheetId(), claim.id()) == 1;
+    }
+
     /** Whether a claim on the sheet other than the one with the id (null for none) carries the reference, compared without regard to case. */
     public boolean refUsed(String sheetId, String ref, Long exceptId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ext_ref) = LOWER(?) AND id <> ?",
