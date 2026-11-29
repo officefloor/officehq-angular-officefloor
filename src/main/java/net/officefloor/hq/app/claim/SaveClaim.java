@@ -61,7 +61,9 @@ public class SaveClaim {
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.updateDraft(id, cid, amount, date, note, corrects))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
-        // The due-by stays as fixed when the claim was created, even when the draft is re-dated.
+        // A re-dated draft's due-by is fixed again from its new date (one a steward set stays as set).
+        if (!date.toString().equals(current.date()) && !claims.dueBySet(id, cid))
+            claims.setDueBy(id, cid, claims.dueByFor(id, personId, date));
         claims.setRef(id, cid, ref);
         claims.setEditedBy(id, cid, by);
         claims.setTags(id, cid, tags);
