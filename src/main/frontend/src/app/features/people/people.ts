@@ -5,9 +5,9 @@ import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
 import { GRADES, PeopleStore, Person, PersonConflict, gradeOn } from './people-store';
-import { NA, RatesStore, fixed2 } from '../rates/rates-store';
+import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
-import { DueTotals } from '../summary/due-totals';
+import { DueTotals, addDays } from '../summary/due-totals';
 import { PeriodsStore } from '../periods/periods-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
@@ -332,11 +332,23 @@ export class People {
       .join(', ');
   }
 
-  /** The person's backing: their patrons' due-totals added up, skipping those that are n/a. */
+  /**
+   * The person's backing: the sum of their patrons' settled figures over their SETTLED claims dated
+   * within the 90 days up to and including the sheet's today (each at its frozen figure); 0.00 with none.
+   */
   protected backingOf(person: Person): string {
-    const due = this.dueCents();
+    const today = this.session.today();
+    if (!today) return fixed2(0n);
+    const from = addDays(today, -89);
+    const byPerson = this.claims.byPerson();
     let cents = 0n;
-    for (const id of this.store.patrons().get(person.id) ?? []) cents += due.get(id) ?? 0n;
+    for (const id of this.store.patrons().get(person.id) ?? []) {
+      for (const c of byPerson.get(id) ?? []) {
+        if (c.status !== 'SETTLED' || c.settledDue === null) continue;
+        if (c.date < from || c.date > today) continue;
+        cents += hundredths(c.settledDue);
+      }
+    }
     return fixed2(cents);
   }
 
