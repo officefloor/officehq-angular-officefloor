@@ -149,9 +149,7 @@ import { PeriodsStore } from '../periods/periods-store';
         <button type="button" data-testid="bulk-grade-apply" (click)="bulkGrade()" [disabled]="bulkGrading()">
           Set grade
         </button>
-        @if (bulkGraded() !== null) {
-          <span role="status">Changed <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
-        }
+        <span role="status">@if (bulkGraded() !== null) {Changed }<strong data-testid="bulk-graded">{{ bulkGraded() ?? '' }}</strong></span>
       </div>
       @if (bulkGradeError(); as err) {
         <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
@@ -197,6 +195,10 @@ import { PeriodsStore } from '../periods/periods-store';
                   <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ totals.personPeriodTotal(per, p.id) }}</td>
                 }
                 <td>
+                  <button type="button" data-testid="person-move-up" (click)="move(p, 'up')"
+                    [disabled]="moving() === p.id" [attr.aria-label]="'Move ' + p.name + ' up'">Up</button>
+                  <button type="button" data-testid="person-move-down" (click)="move(p, 'down')"
+                    [disabled]="moving() === p.id" [attr.aria-label]="'Move ' + p.name + ' down'">Down</button>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                   <label class="sr-only" [attr.for]="'person-statement-asof-' + p.id">Statement of {{ p.name }} as of</label>
@@ -393,6 +395,8 @@ export class People {
   protected readonly transferring = signal<number | null>(null);
   /** The sheet id typed on each person's row to transfer them to. */
   protected readonly transferTargets = signal<ReadonlyMap<number, string>>(new Map());
+  /** The person being moved in the list. */
+  protected readonly moving = signal<number | null>(null);
   /** The retirement date typed on each person's row (blank for the sheet's today). */
   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
   /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
@@ -620,6 +624,7 @@ export class People {
     if (this.bulkGrading()) return;
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
+    for (const id of this.store.selected()) this.setRowError(id, null);
     this.bulkGrading.set(true);
     try {
       this.bulkGraded.set(await this.store.bulkGrade(this.bulkGradeValue(), this.bulkGradeFrom().trim()));
@@ -743,6 +748,20 @@ export class People {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The watch could not be changed.');
     } finally {
       this.watching.set(null);
+    }
+  }
+
+  /** Swaps the person with the one above or below them in the list; a refusal shows on their row. */
+  protected async move(person: Person, direction: 'up' | 'down'): Promise<void> {
+    if (this.moving() === person.id) return;
+    this.setRowError(person.id, null);
+    this.moving.set(person.id);
+    try {
+      await this.store.move(person.id, direction);
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be moved.');
+    } finally {
+      this.moving.set(null);
     }
   }
 

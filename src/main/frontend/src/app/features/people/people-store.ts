@@ -312,6 +312,20 @@ export class PeopleStore {
     this.show(read);
   }
 
+  /** Swaps the person with the one above (up) or below (down) them in the list, then re-reads the list. */
+  async move(id: number, direction: 'up' | 'down'): Promise<void> {
+    const { sheetId, user } = this.context();
+    await this.send(
+      this.http.put<{ personId: number; position: number }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/move`, { user, direction },
+      ),
+    );
+    const load = ++this.loads;
+    const read = await this.read(sheetId);
+    if (load !== this.loads || this.session.sheetId() !== sheetId) return;
+    this.show(read);
+  }
+
   /** Retires the person from the date (blank for the sheet's today). */
   async retire(id: number, from: string): Promise<void> {
     const { sheetId, user } = this.context();

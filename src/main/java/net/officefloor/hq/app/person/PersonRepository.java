@@ -36,9 +36,9 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
-    /** The people on the sheet, in the order they were added. */
+    /** The people on the sheet, in list order (by position). */
     public List<Person> list(String sheetId) {
-        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id", ROW,
+        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY position, id", ROW,
                 sheetId);
         if (people.isEmpty()) return people;
         Map<Long, List<PersonGrade>> grades = new HashMap<>();
@@ -69,7 +69,15 @@ public class PersonRepository {
         java.util.Set<Long> mergedIds = new java.util.HashSet<>();
         for (Person m : merged) mergedIds.add(m.id());
         people.addAll(merged);
-        people.sort(java.util.Comparator.comparingLong(Person::id));
+        Map<Long, Long> positions = new HashMap<>();
+        jdbc.query("SELECT id, position FROM person WHERE sheet_id = ?", rs -> {
+            positions.put(rs.getLong(1), rs.getLong(2));
+        }, sheetId);
+        jdbc.query("SELECT id, position FROM person_merged WHERE sheet_id = ?", rs -> {
+            positions.putIfAbsent(rs.getLong(1), rs.getObject(2) == null ? rs.getLong(1) : rs.getLong(2));
+        }, sheetId);
+        people.sort(java.util.Comparator.comparingLong((Person p) -> positions.getOrDefault(p.id(), p.id()))
+                .thenComparingLong(Person::id));
         if (people.isEmpty()) return people;
         Map<Long, Object[]> edits = new HashMap<>();
         java.util.Set<Long> edited = new java.util.HashSet<>();
@@ -406,8 +414,9 @@ public class PersonRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, created_by, terms, added_on, contact)"
-                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?), ?)",
+                    "INSERT INTO person (sheet_id, name, grade, created_by, terms, added_on, contact, position)"
+                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?), ?,"
+                            + " (SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
@@ -417,6 +426,7 @@ public class PersonRepository {
             else ps.setInt(5, terms);
             ps.setString(6, sheetId);
             ps.setString(7, contact);
+            ps.setString(8, sheetId);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -541,9 +551,9 @@ public class PersonRepository {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         }
         jdbc.update("INSERT INTO person_merged (id, sheet_id, name, grade, version, statement_count, stated_total,"
-                + " statement_date, retired_from, terms, contact, added_on, merged_on) SELECT id, sheet_id, name, grade,"
+                + " statement_date, retired_from, terms, contact, added_on, merged_on, position) SELECT id, sheet_id, name, grade,"
                 + " version, statement_count, stated_total, statement_date, retired_from, terms, contact, added_on,"
-                + " (SELECT today FROM sheet WHERE id = ?) FROM person WHERE sheet_id = ? AND id = ?", sheetId, sheetId, f);
+                + " (SELECT today FROM sheet WHERE id = ?), position FROM person WHERE sheet_id = ? AND id = ?", sheetId, sheetId, f);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         addAlias(sheetId, t, from.name(), by);
     }
@@ -569,8 +579,42 @@ public class PersonRepository {
         jdbc.update("UPDATE person_alias SET sheet_id = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
                 + " WHERE sheet_id = ? AND person_id = ?", toSheetId, toSheetId, sheetId, id);
         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
-                + " version = version + 1, added_on = (SELECT today FROM sheet WHERE id = ?) WHERE sheet_id = ? AND id = ?",
-                toSheetId, toSheetId, sheetId, id);
+                + " version = version + 1, added_on = (SELECT today FROM sheet WHERE id = ?),"
+                + " position = (SELECT COALESCE(MAX(p.position), 0) + 1 FROM person p WHERE p.sheet_id = ?)"
+                + " WHERE sheet_id = ? AND id = ?",
+                toSheetId, toSheetId, toSheetId, sheetId, id);
         logEdit(toSheetId, id, person.name(), person.terms(), person.contact());
+    }
+
+    /** Each person's place in the sheet's list, counting from 0, by their id. */
+    public Map<Long, Integer> listOrder(String sheetId) {
+        Map<Long, Integer> order = new HashMap<>();
+        for (Long id : jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY position, id", Long.class, sheetId)) {
+            order.put(id, order.size());
+        }
+        return order;
+    }
+
+    /**
+     * Swaps the person with the one above (up) or below (down) them in the list; returns their new place
+     * counting from 1, or -1 when there is no one there to swap with.
+     */
+    public int move(String sheetId, long id, boolean up) {
+        lockSheet(sheetId);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, position FROM person WHERE sheet_id = ? ORDER BY position, id", sheetId);
+        int at = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            if (((Number) rows.get(i).get("ID")).longValue() == id) at = i;
+        }
+        int to = up ? at - 1 : at + 1;
+        if (at < 0 || to < 0 || to >= rows.size()) return -1;
+        // renumber so that every position is distinct, then swap the two
+        for (int i = 0; i < rows.size(); i++) {
+            int place = i == at ? to : i == to ? at : i;
+            jdbc.update("UPDATE person SET position = ? WHERE sheet_id = ? AND id = ?", place + 1L, sheetId,
+                    ((Number) rows.get(i).get("ID")).longValue());
+        }
+        return to + 1;
     }
 }

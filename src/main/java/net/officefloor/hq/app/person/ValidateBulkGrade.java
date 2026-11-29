@@ -51,7 +51,9 @@ public class ValidateBulkGrade {
                     repository);
             throw new InvalidPersonException("Select the people to grade.");
         }
-        people.sort(Comparator.comparingLong(Person::id));
+        java.util.Map<Long, Integer> order = repository.listOrder(id);
+        people.sort(Comparator.comparingInt((Person p) -> order.getOrDefault(p.id(), Integer.MAX_VALUE))
+                .thenComparingLong(Person::id));
         body.set(new ValidBulkGrade(id, checked.user(), checked.grade(), checked.gradeFrom(), viewer ? List.of() : people));
     }
 }
