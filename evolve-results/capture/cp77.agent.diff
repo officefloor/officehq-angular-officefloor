@@ -1,0 +1,328 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-store.ts b/src/main/frontend/src/app/features/settings/settings-store.ts
+index 54b65b50..07776807 100644
+--- a/src/main/frontend/src/app/features/settings/settings-store.ts
++++ b/src/main/frontend/src/app/features/settings/settings-store.ts
+@@ -52,7 +52,7 @@ export interface DatedValue {
+ }
+ 
+ /** The keys whose values are dated: each is recorded from a from-date. */
+-export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold'] as const;
++export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold'] as const;
+ 
+ /** The grades that may have terms of their own. */
+ export const GRADES = ['A', 'B', 'C'] as const;
+@@ -100,6 +100,8 @@ export interface SettingsChange {
+   cap?: string | null;
+   /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
+   proofThreshold?: string | null;
++  /** Two decimals: above it a claim needs a note to be opened; null or blank for none. */
++  noteThreshold?: string | null;
+   /** Each action's permitted roles to save, by key perm-<action>; blank for the standing rule. */
+   perms?: Record<string, string>;
+   /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
+@@ -175,6 +177,8 @@ export class SettingsStore {
+   });
+   /** The proof threshold in force on the sheet's today (two decimals); null for none. */
+   readonly proofThreshold = computed(() => this.onToday('proof-threshold') || null);
++  /** The note threshold in force on the sheet's today (two decimals); null for none. */
++  readonly noteThreshold = computed(() => this.onToday('note-threshold') || null);
+   /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
+   readonly perms = signal<Record<string, string>>({});
+   readonly roles = signal<RoleEntry[]>([]);
+@@ -241,6 +245,7 @@ export class SettingsStore {
+     if ('graceDays' in change) keys.push('grace-days');
+     if ('cap' in change) keys.push('cap');
+     if ('proofThreshold' in change) keys.push('proof-threshold');
++    if ('noteThreshold' in change) keys.push('note-threshold');
+     const gradeTerms: Record<string, string | null> = {};
+     for (const [grade, days] of Object.entries(change.gradeTerms ?? {})) {
+       keys.push(`terms-${grade}`);
+@@ -259,6 +264,7 @@ export class SettingsStore {
+         graceDays: change.graceDays ?? null,
+         cap: change.cap ?? null,
+         proofThreshold: change.proofThreshold ?? null,
++        noteThreshold: change.noteThreshold ?? null,
+         gradeTerms,
+         keys,
+         froms: change.froms ?? {},
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 593e2bdb..b447d725 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -180,6 +180,26 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
+           (input)="setFrom('proof-threshold', $any($event.target).value); proofTouched.set(true)"
+         />
+         <span>In force: <strong data-testid="setting-proof-threshold-current">{{ store.proofThreshold() ?? '' }}</strong></span>
++        <label for="setting-note-threshold">Note threshold: a claim due above it needs a note to be opened (blank for none)</label>
++        <input
++          id="setting-note-threshold"
++          data-testid="setting-note-threshold"
++          inputmode="decimal"
++          size="10"
++          [value]="noteThreshold()"
++          (input)="noteThreshold.set($any($event.target).value); noteTouched.set(true); settingsError.set(null)"
++          (focus)="noteTouched.set(true)"
++        />
++        <label for="setting-note-threshold-from">Note threshold from (blank for today)</label>
++        <input
++          id="setting-note-threshold-from"
++          data-testid="setting-note-threshold-from"
++          placeholder="yyyy-mm-dd"
++          size="12"
++          [value]="froms()['note-threshold'] ?? ''"
++          (input)="setFrom('note-threshold', $any($event.target).value); noteTouched.set(true)"
++        />
++        <span>In force: <strong data-testid="setting-note-threshold-current">{{ store.noteThreshold() ?? '' }}</strong></span>
+         <fieldset class="inline">
+           <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
+           @for (a of permActions; track a) {
+@@ -317,6 +337,9 @@ export class Settings {
+   /** Shows the proof threshold in force until edited, so clearing it is a change. */
+   protected readonly proofThreshold = linkedSignal(() => this.store.proofThreshold() ?? '');
+   protected readonly proofTouched = signal(false);
++  /** Shows the note threshold in force until edited, so clearing it is a change. */
++  protected readonly noteThreshold = linkedSignal(() => this.store.noteThreshold() ?? '');
++  protected readonly noteTouched = signal(false);
+   protected readonly permActions = PERM_ACTIONS;
+   protected readonly defaultPerms = DEFAULT_PERMS;
+   /** Each action's roles as typed since the last save, by action; the actions worked in are saved. */
+@@ -422,6 +445,14 @@ export class Settings {
+       }
+       change.proofThreshold = proof || null;
+     }
++    if (this.noteTouched()) {
++      const note = this.noteThreshold().trim();
++      if (note && !LIMIT.test(note)) {
++        this.settingsError.set('Enter a note threshold of 0.00 or more, with at most two decimals, or leave it blank for none.');
++        return;
++      }
++      change.noteThreshold = note || null;
++    }
+     const perms = this.perms();
+     if (Object.keys(perms).length > 0) {
+       change.perms = {};
+@@ -445,7 +476,7 @@ export class Settings {
+       froms[key] = from;
+     }
+     change.froms = froms;
+-    if (!this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
++    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+     this.busy.set(true);
+     try {
+       await this.store.save(change);
+@@ -459,6 +490,7 @@ export class Settings {
+       this.graceTouched.set(false);
+       this.capTouched.set(false);
+       this.proofTouched.set(false);
++      this.noteTouched.set(false);
+       this.froms.set({});
+       this.perms.set({});
+     } catch (e) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index 5ba12385..eccfd5d2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -36,6 +36,11 @@ public class ApplyStatusChange {
+                         + "): add a proof before it is " + (action == ClaimStatus.Action.SETTLE ? "settled." : "approved."));
+             }
+         }
++        if (action == ClaimStatus.Action.OPEN && !NoteRule.allowsOpen(claim, repository, settings)) {
++            throw new InvalidClaimException("This claim's due is above the note threshold ("
++                    + settings.noteThresholdOn(claim.sheetId(), claim.date()).toPlainString()
++                    + "): add a note before it is opened.");
++        }
+         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
+         String perm = switch (action) {
+             case OPEN -> "open";
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index 8a33f24c..a1df44ab 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -35,6 +35,7 @@ public class BulkOpenClaims {
+         for (Claim claim : found) {
+             if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
+                     || periods.closedOn(request.sheetId(), claim.date()).isPresent()
++                    || !NoteRule.allowsOpen(claim, repository, settings)
+                     || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
+                 refused++;
+                 continue;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/NoteRule.java b/src/main/java/net/officefloor/hq/app/claim/NoteRule.java
+new file mode 100644
+index 00000000..02cc18a1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/NoteRule.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import net.officefloor.hq.app.setting.SettingRepository;
++
++/** A claim whose due is above the note threshold in force on its date cannot be opened with an empty note (n/a is within any threshold). */
++final class NoteRule {
++    private NoteRule() {
++    }
++
++    static boolean allowsOpen(Claim claim, ClaimRepository repository, SettingRepository settings) {
++        if (claim.note() != null && !claim.note().trim().isEmpty()) return true;
++        BigDecimal threshold = settings.noteThresholdOn(claim.sheetId(), claim.date());
++        if (threshold == null) return true;
++        BigDecimal due = repository.due(claim);
++        return due == null || due.compareTo(threshold) <= 0;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
+index cdbd9756..301dd3a6 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
+@@ -54,6 +54,12 @@ public class RecordSettingChanged {
+                     + (settings.proofThreshold() == null ? "" : settings.proofThreshold())
+                     + settings.fromText(SettingRepository.PROOF_THRESHOLD));
+         }
++        if (settings.setNoteThreshold()) {
++            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
++                    + SettingRepository.NOTE_THRESHOLD + " value="
++                    + (settings.noteThreshold() == null ? "" : settings.noteThreshold())
++                    + settings.fromText(SettingRepository.NOTE_THRESHOLD));
++        }
+         settings.perms().forEach((key, roles) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by="
+                 + settings.by() + " key=" + key + " value=" + roles));
+         rollup.record(settings.sheetId(), settings.by());
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java b/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
+index 786df1d7..5414477e 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
+@@ -34,6 +34,9 @@ public class SaveSettings {
+         if (settings.setProofThreshold()) {
+             saveDated(settings, repository, SettingRepository.PROOF_THRESHOLD, settings.proofThreshold(), settings.by());
+         }
++        if (settings.setNoteThreshold()) {
++            saveDated(settings, repository, SettingRepository.NOTE_THRESHOLD, settings.noteThreshold(), settings.by());
++        }
+         settings.perms().forEach((key, roles) -> repository.setSetting(settings.sheetId(), key, roles, settings.by()));
+         settings.gradeTerms().forEach((grade, days) -> saveDated(settings, repository,
+                 SettingRepository.gradeTermsKey(grade), days, settings.by()));
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 5e0296f9..9ff0cff8 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -26,6 +26,8 @@ public class SettingRepository {
+     public static final String CAP = "cap";
+     /** The due above which a claim needs a proof to be settled or approved (two decimals); blank for none. */
+     public static final String PROOF_THRESHOLD = "proof-threshold";
++    /** The due above which a claim needs a note to be opened (two decimals); blank for none. */
++    public static final String NOTE_THRESHOLD = "note-threshold";
+     /** From this date (on or before the sheet's today) an opened claim is numbered within its period; blank for off. */
+     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+     /** Days after an open period's to-date before a change of today closes it (whole days, not dated); blank for off. */
+@@ -180,7 +182,7 @@ public class SettingRepository {
+ 
+     /** The keys whose values are dated: each recorded from a from-date. */
+     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
+-            gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD);
++            gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
+ 
+     /** Whether the key's values are dated. */
+     public static boolean isDated(String key) {
+@@ -342,6 +344,12 @@ public class SettingRepository {
+         return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+     }
+ 
++    /** The note threshold in force on the date, or null for none. */
++    public BigDecimal noteThresholdOn(String sheetId, LocalDate date) {
++        String v = settingOn(sheetId, NOTE_THRESHOLD, date);
++        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
++    }
++
+     /** The due-total capped at the cap (null for none); an n/a due-total (null) stays n/a. */
+     public static BigDecimal capped(BigDecimal due, BigDecimal cap) {
+         return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap;
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 1b07e021..21f2525d 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -13,5 +13,5 @@ import java.util.List;
+ public record SettingsRequest(String user, String clerkLimit, String floor, String terms, List<String> keys, String latePct,
+         String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+         java.util.Map<String, String> froms, String proofThreshold,
+-        java.util.Map<String, String> perms, String graceDays) {
++        java.util.Map<String, String> perms, String graceDays, String noteThreshold) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index cbba5cd9..bbb55366 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -6,7 +6,8 @@ import java.util.List;
+ public record SettingsResponse(String clerkLimit, String floor, int terms, List<RoleResponse> roles, String latePct, String policyDate,
+         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+         java.util.Map<String, List<SettingRepository.DatedValue>> history, String proofThreshold,
+-        java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations) {
++        java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations,
++        String noteThreshold) {
+     static SettingsResponse of(String sheetId, SettingRepository repository) {
+         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
+                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
+@@ -14,7 +15,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+                 repository.periodNumberingFrom(sheetId), repository.gradeTerms(sheetId),
+                 repository.setting(sheetId, SettingRepository.CAP), repository.history(sheetId),
+                 repository.setting(sheetId, SettingRepository.PROOF_THRESHOLD), repository.perms(sheetId), repository.graceDays(sheetId),
+-                repository.delegations(sheetId));
++                repository.delegations(sheetId), repository.setting(sheetId, SettingRepository.NOTE_THRESHOLD));
+     }
+ 
+     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
+@@ -35,6 +36,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+                 new java.math.BigDecimal(or.apply(SettingRepository.LATE_PCT, SettingRepository.DEFAULT_LATE_PCT)).setScale(2).toPlainString(),
+                 or.apply(SettingRepository.POLICY_DATE, ""), or.apply(SettingRepository.PERIOD_NUMBERING_FROM, ""), gradeTerms,
+                 v.apply(SettingRepository.CAP), repository.historyAsOf(sheetId, date), v.apply(SettingRepository.PROOF_THRESHOLD),
+-                perms, or.apply(SettingRepository.GRACE_DAYS, ""), repository.delegationsAsOf(sheetId, date));
++                perms, or.apply(SettingRepository.GRACE_DAYS, ""), repository.delegationsAsOf(sheetId, date),
++                v.apply(SettingRepository.NOTE_THRESHOLD));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
+index 2f54ae10..8bae4459 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
+@@ -11,7 +11,8 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
+         boolean setPeriodNumberingFrom, String periodNumberingFrom,
+         java.util.Map<String, String> gradeTerms, boolean setCap, String cap,
+         java.util.Map<String, String> froms, boolean setProofThreshold, String proofThreshold,
+-        java.util.Map<String, String> perms, boolean setGraceDays, String graceDays) {
++        java.util.Map<String, String> perms, boolean setGraceDays, String graceDays,
++        boolean setNoteThreshold, String noteThreshold) {
+ 
+     /** The from-date given for the key, or null when none was given (the sheet's today). */
+     public String fromOf(String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 09d2d400..237c55ab 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -43,6 +43,8 @@ public class ValidateSettings {
+         boolean setCap = keys.contains(SettingRepository.CAP);
+         String proof = request == null || request.proofThreshold() == null ? "" : request.proofThreshold().trim();
+         boolean setProof = keys.contains(SettingRepository.PROOF_THRESHOLD);
++        String note = request == null || request.noteThreshold() == null ? "" : request.noteThreshold().trim();
++        boolean setNote = keys.contains(SettingRepository.NOTE_THRESHOLD);
+         String grace = request == null || request.graceDays() == null ? "" : request.graceDays().trim();
+         boolean setGrace = keys.contains(SettingRepository.GRACE_DAYS);
+         if (by.isEmpty() || by.length() > 200) {
+@@ -75,6 +77,9 @@ public class ValidateSettings {
+         if (setProof && !proof.isEmpty() && !MONEY.matcher(proof).matches()) {
+             throw new InvalidSettingException("Enter a proof threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
+         }
++        if (setNote && !note.isEmpty() && !MONEY.matcher(note).matches()) {
++            throw new InvalidSettingException("Enter a note threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
++        }
+         if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
+             throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
+         }
+@@ -132,7 +137,8 @@ public class ValidateSettings {
+                 setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
+                 froms, setProof,
+                 setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
+-                perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null));
++                perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null,
++                setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null));
+     }
+ 
+     private static boolean isDate(String value) {
