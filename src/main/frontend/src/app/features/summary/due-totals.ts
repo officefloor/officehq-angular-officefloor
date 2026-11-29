@@ -363,8 +363,13 @@ export class DueTotals {
 
   /** A period's due-total as listed: the sum of the people's figures for it. */
   periodTotal(period: Period): string {
+    return fixed2(this.periodCents(period));
+  }
+
+  /** A period's due-total in cents: its people's due in it added up. */
+  periodCents(period: Period): bigint {
     let cents = 0n;
     for (const p of this.people.people()) cents += this.personPeriodCents(period, p.id);
-    return fixed2(cents);
+    return cents;
   }
 }

@@ -625,6 +625,11 @@ export class PersonClaims {
       return;
     }
     const me = this.session.user();
+    if (this.settings.roles().some((r) => r.user === me && r.role === 'viewer')) {
+      // The store refuses a viewer too; refused here at once, as the store would.
+      this.setRowError(claim.id, 'A viewer can change nothing on this sheet.');
+      return;
+    }
     if (claim.lockedBy && claim.lockedBy !== me) {
       this.setRowError(claim.id, 'This claim is being edited by ' + claim.lockedBy + ': try again once they are done.');
       return;

@@ -27,15 +27,16 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
           </tbody>
         </table>
         <table aria-label="By period">
-          <thead><tr><th scope="col">Period</th><th scope="col">Due total</th></tr></thead>
+          <thead><tr><th scope="col">Period</th><th scope="col">Due total</th><th scope="col">Change</th></tr></thead>
           <tbody>
             @for (p of byPeriod(); track p.id) {
               <tr>
                 <th scope="row">{{ p.name }}</th>
                 <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
+                <td class="num" [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
               </tr>
             } @empty {
-              <tr><td colspan="2">No periods.</td></tr>
+              <tr><td colspan="3">No periods.</td></tr>
             }
           </tbody>
         </table>
@@ -126,10 +127,20 @@ export class Summary {
     return GRADES.map((grade) => ({ grade, count: rows.get(grade)!.count, due: fixed2(rows.get(grade)!.cents), active: rows.get(grade)!.active }));
   });
 
-  /** Per period: its due-total as the periods list shows it. */
-  protected readonly byPeriod = computed(() =>
-    this.periods.periods().map((p) => ({ id: p.id, name: p.name, due: this.totals.periodTotal(p) })),
-  );
+  /**
+   * Per period: its due-total as the periods list shows it, and its change from the period before
+   * it by from-date (this one's due-total minus that one's); the earliest period shows no change.
+   */
+  protected readonly byPeriod = computed(() => {
+    const list = this.periods.periods();
+    const cents = new Map(list.map((p) => [p.id, this.totals.periodCents(p)]));
+    const byStart = [...list].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+    const change = new Map<number, string>();
+    byStart.forEach((p, i) => {
+      change.set(p.id, i === 0 ? '' : fixed2(cents.get(p.id)! - cents.get(byStart[i - 1].id)!));
+    });
+    return list.map((p) => ({ id: p.id, name: p.name, due: fixed2(cents.get(p.id)!), change: change.get(p.id) ?? '' }));
+  });
 
   /** Per tag ever used on the sheet: the due of the claims that count which carry it. */
   protected readonly byTag = this.totals.byTag;
