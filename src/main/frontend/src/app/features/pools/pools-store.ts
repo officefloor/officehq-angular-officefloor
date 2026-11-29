@@ -1,7 +1,8 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { fixed2, hundredths } from '../rates/rates-store';
 
 export interface PoolMember {
   /** The person's id; null when the member is another pool. */
@@ -46,6 +47,30 @@ export class PoolsStore {
   /** Every pool on the sheet, in the order added. */
   readonly pools = signal<Pool[]>([]);
   private loads = 0;
+
+  /** Each person's cut total in hundredths: their cuts across every pool they are in (a blank cut adds nothing). */
+  private readonly cutHundredths = computed(() => {
+    const totals = new Map<number, bigint>();
+    for (const pool of this.pools()) {
+      for (const m of pool.members) {
+        if (m.personId === null || !m.cut) continue;
+        totals.set(m.personId, (totals.get(m.personId) ?? 0n) + hundredths(m.cut));
+      }
+    }
+    return totals;
+  });
+
+  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
+  readonly sheetCutTotal = computed(() => {
+    let sum = 0n;
+    for (const v of this.cutHundredths().values()) sum += v;
+    return fixed2(sum);
+  });
+
+  /** A person's cut total, two decimals. */
+  cutTotalOf(personId: number): string {
+    return fixed2(this.cutHundredths().get(personId) ?? 0n);
+  }
 
   /** Re-reads the pools of a sheet from the store. */
   async load(sheetId: string): Promise<void> {

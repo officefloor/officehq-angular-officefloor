@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks a transfer before anything is written: a loaded sheet, a signed-in steward, and another sheet's
- * id that has been loaded and is not archived.
+ * id that is not archived (an id never used starts an empty sheet, as loading it would).
  */
 public class ValidateTransfer {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody TransferRequest request,
@@ -32,8 +32,8 @@ public class ValidateTransfer {
         if (to.equals(id)) {
             throw new InvalidPersonException("A person cannot be transferred to the sheet they are on.");
         }
-        if (!repository.sheetExists(to)) {
-            throw new InvalidPersonException("There is no sheet " + to + " to transfer to.");
+        if (to.length() > 200) {
+            throw new InvalidPersonException("Enter a sheet id of at most 200 characters.");
         }
         if (settings.isArchived(to)) {
             throw new InvalidPersonException("Sheet " + to + " is archived: no one can be transferred to it.");

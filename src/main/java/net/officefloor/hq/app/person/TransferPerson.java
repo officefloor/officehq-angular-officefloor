@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Val;
  */
 public class TransferPerson {
     public void transfer(@Val ValidTransfer request, @Val Person person, PersonRepository repository,
-            ClaimRepository claims, Rollup rollup, Out<Transferred> transferred) throws InvalidPersonException {
+            ClaimRepository claims, Rollup rollup, net.officefloor.hq.app.sheet.SheetRepository sheets, Out<Transferred> transferred) throws InvalidPersonException {
         // lock both sheets, always in the same order, so concurrent transfers between them take turns
         String first = request.sheetId().compareTo(request.toSheetId()) < 0 ? request.sheetId() : request.toSheetId();
         String second = first.equals(request.sheetId()) ? request.toSheetId() : request.sheetId();
@@ -41,6 +41,8 @@ public class TransferPerson {
         if (repository.contactTaken(to, current.contact(), null)) {
             throw new InvalidPersonException("The contact " + current.contact() + " is already on sheet " + to + ".");
         }
+        // a sheet id never used starts an empty sheet, as loading it would
+        sheets.openOrCreate(to, request.user());
         Rollup.Figures departed = rollup.forget(request.sheetId(), current.id());
         claims.transferAll(request.sheetId(), current.id(), to);
         repository.transfer(request.sheetId(), current, to);
