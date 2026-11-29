@@ -168,7 +168,7 @@ import { PoolsStore } from '../pools/pools-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -193,6 +193,11 @@ import { PoolsStore } from '../pools/pools-store';
                 <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
                 <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
                 <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
+                <td data-testid="person-retirements">
+                  @for (r of p.retirements ?? []; track $index) {
+                    <div data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</div>
+                  }
+                </td>
                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
                 <td data-testid="person-active">{{ totals.active().has(p.id) ? 'yes' : 'no' }}</td>
                 <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
@@ -233,6 +238,8 @@ import { PoolsStore } from '../pools/pools-store';
                       (input)="setRetireDate(p.id, $any($event.target).value)" />
                     <button type="button" data-testid="person-retire" (click)="retire(p)"
                       [disabled]="retiring() === p.id" [attr.aria-label]="'Retire ' + p.name">Retire</button>
+                    <button type="button" data-testid="person-unretire" (click)="unretire(p)"
+                      [disabled]="retiring() === p.id" [attr.aria-label]="'Unretire ' + p.name">Unretire</button>
                   </span>
                   <span class="hold">
                     <label class="sr-only" [attr.for]="'person-hold-from-' + p.id">Hold {{ p.name }} from</label>
@@ -387,6 +394,20 @@ export class People {
   protected readonly bulkRetiring = signal(false);
   /** How many the last bulk retire retired; cleared while the next one runs. */
   protected readonly bulkRetired = signal<number | null>(null);
+  /** Unretires the person on the sheet's today; a refusal (anyone not retired) shows on their row. */
+  protected async unretire(person: Person): Promise<void> {
+    if (this.retiring() === person.id) return;
+    this.setRowError(person.id, null);
+    this.retiring.set(person.id);
+    try {
+      await this.store.unretire(person.id);
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be unretired.');
+    } finally {
+      this.retiring.set(null);
+    }
+  }
+
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
   /** The person whose watch is being toggled. */

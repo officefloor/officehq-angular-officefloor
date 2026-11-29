@@ -54,6 +54,13 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The person's past retirements as from-date and the day unretired, oldest first. */
+    public List<LocalDate[]> pastRetirements(String sheetId, long personId) {
+        return jdbc.query("SELECT from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                (rs, n) -> new LocalDate[] { rs.getObject(1, LocalDate.class), rs.getObject(2, LocalDate.class) },
+                sheetId, personId);
+    }
+
     /** The users watching a person on the sheet, in the order they started watching. */
     public List<String> watchers(String sheetId, long personId) {
         return jdbc.queryForList("SELECT user_name FROM person_watch WHERE sheet_id = ? AND person_id = ? ORDER BY id",

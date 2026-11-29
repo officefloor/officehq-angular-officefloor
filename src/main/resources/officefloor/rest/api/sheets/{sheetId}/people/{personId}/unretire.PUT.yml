@@ -1,0 +1,21 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/unretire — unretire a retired person on the
+# sheet's today, keeping the retirement as a past one.
+validate:
+  class: net.officefloor.hq.app.person.ValidateUnretire
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: unretire
+unretire:
+  class: net.officefloor.hq.app.person.UnretirePerson
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonUnretired
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson

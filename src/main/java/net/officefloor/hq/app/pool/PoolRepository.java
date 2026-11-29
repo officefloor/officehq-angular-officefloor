@@ -103,6 +103,15 @@ public class PoolRepository {
      * there (none when the pool above is unbalanced or has no pot itself).
      */
     public List<PoolResponse> list(String sheetId) {
+        return list(sheetId, null);
+    }
+
+    /**
+     * As above, with the as-of date (null for none) standing in for the sheet's today in which dated
+     * memberships and holds are in force.
+     */
+    public List<PoolResponse> list(String sheetId, java.time.LocalDate asOf) {
+        Date day = asOf == null ? null : Date.valueOf(asOf);
         Map<Long, String> pools = new LinkedHashMap<>();
         jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
                 (RowCallbackHandler) rs -> {
@@ -113,7 +122,8 @@ public class PoolRepository {
         Map<Long, Long> parents = new HashMap<>();
         jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id, c.name,"
                 + " m.from_date, m.to_date,"
-                + " CASE WHEN (m.from_date IS NULL OR m.from_date <= s.today) AND (m.to_date IS NULL OR m.to_date >= s.today)"
+                + " CASE WHEN (m.from_date IS NULL OR m.from_date <= COALESCE(CAST(? AS DATE), s.today))"
+                + " AND (m.to_date IS NULL OR m.to_date >= COALESCE(CAST(? AS DATE), s.today))"
                 + " THEN 1 ELSE 0 END"
                 + " FROM pool_member m JOIN pool o ON o.id = m.pool_id JOIN sheet s ON s.id = o.sheet_id"
                 + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool c ON c.id = m.member_pool_id"
@@ -141,9 +151,9 @@ public class PoolRepository {
                     }
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(member);
                     if (current) totals.merge(poolId, share, BigDecimal::add);
-                }, sheetId);
+                }, day, day, sheetId);
         BigDecimal sheetPot = pot(sheetId);
-        Set<Long> held = heldToday(sheetId);
+        Set<Long> held = heldToday(sheetId, day);
         Map<Long, PoolResponse> shown = new HashMap<>();
         for (Long id : pools.keySet()) {
             if (!parents.containsKey(id)) show(id, sheetPot, pools, members, totals, held, shown, 0);
@@ -185,10 +195,11 @@ public class PoolRepository {
     }
 
     /** The people on the sheet with a hold in force on its today (a hold whose dates include today). */
-    private Set<Long> heldToday(String sheetId) {
+    private Set<Long> heldToday(String sheetId, Date asOf) {
         return new HashSet<>(jdbc.queryForList("SELECT DISTINCT h.person_id FROM person_hold h JOIN sheet s ON s.id = h.sheet_id"
-                + " WHERE h.sheet_id = ? AND h.from_date <= s.today AND (h.to_date IS NULL OR h.to_date >= s.today)",
-                Long.class, sheetId));
+                + " WHERE h.sheet_id = ? AND h.from_date <= COALESCE(CAST(? AS DATE), s.today)"
+                + " AND (h.to_date IS NULL OR h.to_date >= COALESCE(CAST(? AS DATE), s.today))",
+                Long.class, sheetId, asOf, asOf));
     }
 
     /**

@@ -42,7 +42,7 @@ public class AddImportedPeople {
         String contact = p.contact().isEmpty() ? person.contact() : p.contact();
         Person saved = new Person(person.id(), sheetId, person.name(), person.grade(), person.version() + 1,
                 person.statementCount(), person.statedTotal(), person.statementDate(), person.retiredFrom(),
-                person.holds(), person.grades(), terms, contact);
+                person.holds(), person.grades(), terms, contact, person.retirements());
         repository.update(saved, person.version()); // the row is locked, so the version still holds
         if (!p.grade().equals(person.grade())) {
             repository.recordGrade(sheetId, id, p.grade(), repository.today(sheetId), p.user());

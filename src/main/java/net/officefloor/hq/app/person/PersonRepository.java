@@ -48,9 +48,11 @@ public class PersonRepository {
                             rs.getObject(3, java.time.LocalDate.class)));
                 }, sheetId);
         Map<Long, List<PersonHold>> holds = holdsBySheet(sheetId);
+        Map<Long, List<PersonRetirement>> retirements = retirementsBySheet(sheetId);
         java.time.LocalDate today = today(sheetId);
         return people.stream().map(p -> dated(p, grades.getOrDefault(p.id(), List.of()), today)
-                .withHolds(holds.getOrDefault(p.id(), List.of()))).toList();
+                .withHolds(holds.getOrDefault(p.id(), List.of()))
+                .withRetirements(retirements.getOrDefault(p.id(), List.of()))).toList();
     }
 
     /**
@@ -101,6 +103,11 @@ public class PersonRepository {
         jdbc.query("SELECT person_id, retired_from FROM person_retire_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id", rs -> {
             retired.put(rs.getLong(1), rs.getObject(2, java.time.LocalDate.class));
         }, sheetId, d);
+        Map<Long, List<PersonRetirement>> past = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? AND made_on <= ? ORDER BY id", rs -> {
+            past.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new PersonRetirement(
+                    rs.getObject(2, java.time.LocalDate.class), rs.getObject(3, java.time.LocalDate.class)));
+        }, sheetId, d);
         Map<Long, StatedEntry> stated = new HashMap<>();
         Map<Long, Integer> statedSeq = new HashMap<>();
         jdbc.query("SELECT person_id, seq, due_total, stated_on FROM person_statement_log WHERE sheet_id = ? AND made_on <= ?"
@@ -128,7 +135,8 @@ public class PersonRepository {
             StatedEntry st = stated.get(p.id());
             out.add(new Person(p.id(), sheetId, name, grade == null ? p.grade() : grade, p.version(),
                     st == null ? 0 : statedSeq.get(p.id()), st == null ? null : st.dueTotal(), st == null ? null : st.date(),
-                    retired.get(p.id()), holds.getOrDefault(p.id(), List.of()), dated, terms, contact));
+                    retired.get(p.id()), holds.getOrDefault(p.id(), List.of()), dated, terms, contact,
+                    past.getOrDefault(p.id(), List.of())));
         }
         return out;
     }
@@ -143,13 +151,14 @@ public class PersonRepository {
     /** The person with their dated grades, and the grade in force on the sheet's today. */
     private Person withGrades(Person p) {
         List<PersonGrade> grades = grades(p.sheetId(), p.id());
-        return dated(p, grades, today(p.sheetId())).withHolds(holds(p.sheetId(), p.id()));
+        return dated(p, grades, today(p.sheetId())).withHolds(holds(p.sheetId(), p.id()))
+                .withRetirements(retirements(p.sheetId(), p.id()));
     }
 
     private static Person dated(Person p, List<PersonGrade> grades, java.time.LocalDate today) {
         String grade = Person.gradeOn(grades, today);
         return new Person(p.id(), p.sheetId(), p.name(), grade == null ? p.grade() : grade, p.version(),
-                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.holds(), grades, p.terms(), p.contact());
+                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.holds(), grades, p.terms(), p.contact(), p.retirements());
     }
 
     /** The person's dated grades, oldest first (the one with no from-date first). */
@@ -445,6 +454,36 @@ public class PersonRepository {
                 + " SELECT ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, id, java.sql.Date.valueOf(from), sheetId);
     }
 
+    /**
+     * Unretires the person on the day: they are no longer retired, and the retirement is kept as a past
+     * one from its from-date to the day.
+     */
+    public void unretire(String sheetId, long id, java.time.LocalDate from, java.time.LocalDate on) {
+        jdbc.update("UPDATE person SET retired_from = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date, made_on)"
+                + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, id, java.sql.Date.valueOf(from),
+                java.sql.Date.valueOf(on), sheetId);
+        jdbc.update("INSERT INTO person_retire_log (sheet_id, person_id, retired_from, made_on)"
+                + " SELECT ?, ?, NULL, today FROM sheet WHERE id = ?", sheetId, id, sheetId);
+    }
+
+    /** The person's past retirements, oldest first. */
+    public List<PersonRetirement> retirements(String sheetId, long personId) {
+        return jdbc.query("SELECT from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                (rs, n) -> new PersonRetirement(rs.getObject(1, java.time.LocalDate.class),
+                        rs.getObject(2, java.time.LocalDate.class)), sheetId, personId);
+    }
+
+    /** Every person's past retirements on the sheet, oldest first, by person id. */
+    private Map<Long, List<PersonRetirement>> retirementsBySheet(String sheetId) {
+        Map<Long, List<PersonRetirement>> out = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id", rs -> {
+            out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new PersonRetirement(
+                    rs.getObject(2, java.time.LocalDate.class), rs.getObject(3, java.time.LocalDate.class)));
+        }, sheetId);
+        return out;
+    }
+
     /** Adds a hold to the person, keeping their other holds. */
     public void addHold(String sheetId, long personId, PersonHold hold, String by) {
         jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by, made_on)"
@@ -547,7 +586,7 @@ public class PersonRepository {
                 + " AND person_id NOT IN (SELECT person_id FROM person_patron WHERE patron_id = ?)", t, sheetId, f, t, t);
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheetId, f);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
-                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log")) {
+                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         }
         jdbc.update("INSERT INTO person_merged (id, sheet_id, name, grade, version, statement_count, stated_total,"
@@ -569,7 +608,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
-                "person_grade_log", "person_edit_log", "person_retire_log")) {
+                "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         }
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheetId, sheetId, id);

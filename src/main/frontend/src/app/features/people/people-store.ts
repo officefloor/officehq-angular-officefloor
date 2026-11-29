@@ -54,6 +54,8 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from, yyyy-mm-dd; null when not retired. */
   retiredFrom: string | null;
+  /** The person's past retirements, oldest first: from the retired-from date to the day unretired. */
+  retirements?: Retirement[];
   /** Whether the person has any hold. */
   held: boolean;
   /** Every hold of the person, oldest first: their open claims dated within one count in no live total. */
@@ -66,6 +68,12 @@ export interface Person {
   clashing?: boolean | null;
   /** The sheet the person was transferred from; blank for anyone else (null where not worked out). */
   origin?: string | null;
+}
+
+/** A past retirement: the date retired from and the day unretired, yyyy-mm-dd. */
+export interface Retirement {
+  from: string;
+  to: string;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -353,6 +361,15 @@ export class PeopleStore {
     const { sheetId, user } = this.context();
     const person = await this.send(
       this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/retire`, { user, from }),
+    );
+    this.replace(sheetId, person);
+  }
+
+  /** Unretires the person on the sheet's today, keeping the retirement as a past one. */
+  async unretire(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const person = await this.send(
+      this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/unretire`, { user }),
     );
     this.replace(sheetId, person);
   }
