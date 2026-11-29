@@ -33,4 +33,14 @@ public class SheetRepository {
     public boolean setToday(String id, LocalDate today) {
         return jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id) > 0;
     }
+
+    /** Whether the sheet is archived. */
+    public boolean archived(String id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id));
+    }
+
+    /** Archives the sheet; returns false when there is no such sheet or it is archived already. */
+    public boolean archive(String id) {
+        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) > 0;
+    }
 }

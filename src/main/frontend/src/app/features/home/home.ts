@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
@@ -11,6 +12,16 @@ import { Settings } from '../settings/settings';
 import { SettingsStore } from '../settings/settings-store';
 import { Summary } from '../summary/summary';
 import { HeaderCounters } from '../header/header-counters';
+
+/** The server's reason for a refusal when it gave one, else the fallback. */
+function errorText(e: unknown, fallback: string): string {
+  if (e instanceof HttpErrorResponse) {
+    const body: unknown = e.error;
+    if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') return body.error;
+    return fallback;
+  }
+  return e instanceof Error ? e.message : fallback;
+}
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
@@ -50,6 +61,10 @@ import { HeaderCounters } from '../header/header-counters';
             />
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
+          <div class="inline" aria-label="Sheet archive">
+            <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
+            <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
+          </div>
         </section>
         <app-settings />
         <app-rates />
@@ -112,6 +127,19 @@ export class Home {
       await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId)]);
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async archive(): Promise<void> {
+    if (this.loading()) return;
+    this.sheetError.set(null);
+    this.loading.set(true);
+    try {
+      await this.session.archive();
+    } catch (e) {
+      this.sheetError.set(errorText(e, 'The sheet could not be archived.'));
     } finally {
       this.loading.set(false);
     }

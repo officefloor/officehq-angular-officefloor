@@ -107,6 +107,18 @@ public class SettingRepository {
         return VIEWER.equals(roleOf(sheetId.trim(), user.trim()));
     }
 
+    /** Whether the sheet is archived: an archived sheet changes no more. */
+    public boolean isArchived(String sheetId) {
+        if (sheetId == null || sheetId.isBlank()) return false;
+        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId.trim());
+        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
+    }
+
+    /** Whether the user may change nothing on the sheet: a viewer, or anyone on an archived sheet. */
+    public boolean isReadOnly(String sheetId, String user) {
+        return isViewer(sheetId, user) || isArchived(sheetId);
+    }
+
     /** Every role set on the sheet, by user name. */
     public List<RoleResponse> roles(String sheetId) {
         return jdbc.query("SELECT user_name, role_name FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",

@@ -6,6 +6,8 @@ interface SheetResponse {
   id: string;
   /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it, never the clock. */
   today: string;
+  /** An archived sheet stays visible and changes no more. */
+  archived: boolean;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -17,6 +19,8 @@ export class Session {
   readonly sheetId = signal<string | null>(null);
   /** The active sheet's today (yyyy-mm-dd). Use this — never the real clock — for dates. */
   readonly today = signal<string | null>(null);
+  /** Whether the active sheet is archived. */
+  readonly archived = signal(false);
 
   signIn(name: string): boolean {
     const n = name.trim();
@@ -36,6 +40,7 @@ export class Session {
     );
     this.sheetId.set(sheet.id);
     this.today.set(sheet.today);
+    this.archived.set(sheet.archived);
   }
 
   /** Changes the active sheet's today. */
@@ -49,5 +54,16 @@ export class Session {
       this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { user, today }),
     );
     if (this.sheetId() === sheet.id) this.today.set(sheet.today);
+  }
+
+  /** Archives the active sheet (a steward only); every change to it is refused after. */
+  async archive(): Promise<void> {
+    const sheetId = this.sheetId();
+    const user = this.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    const sheet = await firstValueFrom(
+      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/archive`, { user }),
+    );
+    if (this.sheetId() === sheet.id) this.archived.set(sheet.archived);
   }
 }

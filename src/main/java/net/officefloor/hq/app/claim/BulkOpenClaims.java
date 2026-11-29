@@ -31,7 +31,7 @@ public class BulkOpenClaims {
         List<ClaimResponse> opened = new ArrayList<>();
         // A role the permission matrix does not let open has every selected claim refused.
         boolean allowed = settings.allows(request.sheetId(), request.user(), "open")
-                && !settings.isViewer(request.sheetId(), request.user());
+                && !settings.isReadOnly(request.sheetId(), request.user());
         for (Claim claim : found) {
             if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
                     || periods.closedOn(request.sheetId(), claim.date()).isPresent()

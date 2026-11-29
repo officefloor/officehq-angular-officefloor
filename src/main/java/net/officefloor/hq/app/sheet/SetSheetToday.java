@@ -34,7 +34,7 @@ public class SetSheetToday {
         }
         autoClose(id, by, today, viewerRoles, periods, claims, people, audit);
         rollup.record(id, by);
-        sheet.set(new SheetResponse(id, today.toString()));
+        sheet.set(new SheetResponse(id, today.toString(), repository.archived(id)));
     }
 
     /**
