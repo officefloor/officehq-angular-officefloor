@@ -1,0 +1,185 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index ee61d03e..46d8d561 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -20,6 +20,57 @@ public class ApplyStatusChange {
+             Out<ClaimResponse> response,
+             Out<Resettlement> resettlement) throws InvalidClaimException {
+         ClaimStatus.Action action = request.action();
++        refuse(request, claim, repository, settings);
++        boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
++        ClaimStatus to = action.to;
++        if (action == ClaimStatus.Action.SETTLE && !steward) {
++            // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any);
++            // above it, the claim waits for a steward.
++            BigDecimal limit = settings.clerkLimit(claim.sheetId());
++            BigDecimal due = repository.due(claim);
++            if (limit != null && due != null && due.compareTo(limit) > 0) {
++                to = ClaimStatus.PENDING;
++            }
++        }
++        Claim changed = claim.withStatus(to, claim.number());
++        if (action == ClaimStatus.Action.RESETTLE) {
++            // Re-settling freezes the figure the claim would have today as an open claim bound by no
++            // statement: today's rates, grades, floor and late charge.
++            Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
++                    claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
++                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref(), claim.tags());
++            changed = changed.withSettledDue(repository.due(live));
++        } else if (to == ClaimStatus.SETTLED) {
++            // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
++            // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
++            // The late charge is frozen in with it.
++            changed = changed.withSettledDue(repository.due(claim));
++        }
++        if (!repository.updateStatus(changed, claim.status())) {
++            throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
++        }
++        if (action == ClaimStatus.Action.OPEN) {
++            // Numbered only once the claim is ours to open, so a refused opening never takes a number.
++            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
++                    .withOpenedBy(request.user());
++            repository.updateNumber(changed);
++        }
++        if (action == ClaimStatus.Action.VOID && request.reason() != null) {
++            voidReasons.recordVoid(claim.sheetId(), claim.id(), request.reason());
++        }
++        repository.log(changed, request.user());
++        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
++                claim.status() == ClaimStatus.SETTLED));
++        response.set(ClaimResponse.from(changed, repository));
++    }
++
++    /**
++     * Throws the refusal the change would be given, writing nothing: every rule checked before the claim is
++     * moved (a bulk settle checks every claim this way before settling any).
++     */
++    static void refuse(ValidStatusChange request, Claim claim, ClaimRepository repository,
++            SettingRepository settings) throws InvalidClaimException {
++        ClaimStatus.Action action = request.action();
+         if (!action.allowedFrom(claim.status())) {
+             throw new InvalidClaimException(action.refusal + " This claim is "
+                     + claim.status().name().toLowerCase() + ".");
+@@ -93,45 +144,5 @@ public class ApplyStatusChange {
+                 throw new InvalidClaimException("You last edited this claim, so another steward must approve it.");
+             }
+         }
+-        ClaimStatus to = action.to;
+-        if (action == ClaimStatus.Action.SETTLE && !steward) {
+-            // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any);
+-            // above it, the claim waits for a steward.
+-            BigDecimal limit = settings.clerkLimit(claim.sheetId());
+-            BigDecimal due = repository.due(claim);
+-            if (limit != null && due != null && due.compareTo(limit) > 0) {
+-                to = ClaimStatus.PENDING;
+-            }
+-        }
+-        Claim changed = claim.withStatus(to, claim.number());
+-        if (action == ClaimStatus.Action.RESETTLE) {
+-            // Re-settling freezes the figure the claim would have today as an open claim bound by no
+-            // statement: today's rates, grades, floor and late charge.
+-            Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
+-                    claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
+-                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref(), claim.tags());
+-            changed = changed.withSettledDue(repository.due(live));
+-        } else if (to == ClaimStatus.SETTLED) {
+-            // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
+-            // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
+-            // The late charge is frozen in with it.
+-            changed = changed.withSettledDue(repository.due(claim));
+-        }
+-        if (!repository.updateStatus(changed, claim.status())) {
+-            throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+-        }
+-        if (action == ClaimStatus.Action.OPEN) {
+-            // Numbered only once the claim is ours to open, so a refused opening never takes a number.
+-            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
+-                    .withOpenedBy(request.user());
+-            repository.updateNumber(changed);
+-        }
+-        if (action == ClaimStatus.Action.VOID && request.reason() != null) {
+-            voidReasons.recordVoid(claim.sheetId(), claim.id(), request.reason());
+-        }
+-        repository.log(changed, request.user());
+-        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
+-                claim.status() == ClaimStatus.SETTLED));
+-        response.set(ClaimResponse.from(changed, repository));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index 5b7be036..b690e8c6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.claim;
+ 
++import java.math.BigDecimal;
++import java.math.RoundingMode;
+ import java.util.ArrayList;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
+@@ -14,7 +16,8 @@ import net.officefloor.plugin.variable.Val;
+  * first within a person. Each is settled by exactly the steps of settling one claim (the closed-period
+  * check, {@link ApplyStatusChange} and {@link RecordStatusChanged}), so it writes the same lines; a claim
+  * a clerk leaves PENDING counts as settled. A claim that cannot be settled is left as it is and counted
+- * as refused.
++ * as refused. All or nothing: when any selected claim would be refused, none is settled and every one counts
++ * as refused; otherwise, after the claims' own lines, one BATCH_SETTLED line totals the frozen figures settled.
+  */
+ public class BulkSettleClaims {
+     public void settle(@Val ValidBulkSettle request, ClaimRepository repository, PeriodRepository periods,
+@@ -37,10 +40,24 @@ public class BulkSettleClaims {
+             result.set(new BulkSettled(0, refused + found.size(), settled, repository.lastBatch(request.sheetId())));
+             return;
+         }
++        // All or nothing: if any selected claim would be refused (a missing claim included), none is settled.
++        boolean anyRefused = refused > 0;
+         for (Claim claim : found) {
+-            ClaimResponse[] changed = new ClaimResponse[1];
++            if (anyRefused) break;
+             try {
+                 ClosedPeriods.refuse(periods, request.sheetId(), claim.dueBy());
++                ApplyStatusChange.refuse(change, claim, repository, settings);
++            } catch (InvalidClaimException e) {
++                anyRefused = true;
++            }
++        }
++        if (anyRefused) {
++            result.set(new BulkSettled(0, request.claimIds().size(), settled, repository.lastBatch(request.sheetId())));
++            return;
++        }
++        for (Claim claim : found) {
++            ClaimResponse[] changed = new ClaimResponse[1];
++            try {
+                 apply.apply(change, claim, repository, settings, null, value -> changed[0] = value, value -> { });
+             } catch (InvalidClaimException e) {
+                 refused++;
+@@ -56,6 +73,14 @@ public class BulkSettleClaims {
+                 repository.setBatch(request.sheetId(), c.id(), batch);
+                 return c.withBatch(batch);
+             });
++            BigDecimal total = BigDecimal.ZERO;
++            for (ClaimResponse c : settled) {
++                if (ClaimStatus.SETTLED.name().equals(c.status()) && c.settledDue() != null && !"n/a".equals(c.settledDue())) {
++                    total = total.add(new BigDecimal(c.settledDue()));
++                }
++            }
++            audit.record("BATCH_SETTLED sheet=" + request.sheetId() + " by=" + request.user() + " batch=" + batch
++                    + " count=" + settled.size() + " total=" + total.setScale(2, RoundingMode.HALF_UP).toPlainString());
+         }
+         result.set(new BulkSettled(settled.size(), refused, settled, repository.lastBatch(request.sheetId())));
+     }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-settle.POST.yml
+index 6d07dc5b..79291fe0 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-settle.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-settle.POST.yml
+@@ -1,7 +1,7 @@
+ # POST /api/sheets/{sheetId}/bulk-settle — settles the selected claims together. Each claim is settled in
+ # list order (people in the order they were added, newest claim first within a person) by exactly the
+-# rules of settling one claim; one that goes to PENDING counts as settled, one that cannot be settled is
+-# left as it is and counted as refused.
++# rules of settling one claim; one that goes to PENDING counts as settled, if any cannot be settled, none is (all
++# count as refused); otherwise a BATCH_SETTLED line follows the claims' lines.
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateBulkSettle
+   govern: [ transaction ]
