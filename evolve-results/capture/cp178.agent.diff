@@ -1,0 +1,77 @@
+diff --git a/src/main/frontend/src/app/features/header/header-counters.ts b/src/main/frontend/src/app/features/header/header-counters.ts
+index cbc863cc..4716e137 100644
+--- a/src/main/frontend/src/app/features/header/header-counters.ts
++++ b/src/main/frontend/src/app/features/header/header-counters.ts
+@@ -3,6 +3,7 @@ import { PeopleStore } from '../people/people-store';
+ import { DueTotals } from '../summary/due-totals';
+ import { FigurePipe } from '../../core/figure';
+ import { Session } from '../../core/session';
++import { SettingsStore } from '../settings/settings-store';
+ 
+ // The sheet's counters, shown at all times: people (retired included), claims per status, and the
+ // sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) and their crew total (blank when no one with their name leads a crew) — each read from the same figures the summary and rollup show.
+@@ -21,6 +22,11 @@ import { Session } from '../../core/session';
+       <span>My overdue total <strong data-testid="my-overdue-total">{{ (totals.mine()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+       <span>My crew due total <strong data-testid="my-crew-due-total">{{ (totals.myCrewDue() ?? '') | figure: figLocale() }}</strong></span>
+     </header>
++    <section aria-label="Steward dashboard" class="counters" data-testid="dash">
++      <span>Pending <strong data-testid="dash-pending-count">{{ dash()?.pending ?? '' }}</strong></span>
++      <span>In review <strong data-testid="dash-review-count">{{ dash()?.review ?? '' }}</strong></span>
++      <span>Overdue <strong data-testid="dash-overdue-count">{{ dash()?.overdue ?? '' }}</strong></span>
++    </section>
+   `,
+   styles: `
+     .counters { display: flex; gap: 1.25rem; flex-wrap: wrap; padding: 0.5rem 0; border-bottom: 1px solid #ccc; margin-bottom: 0.5rem; }
+@@ -29,8 +35,29 @@ import { Session } from '../../core/session';
+ export class HeaderCounters {
+   /** The signed-in user\'s locale: how figures are shown. */
+   protected readonly figLocale = inject(Session).locale;
++  private readonly session = inject(Session);
++  private readonly settings = inject(SettingsStore);
+   private readonly people = inject(PeopleStore);
+   protected readonly totals = inject(DueTotals);
+   /** Everyone on the sheet, retired people included. */
+   protected readonly peopleCount = computed(() => this.people.people().length);
++
++  /**
++   * Whether the signed-in user acts as a steward on the sheet's today (the as-of date when one is set):
++   * the role set (as it stood then) is steward, or a delegation of the steward role holds that day.
++   */
++  private readonly isSteward = computed(() => {
++    const me = this.session.user();
++    const today = this.session.today();
++    if (!me || !today) return false;
++    if (this.settings.roles().some((r) => r.user === me && r.role === 'steward')) return true;
++    return this.settings.delegations().some((d) => d.user === me && d.from <= today && today <= d.to);
++  });
++
++  /** The steward's dashboard: PENDING and REVIEW claims and overdue claims that count; null for anyone else. */
++  protected readonly dash = computed(() => {
++    if (!this.isSteward()) return null;
++    const count = (s: string) => this.totals.byStatus().find((b) => b.status === s)?.count ?? 0;
++    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.totals.overdueTotals().count };
++  });
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index f44c186c..fe3a6aa5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -287,7 +287,7 @@ public class PersonRepository {
+ 
+     /**
+      * Every person's statement lines, one per statement still standing, as "<statement date> <due-total>",
+-     * oldest first by date (in the order taken on the same date), those a merge or transfer brought over
++     * in the order taken (a statement taken as of an earlier date still listed after those taken before it), those a merge or transfer brought over
+      * among them. When an as-of date is given, those standing at the end of the last change made while the
+      * sheet's today was on or before it: as logged then, numbered up to the count the person had then.
+      */
+@@ -328,8 +328,7 @@ public class PersonRepository {
+         Map<Long, List<String>> out = new HashMap<>();
+         for (var e : standing.entrySet()) {
+             out.put(e.getKey(), e.getValue().values().stream()
+-                    .sorted(java.util.Comparator.comparing(Line::date, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+-                            .thenComparingInt(Line::seq))
++                    .sorted(java.util.Comparator.comparingInt(Line::seq))
+                     .map(l -> l.date() + " " + (l.dueTotal() == null ? "n/a" : l.dueTotal())).toList());
+         }
+         return out;
