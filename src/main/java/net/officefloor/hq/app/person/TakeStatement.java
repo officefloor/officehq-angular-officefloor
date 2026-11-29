@@ -62,7 +62,8 @@ public class TakeStatement {
         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
                 person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags());
         people.recordStatement(stated);
-        statement.set(new Statement(PersonResponse.from(stated), after, bound));
+        statement.set(new Statement(PersonResponse.from(stated, null, null, null,
+                people.statementLines(stated.sheetId(), null).getOrDefault(stated.id(), List.of())), after, bound));
     }
 
     /**
@@ -93,6 +94,7 @@ public class TakeStatement {
                 person.statementCount() + 1, result.dueTotal(), date, person.retiredFrom(), person.holds(), person.grades(),
                 person.terms(), person.contact(), person.retirements(), person.tags());
         people.recordStatement(stated);
-        statement.set(new Statement(PersonResponse.from(stated), after, bound));
+        statement.set(new Statement(PersonResponse.from(stated, null, null, null,
+                people.statementLines(stated.sheetId(), null).getOrDefault(stated.id(), List.of())), after, bound));
     }
 }

@@ -1,4 +1,4 @@
-# GET /api/sheets/{sheetId}/inherited-rates — the rates set on each of the sheet's ancestors (parent first, up to three levels); none in an as-of view.
+# GET /api/sheets/{sheetId}/inherited-rates — the rates set on each of the sheet's ancestors (parent first, up to three levels) (as they stand now, also in an as-of view).
 list:
   class: net.officefloor.hq.app.rate.ListInheritedRates
   govern: [ readonly-transaction ]

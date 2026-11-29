@@ -15,8 +15,9 @@ public class ListPeople {
         java.util.Set<Long> clashing = repository.clashing(id);
         java.util.Map<Long, String> origins = repository.origins(id);
         java.util.Map<Long, List<String>> snapshots = rollup.snapshots(id, date);
+        java.util.Map<Long, List<String>> statements = repository.statementLines(id, date);
         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
                 .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""),
-                        snapshots.getOrDefault(p.id(), List.of()))).toList());
+                        snapshots.getOrDefault(p.id(), List.of()), statements.getOrDefault(p.id(), List.of()))).toList());
     }
 }

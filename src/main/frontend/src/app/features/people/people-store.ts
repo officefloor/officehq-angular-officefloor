@@ -72,6 +72,8 @@ export interface Person {
   origin?: string | null;
   /** One line per snapshot written for the person, oldest first: "<the day being left> <due-total>" (null where not worked out). */
   snapshots?: string[] | null;
+  /** One line per statement still standing, oldest first by date: "<statement date> <due-total>" (null where not worked out). */
+  statementLines?: string[] | null;
 }
 
 /** A person's tags, sorted; none for a person without. */
@@ -209,7 +211,7 @@ export class PeopleStore {
       this.people.update((list) => [
         ...list.map((p) => {
           const u = byId.get(p.id);
-          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin, snapshots: u.snapshots ?? p.snapshots } : p;
+          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin, snapshots: u.snapshots ?? p.snapshots, statementLines: u.statementLines ?? p.statementLines } : p;
         }),
         ...result.people,
       ]);
@@ -473,7 +475,7 @@ export class PeopleStore {
 
   private replace(sheetId: string, person: Person): void {
     if (this.session.sheetId() === sheetId) {
-      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin, snapshots: person.snapshots ?? p.snapshots } : p)));
+      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin, snapshots: person.snapshots ?? p.snapshots, statementLines: person.statementLines ?? p.statementLines } : p)));
     }
   }
 

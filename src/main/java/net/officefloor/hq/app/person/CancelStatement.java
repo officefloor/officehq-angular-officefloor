@@ -35,7 +35,8 @@ public class CancelStatement {
                 count, previous == null ? null : previous.dueTotal(), previous == null ? null : previous.date(),
                 person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags());
         people.cancelStatement(restored, person.statementCount());
-        statement.set(new Statement(PersonResponse.from(restored), after, 0));
+        statement.set(new Statement(PersonResponse.from(restored, null, null, null,
+                people.statementLines(restored.sheetId(), null).getOrDefault(restored.id(), List.of())), after, 0));
         cancelled.set(new CancelledStatement(person.name(), cancelledTotal));
     }
 }

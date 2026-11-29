@@ -248,6 +248,56 @@ public class PersonRepository {
                 sheetId, personId, seq).stream().findFirst().orElse(null);
     }
 
+    /**
+     * Every person's statement lines, one per statement still standing, as "<statement date> <due-total>",
+     * oldest first by date (in the order taken on the same date), those a merge or transfer brought over
+     * among them. When an as-of date is given, those standing at the end of the last change made while the
+     * sheet's today was on or before it: as logged then, numbered up to the count the person had then.
+     */
+    public Map<Long, List<String>> statementLines(String sheetId, java.time.LocalDate asOf) {
+        record Line(int seq, java.time.LocalDate date, String dueTotal) {
+        }
+        Map<Long, Map<Integer, Line>> kept = new HashMap<>();
+        jdbc.query("SELECT person_id, seq, due_total, stated_on FROM person_statement WHERE sheet_id = ?", rs -> {
+            int seq = rs.getInt(2);
+            kept.computeIfAbsent(rs.getLong(1), k -> new HashMap<>())
+                    .put(seq, new Line(seq, rs.getObject(4, java.time.LocalDate.class), rs.getString(3)));
+        }, sheetId);
+        Map<Long, Map<Integer, Line>> standing = kept;
+        if (asOf != null) {
+            java.sql.Date d = java.sql.Date.valueOf(asOf);
+            Map<Long, Map<Integer, Line>> logged = new HashMap<>();
+            Map<Long, Integer> counts = new HashMap<>();
+            jdbc.query("SELECT person_id, seq, due_total, stated_on FROM person_statement_log WHERE sheet_id = ? AND made_on <= ?"
+                    + " AND (cancelled_on IS NULL OR cancelled_on > ?) ORDER BY id", rs -> {
+                        long id = rs.getLong(1);
+                        int seq = rs.getInt(2);
+                        counts.put(id, seq);
+                        logged.computeIfAbsent(id, k -> new HashMap<>())
+                                .put(seq, new Line(seq, rs.getObject(4, java.time.LocalDate.class), rs.getString(3)));
+                    }, sheetId, d, d);
+            standing = new HashMap<>();
+            for (var e : counts.entrySet()) {
+                Map<Integer, Line> lines = new HashMap<>();
+                Map<Integer, Line> log = logged.getOrDefault(e.getKey(), Map.of());
+                Map<Integer, Line> now = kept.getOrDefault(e.getKey(), Map.of());
+                for (int seq = 1; seq <= e.getValue(); seq++) {
+                    Line line = log.containsKey(seq) ? log.get(seq) : now.get(seq);
+                    if (line != null) lines.put(seq, line);
+                }
+                standing.put(e.getKey(), lines);
+            }
+        }
+        Map<Long, List<String>> out = new HashMap<>();
+        for (var e : standing.entrySet()) {
+            out.put(e.getKey(), e.getValue().values().stream()
+                    .sorted(java.util.Comparator.comparing(Line::date, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                            .thenComparingInt(Line::seq))
+                    .map(l -> l.date() + " " + (l.dueTotal() == null ? "n/a" : l.dueTotal())).toList());
+        }
+        return out;
+    }
+
     /** Cancels the person's statement with the number: drops it from the history and puts the one before it back. */
     public void cancelStatement(Person person, int cancelledSeq) {
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?",
