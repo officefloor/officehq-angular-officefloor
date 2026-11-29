@@ -17,6 +17,18 @@ export interface PoolMember {
   cut: string;
   /** The member pool's id when the member is another pool, else null. */
   memberPoolId: number | null;
+  /** The membership's from-date (yyyy-mm-dd); blank for none. */
+  from: string;
+  /** The membership's to-date (yyyy-mm-dd); blank for none. */
+  to: string;
+  /** Whether the membership's dates include the sheet's today; a member who is not current is left out entirely. */
+  current: boolean;
+}
+
+/** The optional dates of a membership (yyyy-mm-dd; blank for none). */
+export interface MemberDates {
+  from: string;
+  to: string;
 }
 
 /** What to add to a pool: a person, or another pool. */
@@ -25,7 +37,7 @@ export type MemberChoice = { personId: number } | { memberPoolId: number };
 export interface Pool {
   id: number;
   name: string;
-  /** The total of the members' shares (a retired member's share counts as 0.00), two decimals. */
+  /** The total of the members' shares (a retired member's share counts as 0.00; a member not current is left out), two decimals. */
   totalShare: string;
   /** Whether the shares total exactly 100.00. */
   balanced: boolean;
@@ -95,14 +107,14 @@ export class PoolsStore {
   }
 
   /** Adds a person or another pool to a pool with a share; a refusal becomes an Error carrying the server's reason. */
-  async addMember(poolId: number, member: MemberChoice, share: string): Promise<void> {
+  async addMember(poolId: number, member: MemberChoice, share: string, dates: MemberDates): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');
     let pools: Pool[];
     try {
       pools = await firstValueFrom(
-        this.http.post<Pool[]>(`${this.url(sheetId)}/${poolId}/members`, { user, ...member, share }),
+        this.http.post<Pool[]>(`${this.url(sheetId)}/${poolId}/members`, { user, ...member, share, ...dates }),
       );
     } catch (e) {
       throw refusal(e, 'The member could not be added.');

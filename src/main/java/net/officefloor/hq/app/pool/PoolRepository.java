@@ -2,6 +2,8 @@ package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Date;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -67,9 +69,12 @@ public class PoolRepository {
                 key(name), by);
     }
 
-    public void addMember(long poolId, Long personId, Long memberPoolId, BigDecimal share, String by) {
-        jdbc.update("INSERT INTO pool_member (pool_id, person_id, member_pool_id, share, added_by) VALUES (?, ?, ?, ?, ?)",
-                poolId, personId, memberPoolId, share, by);
+    public void addMember(long poolId, Long personId, Long memberPoolId, BigDecimal share, LocalDate from,
+            LocalDate to, String by) {
+        jdbc.update("INSERT INTO pool_member (pool_id, person_id, member_pool_id, share, from_date, to_date, added_by)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                poolId, personId, memberPoolId, share, from == null ? null : Date.valueOf(from),
+                to == null ? null : Date.valueOf(to), by);
     }
 
     /** Whether the other pool is a member of this pool already. */
@@ -106,28 +111,36 @@ public class PoolRepository {
         Map<Long, List<PoolResponse.Member>> members = new LinkedHashMap<>();
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
         Map<Long, Long> parents = new HashMap<>();
-        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id, c.name"
-                + " FROM pool_member m JOIN pool o ON o.id = m.pool_id"
+        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id, c.name,"
+                + " m.from_date, m.to_date,"
+                + " CASE WHEN (m.from_date IS NULL OR m.from_date <= s.today) AND (m.to_date IS NULL OR m.to_date >= s.today)"
+                + " THEN 1 ELSE 0 END"
+                + " FROM pool_member m JOIN pool o ON o.id = m.pool_id JOIN sheet s ON s.id = o.sheet_id"
                 + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool c ON c.id = m.member_pool_id"
                 + " WHERE o.sheet_id = ? ORDER BY m.id",
                 (RowCallbackHandler) rs -> {
                     long poolId = rs.getLong(1);
                     BigDecimal share = rs.getBigDecimal(4).setScale(2, RoundingMode.HALF_UP);
+                    Date fromDate = rs.getDate(8);
+                    Date toDate = rs.getDate(9);
+                    String from = fromDate == null ? "" : fromDate.toLocalDate().toString();
+                    String to = toDate == null ? "" : toDate.toLocalDate().toString();
+                    boolean current = rs.getInt(10) == 1;
                     long memberPool = rs.getLong(6);
                     PoolResponse.Member member;
                     boolean retired;
                     if (rs.wasNull()) {
                         retired = rs.getDate(5) != null;
                         member = new PoolResponse.Member(rs.getLong(2), rs.getString(3), share.toPlainString(),
-                                retired, "", null);
+                                retired, "", null, from, to, current);
                     } else {
                         retired = false;
                         parents.put(memberPool, poolId);
                         member = new PoolResponse.Member(null, rs.getString(7), share.toPlainString(), false, "",
-                                memberPool);
+                                memberPool, from, to, current);
                     }
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(member);
-                    if (!retired) totals.merge(poolId, share, BigDecimal::add);
+                    if (!retired && current) totals.merge(poolId, share, BigDecimal::add);
                 }, sheetId);
         BigDecimal sheetPot = pot(sheetId);
         Set<Long> held = heldToday(sheetId);
@@ -183,14 +196,15 @@ public class PoolRepository {
      * today, cuts 0.00; every other member (one with a cut) gets the pot times their share over the
      * shares of the members with a cut added up, half to even to two decimals. The remainder goes to the
      * member with a cut with the largest share, the earliest added on a tie, so the cuts total the pot.
-     * When no member is left with a cut, each cuts 0.00.
+     * When no member is left with a cut, each cuts 0.00. A member whose dates do not include the sheet's
+     * today is left out entirely: their cut stays blank.
      */
     private static List<PoolResponse.Member> cuts(BigDecimal pot, List<PoolResponse.Member> members, Set<Long> held) {
         boolean[] cutting = new boolean[members.size()];
         BigDecimal shares = BigDecimal.ZERO;
         for (int i = 0; i < members.size(); i++) {
             PoolResponse.Member m = members.get(i);
-            cutting[i] = !m.retired() && (m.personId() == null || !held.contains(m.personId()));
+            cutting[i] = m.current() && !m.retired() && (m.personId() == null || !held.contains(m.personId()));
             if (cutting[i]) shares = shares.add(new BigDecimal(m.share()));
         }
         List<BigDecimal> cuts = new ArrayList<>();
@@ -213,7 +227,10 @@ public class PoolRepository {
         }
         if (largest >= 0) cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
         List<PoolResponse.Member> out = new ArrayList<>();
-        for (int i = 0; i < members.size(); i++) out.add(members.get(i).withCut(cuts.get(i).toPlainString()));
+        for (int i = 0; i < members.size(); i++) {
+            PoolResponse.Member m = members.get(i);
+            out.add(m.current() ? m.withCut(cuts.get(i).toPlainString()) : m);
+        }
         return out;
     }
 

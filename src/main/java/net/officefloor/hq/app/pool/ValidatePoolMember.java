@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Set;
 import net.officefloor.hq.app.setting.SettingRepository;
@@ -12,7 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Checks an add of a pool member before anything is written: a signed-in user, a loaded sheet, a pool
  * and a member on it (a person not already in the pool, or another pool as checkNesting allows), and a share of at most two decimals, more
- * than 0.00 and at most 100.00. Publishes the checked member.
+ * than 0.00 and at most 100.00, and optional from- and to-dates with the to-date not before the from-date.
+ * Publishes the checked member.
  */
 public class ValidatePoolMember {
     private static final int MAX_DEPTH = 3;
@@ -66,7 +69,23 @@ public class ValidatePoolMember {
         if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
             throw new InvalidPoolException("The share must be more than 0.00 and at most 100.00.");
         }
-        member.set(new ValidPoolMember(by, id, pool, poolName, personId, memberPoolId, memberName, share));
+        LocalDate from = date(request.from());
+        LocalDate to = date(request.to());
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new InvalidPoolException("The membership cannot end before it starts.");
+        }
+        member.set(new ValidPoolMember(by, id, pool, poolName, personId, memberPoolId, memberName, share, from, to));
+    }
+
+    /** An optional date (yyyy-mm-dd): null when blank. */
+    private static LocalDate date(String text) throws InvalidPoolException {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) return null;
+        try {
+            return LocalDate.parse(t);
+        } catch (DateTimeParseException e) {
+            throw new InvalidPoolException("Enter the date as yyyy-mm-dd.");
+        }
     }
 
     /**

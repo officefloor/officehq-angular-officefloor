@@ -4,19 +4,23 @@ import java.util.List;
 
 /**
  * A pool as the screen sees it: its members, the total of their shares (a retired member's share
- * counts as 0.00) and whether that total is exactly 100.00.
+ * counts as 0.00, and a member whose dates do not include the sheet's today is left out) and whether
+ * that total is exactly 100.00.
  */
 public record PoolResponse(long id, String name, String totalShare, boolean balanced, List<Member> members) {
 
     /**
      * A member of a pool: the person (or, when memberPool is set, another pool: personId is then null
      * and name is the pool's name), their share, whether they are retired and their cut of the pool's
-     * pot (two decimals; blank when the pool is unbalanced or has no pot).
+     * pot (two decimals; blank when the pool is unbalanced or has no pot, or the member is not current),
+     * the membership's from- and to-dates (blank for none) and whether those dates include the sheet's
+     * today.
      */
-    public record Member(Long personId, String name, String share, boolean retired, String cut, Long memberPoolId) {
+    public record Member(Long personId, String name, String share, boolean retired, String cut, Long memberPoolId,
+            String from, String to, boolean current) {
 
         Member withCut(String cut) {
-            return new Member(personId, name, share, retired, cut, memberPoolId);
+            return new Member(personId, name, share, retired, cut, memberPoolId, from, to, current);
         }
     }
 }

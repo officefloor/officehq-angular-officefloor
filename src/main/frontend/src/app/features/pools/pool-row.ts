@@ -19,6 +19,8 @@ import { MemberChoice, Pool, PoolMember, PoolsStore } from './pools-store';
             @if (m.memberPoolId !== null) { Pool }
             {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
             @if (m.retired) { (retired) }
+            @if (m.from || m.to) { · {{ m.from || '…' }} to {{ m.to || '…' }} }
+            @if (!m.current) { (not current) }
             · Cut <span data-testid="pool-cut">{{ m.cut }}</span>
           </li>
         }
@@ -46,6 +48,26 @@ import { MemberChoice, Pool, PoolMember, PoolsStore } from './pools-store';
           [value]="share()"
           (input)="share.set($any($event.target).value); error.set(null)"
         />
+        <label [for]="'pool-member-from-' + p.id">From</label>
+        <input
+          [id]="'pool-member-from-' + p.id"
+          data-testid="pool-member-from"
+          type="text"
+          size="10"
+          placeholder="yyyy-mm-dd"
+          [value]="from()"
+          (input)="from.set($any($event.target).value); error.set(null)"
+        />
+        <label [for]="'pool-member-to-' + p.id">To</label>
+        <input
+          [id]="'pool-member-to-' + p.id"
+          data-testid="pool-member-to"
+          type="text"
+          size="10"
+          placeholder="yyyy-mm-dd"
+          [value]="to()"
+          (input)="to.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="pool-member-add" [disabled]="busy()">Add member</button>
         @if (error(); as err) {
           <p role="alert" class="error" data-testid="pool-error">{{ err }}</p>
@@ -66,6 +88,8 @@ export class PoolRow {
   /** The chosen member: a person's id, or pool:<pool id>. */
   protected readonly choice = signal('');
   protected readonly share = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -83,8 +107,13 @@ export class PoolRow {
     const member: MemberChoice = isPool ? { memberPoolId: id } : { personId: id };
     this.busy.set(true);
     try {
-      await this.store.addMember(this.pool().id, member, this.share().trim());
+      await this.store.addMember(this.pool().id, member, this.share().trim(), {
+        from: this.from().trim(),
+        to: this.to().trim(),
+      });
       this.share.set('');
+      this.from.set('');
+      this.to.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The member could not be added.');
     } finally {
