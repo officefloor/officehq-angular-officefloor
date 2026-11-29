@@ -1,11 +1,12 @@
 # POST /api/sheets/{sheetId}/import-people — import: lines of name,grade,terms,contact, each a person
-# added as the person form would. Every line is checked by the person form's rules before anything is
+# added as the person form would, or — when its name is a person's name or alias on the sheet — that
+# person updated as the form's edit would. Every line is checked by the person form's rules before anything is
 # written: one bad line refuses the whole import.
 validate:
   class: net.officefloor.hq.app.person.ValidateImport
   govern: [ transaction ]
   next: add
-# Adds and records each person in turn (every rule has already passed), so each line's rollup follows its own add.
+# Adds or updates and records each person in turn (every rule has already passed), so each line's rollup follows its own add.
 add:
   class: net.officefloor.hq.app.person.AddImportedPeople
   govern: [ transaction ]

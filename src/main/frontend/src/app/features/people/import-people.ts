@@ -1,8 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { PeopleStore } from './people-store';
 
-// The import box: lines of name,grade,terms,contact add a person each, as the person form would.
-// Every line is checked before any is added; the count shows how many were added.
+// The import box: lines of name,grade,terms,contact add a person each, as the person form would; a
+// line naming a person on the sheet (by name or alias) updates them as the form's edit would. Every
+// line is checked before any is taken; the counts show how many were added and how many updated.
 @Component({
   selector: 'app-import-people',
   template: `
@@ -13,6 +14,9 @@ import { PeopleStore } from './people-store';
       <button type="submit" data-testid="import-submit" [disabled]="busy()">Import people</button>
       @if (added() !== null) {
         <span>Added <strong data-testid="import-added">{{ added() }}</strong></span>
+      }
+      @if (updated() !== null) {
+        <span>Updated <strong data-testid="import-updated">{{ updated() }}</strong></span>
       }
     </form>
     @if (error(); as err) {
@@ -30,6 +34,7 @@ export class ImportPeople {
   private readonly people = inject(PeopleStore);
   protected readonly text = signal('');
   protected readonly added = signal<number | null>(null);
+  protected readonly updated = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -38,13 +43,16 @@ export class ImportPeople {
     if (this.busy()) return;
     this.error.set(null);
     this.added.set(null);
+    this.updated.set(null);
     if (!this.text().trim()) {
       this.error.set('Paste at least one line of name,grade,terms,contact.');
       return;
     }
     this.busy.set(true);
     try {
-      this.added.set(await this.people.importPeople(this.text()));
+      const result = await this.people.importPeople(this.text());
+      this.updated.set(result.updated);
+      this.added.set(result.added);
       this.text.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The people could not be imported.');

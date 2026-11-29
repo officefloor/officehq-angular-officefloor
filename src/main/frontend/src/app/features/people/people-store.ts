@@ -171,19 +171,29 @@ export class PeopleStore {
   }
 
   /**
-   * Imports lines of name,grade,terms,contact, each a person added as the person form would; all or
-   * nothing. Resolves to how many were added.
+   * Imports lines of name,grade,terms,contact: a line naming a person on the sheet (by name or alias)
+   * updates them as the person form's edit would, any other adds a person as the form would; all or
+   * nothing. Resolves to how many were added and how many updated.
    */
-  async importPeople(text: string): Promise<number> {
+  async importPeople(text: string): Promise<{ added: number; updated: number }> {
     const { sheetId, user } = this.context();
     const result = await this.send(
-      this.http.post<{ added: number; people: Person[] }>(
+      this.http.post<{ added: number; updated: number; people: Person[]; updatedPeople: Person[] }>(
         `/api/sheets/${encodeURIComponent(sheetId)}/import-people`,
         { user, text },
       ),
     );
-    if (this.session.sheetId() === sheetId) this.people.update((list) => [...list, ...result.people]);
-    return result.added;
+    if (this.session.sheetId() === sheetId) {
+      const byId = new Map(result.updatedPeople.map((p) => [p.id, p]));
+      this.people.update((list) => [
+        ...list.map((p) => {
+          const u = byId.get(p.id);
+          return u ? { ...u, clashing: u.clashing ?? p.clashing } : p;
+        }),
+        ...result.people,
+      ]);
+    }
+    return { added: result.added, updated: result.updated };
   }
 
   /**
