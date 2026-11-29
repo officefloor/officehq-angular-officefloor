@@ -178,7 +178,7 @@ public class ClaimRepository {
     /**
      * The late charge on an overdue claim (open or pending, its due-by, fixed when it was created, before
      * the sheet's today): for each full 30 days it is overdue, the late percent in force on that boundary date
-     * (the due-by plus 30, 60, 90 ... days) of its figure, rounded to whole cents as {@link #rounding} says, and the
+     * (the due-by plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), rounded to whole cents as {@link #rounding} says, and the
      * charges added up (a boundary whose percent is 0.00 adds nothing); zero otherwise. Never bound by a statement: it follows the
      * sheet's today.
      */
@@ -198,7 +198,7 @@ public class ClaimRepository {
         for (long n = 1; n <= periods; n++) {
             BigDecimal pct = settings.latePctOn(claim.sheetId(), from.plusDays(30 * n));
             if (pct.signum() == 0) continue;
-            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+            total = total.add(figure.add(total).multiply(pct).movePointLeft(2).setScale(2, mode));
         }
         return total;
     }

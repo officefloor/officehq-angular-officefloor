@@ -199,8 +199,8 @@ export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDat
 
 /**
  * The late charge on a claim in cents: for an overdue claim, for each full 30 days it is overdue, the
- * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure,
- * rounded like the claim, and the charges added up; 0 otherwise. A settled claim's figure
+ * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure
+ * plus the charges of the boundaries before it, rounded like the claim, and the charges added up; 0 otherwise. A settled claim's figure
  * already holds the charge frozen in when it was settled. Never bound by a statement.
  */
 export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
@@ -216,7 +216,7 @@ export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms):
   let total = 0n;
   for (let n = 1; n <= Math.floor(overdueDays / 30); n++) {
     const pct = late.latePct(civilFromDays(dueByDay + 30 * n));
-    if (pct !== 0n) total += dueCents(figure, pct, halfUp);
+    if (pct !== 0n) total += dueCents(figure + total, pct, halfUp); // compounds on the charges before it
   }
   return total;
 }

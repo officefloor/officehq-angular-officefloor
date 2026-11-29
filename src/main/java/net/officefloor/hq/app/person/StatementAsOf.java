@@ -185,7 +185,7 @@ public class StatementAsOf {
                 String v = settings.settingOnAsOf(sheetId, SettingRepository.LATE_PCT, from.plusDays(30 * n), today);
                 BigDecimal pct = new BigDecimal(v == null || v.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT : v);
                 if (pct.signum() == 0) continue;
-                total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+                total = total.add(figure.add(total).multiply(pct).movePointLeft(2).setScale(2, mode));
             }
             return total;
         }
