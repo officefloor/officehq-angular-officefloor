@@ -106,7 +106,7 @@ import { ImportRates } from './import-rates';
       </table>
       <table aria-label="All rates">
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
         </thead>
         <tbody>
           @for (r of store.rates(); track r.grade + '-' + (r.from ?? 'start')) {
@@ -115,6 +115,7 @@ import { ImportRates } from './import-rates';
               <td data-testid="rate-from">{{ r.from ?? 'always' }}</td>
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td class="num" data-testid="rate-pct">{{ r.pct }}</td>
+              <td class="num" data-testid="rate-version">{{ r.version }}</td>
             </tr>
           }
         </tbody>

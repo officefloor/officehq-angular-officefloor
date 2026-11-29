@@ -12,7 +12,7 @@ public class RateRepository {
 
     private static final RowMapper<Rate> ROW = (rs, n) -> new Rate(rs.getString("sheet_id"),
             rs.getString("grade"), rs.getBigDecimal("pct"), rs.getObject("from_date", java.time.LocalDate.class),
-            rs.getObject("to_date", java.time.LocalDate.class));
+            rs.getObject("to_date", java.time.LocalDate.class), rs.getInt("version"));
 
     private final JdbcTemplate jdbc;
 
@@ -64,7 +64,7 @@ public class RateRepository {
 
     /** The rates set on the sheet, by grade and then from-date (no from-date first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT sheet_id, grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?"
+        return jdbc.query("SELECT sheet_id, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?"
                 + " ORDER BY grade, from_date NULLS FIRST", ROW, sheetId);
     }
 
@@ -74,7 +74,7 @@ public class RateRepository {
      */
     public List<Rate> listAsOf(String sheetId, java.time.LocalDate date) {
         java.util.Map<String, Rate> byKey = new java.util.LinkedHashMap<>();
-        jdbc.query("SELECT sheet_id, grade, pct, from_date, to_date FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
+        jdbc.query("SELECT sheet_id, grade, pct, from_date, to_date, version FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     Rate r = ROW.mapRow(rs, 0);
                     byKey.put(r.grade() + "|" + r.from(), r);
@@ -85,19 +85,28 @@ public class RateRepository {
 
     /**
      * Sets the grade's rate from the from-date (null for the beginning of time) through the to-date
-     * (null for no end), replacing any it had from then.
+     * (null for no end). When the grade already has a rate from then, the value it replaces is kept as an
+     * older version and the new value becomes the newest version (the one in force).
      */
     public Rate set(String sheetId, String grade, java.math.BigDecimal pct, java.time.LocalDate from,
             java.time.LocalDate to, String by) {
-        int n = jdbc.update("UPDATE rate SET pct = ?, to_date = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
+        int kept = jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, set_by, set_at)"
+                + " SELECT sheet_id, grade, from_date, version, pct, to_date, set_by, set_at FROM rate"
                 + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
-                pct, to, by, sheetId, grade, from);
-        if (n == 0) {
+                sheetId, grade, from);
+        int version = 1;
+        if (kept > 0) {
+            jdbc.update("UPDATE rate SET pct = ?, to_date = ?, set_by = ?, set_at = CURRENT_TIMESTAMP, version = version + 1"
+                    + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                    pct, to, by, sheetId, grade, from);
+            version = jdbc.queryForObject("SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                    Integer.class, sheetId, grade, from);
+        } else {
             jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, set_by) VALUES (?, ?, ?, ?, ?, ?)",
                     sheetId, grade, pct, from, to, by);
         }
-        jdbc.update("INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on)"
-                + " SELECT ?, ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, grade, pct, from, to, sheetId);
-        return new Rate(sheetId, grade, pct, from, to);
+        jdbc.update("INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on, version)"
+                + " SELECT ?, ?, ?, ?, ?, today, ? FROM sheet WHERE id = ?", sheetId, grade, pct, from, to, version, sheetId);
+        return new Rate(sheetId, grade, pct, from, to, version);
     }
 }

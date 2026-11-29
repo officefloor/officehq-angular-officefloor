@@ -11,6 +11,8 @@ export interface Rate {
   from: string | null;
   /** yyyy-mm-dd the rate applies through; null for no end. */
   to: string | null;
+  /** How many versions the rate has; the newest is the one in force. */
+  version: number;
 }
 
 /** A from-date as yyyy-mm-dd. */
