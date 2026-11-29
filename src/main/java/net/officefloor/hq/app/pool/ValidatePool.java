@@ -32,6 +32,9 @@ public class ValidatePool {
         if (repository.exists(id, name)) {
             throw new InvalidPoolException("There is already a pool with that name.");
         }
+        if (repository.crewExists(id, name)) {
+            throw new InvalidPoolException("There is already a crew with that name.");
+        }
         pool.set(new ValidPool(by, id, name));
     }
 }

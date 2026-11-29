@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { PoolsStore } from '../pools/pools-store';
 
 export interface CrewMember {
   personId: number;
@@ -29,6 +30,8 @@ function refusal(e: unknown, fallback: string): Error {
 export class CrewsStore {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  /** A crew is also a pool: the pools are read again once a crew or crew member is added. */
+  private readonly pools = inject(PoolsStore);
 
   /** Every crew on the sheet, in the order added. */
   readonly crews = signal<Crew[]>([]);
@@ -65,6 +68,7 @@ export class CrewsStore {
     if (this.session.sheetId() !== sheetId) return;
     ++this.loads;
     this.crews.set(crews);
+    await this.pools.load(sheetId).catch(() => undefined);
   }
 
   private url(sheetId: string): string {

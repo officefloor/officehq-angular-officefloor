@@ -152,6 +152,7 @@ public class PoolRepository {
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(member);
                     if (current) totals.merge(poolId, share, BigDecimal::add);
                 }, day, day, sheetId);
+        Set<Long> crewPools = addCrews(sheetId, pools, members, totals);
         BigDecimal sheetPot = pot(sheetId, day);
         Set<Long> held = heldToday(sheetId, day);
         Map<Long, PoolResponse> shown = new HashMap<>();
@@ -163,8 +164,63 @@ public class PoolRepository {
             if (!shown.containsKey(id)) show(id, null, pools, members, totals, held, shown, 0);
         }
         List<PoolResponse> out = new ArrayList<>();
-        for (Long id : pools.keySet()) out.add(shown.get(id));
+        for (Long id : pools.keySet()) {
+            PoolResponse p = shown.get(id);
+            out.add(crewPools.contains(id) ? p.asCrew() : p);
+        }
         return out;
+    }
+
+    /**
+     * Adds each crew on the sheet as a pool, after the pools and in the order the crews were added, under a
+     * negative id (minus the crew's id): its lead then its members in the order added, at equal shares of
+     * 100.00 (to the hundredth, rounded down) with the remainder on the lead; every membership current.
+     * Returns the ids given to the crews.
+     */
+    private Set<Long> addCrews(String sheetId, Map<Long, String> pools, Map<Long, List<PoolResponse.Member>> members,
+            Map<Long, BigDecimal> totals) {
+        record Person(long id, String name, boolean retired) {
+        }
+        Map<Long, String> crews = new LinkedHashMap<>();
+        Map<Long, List<Person>> people = new LinkedHashMap<>();
+        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c JOIN person p ON p.id = c.lead_id"
+                + " WHERE c.sheet_id = ? ORDER BY c.id", (RowCallbackHandler) rs -> {
+                    crews.put(rs.getLong(1), rs.getString(2));
+                    people.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new Person(rs.getLong(3), rs.getString(4), rs.getDate(5) != null));
+                }, sheetId);
+        jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m JOIN crew c ON c.id = m.crew_id"
+                + " JOIN person p ON p.id = m.person_id WHERE c.sheet_id = ? ORDER BY m.id",
+                (RowCallbackHandler) rs -> {
+                    List<Person> list = people.get(rs.getLong(1));
+                    if (list != null) list.add(new Person(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
+                }, sheetId);
+        Set<Long> ids = new HashSet<>();
+        for (Map.Entry<Long, String> crew : crews.entrySet()) {
+            long id = -crew.getKey();
+            List<Person> list = people.get(crew.getKey());
+            long n = list.size();
+            long each = 10000 / n;
+            long lead = 10000 - each * (n - 1);
+            List<PoolResponse.Member> out = new ArrayList<>();
+            for (int i = 0; i < list.size(); i++) {
+                Person p = list.get(i);
+                String share = BigDecimal.valueOf(i == 0 ? lead : each, 2).toPlainString();
+                out.add(new PoolResponse.Member(p.id(), p.name(), share, p.retired(), "", null, "", "", true));
+            }
+            pools.put(id, crew.getValue());
+            members.put(id, out);
+            totals.put(id, HUNDRED);
+            ids.add(id);
+        }
+        return ids;
+    }
+
+    /** Whether the sheet has a crew with the name (compared ignoring case). */
+    public boolean crewExists(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name_key = ?",
+                Integer.class, sheetId, key(name));
+        return n != null && n > 0;
     }
 
     /** Shares out the pool's pot among its members, then each member pool's cut among its own members. */

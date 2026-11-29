@@ -42,6 +42,8 @@ export interface Pool {
   /** Whether the shares total exactly 100.00. */
   balanced: boolean;
   members: PoolMember[];
+  /** Whether this is a crew shown as a pool: its lead and members at equal shares; no members can be added. */
+  crew: boolean;
 }
 
 /** The server's reason for a refusal when it gave one, else the fallback. */

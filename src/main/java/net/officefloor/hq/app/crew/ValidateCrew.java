@@ -33,6 +33,9 @@ public class ValidateCrew {
         if (repository.exists(id, name)) {
             throw new InvalidCrewException("There is already a crew with that name.");
         }
+        if (repository.poolExists(id, name)) {
+            throw new InvalidCrewException("There is already a pool with that name.");
+        }
         Long leadId = request.leadId();
         String leadName = leadId == null ? null : repository.personName(id, leadId);
         if (leadName == null) {

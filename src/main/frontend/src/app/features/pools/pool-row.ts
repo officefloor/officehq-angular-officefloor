@@ -28,6 +28,7 @@ import { Session } from '../../core/session';
           </li>
         }
       </ul>
+      @if (!p.crew) {
       <form (submit)="submit($event)" class="inline" [attr.aria-label]="'Add member to ' + p.name">
         <label [for]="'pool-member-select-' + p.id">Person or pool</label>
         <select
@@ -40,7 +41,9 @@ import { Session } from '../../core/session';
             <option [value]="person.id" [selected]="choice() === '' + person.id">{{ person.name }}</option>
           }
           @for (other of store.pools(); track other.id) {
+            @if (!other.crew) {
             <option [value]="'pool:' + other.id" [selected]="choice() === 'pool:' + other.id">pool:{{ other.name }}</option>
+            }
           }
         </select>
         <label [for]="'pool-member-share-' + p.id">Share %</label>
@@ -76,6 +79,7 @@ import { Session } from '../../core/session';
           <p role="alert" class="error" data-testid="pool-error">{{ err }}</p>
         }
       </form>
+      }
     </div>
   `,
   styles: `

@@ -35,6 +35,13 @@ public class CrewRepository {
         return n != null && n > 0;
     }
 
+    /** Whether the sheet has a pool with the name (compared ignoring case). */
+    public boolean poolExists(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name_key = ?",
+                Integer.class, sheetId, key(name));
+        return n != null && n > 0;
+    }
+
     /** The person's name, or null when the sheet has no such person. */
     public String personName(String sheetId, long personId) {
         List<String> names = jdbc.queryForList("SELECT name FROM person WHERE sheet_id = ? AND id = ?", String.class,
