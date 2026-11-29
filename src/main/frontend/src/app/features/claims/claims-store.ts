@@ -12,6 +12,8 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
+  /** Given when the claim is opened (1, 2, ... on the sheet); null for a draft or a voided claim. */
+  number: number | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */

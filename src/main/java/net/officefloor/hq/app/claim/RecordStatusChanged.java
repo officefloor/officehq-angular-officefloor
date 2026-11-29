@@ -5,9 +5,11 @@ import net.officefloor.plugin.variable.Val;
 
 /** Records the status change in the audit file, once every rule has let it through. */
 public class RecordStatusChanged {
-    public void record(@Val ValidStatusChange request, @Val ClaimResponse changed, ClaimRepository repository,
-            Audit audit) {
+    public void record(@Val ValidStatusChange request, @Val ClaimResponse changed, @Val Claim before,
+            ClaimRepository repository, Audit audit) {
+        // A voided claim's line carries the number it had before voiding cleared it.
+        Integer number = changed.number() != null ? changed.number() : before.number();
         audit.record(ClaimAudit.line(request.action().event, request.sheetId(), request.user(), changed,
-                repository));
+                number, repository));
     }
 }

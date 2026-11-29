@@ -15,11 +15,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
-            rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")));
+            rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
+            (Integer) rs.getObject("claim_number", Integer.class));
 
     private final JdbcTemplate jdbc;
 
@@ -75,7 +76,7 @@ public class ClaimRepository {
             ps.setString(6, by);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null);
     }
 
     public void update(Claim claim) {
@@ -85,7 +86,23 @@ public class ClaimRepository {
 
     /** Moves the claim to its status, only if it is still in the status it was read with. */
     public boolean updateStatus(Claim claim, ClaimStatus from) {
-        return jdbc.update("UPDATE claim SET status = ? WHERE sheet_id = ? AND id = ? AND status = ?",
-                claim.status().name(), claim.sheetId(), claim.id(), from.name()) == 1;
+        return jdbc.update(
+                "UPDATE claim SET status = ?, claim_number = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                claim.status().name(), claim.number(), claim.sheetId(), claim.id(), from.name()) == 1;
+    }
+
+    public void updateNumber(Claim claim) {
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", claim.number(),
+                claim.sheetId(), claim.id());
+    }
+
+    /**
+     * Takes the sheet's next claim number. The update locks the sheet row until the transaction ends,
+     * so concurrent openings are numbered one after the other, and a rolled-back opening gives its
+     * number back.
+     */
+    public int nextNumber(String sheetId) {
+        jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?", sheetId);
+        return jdbc.queryForObject("SELECT last_claim_number FROM sheet WHERE id = ?", Integer.class, sheetId);
     }
 }

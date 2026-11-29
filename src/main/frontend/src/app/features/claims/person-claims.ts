@@ -42,11 +42,12 @@ import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
             <tr [attr.data-testid]="'claim-row-' + c.id" [class.editing]="c.id === editing()?.id">
+              <td data-testid="claim-number" class="num">{{ c.number ?? '' }}</td>
               <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
               <td data-testid="claim-date">{{ c.date }}</td>
               <td data-testid="claim-note">{{ c.note }}</td>
