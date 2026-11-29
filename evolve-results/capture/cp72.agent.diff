@@ -1,0 +1,125 @@
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index 0ee9db8f..2e20497f 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -87,8 +87,12 @@ export class PeopleStore {
+   private loads = 0;
+ 
+   constructor() {
+-    // the claims' totals leave out open claims dated within their person's holds
+-    effect(() => this.claims.held.set(new Map(this.people().map((p) => [p.id, p.holds ?? []]))));
++    // the claims' totals leave out open claims dated within their person's holds, and, from the day
++    // their retirement date is reached (the sheet's today on or after it), all their open and pending claims
++    effect(() => {
++      const today = this.session.today();
++      this.claims.held.set(new Map(this.people().map((p) => [p.id, liveHolds(p, today)])));
++    });
+   }
+ 
+   /** Re-reads the people of a sheet from the store. */
+@@ -268,3 +272,14 @@ export class PeopleStore {
+     }
+   }
+ }
++
++/**
++ * The holds a person's live totals go by on the sheet's today: their holds, and, once their
++ * retirement date is reached, one covering every date (as a hold's would, their open and pending
++ * claims leave the totals; settled and statement-bound claims still count).
++ */
++export function liveHolds(person: Person, today: string | null): Hold[] {
++  const holds = person.holds ?? [];
++  if (!person.retiredFrom || today === null || today < person.retiredFrom) return holds;
++  return [...holds, { from: '0000-01-01', to: null }];
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 60dfad95..f787d06d 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -72,7 +72,7 @@ public class Rollup {
+             BigDecimal overdue = ZERO;
+             boolean fixed = false;
+             for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+-                if (!claim.countsLive(person.holds(), today)) continue;
++                if (!claim.countsLive(person.liveHolds(today), today)) continue;
+                 claimed = claimed.add(claim.amount());
+                 BigDecimal figure = claims.due(claim);
+                 if (figure != null) due = due.add(figure);
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index 90ca86b4..73ae044b 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -19,8 +19,9 @@ public final class PeriodCloser {
+     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
+             net.officefloor.hq.app.person.PersonRepository people, boolean soft) throws InvalidPeriodException {
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+-        var holds = people.holdsBySheet(period.sheetId());
+         var today = claims.today(period.sheetId());
++        java.util.Map<Long, java.util.List<net.officefloor.hq.app.person.PersonHold>> holds = new java.util.HashMap<>();
++        for (var person : people.list(period.sheetId())) holds.put(person.id(), person.liveHolds(today));
+         java.util.Map<Long, BigDecimal> perPerson = new java.util.LinkedHashMap<>();
+         for (var person : people.list(period.sheetId())) perPerson.put(person.id(), BigDecimal.ZERO.setScale(2));
+         var asOf = claims.statusesAsOf(period.sheetId(), period.to());
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index da526b6a..b7c44a55 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -28,6 +28,27 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+         return retiredFrom != null;
+     }
+ 
++    /** Whether the person's retirement date is reached on the sheet's today (today on or after it). */
++    public boolean retiredOn(LocalDate today) {
++        return retiredFrom != null && today != null && !today.isBefore(retiredFrom);
++    }
++
++    /**
++     * The holds the live totals go by on the sheet's today: their holds, and, once their retirement date
++     * is reached, one covering every date (their open and pending claims leave the totals, as a hold's would).
++     */
++    public java.util.List<PersonHold> liveHolds(LocalDate today) {
++        return liveHolds(holds, retiredFrom, today);
++    }
++
++    /** The holds with, once the retirement date (null for none) is reached on today, one covering every date. */
++    public static java.util.List<PersonHold> liveHolds(java.util.List<PersonHold> holds, LocalDate retiredFrom, LocalDate today) {
++        if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) return holds;
++        java.util.List<PersonHold> all = new java.util.ArrayList<>(holds);
++        all.add(new PersonHold(LocalDate.MIN, null));
++        return all;
++    }
++
+     /** Whether the person has any hold. */
+     public boolean held() {
+         return !holds.isEmpty();
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonRetired.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonRetired.java
+index 327ed933..8e0834d8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RecordPersonRetired.java
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonRetired.java
+@@ -3,10 +3,11 @@ package net.officefloor.hq.app.person;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Records the retirement in the audit file, once every rule has let it through. */
++/** Records the retirement in the audit file, then the figures it moved, once every rule has let it through. */
+ public class RecordPersonRetired {
+-    public void record(@Val ValidRetire request, @Val Person person, Audit audit) {
++    public void record(@Val ValidRetire request, @Val Person person, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("PERSON_RETIRED sheet=" + person.sheetId() + " by=" + request.user() + " name="
+                 + person.name() + " from=" + request.from());
++        rollup.record(person.sheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index cb57f023..4d5598a9 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -26,7 +26,7 @@ public class TakeStatement {
+         List<ClaimResponse> after = new ArrayList<>();
+         for (Claim claim : claims.listOfPerson(person.sheetId(), person.id())) {
+             Claim changed;
+-            if (claim.countsLive(person.holds(), today)) {
++            if (claim.countsLive(person.liveHolds(today), today)) {
+                 BigDecimal figure = claims.figure(claim);
+                 if (figure != null) {
+                     // The due-total includes the late charge; the claim is bound to the figure under it.
