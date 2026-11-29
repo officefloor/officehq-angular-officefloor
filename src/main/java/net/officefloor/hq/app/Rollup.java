@@ -67,29 +67,7 @@ public class Rollup {
             overduesBefore.add(f.overdue());
         }
         for (Person person : people.list(sheetId)) {
-            BigDecimal claimed = ZERO;
-            BigDecimal due = ZERO;
-            BigDecimal overdue = ZERO;
-            boolean fixed = false;
-            for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
-                if (!claim.countsLive(person.liveHolds(today), today)) continue;
-                claimed = claimed.add(claim.amount());
-                BigDecimal figure = claims.due(claim);
-                if (figure != null) due = due.add(figure);
-                // overdue: open or pending with its due-by before the sheet's today
-                if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claim.dueBy().isBefore(today)) {
-                    overdue = overdue.add(figure);
-                }
-                if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
-                // a claim priced under another grade, the one in force on its date, keeps its figure
-                if (figure != null && !person.grade().equals(Person.gradeOn(person.grades(), claim.date()))) fixed = true;
-                // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
-                if (figure != null && !claim.date().isAfter(today)) fixed = true;
-            }
-            Figures now = new Figures(claimed.setScale(2),
-                    fixed || people.hasRateOn(sheetId, person.grade(), today)
-                            ? SettingRepository.capped(due.setScale(2), cap) : null,
-                    overdue.setScale(2));
+            Figures now = figures(sheetId, person, today, cap);
             claimedAfter = claimedAfter.add(now.claimed());
             if (now.due() != null) duesAfter.add(now.due());
             overduesAfter.add(now.overdue());
@@ -115,6 +93,46 @@ public class Rollup {
             audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
                     + " due-total=" + dueAfter.toPlainString() + " overdue-total=" + overdueAfter.toPlainString());
         }
+    }
+
+    /**
+     * Writes one SNAPSHOT line per person, in list order, with their due-total as it stands on the
+     * sheet's current today. Call it when the sheet's today is changed, before the change takes effect.
+     */
+    public void snapshot(String sheetId, String user) {
+        var today = people.today(sheetId);
+        BigDecimal cap = settings.cap(sheetId);
+        for (Person person : people.list(sheetId)) {
+            audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total="
+                    + text(figures(sheetId, person, today, cap).due()));
+        }
+    }
+
+    /** The person's claimed, due-total and overdue-total figures on the date. */
+    private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap) {
+        BigDecimal claimed = ZERO;
+        BigDecimal due = ZERO;
+        BigDecimal overdue = ZERO;
+        boolean fixed = false;
+        for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+            if (!claim.countsLive(person.liveHolds(today), today)) continue;
+            claimed = claimed.add(claim.amount());
+            BigDecimal figure = claims.due(claim);
+            if (figure != null) due = due.add(figure);
+            // overdue: open or pending with its due-by before the sheet's today
+            if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claim.dueBy().isBefore(today)) {
+                overdue = overdue.add(figure);
+            }
+            if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
+            // a claim priced under another grade, the one in force on its date, keeps its figure
+            if (figure != null && !person.grade().equals(Person.gradeOn(person.grades(), claim.date()))) fixed = true;
+            // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
+            if (figure != null && !claim.date().isAfter(today)) fixed = true;
+        }
+        return new Figures(claimed.setScale(2),
+                fixed || people.hasRateOn(sheetId, person.grade(), today)
+                        ? SettingRepository.capped(due.setScale(2), cap) : null,
+                overdue.setScale(2));
     }
 
     /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
