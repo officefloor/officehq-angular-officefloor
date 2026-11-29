@@ -28,7 +28,7 @@ public class ApplyClaim {
         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
                 request.note(), claim.status(), claim.number(),
                 claim.settledDue(), claim.openedBy(), claim.stated(), claim.statedDue(), request.corrects(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), request.ref(), request.tags());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lateEntry(), request.ref(), request.tags(), claim.held());
         if (!repository.update(edited)) {
             // Opened, settled or voided by someone else since it was read.
             throw new InvalidClaimException(refusal(repository.find(claim.sheetId(), claim.id())

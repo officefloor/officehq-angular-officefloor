@@ -135,7 +135,7 @@ public class AddPastedClaims {
         Claim edited = new Claim(draft.id(), draft.sheetId(), draft.personId(), c.amount(), draft.date(),
                 draft.note(), draft.status(), draft.number(), draft.settledDue(), draft.openedBy(), draft.stated(),
                 draft.statedDue(), draft.corrects(), draft.dueBy(), draft.deferredUntil(), draft.proofs(),
-                draft.splitFrom(), draft.lateEntry(), draft.ref(), draft.tags());
+                draft.splitFrom(), draft.lateEntry(), draft.ref(), draft.tags(), draft.held());
         if (!claims.update(edited)) {
             throw new InvalidClaimException(ApplyClaim.refusal(claims.find(draft.sheetId(), draft.id())
                     .map(Claim::status).orElse(ClaimStatus.VOID)));

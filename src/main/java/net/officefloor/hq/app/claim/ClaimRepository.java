@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, tags";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, tags, held";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
@@ -24,7 +24,7 @@ public class ClaimRepository {
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
             rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(),
-            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"), rs.getString("ext_ref"), rs.getString("tags"));
+            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"), rs.getString("ext_ref"), rs.getString("tags"), rs.getBoolean("held"));
 
     private final JdbcTemplate jdbc;
     private final net.officefloor.hq.app.setting.SettingRepository settings;
@@ -128,9 +128,9 @@ public class ClaimRepository {
     public void snapshot(String sheetId, long claimId) {
         jdbc.update("INSERT INTO claim_history (sheet_id, claim_id, made_on, person_id, amount, claim_date, note, status,"
                 + " claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs,"
-                + " split_from, late_entry, ext_ref, tags) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
+                + " split_from, late_entry, ext_ref, tags, held) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
                 + " c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by,"
-                + " c.deferred_until, c.proofs, c.split_from, c.late_entry, c.ext_ref, c.tags FROM claim c JOIN sheet s ON s.id = c.sheet_id"
+                + " c.deferred_until, c.proofs, c.split_from, c.late_entry, c.ext_ref, c.tags, c.held FROM claim c JOIN sheet s ON s.id = c.sheet_id"
                 + " WHERE c.sheet_id = ? AND c.id = ?", sheetId, claimId);
     }
 
@@ -149,7 +149,7 @@ public class ClaimRepository {
         java.util.Map<Long, Claim> out = new java.util.LinkedHashMap<>();
         java.util.Set<Long> logged = new java.util.HashSet<>();
         jdbc.query("SELECT claim_id AS id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due,"
-                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, tags, made_on"
+                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, tags, held, made_on"
                 + " FROM claim_history WHERE sheet_id = ? ORDER BY id",
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     long id = rs.getLong("id");
@@ -441,7 +441,7 @@ public class ClaimRepository {
         snapshot(sheetId, keys.getKey().longValue());
         recordTags(sheetId, tags);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects, dueBy, null, 0, null, late, ref, tags);
+                corrects, dueBy, null, 0, null, late, ref, tags, false);
     }
 
     /**
@@ -454,7 +454,7 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
         snapshot(sheetId, added.id());
         return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
-                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry(), null, tags);
+                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry(), null, tags, false);
     }
 
     /**
@@ -661,6 +661,15 @@ public class ClaimRepository {
     public boolean waive(Claim claim, LocalDate day) {
         return jdbc.update("UPDATE claim SET waived_on = ? WHERE sheet_id = ? AND id = ? AND status = ? AND waived_on IS NULL",
                 Date.valueOf(day), claim.sheetId(), claim.id(), claim.status().name()) == 1;
+    }
+
+    /**
+     * Holds or releases the claim, only while it is still in the status and hold it was read with:
+     * whether it changed. The change is kept in the claim's history.
+     */
+    public boolean setHeld(Claim claim, boolean held) {
+        return kept(jdbc.update("UPDATE claim SET held = ? WHERE sheet_id = ? AND id = ? AND status = ? AND held = ?",
+                held, claim.sheetId(), claim.id(), claim.status().name(), claim.held()) == 1, claim.sheetId(), claim.id());
     }
 
     /** Escalates the claim, only when it was never escalated before: whether it was escalated now. */

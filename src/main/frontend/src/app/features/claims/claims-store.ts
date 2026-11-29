@@ -57,6 +57,8 @@ export interface Claim {
   lines?: string[];
   /** Whether a steward waived its late charge: it bears none from then on. */
   waived?: boolean;
+  /** Whether the claim is held: while open or pending it counts in no live total unless a statement binds it. */
+  held?: boolean;
 }
 
 /** A claim's tags, sorted; none for a claim without. */
@@ -118,13 +120,14 @@ export function heldOn(holds: readonly Hold[], date: string): boolean {
 /**
  * Whether a claim counts in the live totals (claimed, due-total, the sheet's totals, a period's
  * total) given every person's holds: an open claim dated within one of its person's holds does not,
- * unless a statement binds it (then it counts whatever its date). A claim deferred on today does not count.
+ * nor does a held open claim, unless a statement binds it (then it counts whatever its date). A claim deferred on today does not count.
  */
 export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold[]>, today: string | null): boolean {
   if (isDeferred(claim, today)) return false;
   return (
     claim.status === 'SETTLED' ||
-    (isOpenStatus(claim.status) && (isBound(claim) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
+    (isOpenStatus(claim.status) &&
+      (isBound(claim) || (!claim.held && !heldOn(held.get(claim.personId) ?? [], claim.date))))
   );
 }
 
@@ -176,7 +179,9 @@ export function countsAsOf(
   return (
     status === 'SETTLED' ||
     (isOpenStatus(status) &&
-      (isBound(claim) || !isOpenStatus(claim.status) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
+      (isBound(claim) ||
+        !isOpenStatus(claim.status) ||
+        (!claim.held && !heldOn(held.get(claim.personId) ?? [], claim.date))))
   );
 }
 
@@ -537,6 +542,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/waive`, { user }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Holds an open or pending claim, or releases it when held; the store refuses a claim in any other status. */
+  async hold(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/hold`, { user }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
