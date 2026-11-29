@@ -105,6 +105,26 @@ import { PeriodsStore } from '../periods/periods-store';
       @if (bulkSettleError(); as err) {
         <p role="alert" class="error" data-testid="bulk-settle-error">{{ err }}</p>
       }
+      <div class="inline bulk" role="group" aria-label="Move selected claims to another person">
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select id="bulk-reassign-to" data-testid="bulk-reassign-to" [value]="bulkReassignTo()"
+          (change)="bulkReassignTo.set($any($event.target).value); bulkReassignError.set(null)">
+          <option value="">Choose a person…</option>
+          @for (p of store.people(); track p.id) {
+            <option [value]="'' + p.id" [selected]="bulkReassignTo() === '' + p.id">{{ p.name }}</option>
+          }
+        </select>
+        <button type="button" data-testid="bulk-reassign" (click)="bulkReassign()" [disabled]="bulkReassigning()">
+          Move selected claims
+        </button>
+        @if (bulkReassignResult(); as r) {
+          <span role="status">Moved <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>,
+            refused <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong></span>
+        }
+      </div>
+      @if (bulkReassignError(); as err) {
+        <p role="alert" class="error" data-testid="bulk-reassign-error">{{ err }}</p>
+      }
       <div class="inline bulk" role="group" aria-label="Grade selected people">
         <label for="bulk-grade">Grade selected ({{ store.selected().size }})</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
@@ -283,6 +303,14 @@ export class People {
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   /** The refusal of the last bulk settle, until the next one. */
   protected readonly bulkSettleError = signal<string | null>(null);
+  /** The person (by id, blank for none chosen) the selected claims move to. */
+  protected readonly bulkReassignTo = signal('');
+  /** Whether a bulk move is in flight. */
+  protected readonly bulkReassigning = signal(false);
+  /** How many the last bulk move moved and refused; cleared while the next one runs. */
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  /** The refusal of the last bulk move, until the form changes or it is pressed again. */
+  protected readonly bulkReassignError = signal<string | null>(null);
   /** The grade and from-date (blank for the sheet's today) of the bulk grade. */
   protected readonly bulkGradeValue = signal<string>('A');
   protected readonly bulkGradeFrom = signal('');
@@ -490,6 +518,23 @@ export class People {
       this.bulkGradeError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.bulkGrading.set(false);
+    }
+  }
+
+  /** Moves the selected claims to the chosen person and shows how many were moved and refused. */
+  protected async bulkReassign(): Promise<void> {
+    if (this.bulkReassigning()) return;
+    this.bulkReassignResult.set(null);
+    this.bulkReassignError.set(null);
+    this.bulkReassigning.set(true);
+    try {
+      const to = this.bulkReassignTo();
+      if (!to) throw new Error('Choose a person to move the claims to.');
+      this.bulkReassignResult.set(await this.claims.bulkReassign(Number(to)));
+    } catch (e) {
+      this.bulkReassignError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.bulkReassigning.set(false);
     }
   }
 

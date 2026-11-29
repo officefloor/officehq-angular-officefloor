@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.claim;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
@@ -27,7 +26,7 @@ public class BulkSettleClaims {
             if (claim.isPresent()) found.add(claim.get());
             else refused++;
         }
-        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Claim::id, Comparator.reverseOrder()));
+        repository.sortInListOrder(request.sheetId(), found);
         ValidStatusChange change = new ValidStatusChange(request.sheetId(), request.user(),
                 ClaimStatus.Action.SETTLE, null);
         ApplyStatusChange apply = new ApplyStatusChange();

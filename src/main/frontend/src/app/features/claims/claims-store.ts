@@ -553,6 +553,29 @@ export class ClaimsStore {
   }
 
   /**
+   * Moves the selected claims to another person together, each in list order by the rules of moving
+   * one claim; each that cannot move is left as it is. A moved claim is listed as its new person's
+   * newest claim. The selection is cleared once the store has answered.
+   */
+  async bulkReassign(personId: number): Promise<{ reassigned: number; refused: number }> {
+    const { sheetId, user } = this.context();
+    const claimIds = [...this.selected()];
+    if (!claimIds.length) throw new Error('Select the claims to move.');
+    const result = await this.send(
+      this.http.post<{ reassigned: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-reassign`,
+        { user, claimIds, personId },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      const moved = new Set(result.claims.map((c) => c.id));
+      this.claims.update((list) => [...[...result.claims].reverse(), ...list.filter((c) => !moved.has(c.id))]);
+      this.selected.set(new Set());
+    }
+    return { reassigned: result.reassigned, refused: result.refused };
+  }
+
+  /**
    * Settles the selected claims together, each in list order by the rules of settling one claim; a
    * claim left PENDING counts as settled, one that cannot be settled is left as it is. The selection
    * is cleared once the store has answered.

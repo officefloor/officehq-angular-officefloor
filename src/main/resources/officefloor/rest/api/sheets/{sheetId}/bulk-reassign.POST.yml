@@ -1,0 +1,14 @@
+# POST /api/sheets/{sheetId}/bulk-reassign — moves the selected claims to another person together. Each
+# claim is moved in list order (people in the order they were added, newest claim first within a person)
+# by exactly the rules of moving one claim; one that cannot move is left as it is and counted as refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkReassign
+  govern: [ transaction ]
+  next: reassign
+# Moves each claim in turn, recording its audit lines (and the figures it moved) as it goes.
+reassign:
+  class: net.officefloor.hq.app.claim.BulkReassignClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkReassigned

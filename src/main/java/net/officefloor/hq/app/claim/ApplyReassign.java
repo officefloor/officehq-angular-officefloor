@@ -11,13 +11,22 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyReassign {
     public void apply(@Val ValidReassign request, @Val Claim claim, ClaimRepository repository,
             Out<ClaimResponse> response, Out<Reassignment> reassignment) throws InvalidClaimException {
+        if (claim.personId() == request.toPersonId()) {
+            throw new InvalidClaimException("This claim is already with that person.");
+        }
+        move(request, claim, repository, response, reassignment);
+    }
+
+    /**
+     * The move itself, by the status, retirement and correction rules, without the check that the claim
+     * is with another person now (a bulk move counts a claim already with that person as moved).
+     */
+    static void move(ValidReassign request, Claim claim, ClaimRepository repository,
+            Out<ClaimResponse> response, Out<Reassignment> reassignment) throws InvalidClaimException {
         ClaimStatus status = claim.status();
         if (status != ClaimStatus.DRAFT && status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) {
             throw new InvalidClaimException("Only a draft, open or pending claim can move. This claim is "
                     + status.name().toLowerCase() + ".");
-        }
-        if (claim.personId() == request.toPersonId()) {
-            throw new InvalidClaimException("This claim is already with that person.");
         }
         RetiredPeople.refuse(repository, request.sheetId(), request.toPersonId(), claim.date());
         if (claim.isCorrection()) {

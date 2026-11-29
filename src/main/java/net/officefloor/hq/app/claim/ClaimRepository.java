@@ -289,6 +289,19 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /**
+     * Orders the claims in list order: people in the order they were added (by id), then each person's
+     * claims as listed, newest first (a moved claim is listed as its new person's newest).
+     */
+    public void sortInListOrder(String sheetId, List<Claim> claims) {
+        java.util.Map<Long, Integer> position = new java.util.HashMap<>();
+        for (Long id : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", Long.class, sheetId)) {
+            position.put(id, position.size());
+        }
+        claims.sort(java.util.Comparator.comparingLong(Claim::personId)
+                .thenComparingInt(c -> position.getOrDefault(c.id(), Integer.MAX_VALUE)));
+    }
+
     /** Every claim on the sheet, newest first. */
     public List<Claim> list(String sheetId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ROW, sheetId);

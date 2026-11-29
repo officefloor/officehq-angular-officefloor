@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.claim;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
@@ -27,7 +26,7 @@ public class BulkOpenClaims {
             if (claim.isPresent()) found.add(claim.get());
             else refused++;
         }
-        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Claim::id, Comparator.reverseOrder()));
+        repository.sortInListOrder(request.sheetId(), found);
         List<ClaimResponse> opened = new ArrayList<>();
         // A role the permission matrix does not let open has every selected claim refused.
         boolean allowed = settings.allows(request.sheetId(), request.user(), "open")
