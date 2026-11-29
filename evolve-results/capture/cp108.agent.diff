@@ -1,0 +1,229 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 9726cb90..34bca00c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -489,34 +489,52 @@ export class People {
+     }
+   }
+ 
+-  /** The person's patrons' names, sorted, comma and space separated. */
++  /**
++   * The person's patrons with their shares, in the order named: 100.00 split equally, each share
++   * rounded half to even to hundredths, the remainder going to the first named.
++   */
++  private sharesOf(person: Person): { id: number; share: bigint }[] {
++    const ids = this.store.patrons().get(person.id) ?? [];
++    if (ids.length === 0) return [];
++    const n = BigInt(ids.length);
++    let each = 10000n / n;
++    const r = 10000n % n;
++    if (r * 2n > n || (r * 2n === n && each % 2n === 1n)) each += 1n;
++    return ids.map((id, i) => ({ id, share: i === 0 ? 10000n - each * (n - 1n) : each }));
++  }
++
++  /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+   protected patronNamesOf(person: Person): string {
+     const byId = new Map(this.store.people().map((p) => [p.id, p.name]));
+-    return (this.store.patrons().get(person.id) ?? [])
+-      .map((id) => byId.get(id))
+-      .filter((n): n is string => n !== undefined)
+-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
++    return this.sharesOf(person)
++      .map((s) => ({ name: byId.get(s.id), share: s.share }))
++      .filter((s): s is { name: string; share: bigint } => s.name !== undefined)
++      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
++      .map((s) => `${s.name} ${fixed2(s.share)}`)
+       .join(', ');
+   }
+ 
+   /**
+-   * The person's backing: the sum of their patrons' settled figures over their SETTLED claims dated
+-   * within the 90 days up to and including the sheet's today (each at its frozen figure); 0.00 with none.
++   * The person's backing: the sum over their patrons of the patron's settled figure (over their
++   * SETTLED claims dated within the 90 days up to and including the sheet's today, each at its frozen
++   * figure) times their share divided by 100, rounded half to even; 0.00 with none.
+    */
+   protected backingOf(person: Person): string {
+     const today = this.session.today();
+     if (!today) return fixed2(0n);
+     const from = addDays(today, -89);
+     const byPerson = this.claims.byPerson();
+-    let cents = 0n;
+-    for (const id of this.store.patrons().get(person.id) ?? []) {
++    let product = 0n;
++    for (const { id, share } of this.sharesOf(person)) {
++      let cents = 0n;
+       for (const c of byPerson.get(id) ?? []) {
+         if (c.status !== 'SETTLED' || c.settledDue === null) continue;
+         if (c.date < from || c.date > today) continue;
+         cents += hundredths(c.settledDue);
+       }
++      product += cents * share;
+     }
+-    return fixed2(cents);
++    return fixed2(halfEven(product, 10000n));
+   }
+ 
+   /** Who the person may still name as a patron: anyone else on the sheet not already named. */
+@@ -834,3 +852,11 @@ export class People {
+     return gradeOn(person, this.session.today() ?? '');
+   }
+ }
++
++/** The numerator divided by the (positive) denominator, rounded half to even. */
++function halfEven(num: bigint, den: bigint): bigint {
++  if (num < 0n) return -halfEven(-num, den);
++  const q = num / den;
++  const r = num % den;
++  return r * 2n > den || (r * 2n === den && q % 2n === 1n) ? q + 1n : q;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListWatches.java b/src/main/java/net/officefloor/hq/app/person/ListWatches.java
+index 92938d32..aa4bb3b7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListWatches.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListWatches.java
+@@ -1,15 +1,19 @@
+ package net.officefloor.hq.app.person;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the ids of the people the user watches on the sheet. */
++/** Responds with the ids of the people the user watches on the sheet (as started by the as-of date, when given). */
+ public class ListWatches {
+     public void list(@PathVariable("sheetId") String sheetId, @PathVariable("userName") String userName,
++            @RequestParam(value = "asOf", required = false) String asOf,
+             PersonRepository repository, ObjectResponse<List<Long>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+         String user = userName == null ? "" : userName.trim();
+-        response.send(repository.watchedBy(id, user));
++        var date = AsOfDate.parse(asOf);
++        response.send(date == null ? repository.watchedBy(id, user) : repository.watchedByAsOf(id, user, date));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 77a0ca70..378a1086 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -61,8 +61,15 @@ public class PersonRepository {
+      */
+     public List<Person> listAsOf(String sheetId, java.time.LocalDate date) {
+         java.sql.Date d = java.sql.Date.valueOf(date);
+-        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND added_on <= ? ORDER BY id",
+-                ROW, sheetId, d);
++        List<Person> people = new ArrayList<>(jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND added_on <= ?",
++                ROW, sheetId, d));
++        // those merged into another only after the date were still on the sheet then, as they stood when merged
++        List<Person> merged = jdbc.query("SELECT " + COLUMNS + " FROM person_merged WHERE sheet_id = ? AND added_on <= ?"
++                + " AND merged_on > ?", ROW, sheetId, d, d);
++        java.util.Set<Long> mergedIds = new java.util.HashSet<>();
++        for (Person m : merged) mergedIds.add(m.id());
++        people.addAll(merged);
++        people.sort(java.util.Comparator.comparingLong(Person::id));
+         if (people.isEmpty()) return people;
+         Map<Long, Object[]> edits = new HashMap<>();
+         java.util.Set<Long> edited = new java.util.HashSet<>();
+@@ -108,7 +115,7 @@ public class PersonRepository {
+             }
+             List<PersonGrade> dated = new ArrayList<>(grades.getOrDefault(p.id(), Map.of()).values());
+             dated.sort(java.util.Comparator.comparing(PersonGrade::from, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())));
+-            if (dated.isEmpty()) dated = grades(sheetId, p.id());
++            if (dated.isEmpty()) dated = mergedIds.contains(p.id()) ? List.of(new PersonGrade(p.grade(), null)) : grades(sheetId, p.id());
+             String grade = Person.gradeOn(dated, date);
+             StatedEntry st = stated.get(p.id());
+             out.add(new Person(p.id(), sheetId, name, grade == null ? p.grade() : grade, p.version(),
+@@ -121,7 +128,7 @@ public class PersonRepository {
+     /** Every person's patrons on the sheet named while its today was on or before the date. */
+     public List<PatronLink> patronsAsOf(String sheetId, java.time.LocalDate date) {
+         return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? AND made_on <= ?"
+-                + " ORDER BY created_at, person_id, patron_id",
++                + " ORDER BY person_id, named_seq",
+                 (rs, n) -> new PatronLink(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId, java.sql.Date.valueOf(date));
+     }
+ 
+@@ -394,13 +401,13 @@ public class PersonRepository {
+ 
+     /** Every person's patrons on the sheet, in the order they were named. */
+     public List<PatronLink> patrons(String sheetId) {
+-        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, person_id, patron_id",
++        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named_seq",
+                 (rs, n) -> new PatronLink(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
+     }
+ 
+-    /** The ids of the person's patrons. */
++    /** The ids of the person's patrons, in the order they were named. */
+     public List<Long> patronIds(String sheetId, long personId) {
+-        return jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
++        return jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named_seq",
+                 Long.class, sheetId, personId);
+     }
+ 
+@@ -415,8 +422,8 @@ public class PersonRepository {
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_watch WHERE person_id = ? AND user_name = ?",
+                 Integer.class, personId, user);
+         if (n != null && n > 0) return false;
+-        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)", sheetId, personId,
+-                user);
++        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name, made_on)"
++                + " VALUES (?, ?, ?, (SELECT today FROM sheet WHERE id = ?))", sheetId, personId, user, sheetId);
+         return true;
+     }
+ 
+@@ -432,6 +439,12 @@ public class PersonRepository {
+                 Long.class, sheetId, user);
+     }
+ 
++    /** The ids of the people the user started watching on the sheet while its today was on or before the date. */
++    public List<Long> watchedByAsOf(String sheetId, String user, java.time.LocalDate date) {
++        return jdbc.queryForList("SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? AND made_on <= ?"
++                + " ORDER BY id", Long.class, sheetId, user, java.sql.Date.valueOf(date));
++    }
++
+     /**
+      * Folds the merged person into the other, then takes them off the sheet: their name and aliases
+      * become the other's aliases; their patrons are added to the other's (not the other themselves, none
+@@ -454,6 +467,10 @@ public class PersonRepository {
+                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log")) {
+             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+         }
++        jdbc.update("INSERT INTO person_merged (id, sheet_id, name, grade, version, statement_count, stated_total,"
++                + " statement_date, retired_from, terms, contact, added_on, merged_on) SELECT id, sheet_id, name, grade,"
++                + " version, statement_count, stated_total, statement_date, retired_from, terms, contact, added_on,"
++                + " (SELECT today FROM sheet WHERE id = ?) FROM person WHERE sheet_id = ? AND id = ?", sheetId, sheetId, f);
+         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
+         addAlias(sheetId, t, from.name(), by);
+     }
+diff --git a/src/main/resources/db/migration/V60__patron_order_watch_made_on.sql b/src/main/resources/db/migration/V60__patron_order_watch_made_on.sql
+new file mode 100644
+index 00000000..6a660ab6
+--- /dev/null
++++ b/src/main/resources/db/migration/V60__patron_order_watch_made_on.sql
+@@ -0,0 +1,26 @@
++-- The order a person's patrons were named in: their shares split 100.00 in this order, the first
++-- named taking the remainder.
++ALTER TABLE person_patron ADD COLUMN named_seq BIGINT GENERATED BY DEFAULT AS IDENTITY;
++
++-- The day a user started watching a person (the sheet's today then), so the sheet shown as of an
++-- earlier date leaves the watch out.
++ALTER TABLE person_watch ADD COLUMN made_on DATE DEFAULT DATE '0001-01-01' NOT NULL;
++
++-- People merged into another, as they stood when merged (the sheet's today then is merged_on), so the
++-- sheet shown as of an earlier date still lists them.
++CREATE TABLE person_merged (
++    id              BIGINT       NOT NULL PRIMARY KEY,
++    sheet_id        VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    name            VARCHAR(200) NOT NULL,
++    grade           VARCHAR(20)  NOT NULL,
++    version         BIGINT       NOT NULL,
++    statement_count INT          NOT NULL,
++    stated_total    VARCHAR(40),
++    statement_date  DATE,
++    retired_from    DATE,
++    terms           INT,
++    contact         VARCHAR(400),
++    added_on        DATE         NOT NULL,
++    merged_on       DATE         NOT NULL
++);
++CREATE INDEX person_merged_sheet ON person_merged (sheet_id);
