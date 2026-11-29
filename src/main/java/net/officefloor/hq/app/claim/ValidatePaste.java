@@ -44,7 +44,7 @@ public class ValidatePaste {
             if (person == null) {
                 throw new InvalidClaimException(at + name + " is not on this sheet.");
             }
-            var day = claim.date() != null ? claim.date() : claims.today(claim.sheetId());
+            var day = claim.date() != null ? claim.date() : claims.entryDate(claim.sheetId());
             try {
                 ClosedPeriods.refuse(periods, claim.sheetId(), day);
                 RetiredPeople.refuse(claims, claim.sheetId(), person.id(), day);

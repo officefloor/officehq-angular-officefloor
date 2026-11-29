@@ -118,6 +118,17 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (focus)="policyTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-policy-date-current">{{ store.policyDate() }}</strong></span>
+        <label for="setting-entry-date">Entry date: the default date of a new claim (blank for off, the sheet's today)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="entryDate()"
+          (input)="entryDate.set($any($event.target).value); entryTouched.set(true); settingsError.set(null)"
+          (focus)="entryTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-entry-date-current">{{ store.entryDate() }}</strong></span>
         <label for="setting-period-numbering-from">Number claims per period from (blank for off)</label>
         <input
           id="setting-period-numbering-from"
@@ -325,6 +336,9 @@ export class Settings {
    */
   protected readonly policyDate = linkedSignal(() => this.store.policyDate());
   protected readonly policyTouched = signal(false);
+  /** Shows the entry date in force until edited; focusing the field marks it for the save, as the policy date. */
+  protected readonly entryDate = linkedSignal(() => this.store.entryDate());
+  protected readonly entryTouched = signal(false);
   /** Shows the period numbering date in force until edited, so clearing it is a change. */
   protected readonly numberingFrom = linkedSignal(() => this.store.periodNumberingFrom());
   protected readonly numberingTouched = signal(false);
@@ -413,6 +427,14 @@ export class Settings {
       }
       change.policyDate = policy || null;
     }
+    if (this.entryTouched()) {
+      const entry = this.entryDate().trim();
+      if (entry && !DATE.test(entry)) {
+        this.settingsError.set('Enter an entry date as yyyy-mm-dd, or leave it blank for off.');
+        return;
+      }
+      change.entryDate = entry || null;
+    }
     if (this.numberingTouched()) {
       const from = this.numberingFrom().trim();
       if (from && !DATE.test(from)) {
@@ -476,7 +498,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -486,6 +508,7 @@ export class Settings {
       this.gradeTerms.set({});
       this.lateTouched.set(false);
       this.policyTouched.set(false);
+      this.entryTouched.set(false);
       this.numberingTouched.set(false);
       this.graceTouched.set(false);
       this.capTouched.set(false);

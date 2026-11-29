@@ -22,6 +22,8 @@ public class SettingRepository {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    /** While set (yyyy-mm-dd, not dated), the default date of a new claim in place of the sheet's today; blank for off. */
+    public static final String ENTRY_DATE = "entry-date";
     /** The most a person's due-total may be (two decimals); blank for none. */
     public static final String CAP = "cap";
     /** The due above which a claim needs a proof to be settled or approved (two decimals); blank for none. */
@@ -380,6 +382,12 @@ public class SettingRepository {
     /** The sheet's policy date as set (yyyy-mm-dd), or blank for the sheet's today. */
     public String policyDate(String sheetId) {
         String v = setting(sheetId, POLICY_DATE);
+        return v == null ? "" : v;
+    }
+
+    /** The sheet's entry date as set (yyyy-mm-dd), or blank for off. */
+    public String entryDate(String sheetId) {
+        String v = setting(sheetId, ENTRY_DATE);
         return v == null ? "" : v;
     }
 

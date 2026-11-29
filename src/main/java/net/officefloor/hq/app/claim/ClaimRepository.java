@@ -71,6 +71,12 @@ public class ClaimRepository {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId).toLocalDate();
     }
 
+    /** The default date of a new claim: the sheet's entry date while it is set, else the sheet's today. */
+    public LocalDate entryDate(String sheetId) {
+        String v = settingValue(sheetId, "entry-date");
+        return v == null || v.isEmpty() ? today(sheetId) : LocalDate.parse(v);
+    }
+
     /** The person's claims, newest first. */
     public List<Claim> listOfPerson(String sheetId, long personId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC, id DESC",

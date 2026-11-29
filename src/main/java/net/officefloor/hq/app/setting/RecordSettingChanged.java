@@ -60,6 +60,10 @@ public class RecordSettingChanged {
                     + (settings.noteThreshold() == null ? "" : settings.noteThreshold())
                     + settings.fromText(SettingRepository.NOTE_THRESHOLD));
         }
+        if (settings.setEntryDate()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.ENTRY_DATE + " value=" + settings.entryDate());
+        }
         settings.perms().forEach((key, roles) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by="
                 + settings.by() + " key=" + key + " value=" + roles));
         rollup.record(settings.sheetId(), settings.by());

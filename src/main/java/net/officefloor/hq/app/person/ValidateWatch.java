@@ -4,10 +4,12 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Checks a watch toggle before anything is written: a loaded sheet, a signed-in user and on or off. */
+/** Checks a watch toggle before anything is written: not a viewer, a loaded sheet, a signed-in user and on or off. */
 public class ValidateWatch {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody WatchRequest request,
-            PersonRepository repository, Out<ValidWatch> body) throws InvalidPersonException {
+            PersonRepository repository, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
+            Out<ValidWatch> body) throws InvalidPersonException {
+        net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidPersonException::new);
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         if (by.isEmpty() || by.length() > 200) {

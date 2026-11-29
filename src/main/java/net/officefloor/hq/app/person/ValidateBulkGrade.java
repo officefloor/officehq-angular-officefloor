@@ -12,14 +12,19 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks a bulk grade before anything is written, by the person form's rules: a loaded sheet, a
- * signed-in user who is not a viewer, a grade of A, B or C, a well-formed from-date, and at least one
- * selected person, each on the sheet. Publishes the people in list order.
+ * signed-in user, a sheet not archived, a grade of A, B or C, a well-formed from-date, and at least one
+ * selected person, each on the sheet. Publishes the people in list order; none for a viewer, who
+ * grades no one.
  */
 public class ValidateBulkGrade {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
             SettingRepository settings, PersonRepository repository, Out<ValidBulkGrade> body)
             throws InvalidPersonException {
-        ViewerGuard.refuse(settings, sheetId, request == null ? null : request.user(), InvalidPersonException::new);
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPersonException(ViewerGuard.ARCHIVED);
+        }
+        // A viewer changes no one: as with the other bulk actions, every selected person is refused and none counted.
+        boolean viewer = settings.isViewer(sheetId, request == null ? null : request.user());
         LinkedHashSet<Long> ids = new LinkedHashSet<>();
         if (request != null && request.personIds() != null) {
             for (Long id : request.personIds()) {
@@ -46,6 +51,6 @@ public class ValidateBulkGrade {
             throw new InvalidPersonException("Select the people to grade.");
         }
         people.sort(Comparator.comparingLong(Person::id));
-        body.set(new ValidBulkGrade(id, checked.user(), checked.grade(), checked.gradeFrom(), people));
+        body.set(new ValidBulkGrade(id, checked.user(), checked.grade(), checked.gradeFrom(), viewer ? List.of() : people));
     }
 }

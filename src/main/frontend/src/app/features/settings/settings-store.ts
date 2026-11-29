@@ -29,6 +29,8 @@ interface SettingsResponse {
   latePct: string;
   /** yyyy-mm-dd: a claim dated before it rounds half up, else half to even; blank for the sheet's today. */
   policyDate: string;
+  /** yyyy-mm-dd: while set, the default date of a new claim in place of the sheet's today; blank for off. */
+  entryDate?: string;
   /** yyyy-mm-dd: from this date claims opened are numbered within their period; blank for off. */
   periodNumberingFrom: string;
   /** Whole days after an open period's to-date before a change of today closes it; blank for off. */
@@ -94,6 +96,8 @@ export interface SettingsChange {
   terms?: string | null;
   latePct?: string | null;
   policyDate?: string | null;
+  /** yyyy-mm-dd; null or blank for off. */
+  entryDate?: string | null;
   periodNumberingFrom?: string | null;
   /** Whole days; null or blank for off. */
   graceDays?: string | null;
@@ -158,6 +162,8 @@ export class SettingsStore {
   }
   /** The policy date as set (yyyy-mm-dd); blank for the sheet's today. */
   readonly policyDate = signal<string>('');
+  /** The entry date as set (yyyy-mm-dd): the default date of a new claim; blank for off (the sheet's today). */
+  readonly entryDate = signal<string>('');
   /** The period numbering date as set (yyyy-mm-dd); blank for off. */
   readonly periodNumberingFrom = signal<string>('');
   /** The grace days as set (whole days); blank for off. */
@@ -191,6 +197,7 @@ export class SettingsStore {
     const load = ++this.loads;
     this.history.set({});
     this.policyDate.set('');
+    this.entryDate.set('');
     this.periodNumberingFrom.set('');
     this.graceDays.set('');
     this.roles.set([]);
@@ -241,6 +248,7 @@ export class SettingsStore {
     if ('terms' in change) keys.push('terms');
     if ('latePct' in change) keys.push('late-pct');
     if ('policyDate' in change) keys.push('policy-date');
+    if ('entryDate' in change) keys.push('entry-date');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
     if ('graceDays' in change) keys.push('grace-days');
     if ('cap' in change) keys.push('cap');
@@ -260,6 +268,7 @@ export class SettingsStore {
         terms: change.terms ?? null,
         latePct: change.latePct ?? null,
         policyDate: change.policyDate ?? null,
+        entryDate: change.entryDate ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
         graceDays: change.graceDays ?? null,
         cap: change.cap ?? null,
@@ -277,6 +286,7 @@ export class SettingsStore {
   private apply(s: SettingsResponse): void {
     this.history.set(s.history ?? {});
     this.policyDate.set(s.policyDate ?? '');
+    this.entryDate.set(s.entryDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
     this.roles.set(s.roles);
