@@ -1,0 +1,111 @@
+diff --git a/e2e.log b/e2e.log
+index da35ee6a..2e5e042e 100644
+--- a/e2e.log
++++ b/e2e.log
+@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
+ 
+ Running 4 tests using 1 worker
+ 
+-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › tree export › tree export (15.1s)
+-  ✓  2 [chromium] › acceptance.spec.ts:43:7 › tree export › tree export scenario 1 (31.3s)
+-  ✓  3 [chromium] › acceptance.spec.ts:666:7 › tree export › tree export scenario 2 (42.9s)
+-  ✓  4 [chromium] › acceptance.spec.ts:1467:7 › tree export › tree export scenario 3 (31.5s)
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › today permission › today permission (17.6s)
++  ✓  2 [chromium] › acceptance.spec.ts:39:7 › today permission › today permission scenario 1 (52.4s)
++  ✓  3 [chromium] › acceptance.spec.ts:488:7 › today permission › today permission scenario 2 (17.4s)
++  ✓  4 [chromium] › acceptance.spec.ts:902:7 › today permission › today permission scenario 3 (1.4m)
+ 
+-  Slow test file: [chromium] › acceptance.spec.ts (2.0m)
++  Slow test file: [chromium] › acceptance.spec.ts (2.9m)
+   Consider splitting slow test files to speed up parallel execution
+-  4 passed (2.1m)
++  4 passed (3.0m)
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 3d9c4c89..8eb45954 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -63,13 +63,18 @@ interface SettingsResponse {
+ }
+ 
+ /** The actions of the permission matrix (setting perm-<action>). */
+-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ 
+ /** The standing rule of an action whose permission entry is blank. */
+ function defaultPerm(action: string): string {
+   return action === 'reassign' || action === 'reopen' ? 'steward' : 'clerk,steward';
+ }
+ 
++/** How an action of the permission matrix reads after "Roles that may". */
++function permLabel(action: string): string {
++  return action === 'today' ? "change the sheet's today" : action;
++}
++
+ /** The grades that may have their own terms. */
+ const GRADES = ['A', 'B', 'C'] as const;
+ 
+@@ -520,7 +525,7 @@ function errorText(err: unknown, fallback: string): string {
+         <fieldset>
+           <legend>Permissions (comma separated roles: clerk, steward; blank: the standing rule)</legend>
+           @for (a of permActions; track a) {
+-            <label [for]="'setting-perm-' + a">Roles that may {{ a }} (blank: {{ defaultPerm(a) }})</label>
++            <label [for]="'setting-perm-' + a">Roles that may {{ permLabel(a) }} (blank: {{ defaultPerm(a) }})</label>
+             <input
+               [id]="'setting-perm-' + a"
+               [attr.data-testid]="'setting-perm-' + a"
+@@ -563,7 +568,7 @@ function errorText(err: unknown, fallback: string): string {
+       <p>Note threshold in force (blank: none): <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span></p>
+       <p>Review threshold in force (blank: none): <span data-testid="setting-review-threshold-current">{{ reviewThreshold() ?? '' }}</span></p>
+       @for (a of permActions; track a) {
+-        <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
++        <p>Roles that may {{ permLabel(a) }} (blank: {{ defaultPerm(a) }}):
+           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
+       }
+       <p>Pot (blank: none): <span data-testid="setting-pot-current">{{ session.pot() ?? '' }}</span></p>
+@@ -700,6 +705,7 @@ export class Settings {
+   protected readonly proofKinds = signal('');
+   protected readonly permActions = PERM_ACTIONS;
+   protected readonly defaultPerm = defaultPerm;
++  protected readonly permLabel = permLabel;
+   /** The permission entries typed since the last save, by action. */
+   protected readonly permInputs = signal<Record<string, string>>({});
+   /** Each action's permission entry as set; '' when blank. */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+index f87ea5b0..f3db3527 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * already recorded; a save from a from-date already recorded replaces that value. SETTING_CHANGED
+  * ends with from=&lt;date&gt; when a from-date was given.
+  * <p>
+- * perm-&lt;action&gt; (open, settle, void, reassign, close, reopen; not dated) takes the comma separated
++ * perm-&lt;action&gt; (open, settle, void, reassign, close, reopen, today; not dated) takes the comma separated
+  * roles that may take the action, or blank for the standing rule.
+  * <p>
+  * entry-date (not dated) takes a yyyy-mm-dd date, or blank for off: while set it is the default date
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 37c94c02..40e7a67d 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -467,7 +467,7 @@ public class SettingRepository {
+     }
+ 
+     /** The actions whose roles are set by the permission matrix (perm-&lt;action&gt;). */
+-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+     /** The roles a user may hold. */
+     public static final List<String> ROLES = List.of("clerk", "steward");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 4197305f..f0eadbbe 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -17,6 +17,8 @@ public class SetSheetToday {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+         settings.refuseViewer(id, by);
++        // The permission matrix's today entry (blank: anyone but a viewer) decides who may change it.
++        if (!settings.allowed(id, "today", by)) throw new InvalidSheetException("Your role may not change the sheet's today.");
+         String raw = request == null || request.today() == null ? "" : request.today().trim();
+         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter today as yyyy-mm-dd.");
+         LocalDate today;
