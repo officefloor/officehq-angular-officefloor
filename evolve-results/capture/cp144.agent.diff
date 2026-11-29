@@ -1,0 +1,55 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index df6b45c3..d77b29bc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -717,16 +717,24 @@ public class ClaimRepository {
+         if (from == null || from.isEmpty() || today(sheetId).isBefore(LocalDate.parse(from))) {
+             List<String> tree = treeOf(sheetId);
+             // Lock every sheet of the tree, in id order, so openings across the tree are numbered in turn.
++            // Numbered within the fiscal year (by the sheet's fiscal start month) of the date that places
++            // the claim in a period: FY<yyyy>-<n>, from 1 in each fiscal year, the sequence shared across the tree.
++            String fy = "FY" + fiscalYearOf(sheetId, date);
++            String key = "fy" + fy.substring(2);
+             int last = 0;
+             for (String id : tree) {
+                 jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number WHERE id = ?", id);
+-                List<Integer> found = jdbc.queryForList("SELECT last_claim_number FROM sheet WHERE id = ?",
+-                        Integer.class, id);
++                List<Integer> found = jdbc.queryForList("SELECT last_number FROM claim_number_seq"
++                        + " WHERE sheet_id = ? AND seq_key = ?", Integer.class, id, key);
+                 if (!found.isEmpty() && found.get(0) != null) last = Math.max(last, found.get(0));
+             }
+             int next = last + 1;
+-            jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", next, sheetId);
+-            return String.valueOf(next);
++            if (jdbc.update("UPDATE claim_number_seq SET last_number = ? WHERE sheet_id = ? AND seq_key = ?",
++                    next, sheetId, key) == 0) {
++                jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, ?)",
++                        sheetId, key, next);
++            }
++            return fy + "-" + next;
+         }
+         List<Object[]> period = jdbc.query("SELECT id, name FROM period WHERE sheet_id = ? AND from_date <= ?"
+                 + " AND to_date >= ? ORDER BY from_date FETCH FIRST 1 ROW ONLY",
+@@ -743,6 +751,21 @@ public class ClaimRepository {
+         return prefix + "-" + last;
+     }
+ 
++    /** The fiscal year (the calendar year it starts in) of the date, by the sheet's fiscal start month. */
++    private int fiscalYearOf(String sheetId, LocalDate date) {
++        int start = net.officefloor.hq.app.setting.SettingRepository.DEFAULT_FISCAL_START_MONTH;
++        String v = settingValue(sheetId, net.officefloor.hq.app.setting.SettingRepository.FISCAL_START_MONTH);
++        if (v != null && !v.isBlank()) {
++            try {
++                int m = Integer.parseInt(v.trim());
++                if (m >= 1 && m <= 12) start = m;
++            } catch (NumberFormatException e) {
++                // keep the default
++            }
++        }
++        return date.getMonthValue() >= start ? date.getYear() : date.getYear() - 1;
++    }
++
+     /**
+      * The sheets of the sheet's tree, sorted by id: its topmost ancestor and every sheet below it
+      * through the parent setting.
