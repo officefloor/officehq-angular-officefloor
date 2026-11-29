@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/tree — the other sheets of the sheet's tree (its ancestors and its descendants), ordered by id.
+list:
+  class: net.officefloor.hq.app.sheet.ListTree
+  govern: [ readonly-transaction ]

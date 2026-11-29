@@ -13,6 +13,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { Summary } from '../summary/summary';
 import { HeaderCounters } from '../header/header-counters';
 import { Consolidated } from '../consolidated/consolidated';
+import { TreeSearch } from '../search/tree-search';
 import { Holidays } from '../holidays/holidays';
 import { HolidaysStore } from '../holidays/holidays-store';
 import { PlanGenerate } from '../plans/plan-generate';
@@ -38,7 +39,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [PlanGenerate, AuditViewer, Consolidated, HeaderCounters, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
+  imports: [TreeSearch, PlanGenerate, AuditViewer, Consolidated, HeaderCounters, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
   template: `
     <app-header-counters />
     <app-consolidated />
@@ -114,6 +115,7 @@ function errorText(e: unknown, fallback: string): string {
         <app-templates />
         <app-periods />
         <app-plan-generate />
+        <app-tree-search />
         <app-people />
         <app-pools />
         <app-summary />
