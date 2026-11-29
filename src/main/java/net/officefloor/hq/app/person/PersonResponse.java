@@ -2,12 +2,12 @@ package net.officefloor.hq.app.person;
 
 /**
  * A person as the screen sees it, with their statement count and the last statement's due-total and
- * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days (blank for none), their contact (blank for none), their past retirements (oldest first), and whether their name or an alias is also used on another sheet of the sheet's tree (null where not worked out: the screen keeps what it showed).
+ * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days (blank for none), their contact (blank for none), their past retirements (oldest first), their tags (sorted and comma separated; blank for none), and whether their name or an alias is also used on another sheet of the sheet's tree (null where not worked out: the screen keeps what it showed).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom,
         boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing, String origin,
-        java.util.List<RetirementSpan> retirements) {
+        java.util.List<RetirementSpan> retirements, String tags) {
 
     /** A past retirement as the screen sees it: its from-date and the day unretired (yyyy-mm-dd). */
     public record RetirementSpan(String from, String to) {
@@ -44,6 +44,7 @@ public record PersonResponse(long id, String name, String grade, long version, i
                         .map(g -> new GradeFrom(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
                 person.terms() == null ? "" : person.terms().toString(),
                 person.contact() == null ? "" : person.contact(), clashing, origin,
-                person.retirements().stream().map(r -> new RetirementSpan(r.from().toString(), r.to().toString())).toList());
+                person.retirements().stream().map(r -> new RetirementSpan(r.from().toString(), r.to().toString())).toList(),
+                person.tags() == null ? "" : person.tags());
     }
 }

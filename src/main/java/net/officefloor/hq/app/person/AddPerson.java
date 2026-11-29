@@ -20,7 +20,8 @@ public class AddPerson {
         }
         try {
             person.set(repository.insert(id, request.name(), request.grade(),
-                    request.terms().isEmpty() ? null : Integer.valueOf(request.terms()), contact, request.user()));
+                    request.terms().isEmpty() ? null : Integer.valueOf(request.terms()), contact,
+                    request.tags() == null || request.tags().isEmpty() ? null : request.tags(), request.user()));
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }

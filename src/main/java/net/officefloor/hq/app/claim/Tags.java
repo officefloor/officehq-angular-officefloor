@@ -4,12 +4,12 @@ import java.util.Locale;
 import java.util.TreeSet;
 
 /** A claim's tags: typed comma separated; each trimmed and lower-cased, blanks and repeats dropped, kept sorted. */
-final class Tags {
+public final class Tags {
     private Tags() {
     }
 
     /** The tags as stored: sorted and comma separated; null when there are none. */
-    static String normalise(String typed) {
+    public static String normalise(String typed) {
         if (typed == null) return null;
         TreeSet<String> tags = new TreeSet<>();
         for (String t : typed.split(",")) {

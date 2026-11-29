@@ -5,7 +5,7 @@ import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
 import { ImportPeople } from './import-people';
-import { GRADES, PeopleStore, Person, PersonConflict, gradeOn } from './people-store';
+import { GRADES, PeopleStore, Person, PersonConflict, gradeOn, personTagsOf } from './people-store';
 import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { DueTotals, addDays } from '../summary/due-totals';
@@ -67,6 +67,13 @@ function csvField(v: string): string {
           data-testid="person-form-contact"
           [value]="contact()"
           (input)="contact.set($any($event.target).value); error.set(null)"
+        />
+        <label for="person-form-tags">Tags (comma separated)</label>
+        <input
+          id="person-form-tags"
+          data-testid="person-form-tags"
+          [value]="tags()"
+          (input)="tags.set($any($event.target).value); error.set(null)"
         />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
@@ -175,7 +182,7 @@ function csvField(v: string): string {
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -188,6 +195,7 @@ function csvField(v: string): string {
                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
                 <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+                <td data-testid="person-tags">{{ shownTags(p) }}</td>
                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
                 <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
@@ -360,6 +368,8 @@ export class People {
   protected readonly terms = signal('');
   /** The person's contact on the form; blank for none. */
   protected readonly contact = signal('');
+  /** The person's tags on the form, comma separated; blank for none. */
+  protected readonly tags = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly editingId = signal<number | null>(null);
@@ -957,6 +967,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set(person.terms ?? '');
     this.contact.set(person.contact ?? '');
+    this.tags.set(personTagsOf(person).join(', '));
     this.error.set(null);
   }
 
@@ -968,7 +979,7 @@ export class People {
     event.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
-    const values = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() };
+    const values = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags().trim() };
     if (!values.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -990,6 +1001,7 @@ export class People {
         this.grade.set(this.gradeToday(e.current));
         this.terms.set(e.current.terms ?? '');
         this.contact.set(e.current.contact ?? '');
+        this.tags.set(personTagsOf(e.current).join(', '));
       }
       this.error.set(message);
     } finally {
@@ -1004,7 +1016,13 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set(null);
+  }
+
+  /** The person's tags as shown: sorted, comma and space separated. */
+  protected shownTags(person: Person): string {
+    return personTagsOf(person).join(', ');
   }
 
   /** The person's grade in force on the sheet's today. */

@@ -64,10 +64,17 @@ export interface Person {
   terms: string;
   /** The person's contact (lower-cased); blank for none. */
   contact: string;
+  /** The person's tags: lower-cased, without repeats, sorted and comma separated; blank for none. */
+  tags?: string;
   /** Whether the person's name or an alias is also a name or alias on another sheet of the sheet's tree. */
   clashing?: boolean | null;
   /** The sheet the person was transferred from; blank for anyone else (null where not worked out). */
   origin?: string | null;
+}
+
+/** A person's tags, sorted; none for a person without. */
+export function personTagsOf(person: Person): string[] {
+  return person.tags ? person.tags.split(',') : [];
 }
 
 /** A past retirement: the date retired from and the day unretired, yyyy-mm-dd. */
@@ -92,6 +99,8 @@ export interface PersonValues {
   terms: string;
   /** The person's contact; blank for none. */
   contact: string;
+  /** The person's tags, comma separated as typed; blank for none. */
+  tags: string;
 }
 
 /** The people on the active sheet, in the order they were added, as the store holds them. */

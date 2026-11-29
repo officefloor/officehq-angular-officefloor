@@ -1,7 +1,7 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, tagsOf } from '../claims/claims-store';
-import { PeopleStore, gradeOn } from '../people/people-store';
+import { PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -144,19 +144,21 @@ export class DueTotals {
   /**
    * Per tag ever used on the sheet, sorted: the due in cents of the claims that count which carry it (as
    * each person's due-total counts them; a claim with no figure, or of a person whose due-total is n/a,
-   * adds nothing). A claim with several tags counts in each.
+   * adds nothing). A claim counts for a tag when it or its person carries it, once; a claim with several
+   * tags counts in each.
    */
   readonly byTag = computed(() => {
     const cents = new Map<string, bigint>(this.claims.tags().map((t) => [t, 0n]));
+    for (const p of this.people.people()) for (const t of personTagsOf(p)) if (!cents.has(t)) cents.set(t, 0n);
     const persons = new Map(this.people.people().map((p) => [p.id, p]));
     const split = this.splitCents();
     const held = this.claims.held();
     const floor = (date: string) => this.settings.floorCentsOn(date);
     const late = this.late();
     for (const c of this.claims.claims()) {
-      const tags = tagsOf(c);
-      if (!tags.length || !countsLive(c, held, late.today)) continue;
       const person = persons.get(c.personId);
+      const tags = new Set([...tagsOf(c), ...(person ? personTagsOf(person) : [])]);
+      if (!tags.size || !countsLive(c, held, late.today)) continue;
       if (!person || !split.get(person.id)?.counted) continue;
       const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
       if (due === null) continue;

@@ -51,6 +51,11 @@ public final class PersonChecks {
         if (contact.length() > 200) {
             throw new InvalidPersonException("A contact can be at most 200 characters.");
         }
-        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms, contact);
+        String tags = request == null || request.tags() == null ? null
+                : java.util.Objects.requireNonNullElse(net.officefloor.hq.app.claim.Tags.normalise(request.tags()), "");
+        if (tags != null && tags.length() > 2000) {
+            throw new InvalidPersonException("Tags can be at most 2000 characters.");
+        }
+        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms, contact, tags);
     }
 }

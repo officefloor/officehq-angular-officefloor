@@ -28,7 +28,7 @@ public class AddImportedPeople {
             }
             Person person = repository.insert(request.sheetId(), p.name(), p.grade(),
                     p.terms().isEmpty() ? null : Integer.valueOf(p.terms()),
-                    p.contact().isEmpty() ? null : p.contact(), p.user());
+                    p.contact().isEmpty() ? null : p.contact(), null, p.user());
             RecordPersonAdded.write(p, person, audit, rollup);
             list.add(person);
         }
@@ -42,7 +42,7 @@ public class AddImportedPeople {
         String contact = p.contact().isEmpty() ? person.contact() : p.contact();
         Person saved = new Person(person.id(), sheetId, person.name(), person.grade(), person.version() + 1,
                 person.statementCount(), person.statedTotal(), person.statementDate(), person.retiredFrom(),
-                person.holds(), person.grades(), terms, contact, person.retirements());
+                person.holds(), person.grades(), terms, contact, person.retirements(), person.tags());
         repository.update(saved, person.version()); // the row is locked, so the version still holds
         if (!p.grade().equals(person.grade())) {
             repository.recordGrade(sheetId, id, p.grade(), repository.today(sheetId), p.user());
