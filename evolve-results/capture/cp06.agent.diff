@@ -1,0 +1,171 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+new file mode 100644
+index 00000000..de0d3259
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.claim;
++
++/** The audit record of a claim: amount as the screen shows it (two decimals), date as yyyy-mm-dd. */
++final class ClaimAudit {
++    private ClaimAudit() {
++    }
++
++    static String line(String event, ValidClaim request, ClaimResponse claim, ClaimRepository repository) {
++        return event + " sheet=" + request.sheetId() + " by=" + request.user() + " person="
++                + repository.personName(request.sheetId(), claim.personId()) + " amount=" + claim.amount()
++                + " date=" + claim.date();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 4dd42868..d8dc3ec0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -39,6 +39,12 @@ public class ClaimRepository {
+         return n != null && n > 0;
+     }
+ 
++    /** The name of a person on the sheet. */
++    public String personName(String sheetId, long personId) {
++        return jdbc.queryForObject("SELECT name FROM person WHERE sheet_id = ? AND id = ?", String.class,
++                sheetId, personId);
++    }
++
+     /** The sheet's today: the default date of a claim. */
+     public LocalDate today(String sheetId) {
+         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId).toLocalDate();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+new file mode 100644
+index 00000000..58ed0128
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the added claim in the audit file, once every rule has let the add through. */
++public class RecordClaimAdded {
++    public void record(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository, Audit audit) {
++        audit.record(ClaimAudit.line("CLAIM_ADDED", request, ClaimResponse.from(claim), repository));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java
+new file mode 100644
+index 00000000..87f0724d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the edited claim in the audit file, once every rule has let the edit through. */
++public class RecordClaimEdited {
++    public void record(@Val ValidClaim request, @Val ClaimResponse edited, ClaimRepository repository,
++            Audit audit) {
++        audit.record(ClaimAudit.line("CLAIM_EDITED", request, edited, repository));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java
+new file mode 100644
+index 00000000..7e00c4f2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the added person in the audit file, once every rule has let the add through. */
++public class RecordPersonAdded {
++    public void record(@Val PersonRequest request, @Val Person person, Audit audit) {
++        audit.record("PERSON_ADDED sheet=" + person.sheetId() + " by=" + request.user() + " name="
++                + person.name() + " grade=" + person.grade());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java
+new file mode 100644
+index 00000000..d8e86388
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the edited person in the audit file, once every rule has let the edit through. */
++public class RecordPersonEdited {
++    public void record(@Val PersonRequest request, @Val Person person, @Val PersonResponse edited, Audit audit) {
++        audit.record("PERSON_EDITED sheet=" + person.sheetId() + " by=" + request.user() + " name="
++                + edited.name() + " grade=" + edited.grade());
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index 87c02fed..401a4897 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -11,6 +11,11 @@ load:
+ apply:
+   class: net.officefloor.hq.app.claim.ApplyClaim
+   govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimEdited
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaim
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 65555e9f..9a8026c3 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -6,6 +6,11 @@ validate:
+ add:
+   class: net.officefloor.hq.app.person.AddPerson
+   govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.person.RecordPersonAdded
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPersonCreated
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index 44a3bc77..3e40cd8e 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -11,6 +11,11 @@ load:
+ apply:
+   class: net.officefloor.hq.app.person.ApplyPerson
+   govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.person.RecordPersonEdited
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPerson
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+index fa583441..1576ca59 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -7,6 +7,11 @@ validate:
+ add:
+   class: net.officefloor.hq.app.claim.AddClaim
+   govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only a change that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimAdded
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaimCreated
