@@ -1,0 +1,64 @@
+{
+  "checkpoint": 153,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp153_rate-versions",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A rate is now kept as versions: setting a rate for a grade and from-date that already exist\nkeeps the value it replaces as an older version and adds a new one, and the rate row shows its version count. The rate in force is always the newest version; everything else is as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate is now kept as versions: setting a rate for a grade and from-date that already exist\nkeeps the value it replaces as an older version and adds a new one, and the rate row shows its version count. The rate in force is always the newest version; everything else is as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "77be885e3ec5b0cd9671f8e36c1d060df06e9ab1",
+  "reset_sha": "",
+  "preagent_sha": "aa4026c4d6ca71672f43463decbd143060ee8468",
+  "prev_sha": "aa4026c4d6ca71672f43463decbd143060ee8468",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.532698,
+    "input_tokens": 28,
+    "output_tokens": 5691,
+    "cache_read_tokens": 484350,
+    "cache_creation_tokens": 40237,
+    "num_turns": 14,
+    "duration_ms": 267941,
+    "duration_api_ms": 54909,
+    "model": "claude-opus-5-5",
+    "session_id": "ebdf129e-99a6-4985-bb18-e72d498da271",
+    "stop_reason": "success",
+    "result_text": "Rates are now kept as versions, and all 4 tests in `bin/e2e` pass.\n\nWhen you set a rate for a grade and from-date that already exist, the old value is kept as an older version and the new value becomes the newest one, which is always the rate in force. Each rate row now has a Versions column (`data-testid=\"rate-version\"`) showing how many versions it has. Audit records are unchanged.\n\nWhat changed:\n- **Stored data:** a new migration, `V73__rate_version.sql`, adds a `version` count to `rate` and to `rate_log`, and a new `rate_version` table that holds the replaced values. The `rate` table still holds only the current row, so the code that works out which rate is in force didn't need changing.\n- **Server:**\n  - `RateRepository.set` copies the existing row into `rate_version` before updating it and adds one to the count. Single sets and imports both go through this method.\n  - `Rate` and `RateResponse` now include the version.\n  - The history view for a past date (`listAsOf`) reports the version as it stood on that date.\n  - `SheetCloner` copies `rate_version` along with the other rate tables when a sheet is cloned.\n- **Front end:** `version` is added to the `Rate` type in `rates-store.ts`, and `rates.ts` shows the new column.\n\nOlder versions are stored but can't be viewed anywhere yet; the screen only shows the count.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.532698,
+        "num_turns": 14,
+        "duration_ms": 267941,
+        "duration_api_ms": 54909,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp153.agent.jsonl",
+  "agent_diff_file": "cp153.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
