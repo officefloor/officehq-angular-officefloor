@@ -49,6 +49,8 @@ public class SheetCloner {
                 + " SELECT ?, setting_key, setting_val FROM sheet_setting WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_val)"
                 + " SELECT ?, setting_key, from_date, setting_val FROM sheet_setting_dated WHERE sheet_id = ?", to, from);
+        jdbc.update("INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_val)"
+                + " SELECT ?, version_no, setting_key, from_date, setting_val FROM policy_version WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role)"
                 + " SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_seq)"

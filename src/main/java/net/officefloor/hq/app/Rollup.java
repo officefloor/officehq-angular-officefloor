@@ -82,7 +82,7 @@ public class Rollup {
         List<RateResponse> rateList = rates.effective(sheetId);
         List<ClaimResponse> claimList = claims.list(sheetId);
         SettingRepository.Dated floor = settings.floors(sheetId);
-        BigDecimal cap = settings.cap(sheetId);
+        SettingRepository.Dated caps = settings.caps(sheetId);
         Late late = late(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
         SettingRepository.Dated modes = settings.roundings(sheetId);
@@ -103,6 +103,7 @@ public class Rollup {
             BigDecimal settledAll = ZERO;
             int overdueCount = 0;
             boolean anyFigure = false;
+            String latest = null;
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id()) {
                     // a share this person holds of another's claim: their part, at the rate of their own grade
@@ -128,6 +129,7 @@ public class Rollup {
                 // a correction counts toward due but not toward claimed
                 if (countsClaimed(c, p, today) && !c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
                 if (!counts(c, p, today)) continue;
+                if (latest == null || c.date().compareTo(latest) > 0) latest = c.date();
                 if (isOverdue(c, late)) overdueCount++;
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
                         rounding(roundDate(c, dates), policy, modes));
@@ -150,7 +152,7 @@ public class Rollup {
             }
             String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
             BigDecimal dueOrNa = rateToday == null && !anyFigure ? null
-                    : capped(due, cap, cutTotals.getOrDefault(p.id(), ZERO));
+                    : capped(due, capOf(caps, latest, today), cutTotals.getOrDefault(p.id(), ZERO));
             figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue, settled, overdueCount,
                     settledAll, due.subtract(settledAll), cutTotals.getOrDefault(p.id(), ZERO).setScale(2)));
             overdues.add(overdue);
@@ -350,6 +352,14 @@ public class Rollup {
         BigDecimal room = cap.subtract(cut == null ? ZERO : cut);
         if (room.signum() < 0) room = ZERO;
         return due.compareTo(room) <= 0 ? due : room.setScale(2);
+    }
+
+    /**
+     * A person's cap: the one in force on the date of their latest claim that counts ({@code latest},
+     * yyyy-mm-dd), else on the sheet's today; null when none.
+     */
+    public static BigDecimal capOf(SettingRepository.Dated caps, String latest, LocalDate today) {
+        return SettingRepository.capOn(caps, latest != null ? LocalDate.parse(latest) : today);
     }
 
     /** A person's cut total on the sheet's today (0.00 when they have none). */

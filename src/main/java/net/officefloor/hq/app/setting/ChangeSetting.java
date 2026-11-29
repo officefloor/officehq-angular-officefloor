@@ -74,8 +74,13 @@ import org.springframework.web.bind.annotation.RequestBody;
  * new person and an import line with a blank grade uses. Its change changes no one.
  * <p>
  * clerk-limit-&lt;grade&gt; (dated) takes an amount with at most two decimals, or blank for none: for a
- * claim whose person's grade on the sheet's today has one in force on that day, it is the clerk limit
- * in place of the sheet's.
+ * claim whose person's grade on the sheet's today has one in force on the claim's date, it is the clerk
+ * limit in place of the sheet's. A claim's clerk limit is the one in force on its own date; a person's
+ * cap the one in force on the date of their latest claim that counts (else the sheet's today).
+ * <p>
+ * The policy settings (rounding, floor, cap, terms, late-pct, clerk-limit) are versioned together:
+ * every change to one of them records a new policy version, numbered from 1 in the order made, with
+ * the from-date its value is recorded from.
  * <p>
  * score-mid and score-high (not dated) take a whole number, or blank: while both are set, each person
  * shows a band, HIGH at or above score-high, MID at or above score-mid, else LOW.
@@ -283,6 +288,8 @@ public class ChangeSetting {
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         Rollup.Snapshot figuresBefore = floor || late || policy || rounding || cap || pot || gradeGrace || parent ? rollup.snapshot(id) : null;
         if (dated) settings.setDated(id, key, from == null ? today : from, value);
+        // every change to a policy setting is a new policy version, from the date its value is recorded from
+        if (SettingRepository.isPolicy(key)) settings.addPolicyVersion(id, key, from == null ? today : from, value);
         else settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value)
                 + (from == null ? "" : " from=" + from));

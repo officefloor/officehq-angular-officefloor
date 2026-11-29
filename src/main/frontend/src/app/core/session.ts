@@ -107,6 +107,24 @@ export class Session {
   });
   /** The active sheet's floor in force on its today. */
   readonly floor = computed(() => this.floorOn()(this.today()));
+  /**
+   * The active sheet's policy versions: each one's from-date (yyyy-mm-dd; null: none, in force always),
+   * in version order. Every change to the rounding mode, the floor, the cap, the terms, the late percent
+   * or the clerk limit is a new version. Kept by the settings.
+   */
+  readonly policyVersions = signal<(string | null)[]>([]);
+  /** The current policy version number: how many versions have been made (0: none). */
+  readonly policyVersion = computed(() => this.policyVersions().length);
+  /** The policy version in force on a date: how many versions have a from-date on or before it (or none). */
+  readonly policyOn = computed(() => {
+    const froms = this.policyVersions();
+    return (date: string) => froms.filter((f) => f === null || f <= date).length;
+  });
+  /** The cap (two decimals) in force on a date, or null when blank (no cap). */
+  readonly capOn = computed(() => {
+    const d = this.dated();
+    return (date: string | null) => blankToNull(valueIn(d, 'cap', date));
+  });
   /** The active sheet's cap (two decimals) in force on its today, or null when blank (no cap): a person's due-total is at most this. */
   readonly cap = computed(() => blankToNull(valueIn(this.dated(), 'cap', this.today())));
   /** The active sheet's clerk limit (two decimals) in force on its today, or null when blank (no limit). */

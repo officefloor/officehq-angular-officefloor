@@ -60,6 +60,8 @@ interface SettingsResponse {
   fiscalStartMonth?: number;
   /** The parent sheet's id; null when none: a grade with no rate in force takes its ancestors'. */
   parent?: string | null;
+  /** Each policy version's from-date (yyyy-mm-dd; null: none, in force always), in version order. */
+  policyVersions?: (string | null)[];
 }
 
 /** The actions of the permission matrix (setting perm-<action>). */
@@ -541,6 +543,8 @@ function errorText(err: unknown, fallback: string): string {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
         }
       </form>
+      <p>Policy version (every change to the rounding mode, floor, cap, terms, late percent or clerk limit is a new one):
+        <span data-testid="policy-version">{{ session.policyVersion() }}</span></p>
       <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ session.clerkLimit() ?? '' }}</span></p>
       @for (g of grades; track g) {
         <p>Clerk limit in force for grade {{ g }} (blank: none, the sheet's applies):
@@ -732,6 +736,7 @@ export class Settings {
       untracked(() => {
         this.roles.set([]);
         this.session.dated.set({});
+        this.session.policyVersions.set([]);
         this.session.policyDateSet.set(null);
         this.numberingFrom.set(null);
         this.entryDate.set(null);
@@ -835,6 +840,7 @@ export class Settings {
   private apply(s: SettingsResponse): void {
     this.roles.set(s.roles);
     this.session.dated.set(s.dated ?? {});
+    this.session.policyVersions.set(s.policyVersions ?? []);
     this.session.policyDateSet.set(s.policyDate);
     this.numberingFrom.set(s.periodNumberingFrom);
     this.entryDate.set(s.entryDate ?? null);

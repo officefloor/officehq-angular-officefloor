@@ -423,6 +423,7 @@ export function dueText(d: number | null): string {
           No. <span data-testid="claim-number">{{ c.number ?? '' }}</span> —
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
+          — policy <span data-testid="claim-policy">{{ session.policyOn()(c.date) }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           — due by <span data-testid="claim-due-by">{{ dueByOf(c) }}</span>
           — overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span>
@@ -690,7 +691,7 @@ export function dueText(d: number | null): string {
 })
 export class Claims {
   private readonly http = inject(HttpClient);
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   protected readonly voidReasons = inject(VoidReasons);
   protected readonly claimTemplates = inject(ClaimTemplates);
   /** The template chosen to add a claim from ('' for none). */

@@ -184,6 +184,27 @@ public class SettingRepository {
                 sheetId, key, java.sql.Date.valueOf(from), value);
     }
 
+    /** The policy settings: every change to one of them is a new policy version. */
+    public static final List<String> POLICY_KEYS = List.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
+
+    /** Whether a key is one of the policy settings, versioned together. */
+    public static boolean isPolicy(String key) {
+        return POLICY_KEYS.contains(key);
+    }
+
+    /** Record a new policy version (numbered one past the latest) for a change of a policy setting. */
+    public void addPolicyVersion(String sheetId, String key, java.time.LocalDate from, String value) {
+        jdbc.update("INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_val)"
+                + " SELECT ?, COALESCE(MAX(version_no), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?",
+                sheetId, key, from == null ? null : java.sql.Date.valueOf(from), value, sheetId);
+    }
+
+    /** Each policy version's from-date (yyyy-mm-dd; null: none, in force always), in version order. */
+    public List<String> policyVersionFroms(String sheetId) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY version_no",
+                (rs, n) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate().toString(), sheetId);
+    }
+
     /** Every dated setting's recorded values, by key, earliest first. */
     public java.util.Map<String, List<DatedValue>> datedValues(String sheetId) {
         java.util.Map<String, List<DatedValue>> m = new java.util.TreeMap<>();
@@ -222,6 +243,17 @@ public class SettingRepository {
         return clerkLimit(sheetId);
     }
 
+    /**
+     * The clerk limit in force on a date (a claim's own date) for a grade: the grade's own
+     * (clerk-limit-&lt;grade&gt;) in force on it when one is set, else the sheet's; null for no limit.
+     */
+    public BigDecimal clerkLimitOn(String sheetId, String grade, java.time.LocalDate on) {
+        String own = grade == null || !GRADES.contains(grade) ? null : dated(sheetId, CLERK_LIMIT + "-" + grade).on(on);
+        if (own != null) return new BigDecimal(own);
+        String v = dated(sheetId, CLERK_LIMIT).on(on);
+        return v == null ? null : new BigDecimal(v);
+    }
+
     /** The clerk limit in force on the sheet's today as text, or null for no limit. */
     public String clerkLimitText(String sheetId) {
         return onToday(sheetId, CLERK_LIMIT);
@@ -240,6 +272,17 @@ public class SettingRepository {
     /** The cap (two decimals) in force on the sheet's today: a person's due-total is at most this; null when none. */
     public BigDecimal cap(String sheetId) {
         String v = onToday(sheetId, CAP);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The caps by from-date: a person's due-total is at most the one in force on the date of their latest claim that counts. */
+    public Dated caps(String sheetId) {
+        return dated(sheetId, CAP);
+    }
+
+    /** The cap (two decimals) in force on a date, or null when blank or none. */
+    public static BigDecimal capOn(Dated caps, java.time.LocalDate on) {
+        String v = caps.on(on);
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 

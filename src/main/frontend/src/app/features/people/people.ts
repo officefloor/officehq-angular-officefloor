@@ -2807,13 +2807,13 @@ export class People {
   }
 
   /**
-   * A person's due-total in cents, held to the sheet's cap less their cut total, not below 0 (n/a is not capped): the sum of the figures of their claims that count (each already
+   * A person's due-total in cents, held to their cap (see {@link capCentsOf}) less their cut total, not below 0 (n/a is not capped): the sum of the figures of their claims that count (each already
    * rounded; a claim with no figure adds nothing). Null ("n/a") when the grade in force today has no
    * rate, unless a claim that counts has a figure (fixed, or live at the grade in force on its date).
    */
   protected dueOf(p: Person): number | null {
     const raw = this.rawDueOf(p);
-    const cap = this.capCents();
+    const cap = this.capCentsOf(p);
     if (raw === null || cap === null) return raw;
     const room = Math.max(0, cap - this.cutTotalOf(p.id));
     return raw <= room ? raw : room;
@@ -2828,17 +2828,34 @@ export class People {
    */
   protected excessOf(p: Person): number {
     const raw = this.rawDueOf(p);
-    const cap = this.capCents();
+    const cap = this.capCentsOf(p);
     if (raw === null || cap === null) return 0;
     const over = raw + this.cutTotalOf(p.id) - cap;
     // Only the person's own figures can be cut off by the cap: the excess is never more than they are.
     return over > 0 ? Math.min(over, raw) : 0;
   }
 
-  /** The sheet's cap in cents, or null when there is none. */
-  private readonly capCents = computed(() => {
-    const cap = this.session.cap();
+  /**
+   * A person's cap in cents, or null when there is none: the one in force on the date of their latest
+   * claim that counts, else on the sheet's today.
+   */
+  private capCentsOf(p: Person): number | null {
+    const cap = this.session.capOn()(this.latestCountingDates().get(p.id) ?? this.session.today());
     return cap === null || cap === '' ? null : cents(cap);
+  }
+
+  /** The date (yyyy-mm-dd) of each person's latest claim that counts, by person id; absent when none. */
+  private readonly latestCountingDates = computed(() => {
+    const today = this.session.today();
+    const people = this.peopleById();
+    const by = new Map<number, string>();
+    for (const c of this.claims()) {
+      const p = people.get(c.personId);
+      if (p === undefined || !countsLive(c, p, today)) continue;
+      const seen = by.get(p.id);
+      if (seen === undefined || c.date > seen) by.set(p.id, c.date);
+    }
+    return by;
   });
 
   /**

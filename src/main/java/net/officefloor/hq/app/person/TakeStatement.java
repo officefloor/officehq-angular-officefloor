@@ -113,11 +113,13 @@ public class TakeStatement {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean anyFigure = false;
         int counted = 0;
+        String latest = null;
         Map<Long, BigDecimal> bound = new HashMap<>();
         for (ClaimResponse c : claims.ofPerson(id, pid)) {
             // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless its person is retired and it is unbound.
             if (!Rollup.counts(c, person, today)) continue;
             counted++;
+            if (latest == null || c.date().compareTo(latest) > 0) latest = c.date();
             BigDecimal due = dueShown(c, claims, id, pid, rollup.rounding(id, c), floor, late);
             // The claim binds its due as shown (floor, then late charge), and the total adds it up.
             if (due != null) {
@@ -148,7 +150,7 @@ public class TakeStatement {
             anyFigure = true;
         }
         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
-                : Rollup.capped(total, settings.cap(id), rollup.cutTotal(id, pid, today));
+                : Rollup.capped(total, Rollup.capOf(settings.caps(id), latest, today), rollup.cutTotal(id, pid, today));
         return new Stated(bound, dueTotal, counted);
     }
 
