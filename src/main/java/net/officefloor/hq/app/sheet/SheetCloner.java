@@ -17,7 +17,7 @@ import org.springframework.stereotype.Repository;
 /**
  * Copies a sheet to a sheet id never used. The clone gets the sheet's today, settings, roles, rates,
  * holidays, void reasons, templates, people (grades, terms, contacts, aliases, holds, retirements,
- * patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes, logs, comments and
+ * patrons), pools, crews, periods (all open) and claims (status, frozen figures, dates, notes, logs, comments and
  * tags). Claims that carry a number are numbered afresh by the clone's own numbering, in the order the
  * originals were opened (by the sheet's today when each was opened, then by the order they were added to the
  * clone: person by person in the order the people were added, each person's claims in the order they were added);
@@ -105,6 +105,21 @@ public class SheetCloner {
             over.put("MEMBER_POOL_ID", member == null ? null : pools.get(((Number) member).longValue()));
             if (person != null && over.get("PERSON_ID") == null) continue;
             insertRow("pool_member", row, over, Set.of("ID"));
+        }
+
+        // crews (each with its lead), then their members
+        Map<Long, Long> crews = new HashMap<>();
+        for (Map<String, Object> row : rows("SELECT * FROM crew WHERE sheet_id = ? ORDER BY id", from)) {
+            Long lead = people.get(((Number) row.get("LEAD_ID")).longValue());
+            if (lead == null) continue;
+            crews.put(id(row), insert("crew", row, to, Map.of("LEAD_ID", lead), Set.of()));
+        }
+        for (Map<String, Object> row : rows("SELECT m.* FROM crew_member m JOIN crew c ON c.id = m.crew_id"
+                + " WHERE c.sheet_id = ? ORDER BY m.id", from)) {
+            Long crew = crews.get(((Number) row.get("CREW_ID")).longValue());
+            Long person = people.get(((Number) row.get("PERSON_ID")).longValue());
+            if (crew == null || person == null) continue;
+            insertRow("crew_member", row, Map.of("CREW_ID", crew, "PERSON_ID", person), Set.of("ID"));
         }
 
         // claims, with ids given afresh and no number yet, added person by person in the order the people were added

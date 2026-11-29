@@ -648,6 +648,7 @@ public class PersonRepository {
         jdbc.update("UPDATE person_patron SET patron_id = ? WHERE sheet_id = ? AND patron_id = ? AND person_id <> ?"
                 + " AND person_id NOT IN (SELECT person_id FROM person_patron WHERE patron_id = ?)", t, sheetId, f, t, t);
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheetId, f);
+        moveCrews(f, t);
         combineStatements(sheetId, f, sheetId, t);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
@@ -662,6 +663,26 @@ public class PersonRepository {
     }
 
     /**
+     * Hands the merged person's crews to the other: crews they lead are led by the other (who then stops
+     * being a plain member there), and their memberships become the other's (dropped where the other leads
+     * that crew or is in it already).
+     */
+    private void moveCrews(long f, long t) {
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND crew_id IN (SELECT id FROM crew WHERE lead_id = ?)", t, f);
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE lead_id = ?", t, f);
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND (crew_id IN (SELECT id FROM crew WHERE lead_id = ?)"
+                + " OR crew_id IN (SELECT crew_id FROM crew_member WHERE person_id = ?))", f, t, t);
+        jdbc.update("UPDATE crew_member SET person_id = ? WHERE person_id = ?", t, f);
+    }
+
+    /** Takes a person leaving the sheet out of its crews: their memberships go, as do the crews they lead. */
+    private void dropCrews(long id) {
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE lead_id = ?)", id);
+        jdbc.update("DELETE FROM crew WHERE lead_id = ?", id);
+    }
+
+    /**
      * Moves the person to the other sheet, then takes them off this one: their dated grades, terms,
      * contact, aliases and statements go with them; their holds, retirement,
      * watchers, patron links both ways and pool memberships are dropped. They count as added on the other
@@ -671,6 +692,7 @@ public class PersonRepository {
         long id = person.id();
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
+        dropCrews(id);
         for (String table : List.of("person_watch", "person_statement_log", "person_hold",
                 "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, id);
@@ -705,6 +727,7 @@ public class PersonRepository {
         long id = person.id();
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
+        dropCrews(id);
         combineStatements(sheetId, id, toSheetId, into.id());
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {

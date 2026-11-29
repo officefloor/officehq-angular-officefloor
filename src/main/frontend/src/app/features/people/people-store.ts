@@ -4,6 +4,7 @@ import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, ClaimsStore, Hold } from '../claims/claims-store';
 import { PoolsStore } from '../pools/pools-store';
+import { CrewsStore } from '../crews/crews-store';
 
 /** The people of a sheet as read from the store, with their patron links, the signed-in user's watches and the aliases. */
 interface PeopleRead {
@@ -114,6 +115,7 @@ export class PeopleStore {
   private readonly session = inject(Session);
   private readonly claims = inject(ClaimsStore);
   private readonly pools = inject(PoolsStore);
+  private readonly crews = inject(CrewsStore);
 
   readonly people = signal<Person[]>([]);
   /** Each person's patrons' ids, by the person's id. */
@@ -322,7 +324,7 @@ export class PeopleStore {
       ),
     );
     const load = ++this.loads;
-    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId)]);
+    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId)]);
     const read = await this.read(sheetId);
     if (load !== this.loads || this.session.sheetId() !== sheetId) return;
     this.selected.update((selected) => {
@@ -345,7 +347,7 @@ export class PeopleStore {
       ),
     );
     const load = ++this.loads;
-    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId)]);
+    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId)]);
     const read = await this.read(sheetId);
     if (load !== this.loads || this.session.sheetId() !== sheetId) return;
     this.selected.update((selected) => {

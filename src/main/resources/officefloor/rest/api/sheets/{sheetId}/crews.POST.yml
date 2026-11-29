@@ -1,0 +1,17 @@
+# POST /api/sheets/{sheetId}/crews — add a crew (name not blank, not already a crew; a lead from the people); responds with every crew.
+validate:
+  class: net.officefloor.hq.app.crew.ValidateCrew
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.crew.SaveCrew
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.crew.RecordCrewAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.crew.RespondWithCrews
+  govern: [ transaction ]
