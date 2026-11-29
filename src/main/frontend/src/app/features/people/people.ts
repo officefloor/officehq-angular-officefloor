@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, addDays, cents, ownCents, shareCents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isPendingLate, isReviewLate, money } from '../claims/claims';
+import { Claim, Claims, addDays, cents, holderCents, ownCents, roundsHalfUp, shareCents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isPendingLate, isReviewLate, money } from '../claims/claims';
 import { Period, Periods, periodOf } from '../periods/periods';
 import { GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -2847,17 +2847,28 @@ export class People {
 
   /**
    * A person's part of a claim's due (cents) when it counts: for its own person, its due less the parts of
-   * its share holders; for a holder, its due times their share divided by 100 (rounded half to even); null
-   * when the claim does not count, has no figure, or is neither theirs nor shared with them.
+   * its share holders; for a holder, the claim's amount times their share divided by 100 times the rate of
+   * their own grade in force on its date divided by 100, rounded like the claim (a settled claim's parts
+   * frozen: its settled due times the share); null when the claim does not count, has no figure (a holder
+   * whose grade has no rate), or is neither theirs nor shared with them.
    */
   private partOf(c: Claim, p: Person): number | null {
     const holding = c.personId === p.id ? null : (c.shares ?? []).find((s) => s.personId === p.id);
     if (c.personId !== p.id && holding === undefined) return null;
     const owner = c.personId === p.id ? p : this.peopleById().get(c.personId);
     if (owner === undefined || !countsLive(c, owner, this.session.today())) return null;
+    const late = this.session.late();
+    const halfUp = roundsHalfUp(c, this.claims(), late.policy, late.rounding);
+    const holderPct = (h: Person | undefined) => (h === undefined ? null : rateAt(this.rates(), this.gradeOn(h, c.date), c.date, c.id));
+    if (holding != null) {
+      // a settled claim keeps its parts as frozen; else the holder's part at their own grade's rate
+      if (c.settledDue !== null) return shareCents(cents(c.settledDue), holding.share);
+      const pct = holderPct(p);
+      return pct === null ? null : holderCents(c.amount, holding.share, pct, halfUp);
+    }
     const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(owner, c.date), c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(owner, c.date));
     if (d === null) return null;
-    return holding == null ? ownCents(c, d) : shareCents(d, holding.share);
+    return ownCents(c, d, (id) => holderPct(this.peopleById().get(id)), halfUp);
   }
 
   protected rateSaved(r: Rate): void {

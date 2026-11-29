@@ -122,7 +122,8 @@ public class TakeStatement {
             // The claim binds its due as shown (floor, then late charge), and the total adds it up.
             if (due != null) {
                 // the person keeps the claim's due less the parts of its share holders
-                total = total.add(Rollup.ownPart(c, due));
+                LocalDate on = LocalDate.parse(c.date());
+                total = total.add(Rollup.ownPart(c, due, h -> claims.rateOf(id, h, on, c.id()), rollup.rounding(id, c)));
                 anyFigure = true;
             }
             bound.put(c.id(), due);
@@ -134,9 +135,16 @@ public class TakeStatement {
             if (share == null) continue;
             PersonResponse owner = people.find(id, c.personId());
             if (owner == null || !Rollup.counts(c, owner, today)) continue;
-            BigDecimal due = dueShown(c, claims, id, c.personId(), rollup.rounding(id, c), floor, late);
-            if (due == null) continue;
-            total = total.add(Rollup.part(due, share));
+            BigDecimal part;
+            if (c.settledDue() != null) {
+                // a settled claim keeps its parts as frozen
+                part = Rollup.part(new BigDecimal(c.settledDue()), share);
+            } else {
+                BigDecimal pct = claims.rateOf(id, pid, LocalDate.parse(c.date()), c.id());
+                if (pct == null) continue;
+                part = Rollup.holderPart(c.amount(), share, pct, rollup.rounding(id, c));
+            }
+            total = total.add(part);
             anyFigure = true;
         }
         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null

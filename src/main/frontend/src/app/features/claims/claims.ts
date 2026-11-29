@@ -90,9 +90,35 @@ export function shareCents(due: number, share: string): number {
   return dueCents(due, share) ?? 0;
 }
 
-/** The claim's own person's part of its due (cents): its due less the parts of its share holders. */
-export function ownCents(c: Claim, due: number): number {
-  return (c.shares ?? []).reduce((own, s) => own - shareCents(due, s.share), due);
+/**
+ * A share holder's part of an unsettled claim (cents): its amount times their share divided by 100, times
+ * the rate of the holder's own grade in force on the claim's date divided by 100, rounded like the claim
+ * (half to even, or with `halfUp` half away from zero); 0 when their grade has no rate. Whole-number math.
+ */
+export function holderCents(amount: string, share: string, pct: string | null, halfUp = false): number {
+  if (pct === null) return 0;
+  const n = BigInt(cents(amount)) * BigInt(cents(share)) * BigInt(cents(pct));
+  const neg = n < 0n;
+  const a = neg ? -n : n;
+  const unit = 100000000n;
+  const q = a / unit;
+  const r = a - q * unit;
+  const half = unit / 2n;
+  const rounded = r > half || (r === half && (halfUp || q % 2n === 1n)) ? q + 1n : q;
+  return Number(neg ? -rounded : rounded);
+}
+
+/**
+ * The claim's own person's part of its due (cents): its due less the parts of its share holders — a
+ * settled claim's parts frozen as its settled due times the share, else each holder's part at the rate of
+ * their own grade (`holderPct`: a holder's rate on the claim's date, null when none).
+ */
+export function ownCents(c: Claim, due: number, holderPct: (personId: number) => string | null, halfUp = false): number {
+  return (c.shares ?? []).reduce(
+    (own, s) =>
+      own - (c.settledDue !== null ? shareCents(cents(c.settledDue), s.share) : holderCents(c.amount, s.share, holderPct(s.personId), halfUp)),
+    due,
+  );
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';

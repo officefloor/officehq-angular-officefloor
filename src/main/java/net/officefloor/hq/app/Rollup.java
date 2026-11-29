@@ -102,14 +102,20 @@ public class Rollup {
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id()) {
-                    // a share this person holds of another's claim: their part of its due
+                    // a share this person holds of another's claim: their part, at the rate of their own grade
                     String share = shareOf(c, p.id());
                     PersonResponse owner = share == null ? null : byId.get(c.personId());
                     if (owner == null || !counts(c, owner, today)) continue;
-                    BigDecimal d = claimDue(c, rateAt(rateList, owner.gradeOn(c.date()), c.date(), c.id()), floor, late,
-                            rounding(roundDate(c, dates), policy, modes));
-                    if (d == null) continue;
-                    BigDecimal part = part(d, share);
+                    BigDecimal part;
+                    if (c.settledDue() != null) {
+                        // a settled claim keeps its parts as frozen
+                        part = part(new BigDecimal(c.settledDue()), share);
+                    } else {
+                        String pct = rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id());
+                        if (pct == null) continue;
+                        part = holderPart(c.amount(), share, new BigDecimal(pct),
+                                rounding(roundDate(c, dates), policy, modes));
+                    }
                     due = due.add(part);
                     if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(part);
                     anyFigure = true;
@@ -123,7 +129,12 @@ public class Rollup {
                         rounding(roundDate(c, dates), policy, modes));
                 if (d != null) {
                     // the claim's own person keeps its due less the parts of its share holders
-                    BigDecimal own = ownPart(c, d);
+                    RoundingMode mode = rounding(roundDate(c, dates), policy, modes);
+                    BigDecimal own = ownPart(c, d, h -> {
+                        PersonResponse holder = byId.get(h);
+                        String r = holder == null ? null : rateAt(rateList, holder.gradeOn(c.date()), c.date(), c.id());
+                        return r == null ? null : new BigDecimal(r);
+                    }, mode);
                     due = due.add(own);
                     if (isOverdue(c, late)) overdue = overdue.add(d);
                     // a correction does not count toward the score
@@ -149,15 +160,34 @@ public class Rollup {
         return null;
     }
 
-    /** A share holder's part of a claim's due: the due times their share divided by 100, rounded half to even. */
+    /** A share holder's frozen part of a settled claim: its settled due times their share divided by 100, rounded half to even. */
     public static BigDecimal part(BigDecimal due, String share) {
         return due.multiply(new BigDecimal(share)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
     }
 
-    /** The claim's own person's part of its due: the due less the parts of its share holders. */
-    public static BigDecimal ownPart(ClaimResponse c, BigDecimal due) {
+    /**
+     * A share holder's part of an unsettled claim: its amount times their share divided by 100, times the
+     * rate (percent) of the holder's own grade in force on the claim's date divided by 100, rounded like the
+     * claim; 0.00 when their grade has no rate.
+     */
+    public static BigDecimal holderPart(String amount, String share, BigDecimal pct, RoundingMode mode) {
+        if (pct == null) return ZERO;
+        return new BigDecimal(amount).multiply(new BigDecimal(share)).multiply(pct)
+                .divide(BigDecimal.valueOf(10000), 2, mode);
+    }
+
+    /**
+     * The claim's own person's part of its due: the due less the parts of its share holders (a settled
+     * claim's parts frozen as its settled due times the share; else each holder's part at their own grade's
+     * rate, see {@link #holderPart}); {@code holderPct} gives a holder's rate on the claim's date (null: none).
+     */
+    public static BigDecimal ownPart(ClaimResponse c, BigDecimal due,
+            java.util.function.Function<Long, BigDecimal> holderPct, RoundingMode mode) {
         BigDecimal own = due;
-        for (ClaimResponse.ClaimShare s : c.shares()) own = own.subtract(part(due, s.share()));
+        for (ClaimResponse.ClaimShare s : c.shares()) {
+            own = own.subtract(c.settledDue() != null ? part(new BigDecimal(c.settledDue()), s.share())
+                    : holderPart(c.amount(), s.share(), holderPct.apply(s.personId()), mode));
+        }
         return own;
     }
 
