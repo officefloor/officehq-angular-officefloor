@@ -22,8 +22,19 @@ public class ValidateStatusChange {
         try {
             parsed = ClaimStatus.Action.valueOf(action.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new InvalidClaimException("Choose open, settle or void.");
+            throw new InvalidClaimException("Choose open, settle, void, approve or reject.");
         }
-        body.set(new ValidStatusChange(id, by, parsed));
+        String reason = null;
+        if (parsed == ClaimStatus.Action.REJECT) {
+            // The reason goes into one audit field, so it is kept to one line with single spaces.
+            reason = request.reason() == null ? "" : request.reason().trim().replaceAll("\\s+", " ");
+            if (reason.isEmpty()) {
+                throw new InvalidClaimException("Give a reason for rejecting the claim.");
+            }
+            if (reason.length() > 200) {
+                throw new InvalidClaimException("Keep the reason to 200 characters.");
+            }
+        }
+        body.set(new ValidStatusChange(id, by, parsed, reason));
     }
 }

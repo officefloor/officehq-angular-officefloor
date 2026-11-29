@@ -38,16 +38,24 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
         return amount.signum() < 0;
     }
 
-    /** Whether the claim counts toward claimed and due: open and settled claims do. */
+    /** Whether the claim counts toward claimed and due: open, pending and settled claims do. */
     public boolean counts() {
-        return status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED;
+        return status.isOpen() || status == ClaimStatus.SETTLED;
+    }
+
+    /**
+     * Whether a statement binds the claim's figure now: it is stated and not pending (a pending claim
+     * shows its live figure, and is bound again if it is rejected back to open).
+     */
+    public boolean bound() {
+        return stated && status != ClaimStatus.PENDING;
     }
 
     /**
      * Whether the claim counts in the live totals (claimed, due-total, the sheet's totals and a period's
-     * total) when its person is or is not on hold: a held person's open claims do not.
+     * total) when its person is or is not on hold: a held person's open and pending claims do not.
      */
     public boolean countsLive(boolean personHeld) {
-        return status == ClaimStatus.SETTLED || (status == ClaimStatus.OPEN && !personHeld);
+        return status == ClaimStatus.SETTLED || (status.isOpen() && !personHeld);
     }
 }

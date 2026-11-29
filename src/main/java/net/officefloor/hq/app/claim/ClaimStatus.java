@@ -1,14 +1,25 @@
 package net.officefloor.hq.app.claim;
 
-/** Where a claim is in its life. Only OPEN and SETTLED claims count toward claimed and due. */
+/**
+ * Where a claim is in its life. Only OPEN, PENDING and SETTLED claims count toward claimed and due. A
+ * PENDING claim is one a clerk settled above the clerk limit: it waits for a steward to approve it
+ * (SETTLED) or reject it (back to OPEN), and is otherwise handled like an OPEN one.
+ */
 public enum ClaimStatus {
-    DRAFT, OPEN, SETTLED, VOID;
+    DRAFT, OPEN, PENDING, SETTLED, VOID;
+
+    /** Whether the claim is open or waiting on a steward: both are live, go overdue and are held. */
+    public boolean isOpen() {
+        return this == OPEN || this == PENDING;
+    }
 
     /** A status change asked for on the screen: the status it leads to, its audit event and from where. */
     public enum Action {
         OPEN(ClaimStatus.OPEN, "CLAIM_OPENED", "Only a draft claim can be opened."),
         SETTLE(ClaimStatus.SETTLED, "CLAIM_SETTLED", "Only an open claim can be settled."),
-        VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft or open claim can be voided.");
+        VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open or pending claim can be voided."),
+        APPROVE(ClaimStatus.SETTLED, "CLAIM_APPROVED", "Only a pending claim can be approved."),
+        REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected.");
 
         final ClaimStatus to;
         final String event;
@@ -24,7 +35,8 @@ public enum ClaimStatus {
             return switch (this) {
                 case OPEN -> from == DRAFT;
                 case SETTLE -> from == ClaimStatus.OPEN;
-                case VOID -> from == DRAFT || from == ClaimStatus.OPEN;
+                case VOID -> from == DRAFT || from.isOpen();
+                case APPROVE, REJECT -> from == PENDING;
             };
         }
     }

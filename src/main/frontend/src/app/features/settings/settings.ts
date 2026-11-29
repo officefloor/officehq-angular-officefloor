@@ -58,6 +58,7 @@ import { DATE, DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './setti
           size="12"
           [value]="policyDate()"
           (input)="policyDate.set($any($event.target).value); policyTouched.set(true); settingsError.set(null)"
+          (focus)="policyTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-policy-date-current">{{ store.policyDate() }}</strong></span>
         <label for="setting-period-numbering-from">Number claims per period from (blank for off)</label>
@@ -68,6 +69,7 @@ import { DATE, DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './setti
           size="12"
           [value]="numberingFrom()"
           (input)="numberingFrom.set($any($event.target).value); numberingTouched.set(true); settingsError.set(null)"
+          (focus)="numberingTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ store.periodNumberingFrom() }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
@@ -135,7 +137,10 @@ export class Settings {
   protected readonly termsTouched = signal(false);
   protected readonly latePct = signal('');
   protected readonly lateTouched = signal(false);
-  /** Shows the policy date in force until edited, so clearing it is a change. */
+  /**
+   * Shows the policy date in force until edited, so clearing it is a change. Working in the field
+   * (focusing it) marks it for the save, so clearing a field that is already blank still saves it.
+   */
   protected readonly policyDate = linkedSignal(() => this.store.policyDate());
   protected readonly policyTouched = signal(false);
   /** Shows the period numbering date in force until edited, so clearing it is a change. */

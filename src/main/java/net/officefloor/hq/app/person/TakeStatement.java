@@ -31,7 +31,7 @@ public class TakeStatement {
                     // The due-total includes the late charge; the claim is bound to the figure under it.
                     total = total.add(claims.due(claim));
                 }
-                if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
+                if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) {
                     fixed = true;
                 }
                 // a claim priced under another grade, the one in force on its date, keeps its figure

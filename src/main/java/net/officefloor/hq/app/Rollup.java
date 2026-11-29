@@ -62,7 +62,7 @@ public class Rollup {
                 claimed = claimed.add(claim.amount());
                 BigDecimal figure = claims.due(claim);
                 if (figure != null) due = due.add(figure);
-                if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) fixed = true;
+                if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
                 // a claim priced under another grade, the one in force on its date, keeps its figure
                 if (figure != null && !person.grade().equals(Person.gradeOn(person.grades(), claim.date()))) fixed = true;
             }

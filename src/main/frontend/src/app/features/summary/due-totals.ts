@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { ClaimsStore, LateTerms, claimDueCents, countsLive, roundsHalfUp } from '../claims/claims-store';
+import { ClaimsStore, LateTerms, claimDueCents, countsLive, isBound, roundsHalfUp } from '../claims/claims-store';
 import { PeopleStore, gradeOn } from '../people/people-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
@@ -48,7 +48,7 @@ export class DueTotals {
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held)) continue;
-        if (c.settledDue !== null || (c.stated && c.statedDue !== null)) frozen = true;
+        if (c.settledDue !== null || (isBound(c) && c.statedDue !== null)) frozen = true;
         const grade = gradeOn(p, c.date);
         const due = claimDueCents(c, this.rates.rateOn(grade, c.date), floor, late);
         if (due !== null) total += due;

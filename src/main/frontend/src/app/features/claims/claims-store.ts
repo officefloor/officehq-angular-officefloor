@@ -32,15 +32,28 @@ export function isCorrection(claim: Claim): boolean {
   return claim.amount.startsWith('-') && hundredths(claim.amount) < 0n;
 }
 
-/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/**
+ * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk settling a
+ * claim above the clerk limit leaves it PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
+ */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A status change asked for on the screen. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+
+/** Whether a claim in this status is open or waiting on a steward: live, it goes overdue and is held. */
+export function isOpenStatus(status: ClaimStatus): boolean {
+  return status === 'OPEN' || status === 'PENDING';
+}
 
 /** Whether a claim in this status counts toward claimed, due and every total. */
 export function counts(status: ClaimStatus): boolean {
-  return status === 'OPEN' || status === 'SETTLED';
+  return isOpenStatus(status) || status === 'SETTLED';
+}
+
+/** Whether a statement binds the claim's figure now: stated, and not pending (a pending claim shows its live figure). */
+export function isBound(claim: Claim): boolean {
+  return claim.stated && claim.status !== 'PENDING';
 }
 
 /**
@@ -48,7 +61,7 @@ export function counts(status: ClaimStatus): boolean {
  * total) when its person is or is not on hold: a held person's open claims do not.
  */
 export function countsLive(claim: Claim, held: ReadonlySet<number>): boolean {
-  return claim.status === 'SETTLED' || (claim.status === 'OPEN' && !held.has(claim.personId));
+  return claim.status === 'SETTLED' || (isOpenStatus(claim.status) && !held.has(claim.personId));
 }
 
 /**
@@ -57,7 +70,7 @@ export function countsLive(claim: Claim, held: ReadonlySet<number>): boolean {
  */
 export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigint, halfUp = false): bigint | null {
   if (claim.settledDue !== null) return hundredths(claim.settledDue);
-  if (claim.stated) return claim.statedDue === null ? null : hundredths(claim.statedDue);
+  if (isBound(claim)) return claim.statedDue === null ? null : hundredths(claim.statedDue);
   if (rate === null) return null;
   // A correction's due has no floor.
   return isCorrection(claim)
@@ -76,7 +89,7 @@ export function dueBy(date: string, terms: number): string {
 
 /** Whether a claim is overdue on the sheet's today: open, with its due-by before today. */
 export function isOverdue(claim: Claim, terms: number, today: string | null): boolean {
-  return claim.status === 'OPEN' && today !== null && dueBy(claim.date, terms) < today;
+  return isOpenStatus(claim.status) && today !== null && dueBy(claim.date, terms) < today;
 }
 
 /**
@@ -112,7 +125,7 @@ export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDat
  * already holds the charge frozen in when it was settled. Never bound by a statement.
  */
 export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
-  if (figure === null || claim.settledDue !== null || late.today === null || claim.status !== 'OPEN') return 0n;
+  if (figure === null || claim.settledDue !== null || late.today === null || !isOpenStatus(claim.status)) return 0n;
   if (isCorrection(claim)) return 0n; // a correction never takes a late charge
   const [y, m, d] = claim.date.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
@@ -254,11 +267,14 @@ export class ClaimsStore {
     }
   }
 
-  /** Opens, settles or voids a claim; the store refuses a change its status does not allow. */
-  async changeStatus(id: number, action: ClaimAction): Promise<void> {
+  /**
+   * Opens, settles, voids, approves or rejects (with a reason) a claim; the store refuses a change its
+   * status, or the user's role, does not allow.
+   */
+  async changeStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
     const { sheetId, user } = this.context();
     const claim = await this.send(
-      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action }),
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action, reason }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

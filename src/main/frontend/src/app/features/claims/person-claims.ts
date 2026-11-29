@@ -84,6 +84,13 @@ import { DueTotals } from '../summary/due-totals';
                   [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
                 <button type="button" data-testid="claim-void" (click)="change(c, 'void')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+                <button type="button" data-testid="claim-approve" (click)="change(c, 'approve')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+                <input data-testid="claim-reject-reason" size="10" [value]="rejectReasons().get(c.id) ?? ''"
+                  (input)="setRejectReason(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Reason for rejecting claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-reject" (click)="change(c, 'reject')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
                 @if (c.id === editing()?.id) {
                   <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
                 } @else {
@@ -137,6 +144,8 @@ export class PersonClaims {
   private readonly editingId = signal<number | null>(null);
   /** The refusal of the last action on each claim's row, until the next action on that row. */
   protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
+  /** The reason typed for rejecting each pending claim, until the claim is rejected. */
+  protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
   /** The claim whose status change is in flight. */
   protected readonly changing = signal<number | null>(null);
 
@@ -175,12 +184,28 @@ export class PersonClaims {
     this.setRowError(claim.id, null);
     this.changing.set(claim.id);
     try {
-      await this.store.changeStatus(claim.id, action);
+      if (action === 'reject') {
+        const reason = (this.rejectReasons().get(claim.id) ?? '').trim();
+        if (!reason) throw new Error('Give a reason for rejecting the claim.');
+        await this.store.changeStatus(claim.id, action, reason);
+        this.setRejectReason(claim.id, '');
+      } else {
+        await this.store.changeStatus(claim.id, action);
+      }
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.changing.set(null);
     }
+  }
+
+  protected setRejectReason(id: number, reason: string): void {
+    this.rejectReasons.update((reasons) => {
+      const next = new Map(reasons);
+      if (reason) next.set(id, reason);
+      else next.delete(id);
+      return next;
+    });
   }
 
   private setRowError(id: number, error: string | null): void {

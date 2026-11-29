@@ -81,11 +81,11 @@ public class ClaimRepository {
 
     /**
      * The figure the claim shows and totals now: its settled due when settled with one, else the
-     * figure a statement bound it to, else its live due; null when it has none (n/a).
+     * figure a statement bound it to (not while pending), else its live due; null when it has none (n/a).
      */
     public BigDecimal figure(Claim claim) {
         if (claim.settledDue() != null) return claim.settledDue();
-        if (claim.stated()) return claim.statedDue();
+        if (claim.bound()) return claim.statedDue();
         return currentDue(claim);
     }
 
@@ -100,7 +100,7 @@ public class ClaimRepository {
     }
 
     /**
-     * The late charge on an overdue claim (open, its due-by, its date plus the sheet's terms, before
+     * The late charge on an overdue claim (open or pending, its due-by, its date plus the sheet's terms, before
      * the sheet's today): the sheet's late percent of its figure for every full 30 days it is overdue,
      * rounded to whole cents as {@link #rounding} says; zero otherwise. Never bound by a statement: it follows the
      * sheet's today.
@@ -108,7 +108,7 @@ public class ClaimRepository {
     public BigDecimal lateCharge(Claim claim, BigDecimal figure) {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         // A correction never takes a late charge.
-        if (figure == null || claim.status() != ClaimStatus.OPEN || claim.isCorrection()) return zero;
+        if (figure == null || !claim.status().isOpen() || claim.isCorrection()) return zero;
         LocalDate dueBy = claim.date().plusDays(settingInt(claim.sheetId(), "terms", 14));
         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today(claim.sheetId()));
         long periods = days > 0 ? days / 30 : 0;
