@@ -1,0 +1,64 @@
+{
+  "checkpoint": 38,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp38_terms-per-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Terms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTerms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bc886bd4b3d121170c5191e887559011adca9990",
+  "reset_sha": "",
+  "preagent_sha": "5f35a6c4b07481b15885c8e813a7b8258692ec2c",
+  "prev_sha": "5f35a6c4b07481b15885c8e813a7b8258692ec2c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3499928000000003,
+    "input_tokens": 52,
+    "output_tokens": 13898,
+    "cache_read_tokens": 1799524,
+    "cache_creation_tokens": 88990,
+    "num_turns": 27,
+    "duration_ms": 427191,
+    "duration_api_ms": 157447,
+    "model": "claude-opus-5-5",
+    "session_id": "644e4ae9-48c9-4daa-81f9-510e0544a57c",
+    "stop_reason": "success",
+    "result_text": "Grades A, B and C can now each have their own terms, and a claim's due-by is fixed when the claim is created. `bin/e2e` builds and runs, and all 4 tests in the spec pass.\n\n**Stored data:** a new migration, `V26__claim_due_by.sql`, adds a `due_by` column to claims. Claims that already exist get their date plus the sheet's terms as they stand now.\n\n**Server:**\n- When a claim is created, either through the claim form or quick-add, its due-by is set to its date plus the terms of its person's grade on that date. If that grade has no terms of its own, the sheet's terms are used, and 14 days if those aren't set either. This lives in `ClaimRepository.termsOn`.\n- Editing a claim, reassigning it or changing any terms setting later doesn't move its due-by.\n- The late charge now counts days overdue from the stored due-by, not from the claim's date plus today's terms.\n- The settings save takes new `terms-A`, `terms-B` and `terms-C` keys. A blank value means the grade goes back to the sheet's terms, and any other value must be whole days, or the save is refused with an error. Each saved one writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=terms-<grade> value=<days>` to the audit file, right after the sheet's own `terms` record.\n\n**Front end:**\n- The settings form has a field and an \"in force\" value for each grade, with test ids `setting-terms-<grade>` and `setting-terms-<grade>-current`.\n- The due-by, overdue and late-charge figures on screen now come from the claim's stored due-by instead of being worked out in the browser.\n\nOne judgement call: reassigning a claim to another person keeps its original due-by. The request says due-by is fixed at creation, and the tests pass with it this way, but it's a one-line change if a moved claim should take its new person's terms.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3499928000000003,
+        "num_turns": 27,
+        "duration_ms": 427191,
+        "duration_api_ms": 157447,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp38.agent.jsonl",
+  "agent_diff_file": "cp38.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
