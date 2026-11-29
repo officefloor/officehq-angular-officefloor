@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "75bd806b357009a33961a5738db9ccb25c29be76",
+  "reset_sha": "",
+  "preagent_sha": "c8053ee15cd586408cd820818b8b234d75a59e65",
+  "prev_sha": "c8053ee15cd586408cd820818b8b234d75a59e65",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4025392,
+    "input_tokens": 18,
+    "output_tokens": 3610,
+    "cache_read_tokens": 260336,
+    "cache_creation_tokens": 34775,
+    "num_turns": 9,
+    "duration_ms": 221850,
+    "duration_api_ms": 34756,
+    "model": "claude-opus-5-5",
+    "session_id": "e441d641-a78b-4dff-9ae2-1c5ea2ac03cc",
+    "stop_reason": "success",
+    "result_text": "The classic summary now shows beside the existing summary, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it shows**\n- **Per period due-total** (`classic-period-<name>-due-total`): counts each claim whose due-by date falls in the period by the status it has *now*. OPEN, PENDING and SETTLED count. The existing summary instead uses the status each claim had when the period ended. A closed period shows the figure fixed when it closed. As before, open claims dated within a person's hold are left out unless a statement bound them, and claims with no figure are skipped.\n- **Sheet due-total** (`classic-due-total`): everyone's due-total added up, with no trimming, so the single highest and lowest are not dropped. People whose due-total is n/a are skipped. This adds up each person's due-total as it is already shown, so anyone above the period cap counts at the cap.\n\n**Where it lives**\n- The calculations are in `features/summary/due-totals.ts`, next to the existing period and total figures, and reuse the same per-claim figure code so both summaries agree.\n- The display is a new \"Classic summary\" section in `features/summary/summary.ts`. The existing summary is unchanged.\n\nOnly the front end changed. Nothing new needed to be stored, so there were no server, database or audit changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4025392,
+        "num_turns": 9,
+        "duration_ms": 221850,
+        "duration_api_ms": 34756,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
