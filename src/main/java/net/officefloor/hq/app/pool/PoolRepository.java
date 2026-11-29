@@ -174,7 +174,8 @@ public class PoolRepository {
     /**
      * Adds each crew on the sheet as a pool, after the pools and in the order the crews were added, under a
      * negative id (minus the crew's id): its lead then its members in the order added, at equal shares of
-     * 100.00 (to the hundredth, rounded down) with the remainder on the lead; every membership current.
+     * 100.00 (to the hundredth, rounded down) with the remainder on the first (the lead, when the crew still
+     * has one); every membership current.
      * Returns the ids given to the crews.
      */
     private Set<Long> addCrews(String sheetId, Map<Long, String> pools, Map<Long, List<PoolResponse.Member>> members,
@@ -183,11 +184,12 @@ public class PoolRepository {
         }
         Map<Long, String> crews = new LinkedHashMap<>();
         Map<Long, List<Person>> people = new LinkedHashMap<>();
-        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c JOIN person p ON p.id = c.lead_id"
+        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c LEFT JOIN person p ON p.id = c.lead_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.id", (RowCallbackHandler) rs -> {
                     crews.put(rs.getLong(1), rs.getString(2));
-                    people.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
-                            .add(new Person(rs.getLong(3), rs.getString(4), rs.getDate(5) != null));
+                    List<Person> list = people.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>());
+                    long lead = rs.getLong(3);
+                    if (!rs.wasNull()) list.add(new Person(lead, rs.getString(4), rs.getDate(5) != null));
                 }, sheetId);
         jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m JOIN crew c ON c.id = m.crew_id"
                 + " JOIN person p ON p.id = m.person_id WHERE c.sheet_id = ? ORDER BY m.id",
@@ -200,6 +202,14 @@ public class PoolRepository {
             long id = -crew.getKey();
             List<Person> list = people.get(crew.getKey());
             long n = list.size();
+            if (n == 0) {
+                // a crew with no lead and no members: nothing to share out
+                pools.put(id, crew.getValue());
+                members.put(id, new ArrayList<>());
+                totals.put(id, BigDecimal.ZERO);
+                ids.add(id);
+                continue;
+            }
             long each = 10000 / n;
             long lead = 10000 - each * (n - 1);
             List<PoolResponse.Member> out = new ArrayList<>();

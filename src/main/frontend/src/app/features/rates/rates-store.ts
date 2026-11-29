@@ -163,6 +163,11 @@ export class RatesStore {
     return this.inForce(grade, this.session.today() ?? '')?.pct ?? NA;
   }
 
+  /** The grade's rate in force on the first day of a month (yyyy-mm) with two decimals, or n/a when none is. */
+  monthRate(grade: string, month: string): string {
+    return this.inForce(grade, `${month}-01`)?.pct ?? NA;
+  }
+
   /** Re-reads the rates of a sheet from the store. */
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;

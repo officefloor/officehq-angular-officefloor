@@ -12,8 +12,8 @@ export interface CrewMember {
 export interface Crew {
   id: number;
   name: string;
-  /** The lead's person id and name. */
-  leadId: number;
+  /** The lead's person id and name; a null id and blank name when the lead left the sheet. */
+  leadId: number | null;
   leadName: string;
   /** The members besides the lead, in the order added. */
   members: CrewMember[];

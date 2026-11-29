@@ -110,7 +110,12 @@ public class SheetCloner {
         // crews (each with its lead), then their members
         Map<Long, Long> crews = new HashMap<>();
         for (Map<String, Object> row : rows("SELECT * FROM crew WHERE sheet_id = ? ORDER BY id", from)) {
-            Long lead = people.get(((Number) row.get("LEAD_ID")).longValue());
+            Object leadId = row.get("LEAD_ID");
+            if (leadId == null) {
+                crews.put(id(row), insert("crew", row, to, Map.of(), Set.of()));
+                continue;
+            }
+            Long lead = people.get(((Number) leadId).longValue());
             if (lead == null) continue;
             crews.put(id(row), insert("crew", row, to, Map.of("LEAD_ID", lead), Set.of()));
         }

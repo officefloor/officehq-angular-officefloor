@@ -49,7 +49,7 @@ public class CrewRepository {
         return names.isEmpty() ? null : names.get(0);
     }
 
-    /** A crew's name and its lead's id. */
+    /** A crew's name and its lead's id (0 when it has no lead). */
     public record Crew(String name, long leadId) {
     }
 
@@ -78,11 +78,13 @@ public class CrewRepository {
     /** The crews on the sheet in the order added, each with its lead and its members in the order added. */
     public List<CrewResponse> list(String sheetId) {
         Map<Long, String[]> crews = new LinkedHashMap<>();
-        Map<Long, Long> leads = new LinkedHashMap<>();
-        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id"
+        Map<Long, Long> leads = new LinkedHashMap<>(); // a null value: no lead
+        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name FROM crew c LEFT JOIN person p ON p.id = c.lead_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.id", (RowCallbackHandler) rs -> {
-                    crews.put(rs.getLong(1), new String[] { rs.getString(2), rs.getString(4) });
-                    leads.put(rs.getLong(1), rs.getLong(3));
+                    String leadName = rs.getString(4);
+                    crews.put(rs.getLong(1), new String[] { rs.getString(2), leadName == null ? "" : leadName });
+                    long lead = rs.getLong(3);
+                    leads.put(rs.getLong(1), rs.wasNull() ? null : lead);
                 }, sheetId);
         Map<Long, List<CrewResponse.Member>> members = new LinkedHashMap<>();
         jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN crew c ON c.id = m.crew_id"

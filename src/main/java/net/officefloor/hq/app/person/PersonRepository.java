@@ -712,11 +712,13 @@ public class PersonRepository {
         jdbc.update("UPDATE crew_member SET person_id = ? WHERE person_id = ?", t, f);
     }
 
-    /** Takes a person leaving the sheet out of its crews: their memberships go, as do the crews they lead. */
+    /**
+     * Takes a person leaving the sheet out of its crews: their memberships go, and the crews they lead stay
+     * (with their members) without a lead.
+     */
     private void dropCrews(long id) {
         jdbc.update("DELETE FROM crew_member WHERE person_id = ?", id);
-        jdbc.update("DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE lead_id = ?)", id);
-        jdbc.update("DELETE FROM crew WHERE lead_id = ?", id);
+        jdbc.update("UPDATE crew SET lead_id = NULL WHERE lead_id = ?", id);
     }
 
     /**

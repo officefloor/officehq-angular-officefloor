@@ -327,7 +327,9 @@ export class DueTotals {
   crewDueCents(crew: Crew): bigint {
     const due = this.dueCents();
     let sum = 0n;
-    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) sum += due.get(id) ?? 0n;
+    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
+      if (id !== null) sum += due.get(id) ?? 0n;
+    }
     return sum;
   }
 
@@ -337,7 +339,7 @@ export class DueTotals {
    */
   readonly myCrewDue = computed<string | null>(() => {
     const mine = new Set(this.myPeople().map((p) => p.id));
-    const led = this.crews.crews().filter((c) => mine.has(c.leadId));
+    const led = this.crews.crews().filter((c) => c.leadId !== null && mine.has(c.leadId));
     if (led.length === 0) return null;
     return fixed2(led.reduce((sum, c) => sum + this.crewDueCents(c), 0n));
   });

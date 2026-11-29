@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { ClaimsStore, claimDueCents, isOpenStatus } from '../claims/claims-store';
 import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -106,6 +106,26 @@ import { Session } from '../../core/session';
           }
         </tbody>
       </table>
+      <table aria-label="Rate calendar: rate in force on the first of each month by grade">
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of months(); track m) {
+              <th scope="col">{{ m }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades; track g) {
+            <tr>
+              <th scope="row">{{ g }}</th>
+              @for (m of months(); track m) {
+                <td class="num" [attr.data-testid]="'rate-month-' + g + '-' + m">{{ (store.monthRate(g, m)) | figure: figLocale() }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
       <table aria-label="All rates">
         <thead>
           <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
@@ -137,6 +157,13 @@ export class Rates {
   protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(RatesStore);
   protected readonly grades = GRADES;
+  private readonly session = inject(Session);
+  /** The months (yyyy-mm) of the sheet's today's calendar year. */
+  protected readonly months = computed(() => {
+    const year = (this.session.today() ?? '').slice(0, 4);
+    if (!/^\d{4}$/.test(year)) return [];
+    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  });
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
