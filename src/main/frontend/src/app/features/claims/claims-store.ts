@@ -117,7 +117,7 @@ export function statusAsOf(claim: Claim, end: string): ClaimStatus | null {
 /**
  * Whether a claim counts in a period's due-total: by the status it had at the end of the period's
  * last day (see statusAsOf), as countsLive says otherwise; a claim deferred on today, or one open then
- * and dated within a hold of its person (unless bound), is left out.
+ * and still open now and dated within a hold of its person (unless bound), is left out.
  */
 export function countsAsOf(
   claim: Claim,
@@ -129,7 +129,8 @@ export function countsAsOf(
   if (status === null || isDeferred(claim, today)) return false;
   return (
     status === 'SETTLED' ||
-    (isOpenStatus(status) && (isBound(claim) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
+    (isOpenStatus(status) &&
+      (isBound(claim) || !isOpenStatus(claim.status) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
   );
 }
 

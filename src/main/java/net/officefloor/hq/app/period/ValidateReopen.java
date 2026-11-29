@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks a reopen of a period before anything is written: a signed-in user, a loaded sheet (locked so
- * a reopen and claim changes are taken one at a time), a steward, a period on the sheet that is closed.
+ * a reopen and claim changes are taken one at a time), a user whose role may reopen (the sheet's permission matrix), a period on the sheet that is closed.
  */
 public class ValidateReopen {
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("periodId") String periodId,
@@ -29,8 +29,8 @@ public class ValidateReopen {
         }
         Period found = repository.find(id, period)
                 .orElseThrow(() -> new InvalidPeriodException("That period is not on this sheet."));
-        if (!SettingRepository.STEWARD.equals(settings.roleOf(id, by))) {
-            throw new InvalidPeriodException("Only a steward can reopen a period.");
+        if (!settings.allows(id, by, "reopen")) {
+            throw new InvalidPeriodException(settings.refusal(id, "reopen", "reopen a period"));
         }
         if (!found.closed()) {
             throw new InvalidPeriodException("That period is not closed.");

@@ -1,5 +1,5 @@
 import { Component, inject, linkedSignal, signal } from '@angular/core';
-import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
+import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, SettingsChange, SettingsStore } from './settings-store';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
 // the floor, the terms (days from a claim's date to its due-by), each grade's own terms
@@ -169,6 +169,21 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           (input)="setFrom('proof-threshold', $any($event.target).value); proofTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-proof-threshold-current">{{ store.proofThreshold() ?? '' }}</strong></span>
+        <fieldset class="inline">
+          <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
+          @for (a of permActions; track a) {
+            <label [for]="'setting-perm-' + a">Roles that may {{ a }} (blank for {{ defaultPerms[a] }})</label>
+            <input
+              [id]="'setting-perm-' + a"
+              [attr.data-testid]="'setting-perm-' + a"
+              size="16"
+              [value]="permValue(a)"
+              (input)="setPerm(a, $any($event.target).value)"
+              (focus)="touchPerm(a)"
+            />
+            <span>In force: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ store.perms()['perm-' + a] ?? '' }}</strong></span>
+          }
+        </fieldset>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -252,6 +267,10 @@ export class Settings {
   /** Shows the proof threshold in force until edited, so clearing it is a change. */
   protected readonly proofThreshold = linkedSignal(() => this.store.proofThreshold() ?? '');
   protected readonly proofTouched = signal(false);
+  protected readonly permActions = PERM_ACTIONS;
+  protected readonly defaultPerms = DEFAULT_PERMS;
+  /** Each action's roles as typed since the last save, by action; the actions worked in are saved. */
+  protected readonly perms = signal<Record<string, string>>({});
   /** The from-date typed for each dated key, by key; blank for the sheet's today. */
   protected readonly froms = signal<Record<string, string>>({});
   protected readonly roleUser = signal('');
@@ -341,6 +360,18 @@ export class Settings {
       }
       change.proofThreshold = proof || null;
     }
+    const perms = this.perms();
+    if (Object.keys(perms).length > 0) {
+      change.perms = {};
+      for (const [action, value] of Object.entries(perms)) {
+        const roles = value.trim();
+        if (roles && !PERM_ROLES.test(roles)) {
+          this.settingsError.set(`Enter the roles that may ${action} as a comma separated list of clerk and steward, or leave it blank for the standing rule.`);
+          return;
+        }
+        change.perms[`perm-${action}`] = roles;
+      }
+    }
     const froms: Record<string, string> = {};
     for (const [key, value] of Object.entries(this.froms())) {
       const from = value.trim();
@@ -352,7 +383,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
+    if (!this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -366,6 +397,7 @@ export class Settings {
       this.capTouched.set(false);
       this.proofTouched.set(false);
       this.froms.set({});
+      this.perms.set({});
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
@@ -375,6 +407,21 @@ export class Settings {
 
   protected setFrom(key: string, value: string): void {
     this.froms.update((all) => ({ ...all, [key]: value }));
+    this.settingsError.set(null);
+  }
+
+  /** The roles shown for an action: as typed since the last save, else as set. */
+  protected permValue(action: string): string {
+    return this.perms()[action] ?? this.store.perms()[`perm-${action}`] ?? '';
+  }
+
+  /** Marks an action's roles for the save, keeping what the field shows, so clearing a blank field still saves it. */
+  protected touchPerm(action: string): void {
+    this.perms.update((all) => ({ ...all, [action]: all[action] ?? this.permValue(action) }));
+  }
+
+  protected setPerm(action: string, value: string): void {
+    this.perms.update((all) => ({ ...all, [action]: value }));
     this.settingsError.set(null);
   }
 

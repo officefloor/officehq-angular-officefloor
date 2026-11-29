@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Checks a move of a claim before anything is written: a loaded sheet, a signed-in steward, and a
+ * Checks a move of a claim before anything is written: a loaded sheet, a signed-in user whose role may reassign (the sheet's permission matrix), and a
  * person on the sheet to move it to.
  */
 public class ValidateReassign {
@@ -21,8 +21,8 @@ public class ValidateReassign {
         if (id.isEmpty() || !repository.sheetExists(id)) {
             throw new InvalidClaimException("Load the sheet first.");
         }
-        if (!SettingRepository.STEWARD.equals(settings.roleOf(id, by))) {
-            throw new InvalidClaimException("Only a steward can move a claim to another person.");
+        if (!settings.allows(id, by, "reassign")) {
+            throw new InvalidClaimException(settings.refusal(id, "reassign", "move a claim to another person"));
         }
         if (request.personId() == null || !repository.personOnSheet(id, request.personId())) {
             throw new InvalidClaimException("Choose a person on this sheet to move the claim to.");

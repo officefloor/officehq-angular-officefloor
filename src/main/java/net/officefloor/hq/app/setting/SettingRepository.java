@@ -72,6 +72,48 @@ public class SettingRepository {
         }
     }
 
+    /** The actions whose roles the permission matrix sets (setting perm-<action>; not dated). */
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+
+    /** The setting key of an action's permitted roles. */
+    public static String permKey(String action) {
+        return "perm-" + action;
+    }
+
+    /** The roles an action is open to when its permission entry is blank: reassign and reopen by steward, the rest by both. */
+    public static List<String> defaultRoles(String action) {
+        return "reassign".equals(action) || "reopen".equals(action) ? List.of(STEWARD) : List.of(CLERK, STEWARD);
+    }
+
+    /** The roles the sheet lets do the action: its permission entry, or the standing rule when blank. */
+    public List<String> rolesFor(String sheetId, String action) {
+        String v = setting(sheetId, permKey(action));
+        if (v == null || v.isBlank()) return defaultRoles(action);
+        List<String> out = new ArrayList<>();
+        for (String r : v.split(",")) if (!r.isBlank()) out.add(r.trim());
+        return out;
+    }
+
+    /** Whether the user's role on the sheet may do the action. */
+    public boolean allows(String sheetId, String user, String action) {
+        return rolesFor(sheetId, action).contains(roleOf(sheetId, user));
+    }
+
+    /** The refusal of an action the user's role may not do. */
+    public String refusal(String sheetId, String action, String what) {
+        return "Only a " + String.join(" or ", rolesFor(sheetId, action)) + " can " + what + " on this sheet.";
+    }
+
+    /** Each action's permission entry as set, by key perm-<action>; blank for the standing rule. */
+    public Map<String, String> perms(String sheetId) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String a : PERM_ACTIONS) {
+            String v = setting(sheetId, permKey(a));
+            out.put(permKey(a), v == null ? "" : v);
+        }
+        return out;
+    }
+
     /** The keys whose values are dated: each recorded from a from-date. */
     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
             gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD);

@@ -3,14 +3,15 @@ package net.officefloor.hq.app.setting;
 /**
  * A checked save of the settings: who saves, the sheet, whether the clerk limit is set and its value
  * (null for none), and whether the floor is set and its value (two decimals), and whether the terms
- * are set and their value (whole days), each grade's own terms set, by grade (blank for the sheet's terms), and whether the late percent is set and its value (two decimals), and whether the policy date is set and its value (yyyy-mm-dd, blank for the sheet's today).
+ * are set and their value (whole days), each grade's own terms set, by grade (blank for the sheet's terms), and whether the late percent is set and its value (two decimals), and whether the policy date is set and its value (yyyy-mm-dd, blank for the sheet's today), and the permission entries set, by key perm-<action>.
  */
 public record ValidSettings(String by, String sheetId, boolean setClerkLimit, String clerkLimit, boolean setFloor,
         String floor, boolean setTerms, String terms,
         boolean setLatePct, String latePct, boolean setPolicyDate, String policyDate,
         boolean setPeriodNumberingFrom, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, boolean setCap, String cap,
-        java.util.Map<String, String> froms, boolean setProofThreshold, String proofThreshold) {
+        java.util.Map<String, String> froms, boolean setProofThreshold, String proofThreshold,
+        java.util.Map<String, String> perms) {
 
     /** The from-date given for the key, or null when none was given (the sheet's today). */
     public String fromOf(String key) {

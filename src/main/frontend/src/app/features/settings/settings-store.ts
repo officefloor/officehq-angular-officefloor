@@ -28,6 +28,8 @@ interface SettingsResponse {
   cap?: string | null;
   /** Every value recorded for each dated key, oldest from-date first. */
   history?: Record<string, DatedValue[]>;
+  /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
+  perms?: Record<string, string>;
 }
 
 /** A dated setting's value from its from-date (yyyy-mm-dd); null or blank for none / the default. */
@@ -44,6 +46,18 @@ export const GRADES = ['A', 'B', 'C'] as const;
 
 /** The roles a user name may have: clerk is the default for any name. */
 export const ROLES = ['clerk', 'steward'] as const;
+
+/** The actions the permission matrix sets the roles of (setting perm-<action>; not dated). */
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+
+/** The roles an action is open to when its permission entry is blank. */
+export const DEFAULT_PERMS: Record<string, string> = {
+  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+  reassign: 'steward', reopen: 'steward',
+};
+
+/** A comma separated list of roles, each clerk or steward. */
+export const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 
 /** A clerk limit of 0.00 or more with at most two decimals. */
 export const LIMIT = /^\d{1,9}(\.\d{1,2})?$/;
@@ -71,6 +85,8 @@ export interface SettingsChange {
   cap?: string | null;
   /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
   proofThreshold?: string | null;
+  /** Each action's permitted roles to save, by key perm-<action>; blank for the standing rule. */
+  perms?: Record<string, string>;
   /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
   gradeTerms?: Record<string, string | null>;
   /** By dated key, the from-date its value is recorded from; absent or blank for the sheet's today. */
@@ -142,6 +158,8 @@ export class SettingsStore {
   });
   /** The proof threshold in force on the sheet's today (two decimals); null for none. */
   readonly proofThreshold = computed(() => this.onToday('proof-threshold') || null);
+  /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
+  readonly perms = signal<Record<string, string>>({});
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -152,6 +170,7 @@ export class SettingsStore {
     this.policyDate.set('');
     this.periodNumberingFrom.set('');
     this.roles.set([]);
+    this.perms.set({});
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
     );
@@ -191,6 +210,7 @@ export class SettingsStore {
       keys.push(`terms-${grade}`);
       gradeTerms[grade] = days ?? null;
     }
+    for (const key of Object.keys(change.perms ?? {})) keys.push(key);
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
         user,
@@ -205,6 +225,7 @@ export class SettingsStore {
         gradeTerms,
         keys,
         froms: change.froms ?? {},
+        perms: change.perms ?? {},
       }),
     );
     if (this.session.sheetId() === sheetId) this.apply(s);
@@ -215,6 +236,7 @@ export class SettingsStore {
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.roles.set(s.roles);
+    this.perms.set(s.perms ?? {});
   }
 
   private context(): { sheetId: string; user: string } {

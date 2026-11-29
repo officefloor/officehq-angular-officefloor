@@ -6,6 +6,7 @@ import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
@@ -18,7 +19,7 @@ import net.officefloor.plugin.variable.Val;
  */
 public class BulkOpenClaims {
     public void open(@Val ValidBulkOpen request, ClaimRepository repository, PeriodRepository periods,
-            Audit audit, Rollup rollup, Out<BulkOpened> result) {
+            SettingRepository settings, Audit audit, Rollup rollup, Out<BulkOpened> result) {
         List<Claim> found = new ArrayList<>();
         int refused = 0;
         for (long id : request.claimIds()) {
@@ -28,8 +29,10 @@ public class BulkOpenClaims {
         }
         found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Claim::id, Comparator.reverseOrder()));
         List<ClaimResponse> opened = new ArrayList<>();
+        // A role the permission matrix does not let open has every selected claim refused.
+        boolean allowed = settings.allows(request.sheetId(), request.user(), "open");
         for (Claim claim : found) {
-            if (!ClaimStatus.Action.OPEN.allowedFrom(claim.status())
+            if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
                     || periods.closedOn(request.sheetId(), claim.date()).isPresent()
                     || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
                 refused++;

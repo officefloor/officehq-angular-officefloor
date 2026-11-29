@@ -94,6 +94,24 @@ public class ValidateSettings {
             }
             gradeTerms.put(g, v.isEmpty() ? "" : String.valueOf(Integer.parseInt(v)));
         }
+        java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+        for (String action : SettingRepository.PERM_ACTIONS) {
+            String key = SettingRepository.permKey(action);
+            if (!keys.contains(key)) continue;
+            String v = request.perms() == null || request.perms().get(key) == null ? "" : request.perms().get(key).trim();
+            java.util.List<String> roles = new java.util.ArrayList<>();
+            if (!v.isEmpty()) {
+                for (String part : v.split(",", -1)) {
+                    String role = part.trim().toLowerCase();
+                    if (!SettingRepository.CLERK.equals(role) && !SettingRepository.STEWARD.equals(role)) {
+                        throw new InvalidSettingException("Enter the roles that may " + action
+                                + " as a comma separated list of clerk and steward, or leave it blank for the standing rule.");
+                    }
+                    if (!roles.contains(role)) roles.add(role);
+                }
+            }
+            perms.put(key, String.join(",", roles));
+        }
         String lateValue = late.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT
                 : new BigDecimal(late).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         String limitValue = limit.isEmpty() ? null
@@ -107,7 +125,8 @@ public class ValidateSettings {
                 setNumbering, setNumbering ? numbering : null, gradeTerms, setCap,
                 setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 froms, setProof,
-                setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null));
+                setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
+                perms));
     }
 
     private static boolean isDate(String value) {

@@ -37,6 +37,16 @@ public class ApplyStatusChange {
             }
         }
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
+        String perm = switch (action) {
+            case OPEN -> "open";
+            case SETTLE -> "settle";
+            case VOID -> "void";
+            default -> null;
+        };
+        if (perm != null && !settings.allows(claim.sheetId(), request.user(), perm)) {
+            // The sheet's permission matrix decides which roles may open, settle or void.
+            throw new InvalidClaimException(settings.refusal(claim.sheetId(), perm, perm + " a claim"));
+        }
         if (action == ClaimStatus.Action.SETTLE && request.user().equals(claim.openedBy())) {
             // Four eyes: whoever opened a claim needs someone else to settle it.
             throw new InvalidClaimException("You opened this claim, so someone else must settle it.");

@@ -1,16 +1,19 @@
 package net.officefloor.hq.app.period;
 
+import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks a close of a period before anything is written: a signed-in user, a loaded sheet (locked so
- * a close and claim changes are taken one at a time), a period on the sheet that is not yet closed.
+ * a close and claim changes are taken one at a time), a user whose role may close (the sheet's
+ * permission matrix), a period on the sheet that is not yet closed.
  */
 public class ValidateClose {
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("periodId") String periodId,
-            @RequestBody CloseRequest request, PeriodRepository repository, Out<ValidClose> close)
+            @RequestBody CloseRequest request, PeriodRepository repository, SettingRepository settings,
+            Out<ValidClose> close)
             throws InvalidPeriodException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
@@ -28,6 +31,9 @@ public class ValidateClose {
         }
         Period found = repository.find(id, period)
                 .orElseThrow(() -> new InvalidPeriodException("That period is not on this sheet."));
+        if (!settings.allows(id, by, "close")) {
+            throw new InvalidPeriodException(settings.refusal(id, "close", "close a period"));
+        }
         if (found.closed()) {
             throw new InvalidPeriodException("That period is already closed.");
         }
