@@ -1,0 +1,186 @@
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 11b9c7be..40fd47f0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -625,6 +625,33 @@ public class PersonRepository {
+         logEdit(toSheetId, id, person.name(), person.terms(), person.contact());
+     }
+ 
++    /**
++     * Moves the person to the other sheet by merging them into a person already there, then takes them off
++     * this sheet: their name and aliases become the other's aliases (a text the other sheet already holds
++     * as written is not added twice); their statements, holds, retirement, watchers, patron links both
++     * ways, pool memberships, grades, terms, contact and history are dropped. Their claims must have been
++     * moved to the other person before.
++     */
++    public void transferInto(String sheetId, Person person, String toSheetId, Person into, String by) {
++        long id = person.id();
++        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
++        jdbc.update("DELETE FROM pool_member WHERE person_id = ?", id);
++        for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
++                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
++            jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, id);
++        }
++        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ? AND (alias = ?"
++                + " OR alias IN (SELECT o.alias FROM person_alias o WHERE o.sheet_id = ?))", sheetId, id, into.name(), toSheetId);
++        jdbc.update("UPDATE person_alias SET sheet_id = ?, person_id = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
++                + " WHERE sheet_id = ? AND person_id = ?", toSheetId, into.id(), toSheetId, sheetId, id);
++        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, id);
++        Integer held = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias = ?",
++                Integer.class, toSheetId, person.name().strip());
++        if (!person.name().strip().equals(into.name()) && (held == null || held == 0)) {
++            addAlias(toSheetId, into.id(), person.name(), by);
++        }
++    }
++
+     /** Each person's place in the sheet's list, counting from 0, by their id. */
+     public Map<Long, Integer> listOrder(String sheetId) {
+         Map<Long, Integer> order = new HashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonTransferred.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonTransferred.java
+index 9e50e437..3dd6e4bc 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RecordPersonTransferred.java
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonTransferred.java
+@@ -5,7 +5,11 @@ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.Rollup;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Records the transfer in the audit file of both sheets, each followed by the figures it moved there, once every rule has let it through. */
++/**
++ * Records the transfer in the audit file of both sheets, each followed by the figures it moved there, once
++ * every rule has let it through; when the person was merged into one already on the other sheet, that sheet
++ * records the merge after the transfer.
++ */
+ public class RecordPersonTransferred {
+     public void record(@Val ValidTransfer request, @Val Transferred transferred, Audit audit, Rollup rollup) {
+         audit.record("PERSON_TRANSFERRED sheet=" + request.sheetId() + " by=" + request.user() + " name="
+@@ -14,6 +18,10 @@ public class RecordPersonTransferred {
+                 transferred.departed() == null ? List.of() : List.of(transferred.departed()));
+         audit.record("PERSON_TRANSFERRED sheet=" + request.toSheetId() + " by=" + request.user() + " name="
+                 + transferred.name() + " from=" + request.sheetId());
++        if (transferred.into() != null) {
++            audit.record("PERSON_MERGED sheet=" + request.toSheetId() + " by=" + request.user() + " from="
++                    + transferred.name() + " into=" + transferred.into());
++        }
+         rollup.record(request.toSheetId(), request.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 28c3e080..64f7b764 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -1,13 +1,18 @@
+ package net.officefloor.hq.app.person;
+ 
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Optional;
+ import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Transfers the loaded person to the other sheet: not a retired person, and not when their name, an alias
+- * or their contact is already on the other sheet. They arrive with their dated grades, terms, contact,
++ * Transfers the loaded person to the other sheet: not a retired person. When their name or an alias is
++ * already the name or an alias of one person on the other sheet (as names are compared), they are merged
++ * into that person, exactly as a merge does (not into a retired person). Otherwise their contact must not
++ * be on the other sheet. Arriving as themselves, they arrive with their dated grades, terms, contact,
+  * aliases and claims (each numbered claim numbered anew on the other sheet; statements and references
+  * dropped) and leave this sheet entirely.
+  */
+@@ -28,15 +33,37 @@ public class TransferPerson {
+             throw new InvalidPersonException(current.name() + " is retired and cannot be transferred.");
+         }
+         String to = request.toSheetId();
+-        if (repository.nameOrAliasTaken(to, current.name(), null)
+-                || repository.treeTaken(to, current.name(), request.sheetId(), current.id())) {
+-            throw new InvalidPersonException(current.name() + " is already a name on sheet " + to + ".");
++        List<String> aliases = repository.aliases(request.sheetId(), current.id());
++        // the person already on the other sheet going by the arriving name or an alias, if any: they are merged into
++        Person into = null;
++        List<String> texts = new ArrayList<>();
++        texts.add(current.name());
++        texts.addAll(aliases);
++        for (String text : texts) {
++            Optional<Person> found = repository.findByName(to, text);
++            if (found.isEmpty()) continue;
++            if (into != null && into.id() != found.get().id()) {
++                throw new InvalidPersonException(current.name() + " goes by names of more than one person on sheet " + to + ".");
++            }
++            into = found.get();
++        }
++        for (String text : texts) {
++            if (repository.treeTaken(to, text, request.sheetId(), current.id())) {
++                throw new InvalidPersonException(text.equals(current.name())
++                        ? current.name() + " is already a name on sheet " + to + "."
++                        : "The alias " + text + " is already a name on sheet " + to + ".");
++            }
+         }
+-        for (String alias : repository.aliases(request.sheetId(), current.id())) {
+-            if (repository.nameOrAliasTaken(to, alias, null)
+-                    || repository.treeTaken(to, alias, request.sheetId(), current.id())) {
+-                throw new InvalidPersonException("The alias " + alias + " is already a name on sheet " + to + ".");
++        if (into != null) {
++            if (into.retired()) {
++                throw new InvalidPersonException(into.name() + " is retired, so no one can be merged into them.");
+             }
++            Rollup.Figures departed = rollup.forget(request.sheetId(), current.id());
++            claims.transferAll(request.sheetId(), current.id(), to);
++            claims.moveAll(to, current.id(), into.id());
++            repository.transferInto(request.sheetId(), current, to, into, request.user());
++            transferred.set(new Transferred(current.name(), departed, into.name()));
++            return;
+         }
+         if (repository.contactTaken(to, current.contact(), null)) {
+             throw new InvalidPersonException("The contact " + current.contact() + " is already on sheet " + to + ".");
+@@ -46,6 +73,6 @@ public class TransferPerson {
+         Rollup.Figures departed = rollup.forget(request.sheetId(), current.id());
+         claims.transferAll(request.sheetId(), current.id(), to);
+         repository.transfer(request.sheetId(), current, to);
+-        transferred.set(new Transferred(current.name(), departed));
++        transferred.set(new Transferred(current.name(), departed, null));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/Transferred.java b/src/main/java/net/officefloor/hq/app/person/Transferred.java
+index 509f4e9c..6a0aac86 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Transferred.java
++++ b/src/main/java/net/officefloor/hq/app/person/Transferred.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** A transfer that went through: the person's name, and the figures last reported for them on the sheet they left. */
+-public record Transferred(String name, net.officefloor.hq.app.Rollup.Figures departed) {
++/**
++ * A transfer that went through: the person's name, the figures last reported for them on the sheet they
++ * left, and the name of the person on the other sheet they were merged into (null when they arrived as
++ * themselves).
++ */
++public record Transferred(String name, net.officefloor.hq.app.Rollup.Figures departed, String into) {
+ }
+diff --git a/src/main/resources/db/migration/V66__person_alias_transfer_merge.sql b/src/main/resources/db/migration/V66__person_alias_transfer_merge.sql
+new file mode 100644
+index 00000000..2611b15a
+--- /dev/null
++++ b/src/main/resources/db/migration/V66__person_alias_transfer_merge.sql
+@@ -0,0 +1,6 @@
++-- A transfer that merges the arriving person into one already on the sheet joins their aliases, so one
++-- person may hold aliases that differ only in case (e.g. "Addie" and "addie"). Uniqueness of names and
++-- aliases among different people is kept by the app; the store keeps each alias text once per sheet.
++DROP INDEX person_alias_unique;
++CREATE UNIQUE INDEX person_alias_unique ON person_alias (sheet_id, alias);
++CREATE INDEX person_alias_key ON person_alias (sheet_id, alias_key);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml
+index 76ef441b..980bf0cb 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml
+@@ -1,6 +1,7 @@
+ # POST /api/sheets/{sheetId}/people/{personId}/transfer — a steward transfers the person to another sheet
+-# (not this one, not a retired person, and not over a name, alias or contact already there): the person
+-# arrives there with their grades, terms, contact, aliases and claims, and leaves this sheet entirely.
++# (not this one, not a retired person): when their name or an alias is already one person's name or alias
++# there, they are merged into that person as a merge does; otherwise (not over a contact already there) they
++# arrive with their grades, terms, contact, aliases and claims. Either way they leave this sheet entirely.
+ validate:
+   class: net.officefloor.hq.app.person.ValidateTransfer
+   govern: [ transaction ]
