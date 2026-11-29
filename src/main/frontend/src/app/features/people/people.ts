@@ -103,14 +103,38 @@ import { PeriodsStore } from '../periods/periods-store';
       @if (bulkSettleError(); as err) {
         <p role="alert" class="error" data-testid="bulk-settle-error">{{ err }}</p>
       }
+      <div class="inline bulk" role="group" aria-label="Grade selected people">
+        <label for="bulk-grade">Grade selected ({{ store.selected().size }})</label>
+        <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
+          (change)="bulkGradeValue.set($any($event.target).value); bulkGradeError.set(null)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">from</label>
+        <input id="bulk-grade-from" type="date" data-testid="bulk-grade-from" [value]="bulkGradeFrom()"
+          (input)="bulkGradeFrom.set($any($event.target).value); bulkGradeError.set(null)" />
+        <button type="button" data-testid="bulk-grade-apply" (click)="bulkGrade()" [disabled]="bulkGrading()">
+          Set grade
+        </button>
+        @if (bulkGraded() !== null) {
+          <span role="status">Changed <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
+        }
+      </div>
+      @if (bulkGradeError(); as err) {
+        <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
+      }
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
               <tr [attr.data-testid]="'person-row-' + p.id" [class.editing]="p.id === editing()?.id">
+                <td><input type="checkbox" data-testid="person-select" [checked]="store.selected().has(p.id)"
+                  (change)="store.select(p.id, $any($event.target).checked); bulkGradeError.set(null)"
+                  [attr.aria-label]="'Select ' + p.name" /></td>
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
                 <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
@@ -252,6 +276,15 @@ export class People {
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   /** The refusal of the last bulk settle, until the next one. */
   protected readonly bulkSettleError = signal<string | null>(null);
+  /** The grade and from-date (blank for the sheet's today) of the bulk grade. */
+  protected readonly bulkGradeValue = signal<string>('A');
+  protected readonly bulkGradeFrom = signal('');
+  /** Whether a bulk grade is in flight. */
+  protected readonly bulkGrading = signal(false);
+  /** How many the last bulk grade changed; cleared while the next one runs. */
+  protected readonly bulkGraded = signal<number | null>(null);
+  /** The refusal of the last bulk grade, until the form changes or it is pressed again. */
+  protected readonly bulkGradeError = signal<string | null>(null);
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
   /** The person whose watch is being toggled. */
@@ -419,6 +452,21 @@ export class People {
       this.bulkOpenError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.bulkOpening.set(false);
+    }
+  }
+
+  /** Gives the selected people the grade from the from-date and shows how many were changed. */
+  protected async bulkGrade(): Promise<void> {
+    if (this.bulkGrading()) return;
+    this.bulkGraded.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkGrading.set(true);
+    try {
+      this.bulkGraded.set(await this.store.bulkGrade(this.bulkGradeValue(), this.bulkGradeFrom().trim()));
+    } catch (e) {
+      this.bulkGradeError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.bulkGrading.set(false);
     }
   }
 

@@ -81,6 +81,8 @@ export class PeopleStore {
   readonly patrons = signal<ReadonlyMap<number, readonly number[]>>(new Map());
   /** The ids of the people the signed-in user watches on the active sheet. */
   readonly watched = signal<ReadonlySet<number>>(new Set());
+  /** The ids of the people selected for a bulk grade. */
+  readonly selected = signal<ReadonlySet<number>>(new Set());
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
@@ -99,6 +101,7 @@ export class PeopleStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.people.set([]);
+    this.selected.set(new Set());
     this.patrons.set(new Map());
     this.watched.set(new Set());
     const user = this.session.user();
@@ -169,6 +172,36 @@ export class PeopleStore {
       throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
     }
     this.replace(sheetId, person);
+  }
+
+  /** Selects or unselects a person for a bulk grade. */
+  select(id: number, on: boolean): void {
+    this.selected.update((set) => {
+      const next = new Set(set);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /**
+   * Gives the selected people the grade from the from-date (blank for the sheet's today), each in
+   * list order exactly as the person form would; the number changed.
+   */
+  async bulkGrade(grade: string, from: string): Promise<number> {
+    const { sheetId, user } = this.context();
+    const personIds = [...this.selected()];
+    const result = await this.send(
+      this.http.post<{ changed: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-grade`,
+        { user, personIds, grade, from },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      for (const person of result.people) this.replace(sheetId, person);
+      this.selected.set(new Set());
+    }
+    return result.changed;
   }
 
   /** Retires the person from the date (blank for the sheet's today). */

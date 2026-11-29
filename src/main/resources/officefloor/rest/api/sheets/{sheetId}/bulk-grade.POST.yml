@@ -1,0 +1,13 @@
+# POST /api/sheets/{sheetId}/bulk-grade — gives the selected people a grade from a from-date together.
+# Each person, in list order (the order they were added), is edited exactly as the person form would.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkGrade
+  govern: [ transaction ]
+  next: grade
+# Edits each person in turn, recording its PERSON_EDITED line (and the figures it moved) as it goes.
+grade:
+  class: net.officefloor.hq.app.person.BulkGradePeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkGraded
