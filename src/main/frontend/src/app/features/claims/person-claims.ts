@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -160,6 +160,17 @@ import { FigurePipe } from '../../core/figure';
                   [attr.aria-label]="'Unit amount of new line on claim of ' + c.amount + ' on ' + c.date" />
                 <button type="button" data-testid="claim-line-add" (click)="addLine(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Add line to claim of ' + c.amount + ' on ' + c.date">Add line</button>
+              </td>
+              <td>
+                <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
+                  [attr.aria-label]="'Show timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
+                @if (timelines().get(c.id); as lines) {
+                  <ol class="claim-log" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date + ', newest first'">
+                    @for (line of lines; track $index) {
+                      <li data-testid="claim-timeline-line">{{ line }}</li>
+                    }
+                  </ol>
+                }
               </td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
@@ -494,6 +505,34 @@ export class PersonClaims {
     this.commentTexts.update((texts) => {
       const next = new Map(texts);
       if (text) next.set(id, text);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Each claim's timeline as last shown: the audit lines about it, newest first. */
+  protected readonly timelines = signal<ReadonlyMap<number, readonly string[]>>(new Map());
+  private timelineShows = 0;
+
+  /** Shows the claim's timeline afresh: the old lines go at once, the new ones once read. */
+  protected async showTimeline(claim: Claim): Promise<void> {
+    const show = ++this.timelineShows;
+    this.setRowError(claim.id, null);
+    this.setTimeline(claim.id, null);
+    try {
+      const lines = await this.store.timeline(claim.id);
+      if (show === this.timelineShows) this.setTimeline(claim.id, lines);
+    } catch (e) {
+      if (show === this.timelineShows) {
+        this.setRowError(claim.id, e instanceof Error ? e.message : 'The timeline could not be shown.');
+      }
+    }
+  }
+
+  private setTimeline(id: number, lines: readonly string[] | null): void {
+    this.timelines.update((all) => {
+      const next = new Map(all);
+      if (lines) next.set(id, lines);
       else next.delete(id);
       return next;
     });

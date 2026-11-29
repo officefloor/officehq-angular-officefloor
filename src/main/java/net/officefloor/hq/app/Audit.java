@@ -137,6 +137,28 @@ public class Audit {
         return out;
     }
 
+    /**
+     * A claim's timeline: the sheet's lines about it exactly as the file holds them, newest first. With a
+     * number, the lines carrying number=<it>; without one, the lines carrying no number that name its
+     * person, amount and date together. Reads the file; writes nothing.
+     */
+    public List<String> claimLines(String sheet, String number, String person, String amount, String date) {
+        List<String> out = new ArrayList<>();
+        String key = person == null ? "" : person.strip().toLowerCase(Locale.ROOT);
+        for (String line : linesFor(sheet, null)) {
+            List<String> fields = List.of(line.split(" "));
+            if (number != null) {
+                if (fields.contains("number=" + number)) out.add(line);
+                continue;
+            }
+            if (fields.stream().anyMatch(f -> f.startsWith("number="))) continue;
+            if (fields.contains("amount=" + amount) && fields.contains("date=" + date) && aboutPerson(line, key)) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
     private static boolean aboutPerson(String line, String key) {
         Matcher m = PERSON_FIELD.matcher(line);
         while (m.find()) {

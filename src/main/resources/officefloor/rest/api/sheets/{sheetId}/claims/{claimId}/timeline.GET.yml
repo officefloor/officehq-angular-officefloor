@@ -1,0 +1,6 @@
+# GET /api/sheets/{sheetId}/claims/{claimId}/timeline — the claim's audit lines as the file holds
+# them, newest first: those carrying number=<its number>, or for a claim with no number those
+# naming its person, amount and date together.
+list:
+  class: net.officefloor.hq.app.claim.ListClaimTimeline
+  govern: [ readonly-transaction ]

@@ -523,6 +523,15 @@ export class ClaimsStore {
     }
   }
 
+  /**
+   * The claim's timeline: the audit lines about it, newest first, each as the audit file holds them
+   * (those carrying its number; for a claim with no number, those naming its person, amount and date).
+   */
+  async timeline(id: number): Promise<string[]> {
+    const { sheetId } = this.context();
+    return this.send(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/timeline`));
+  }
+
   /** Adds a comment to a claim of any status, written by the signed-in user on the sheet's today; an empty one is refused. */
   async addComment(id: number, text: string): Promise<void> {
     const { sheetId, user } = this.context();
