@@ -1,0 +1,105 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 13b6747d..9b7eeab3 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -159,8 +159,8 @@ export function isOverdue(claim: Claim, today: string | null): boolean {
+  */
+ export interface LateTerms {
+   today: string | null;
+-  /** The late percent, in hundredths, a claim's late charge takes: the one in force on its date. */
+-  latePct: (claim: Claim) => bigint;
++  /** The late percent, in hundredths, in force on a date (yyyy-mm-dd): what a 30-day boundary on it charges. */
++  latePct: (date: string) => bigint;
+   halfUp: (claim: Claim) => boolean;
+ }
+ 
+@@ -181,8 +181,9 @@ export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDat
+ }
+ 
+ /**
+- * The late charge on a claim in cents: for an overdue claim, the late percent of its figure for every
+- * full 30 days it is overdue, rounded half to even like a due; 0 otherwise. A settled claim's figure
++ * The late charge on a claim in cents: for an overdue claim, for each full 30 days it is overdue, the
++ * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure,
++ * rounded like the claim, and the charges added up; 0 otherwise. A settled claim's figure
+  * already holds the charge frozen in when it was settled. Never bound by a statement.
+  */
+ export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
+@@ -193,8 +194,28 @@ export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms):
+   const [ty, tm, td] = late.today.split('-').map(Number);
+   const overdueDays = daysFromCivil(ty, tm, td) - daysFromCivil(y, m, d);
+   if (overdueDays <= 0) return 0n;
+-  const periods = BigInt(Math.floor(overdueDays / 30));
+-  return dueCents(figure * periods, late.latePct(claim), late.halfUp(claim));
++  const dueByDay = daysFromCivil(y, m, d);
++  const halfUp = late.halfUp(claim);
++  let total = 0n;
++  for (let n = 1; n <= Math.floor(overdueDays / 30); n++) {
++    const pct = late.latePct(civilFromDays(dueByDay + 30 * n));
++    if (pct !== 0n) total += dueCents(figure, pct, halfUp);
++  }
++  return total;
++}
++
++/** A day count from 1970-01-01 as yyyy-mm-dd. */
++function civilFromDays(z: number): string {
++  z += 719468;
++  const era = Math.floor(z / 146097);
++  const doe = z - era * 146097;
++  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
++  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
++  const mp = Math.floor((5 * doy + 2) / 153);
++  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
++  const m = mp + (mp < 10 ? 3 : -9);
++  const y = yoe + era * 400 + (m <= 2 ? 1 : 0);
++  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+ }
+ 
+ /** What the claim is due in cents: its figure plus its late charge; null when it has no figure. */
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 60e2ae44..21f8df86 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -27,7 +27,7 @@ export class DueTotals {
+     const byPerson = this.claims.byPerson();
+     return {
+       today,
+-      latePct: (c) => this.settings.lateHundredthsOn(c.date),
++      latePct: (date) => this.settings.lateHundredthsOn(date),
+       halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today),
+     };
+   });
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 7686179d..eb8b915c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -99,8 +99,9 @@ public class ClaimRepository {
+ 
+     /**
+      * The late charge on an overdue claim (open or pending, its due-by, fixed when it was created, before
+-     * the sheet's today): the late percent in force on the claim's date of its figure for every full 30 days it is overdue,
+-     * rounded to whole cents as {@link #rounding} says; zero otherwise. Never bound by a statement: it follows the
++     * the sheet's today): for each full 30 days it is overdue, the late percent in force on that boundary date
++     * (the due-by plus 30, 60, 90 ... days) of its figure, rounded to whole cents as {@link #rounding} says, and the
++     * charges added up (a boundary whose percent is 0.00 adds nothing); zero otherwise. Never bound by a statement: it follows the
+      * sheet's today.
+      */
+     public BigDecimal lateCharge(Claim claim, BigDecimal figure) {
+@@ -113,9 +114,14 @@ public class ClaimRepository {
+         long days = java.time.temporal.ChronoUnit.DAYS.between(claim.dueBy(), today);
+         long periods = days > 0 ? days / 30 : 0;
+         if (periods == 0) return zero;
+-        BigDecimal pct = settings.latePctOn(claim.sheetId(), claim.date());
+-        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+-                .setScale(2, rounding(claim));
++        java.math.RoundingMode mode = rounding(claim);
++        BigDecimal total = zero;
++        for (long n = 1; n <= periods; n++) {
++            BigDecimal pct = settings.latePctOn(claim.sheetId(), claim.dueBy().plusDays(30 * n));
++            if (pct.signum() == 0) continue;
++            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
++        }
++        return total;
+     }
+ 
+     /**
