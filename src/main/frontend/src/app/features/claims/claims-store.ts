@@ -340,13 +340,16 @@ export class ClaimsStore {
   /** Each person's holds, by the person's id; the people store keeps it in step with the people it holds. */
   readonly held = signal<ReadonlyMap<number, readonly Hold[]>>(new Map());
 
-  /** Each person's claimed, in cents: only open and settled claims count, and open claims dated within a hold do not (unless bound by a statement). */
+  /**
+   * Each person's claimed, in cents: only open and settled claims count, and open claims dated within a hold do not
+   * (unless bound by a statement); a claim that corrects another is left out.
+   */
   readonly claimedCents = computed(() => {
     const map = new Map<number, number>();
     const held = this.held();
     const today = this.session.today();
     for (const c of this.claims()) {
-      if (countsLive(c, held, today)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+      if (countsLive(c, held, today) && c.corrects === null) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
     }
     return map;
   });

@@ -177,7 +177,8 @@ public class Rollup {
         boolean fixed = false;
         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
             if (!claim.countsLive(person.liveHolds(today), today)) continue;
-            claimed = claimed.add(claim.amount());
+            // a claim that corrects another is left out of claimed (its due still counts)
+            if (claim.corrects() == null) claimed = claimed.add(claim.amount());
             BigDecimal figure = claims.due(claim);
             if (figure != null) due = due.add(figure);
             // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today
