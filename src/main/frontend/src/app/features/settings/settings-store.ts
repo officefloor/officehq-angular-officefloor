@@ -8,6 +8,15 @@ export interface RoleEntry {
   role: string;
 }
 
+/** A delegation of the steward role: the user, the inclusive range (yyyy-mm-dd) and the steward who delegated. */
+export interface Delegation {
+  id: number;
+  user: string;
+  from: string;
+  to: string;
+  by: string;
+}
+
 interface SettingsResponse {
   /** Two decimals; null for no limit. */
   clerkLimit: string | null;
@@ -32,6 +41,8 @@ interface SettingsResponse {
   history?: Record<string, DatedValue[]>;
   /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
   perms?: Record<string, string>;
+  /** Every delegation of the steward role on the sheet, oldest first. */
+  delegations?: Delegation[];
 }
 
 /** A dated setting's value from its from-date (yyyy-mm-dd); null or blank for none / the default. */
@@ -167,6 +178,8 @@ export class SettingsStore {
   /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
   readonly perms = signal<Record<string, string>>({});
   readonly roles = signal<RoleEntry[]>([]);
+  /** Every delegation of the steward role on the sheet, oldest first. */
+  readonly delegations = signal<Delegation[]>([]);
   private loads = 0;
 
   /** Re-reads a sheet's settings from the store. */
@@ -177,6 +190,7 @@ export class SettingsStore {
     this.periodNumberingFrom.set('');
     this.graceDays.set('');
     this.roles.set([]);
+    this.delegations.set([]);
     this.perms.set({});
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -198,6 +212,20 @@ export class SettingsStore {
         [...list.filter((r) => r.user !== entry.user), entry].sort((a, b) => a.user.localeCompare(b.user)),
       );
     }
+  }
+
+  /** Delegates the steward role to a user for the inclusive range; a blank from-date is the sheet's today. */
+  async delegate(name: string, from: string, to: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const list = await this.send(
+      this.http.post<Delegation[]>(`/api/sheets/${encodeURIComponent(sheetId)}/delegations`, {
+        user,
+        delegate: name,
+        from,
+        to,
+      }),
+    );
+    if (this.session.sheetId() === sheetId) this.delegations.set(list);
   }
 
   /** Saves the settings the change carries: the clerk limit (null for none), the floor (null for the default). */
@@ -246,6 +274,7 @@ export class SettingsStore {
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
     this.roles.set(s.roles);
+    this.delegations.set(s.delegations ?? []);
     this.perms.set(s.perms ?? {});
   }
 

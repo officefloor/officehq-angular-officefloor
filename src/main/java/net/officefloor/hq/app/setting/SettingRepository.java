@@ -54,11 +54,51 @@ public class SettingRepository {
         return n != null && n > 0;
     }
 
-    /** The user's role on the sheet: clerk unless set otherwise. */
+    /**
+     * The role the user acts in on the sheet: the role set (clerk unless set otherwise), or steward
+     * while the sheet's today is inside a delegation of the steward role to the user.
+     */
     public String roleOf(String sheetId, String user) {
+        String stored = storedRoleOf(sheetId, user);
+        if (!STEWARD.equals(stored) && delegatorOf(sheetId, user) != null) return STEWARD;
+        return stored;
+    }
+
+    /** The user's role on the sheet as set: clerk unless set otherwise; a delegation does not count. */
+    public String storedRoleOf(String sheetId, String user) {
         List<String> found = jdbc.queryForList(
                 "SELECT role_name FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
         return found.isEmpty() ? CLERK : found.get(0);
+    }
+
+    /**
+     * The steward the user acts for on the sheet's today: who made the latest delegation to the user
+     * whose range holds today; null when the user is a steward by the role set, or has none in force.
+     */
+    public String delegatorOf(String sheetId, String user) {
+        if (sheetId == null || user == null || sheetId.isBlank() || user.isBlank()) return null;
+        java.sql.Date today = java.sql.Date.valueOf(today(sheetId));
+        List<String> found = jdbc.queryForList("SELECT delegated_by FROM sheet_delegation WHERE sheet_id = ?"
+                + " AND user_name = ? AND from_date <= ? AND to_date >= ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY",
+                String.class, sheetId, user, today, today);
+        if (found.isEmpty() || STEWARD.equals(storedRoleOf(sheetId, user))) return null;
+        return found.get(0);
+    }
+
+    /** Stores a delegation of the steward role to the user for the inclusive range, made on the sheet's today. */
+    public void addDelegation(String sheetId, String user, LocalDate from, LocalDate to, String by) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, from_date, to_date, delegated_by, made_on)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, user, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to),
+                by, java.sql.Date.valueOf(today(sheetId)));
+    }
+
+    /** Every delegation on the sheet, oldest first. */
+    public List<DelegationResponse> delegations(String sheetId) {
+        return jdbc.query("SELECT id, user_name, from_date, to_date, delegated_by FROM sheet_delegation"
+                + " WHERE sheet_id = ? ORDER BY id",
+                (rs, n) -> new DelegationResponse(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
+                        rs.getDate(4).toLocalDate().toString(), rs.getString(5)),
+                sheetId);
     }
 
     /** Whether the user is a viewer on the sheet (a blank user or sheet is not). */

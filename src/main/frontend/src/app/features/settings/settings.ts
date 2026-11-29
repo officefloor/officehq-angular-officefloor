@@ -239,6 +239,42 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           }
         </tbody>
       </table>
+      <form (submit)="delegate($event)" class="inline" aria-label="Delegate the steward role">
+        <label for="delegate-user">Delegate steward to</label>
+        <input
+          id="delegate-user"
+          data-testid="delegate-user"
+          [value]="delegateUser()"
+          (input)="delegateUser.set($any($event.target).value); delegateError.set(null)"
+        />
+        <label for="delegate-from">From (blank for today)</label>
+        <input
+          id="delegate-from"
+          data-testid="delegate-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="delegateFrom()"
+          (input)="delegateFrom.set($any($event.target).value); delegateError.set(null)"
+        />
+        <label for="delegate-to">To</label>
+        <input
+          id="delegate-to"
+          data-testid="delegate-to"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="delegateTo()"
+          (input)="delegateTo.set($any($event.target).value); delegateError.set(null)"
+        />
+        <button type="submit" data-testid="delegate-submit" [disabled]="busy()">Delegate</button>
+      </form>
+      @if (delegateError(); as err) {
+        <p role="alert" class="error" data-testid="delegate-error">{{ err }}</p>
+      }
+      <ul aria-label="Delegations">
+        @for (d of store.delegations(); track d.id) {
+          <li data-testid="delegate-line">{{ d.user }} acts as steward for {{ d.by }} from {{ d.from }} to {{ d.to }}</li>
+        }
+      </ul>
     </section>
   `,
   styles: `
@@ -292,6 +328,10 @@ export class Settings {
   protected readonly settingsError = signal<string | null>(null);
   protected readonly roleError = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly delegateUser = signal('');
+  protected readonly delegateFrom = signal('');
+  protected readonly delegateTo = signal('');
+  protected readonly delegateError = signal<string | null>(null);
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
@@ -479,6 +519,34 @@ export class Settings {
       this.role.set('');
     } catch (e) {
       this.roleError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async delegate(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    this.delegateError.set(null);
+    const user = this.delegateUser().trim();
+    const from = this.delegateFrom().trim();
+    const to = this.delegateTo().trim();
+    if (!user || /\s/.test(user)) {
+      this.delegateError.set('Enter a user name without spaces.');
+      return;
+    }
+    if ((from && !DATE.test(from)) || !DATE.test(to)) {
+      this.delegateError.set('Enter the dates as yyyy-mm-dd.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.store.delegate(user, from, to);
+      this.delegateUser.set('');
+      this.delegateFrom.set('');
+      this.delegateTo.set('');
+    } catch (e) {
+      this.delegateError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.busy.set(false);
     }
