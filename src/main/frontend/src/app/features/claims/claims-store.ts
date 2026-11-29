@@ -95,9 +95,9 @@ export function counts(status: ClaimStatus): boolean {
   return isOpenStatus(status) || status === 'SETTLED';
 }
 
-/** Whether a statement binds the claim's figure now: stated, and not pending (a pending claim shows its live figure). */
+/** Whether a statement binds the claim's figure now: stated (a pending claim is bound like any other that counts). */
 export function isBound(claim: Claim): boolean {
-  return claim.stated && claim.status !== 'PENDING';
+  return claim.stated;
 }
 
 /** A hold on a person: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to null for no end). */

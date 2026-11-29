@@ -179,7 +179,7 @@ public class ClaimRepository {
 
     /**
      * The figure the claim shows and totals now: its settled due when settled with one, else the
-     * figure a statement bound it to (not while pending), else its live due; null when it has none (n/a).
+     * figure a statement bound it to (pending or not), else its live due; null when it has none (n/a).
      */
     public BigDecimal figure(Claim claim) {
         if (claim.settledDue() != null) return claim.settledDue();

@@ -86,11 +86,11 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
     }
 
     /**
-     * Whether a statement binds the claim's figure now: it is stated and not pending (a pending claim
-     * shows its live figure, and is bound again if it is rejected back to open).
+     * Whether a statement binds the claim's figure now: it is stated (a pending claim is bound like any
+     * other claim that counts, and shows and totals the bound figure).
      */
     public boolean bound() {
-        return stated && status != ClaimStatus.PENDING;
+        return stated;
     }
 
     /**

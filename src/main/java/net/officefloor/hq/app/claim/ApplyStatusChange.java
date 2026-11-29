@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
  * editor) may not settle or approve
  * it; voiding keeps it (a number is never given again); settling keeps it and fixes its due. A clerk
  * settling a claim whose due is above the clerk limit leaves it PENDING instead: a steward then approves
- * it (SETTLED, its due fixed then) or rejects it (back to OPEN, bound again by the last statement that
+ * it (SETTLED, its due fixed then) or rejects it (back to OPEN, still bound by the last statement that
  * included it).
  */
 public class ApplyStatusChange {
@@ -44,8 +44,8 @@ public class ApplyStatusChange {
                     claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref(), claim.tags());
             changed = changed.withSettledDue(repository.due(live));
         } else if (to == ClaimStatus.SETTLED) {
-            // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
-            // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
+            // Settling fixes the due it shows now (a stated claim's bound figure, pending or not,
+            // else its due at the rate it has now); with no figure (n/a) it stays live.
             // The late charge is frozen in with it.
             changed = changed.withSettledDue(repository.due(claim));
         }
