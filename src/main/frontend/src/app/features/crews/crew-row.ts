@@ -60,13 +60,7 @@ export class CrewRow {
   protected readonly busy = signal(false);
 
   /** The lead's and the members' due-totals added up, skipping those that are n/a. */
-  protected readonly dueTotal = computed(() => {
-    const due = this.totals.dueCents();
-    const c = this.crew();
-    let sum = 0n;
-    for (const id of [c.leadId, ...c.members.map((m) => m.personId)]) sum += due.get(id) ?? 0n;
-    return fixed2(sum);
-  });
+  protected readonly dueTotal = computed(() => fixed2(this.totals.crewDueCents(this.crew())));
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();

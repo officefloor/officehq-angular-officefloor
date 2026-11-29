@@ -5,6 +5,7 @@ import { PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
+import { Crew, CrewsStore } from '../crews/crews-store';
 
 /** Every status a claim may be counted under. */
 export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
@@ -56,6 +57,7 @@ export class DueTotals {
   private readonly rates = inject(RatesStore);
   private readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
+  private readonly crews = inject(CrewsStore);
 
   /** The sheet's today and late percent: what a late charge follows; and how each claim rounds. */
   readonly late = computed<LateTerms>(() => {
@@ -302,18 +304,42 @@ export class DueTotals {
    * name or an alias is the user's name (as names are compared: trimmed, without regard to case); null
    * when there is no such person.
    */
-  readonly mine = computed<{ due: string; overdue: string } | null>(() => {
+  /** The people on the sheet carrying the signed-in user's name (as their name or an alias). */
+  private readonly myPeople = computed(() => {
     const user = this.session.user()?.trim().toLowerCase();
-    if (!user) return null;
+    if (!user) return [];
     const aliases = this.people.aliases();
     const same = (n: string) => n.trim().toLowerCase() === user;
-    const person = this.people.people().find((p) => same(p.name) || (aliases.get(p.id) ?? []).some(same));
+    return this.people.people().filter((p) => same(p.name) || (aliases.get(p.id) ?? []).some(same));
+  });
+
+  readonly mine = computed<{ due: string; overdue: string } | null>(() => {
+    const person = this.myPeople()[0];
     if (!person) return null;
     const due = this.dueCents().get(person.id);
     return {
       due: due === undefined ? NA : fixed2(due),
       overdue: fixed2(this.overdue().get(person.id)?.cents ?? 0n),
     };
+  });
+
+  /** A crew's due-total in cents: its lead's and members' due-totals added up, skipping those that are n/a. */
+  crewDueCents(crew: Crew): bigint {
+    const due = this.dueCents();
+    let sum = 0n;
+    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) sum += due.get(id) ?? 0n;
+    return sum;
+  }
+
+  /**
+   * The signed-in user's crew total: the due-totals of the crews led by a person with the user's
+   * name, added up; null when no such person leads a crew.
+   */
+  readonly myCrewDue = computed<string | null>(() => {
+    const mine = new Set(this.myPeople().map((p) => p.id));
+    const led = this.crews.crews().filter((c) => mine.has(c.leadId));
+    if (led.length === 0) return null;
+    return fixed2(led.reduce((sum, c) => sum + this.crewDueCents(c), 0n));
   });
 
   /** Per status: how many claims on the sheet have it. */

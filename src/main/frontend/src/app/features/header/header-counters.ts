@@ -5,7 +5,7 @@ import { FigurePipe } from '../../core/figure';
 import { Session } from '../../core/session';
 
 // The sheet's counters, shown at all times: people (retired included), claims per status, and the
-// sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) — each read from the same figures the summary and rollup show.
+// sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) and their crew total (blank when no one with their name leads a crew) — each read from the same figures the summary and rollup show.
 @Component({
   selector: 'app-header-counters',
   imports: [FigurePipe],
@@ -19,6 +19,7 @@ import { Session } from '../../core/session';
       <span>Overdue total <strong data-testid="header-overdue-total">{{ (totals.overdueTotals().total) | figure: figLocale() }}</strong></span>
       <span>My due total <strong data-testid="my-due-total">{{ (totals.mine()?.due ?? '') | figure: figLocale() }}</strong></span>
       <span>My overdue total <strong data-testid="my-overdue-total">{{ (totals.mine()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+      <span>My crew due total <strong data-testid="my-crew-due-total">{{ (totals.myCrewDue() ?? '') | figure: figLocale() }}</strong></span>
     </header>
   `,
   styles: `
