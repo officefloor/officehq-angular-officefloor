@@ -1,13 +1,9 @@
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { ClaimsStore } from '../claims/claims-store';
 import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { fixed2 } from '../rates/rates-store';
 import { DueTotals } from './due-totals';
-
-/** Every status a claim may be counted under in the summary. */
-const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
 // The sheet at a glance: per grade, per period and per status, worked out from what the list shows.
 @Component({
@@ -65,7 +61,6 @@ const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 export class Summary {
   private readonly session = inject(Session);
   private readonly people = inject(PeopleStore);
-  private readonly claims = inject(ClaimsStore);
   private readonly periods = inject(PeriodsStore);
   private readonly totals = inject(DueTotals);
 
@@ -90,9 +85,5 @@ export class Summary {
   );
 
   /** Per status: how many claims on the sheet have it. */
-  protected readonly byStatus = computed(() => {
-    const counts = new Map<string, number>(STATUSES.map((s) => [s, 0]));
-    for (const c of this.claims.claims()) counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
-    return STATUSES.map((status) => ({ status, count: counts.get(status) ?? 0 }));
-  });
+  protected readonly byStatus = this.totals.byStatus;
 }

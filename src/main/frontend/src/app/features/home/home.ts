@@ -10,12 +10,14 @@ import { RatesStore } from '../rates/rates-store';
 import { Settings } from '../settings/settings';
 import { SettingsStore } from '../settings/settings-store';
 import { Summary } from '../summary/summary';
+import { HeaderCounters } from '../header/header-counters';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Periods, Rates, Settings, Summary],
+  imports: [HeaderCounters, People, Periods, Rates, Settings, Summary],
   template: `
+    <app-header-counters />
     @if (session.user(); as user) {
       <section aria-label="Session" class="bar">
         <span>Signed in as <strong data-testid="current-user">{{ user }}</strong></span>

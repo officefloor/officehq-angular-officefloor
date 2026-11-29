@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore, LateTerms, claimDueCents, countsLive, isOverdue } from '../claims/claims-store';
+import { ClaimsStore } from '../claims/claims-store';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
@@ -231,51 +231,20 @@ export class People {
   });
 
   private readonly totals = inject(DueTotals);
-  private readonly late = this.totals.late;
   private readonly dueCents = this.totals.dueCents;
 
-  /**
-   * Each person's overdue claims that count (open and not dated within a hold unless bound, due-by before the sheet's
-   * today): how many, and the sum in cents of their rounded figures (a claim with no figure adds nothing).
-   */
-  protected readonly overdue = computed(() => {
-    const map = new Map<number, { count: number; cents: bigint }>();
-    const byPerson = this.claims.byPerson();
-    const held = this.claims.held();
-    const floor = this.settings.floorCents();
-    const late = this.late();
-    const { today } = late;
-    for (const p of this.store.people()) {
-      let count = 0;
-      let cents = 0n;
-      for (const c of byPerson.get(p.id) ?? []) {
-        if (!countsLive(c, held) || !isOverdue(c, today)) continue;
-        count++;
-        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor, late);
-        if (figure !== null) cents += figure;
-      }
-      map.set(p.id, { count, cents });
-    }
-    return map;
-  });
+  /** Each person's overdue claims that count: how many, and the sum in cents of their figures. */
+  protected readonly overdue = this.totals.overdue;
 
   /** The sheet's overdue count and overdue-total, over everyone on it. */
-  protected readonly overdueTotals = computed(() => {
-    let count = 0;
-    let cents = 0n;
-    for (const o of this.overdue().values()) {
-      count += o.count;
-      cents += o.cents;
-    }
-    return { count, total: fixed2(cents) };
-  });
+  protected readonly overdueTotals = this.totals.overdueTotals;
 
   protected overdueTotalOf(person: Person): string {
     return fixed2(this.overdue().get(person.id)?.cents ?? 0n);
   }
 
   /** Everyone's due-total added up, skipping those that are n/a. */
-  protected readonly dueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));
+  protected readonly dueTotal = this.totals.dueTotal;
 
   protected dueOf(person: Person): string {
     const due = this.dueCents().get(person.id);
