@@ -165,6 +165,31 @@ export class DueTotals {
     return [...cents.keys()].sort().map((tag) => ({ tag, due: fixed2(cents.get(tag)!) }));
   });
 
+  /**
+   * Per calendar month (yyyy-mm) any claim on the sheet is dated in, sorted: the due in cents of the
+   * claims dated in it that count (as each person's due-total counts them; a claim with no figure, or of
+   * a person whose due-total is n/a, adds nothing).
+   */
+  readonly byMonth = computed(() => {
+    const cents = new Map<string, bigint>();
+    const persons = new Map(this.people.people().map((p) => [p.id, p]));
+    const split = this.splitCents();
+    const held = this.claims.held();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
+    const late = this.late();
+    for (const c of this.claims.claims()) {
+      const month = c.date.slice(0, 7);
+      if (!cents.has(month)) cents.set(month, 0n);
+      if (!countsLive(c, held, late.today)) continue;
+      const person = persons.get(c.personId);
+      if (!person || !split.get(person.id)?.counted) continue;
+      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
+      if (due === null) continue;
+      cents.set(month, cents.get(month)! + due);
+    }
+    return [...cents.keys()].sort().map((month) => ({ month, due: fixed2(cents.get(month)!) }));
+  });
+
   /** Everyone's settled-total added up (not trimmed). */
   readonly settledTotal = computed(() => {
     let sum = 0n;

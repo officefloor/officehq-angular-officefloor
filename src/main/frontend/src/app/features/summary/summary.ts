@@ -52,6 +52,19 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
             }
           </tbody>
         </table>
+        <table aria-label="By month">
+          <thead><tr><th scope="col">Month</th><th scope="col">Due total</th></tr></thead>
+          <tbody>
+            @for (m of byMonth(); track m.month) {
+              <tr>
+                <th scope="row">{{ m.month }}</th>
+                <td class="num" [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.due }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="2">No claims.</td></tr>
+            }
+          </tbody>
+        </table>
         <table aria-label="By status">
           <thead><tr><th scope="col">Status</th><th scope="col">Claims</th></tr></thead>
           <tbody>
@@ -120,6 +133,9 @@ export class Summary {
 
   /** Per tag ever used on the sheet: the due of the claims that count which carry it. */
   protected readonly byTag = this.totals.byTag;
+
+  /** Per calendar month any claim is dated in: the due of the claims dated in it that count. */
+  protected readonly byMonth = this.totals.byMonth;
 
   /** Per status: how many claims on the sheet have it. */
   protected readonly byStatus = this.totals.byStatus;
