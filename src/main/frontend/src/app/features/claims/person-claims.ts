@@ -41,7 +41,6 @@ import { DueTotals } from '../summary/due-totals';
       <input
         [id]="ids.corrects"
         data-testid="claim-form-corrects"
-        inputmode="numeric"
         size="4"
         [value]="corrects()"
         (input)="corrects.set($any($event.target).value); error.set(null)"
@@ -205,7 +204,7 @@ export class PersonClaims {
     this.amount.set(claim.amount);
     this.date.set(claim.date);
     this.note.set(claim.note);
-    this.corrects.set(claim.corrects === null ? '' : String(claim.corrects));
+    this.corrects.set(claim.corrects ?? '');
     this.error.set(null);
   }
 

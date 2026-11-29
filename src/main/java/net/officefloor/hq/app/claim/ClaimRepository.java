@@ -20,9 +20,9 @@ public class ClaimRepository {
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
             rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
-            (Integer) rs.getObject("claim_number", Integer.class), rs.getBigDecimal("settled_due"),
+            rs.getString("claim_number"), rs.getBigDecimal("settled_due"),
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
-            (Integer) rs.getObject("corrects", Integer.class));
+            rs.getString("corrects"));
 
     private final JdbcTemplate jdbc;
 
@@ -168,7 +168,7 @@ public class ClaimRepository {
     }
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
-            Integer corrects) {
+            String corrects) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
@@ -181,8 +181,8 @@ public class ClaimRepository {
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
             ps.setString(6, by);
-            if (corrects == null) ps.setNull(7, java.sql.Types.INTEGER);
-            else ps.setInt(7, corrects);
+            if (corrects == null) ps.setNull(7, java.sql.Types.VARCHAR);
+            else ps.setString(7, corrects);
             return ps;
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
@@ -235,7 +235,7 @@ public class ClaimRepository {
     }
 
     /** Whether the person has a settled claim with that number on the sheet. */
-    public boolean settledNumberOfPerson(String sheetId, long personId, int number) {
+    public boolean settledNumberOfPerson(String sheetId, long personId, String number) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
                 + " AND claim_number = ? AND status = 'SETTLED'", Integer.class, sheetId, personId, number);
         return n != null && n > 0;
@@ -247,12 +247,32 @@ public class ClaimRepository {
     }
 
     /**
-     * Takes the sheet's next claim number. The update locks the sheet row until the transaction ends,
-     * so concurrent openings are numbered one after the other, and a rolled-back opening gives its
-     * number back.
+     * Takes the next number for a claim dated on the date. While the sheet's period-numbering-from
+     * setting is a date on or before the sheet's today, the number is within the claim's period
+     * (<period name>-<n>), or X-<n> for a claim in no period; otherwise it is the sheet's next
+     * sheet-wide number. The update locks the sheet row until the transaction ends, so concurrent
+     * openings are numbered one after the other, and a rolled-back opening gives its number back.
      */
-    public int nextNumber(String sheetId) {
-        jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?", sheetId);
-        return jdbc.queryForObject("SELECT last_claim_number FROM sheet WHERE id = ?", Integer.class, sheetId);
+    public String nextNumber(String sheetId, LocalDate date) {
+        jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number WHERE id = ?", sheetId);
+        String from = settingValue(sheetId, "period-numbering-from");
+        if (from == null || from.isEmpty() || today(sheetId).isBefore(LocalDate.parse(from))) {
+            jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?", sheetId);
+            return String.valueOf(
+                    jdbc.queryForObject("SELECT last_claim_number FROM sheet WHERE id = ?", Integer.class, sheetId));
+        }
+        List<Object[]> period = jdbc.query("SELECT id, name FROM period WHERE sheet_id = ? AND from_date <= ?"
+                + " AND to_date >= ? ORDER BY from_date FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> new Object[] { rs.getLong("id"), rs.getString("name") }, sheetId, date, date);
+        String key = period.isEmpty() ? "x" : "p" + period.get(0)[0];
+        String prefix = period.isEmpty() ? "X" : (String) period.get(0)[1];
+        int n = jdbc.update("UPDATE claim_number_seq SET last_number = last_number + 1 WHERE sheet_id = ? AND seq_key = ?",
+                sheetId, key);
+        if (n == 0) {
+            jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, 1)", sheetId, key);
+        }
+        Integer last = jdbc.queryForObject("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? AND seq_key = ?",
+                Integer.class, sheetId, key);
+        return prefix + "-" + last;
     }
 }

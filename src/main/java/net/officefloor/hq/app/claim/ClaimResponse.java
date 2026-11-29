@@ -7,7 +7,7 @@ import java.math.BigDecimal;
  * whether a statement binds it and the figure it binds it to (null when not stated, or bound with no figure);
  * and the number of the settled claim a correction corrects (null for any other claim). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note,
-        String status, Integer number, String settledDue, String openedBy, boolean stated, String statedDue, Integer corrects) {
+        String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects) {
 
     public static ClaimResponse from(Claim claim) {
         return new ClaimResponse(claim.id(), claim.personId(), claim.amount().setScale(2).toPlainString(),

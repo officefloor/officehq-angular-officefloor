@@ -16,6 +16,8 @@ public class SettingRepository {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    /** From this date (on or before the sheet's today) an opened claim is numbered within its period; blank for off. */
+    public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
     /** The terms (days from a claim's date to its due-by) a sheet starts with. */
@@ -94,6 +96,12 @@ public class SettingRepository {
     /** The sheet's policy date as set (yyyy-mm-dd), or blank for the sheet's today. */
     public String policyDate(String sheetId) {
         String v = setting(sheetId, POLICY_DATE);
+        return v == null ? "" : v;
+    }
+
+    /** The sheet's period-numbering-from date as set (yyyy-mm-dd), or blank for off. */
+    public String periodNumberingFrom(String sheetId) {
+        String v = setting(sheetId, PERIOD_NUMBERING_FROM);
         return v == null ? "" : v;
     }
 

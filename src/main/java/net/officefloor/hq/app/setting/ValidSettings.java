@@ -7,5 +7,6 @@ package net.officefloor.hq.app.setting;
  */
 public record ValidSettings(String by, String sheetId, boolean setClerkLimit, String clerkLimit, boolean setFloor,
         String floor, boolean setTerms, String terms,
-        boolean setLatePct, String latePct, boolean setPolicyDate, String policyDate) {
+        boolean setLatePct, String latePct, boolean setPolicyDate, String policyDate,
+        boolean setPeriodNumberingFrom, String periodNumberingFrom) {
 }

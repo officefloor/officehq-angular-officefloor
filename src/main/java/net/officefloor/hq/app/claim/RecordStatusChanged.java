@@ -8,7 +8,7 @@ public class RecordStatusChanged {
     public void record(@Val ValidStatusChange request, @Val ClaimResponse changed,
             ClaimRepository repository, Audit audit, net.officefloor.hq.app.Rollup rollup) {
         // A voided claim keeps its number, so its line carries it (a voided draft has none).
-        Integer number = changed.number();
+        String number = changed.number();
         audit.record(ClaimAudit.line(request.action().event, request.sheetId(), request.user(), changed,
                 number, repository)
                 + (request.action() == ClaimStatus.Action.SETTLE

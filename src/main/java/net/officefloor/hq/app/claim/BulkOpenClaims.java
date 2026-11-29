@@ -35,7 +35,7 @@ public class BulkOpenClaims {
                 refused++;
                 continue;
             }
-            Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId()))
+            Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.date()))
                     .withOpenedBy(request.user());
             repository.updateNumber(changed);
             ClaimResponse response = ClaimResponse.from(changed);

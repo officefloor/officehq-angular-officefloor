@@ -20,6 +20,8 @@ interface SettingsResponse {
   latePct: string;
   /** yyyy-mm-dd: a claim dated before it rounds half up, else half to even; blank for the sheet's today. */
   policyDate: string;
+  /** yyyy-mm-dd: from this date claims opened are numbered within their period; blank for off. */
+  periodNumberingFrom: string;
 }
 
 /** The roles a user name may have: clerk is the default for any name. */
@@ -47,6 +49,7 @@ export interface SettingsChange {
   terms?: string | null;
   latePct?: string | null;
   policyDate?: string | null;
+  periodNumberingFrom?: string | null;
 }
 
 /** A policy date: yyyy-mm-dd. */
@@ -76,6 +79,8 @@ export class SettingsStore {
   });
   /** The policy date as set (yyyy-mm-dd); blank for the sheet's today. */
   readonly policyDate = signal<string>('');
+  /** The period numbering date as set (yyyy-mm-dd); blank for off. */
+  readonly periodNumberingFrom = signal<string>('');
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -87,6 +92,7 @@ export class SettingsStore {
     this.terms.set(DEFAULT_TERMS);
     this.latePct.set(DEFAULT_LATE_PCT);
     this.policyDate.set('');
+    this.periodNumberingFrom.set('');
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -119,6 +125,7 @@ export class SettingsStore {
     if ('terms' in change) keys.push('terms');
     if ('latePct' in change) keys.push('late-pct');
     if ('policyDate' in change) keys.push('policy-date');
+    if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
         user,
@@ -127,6 +134,7 @@ export class SettingsStore {
         terms: change.terms ?? null,
         latePct: change.latePct ?? null,
         policyDate: change.policyDate ?? null,
+        periodNumberingFrom: change.periodNumberingFrom ?? null,
         keys,
       }),
     );
@@ -139,6 +147,7 @@ export class SettingsStore {
     this.terms.set(s.terms === null || s.terms === undefined ? DEFAULT_TERMS : String(s.terms));
     this.latePct.set(s.latePct ?? DEFAULT_LATE_PCT);
     this.policyDate.set(s.policyDate ?? '');
+    this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.roles.set(s.roles);
   }
 

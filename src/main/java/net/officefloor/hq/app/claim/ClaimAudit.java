@@ -13,7 +13,7 @@ final class ClaimAudit {
     }
 
     /** The line, carrying the given number (a voided claim's line carries the number it had). */
-    static String line(String event, String sheetId, String user, ClaimResponse claim, Integer number,
+    static String line(String event, String sheetId, String user, ClaimResponse claim, String number,
             ClaimRepository repository) {
         return event + " sheet=" + sheetId + " by=" + user + " person="
                 + repository.personName(sheetId, claim.personId()) + " amount=" + claim.amount()

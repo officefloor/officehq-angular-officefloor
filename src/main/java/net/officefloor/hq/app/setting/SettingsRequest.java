@@ -8,5 +8,5 @@ import java.util.List;
  * the clerk limit only).
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, List<String> keys, String latePct,
-        String policyDate) {
+        String policyDate, String periodNumberingFrom) {
 }

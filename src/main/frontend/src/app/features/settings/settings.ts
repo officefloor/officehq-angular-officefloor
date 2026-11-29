@@ -60,6 +60,16 @@ import { DATE, DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './setti
           (input)="policyDate.set($any($event.target).value); policyTouched.set(true); settingsError.set(null)"
         />
         <span>In force: <strong data-testid="setting-policy-date-current">{{ store.policyDate() }}</strong></span>
+        <label for="setting-period-numbering-from">Number claims per period from (blank for off)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="numberingFrom()"
+          (input)="numberingFrom.set($any($event.target).value); numberingTouched.set(true); settingsError.set(null)"
+        />
+        <span>In force: <strong data-testid="setting-period-numbering-from-current">{{ store.periodNumberingFrom() }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -128,6 +138,9 @@ export class Settings {
   /** Shows the policy date in force until edited, so clearing it is a change. */
   protected readonly policyDate = linkedSignal(() => this.store.policyDate());
   protected readonly policyTouched = signal(false);
+  /** Shows the period numbering date in force until edited, so clearing it is a change. */
+  protected readonly numberingFrom = linkedSignal(() => this.store.periodNumberingFrom());
+  protected readonly numberingTouched = signal(false);
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -179,7 +192,15 @@ export class Settings {
       }
       change.policyDate = policy || null;
     }
-    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched()) change.clerkLimit = limit || null;
+    if (this.numberingTouched()) {
+      const from = this.numberingFrom().trim();
+      if (from && !DATE.test(from)) {
+        this.settingsError.set('Enter a period numbering date as yyyy-mm-dd, or leave it blank for off.');
+        return;
+      }
+      change.periodNumberingFrom = from || null;
+    }
+    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -188,6 +209,7 @@ export class Settings {
       this.termsTouched.set(false);
       this.lateTouched.set(false);
       this.policyTouched.set(false);
+      this.numberingTouched.set(false);
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

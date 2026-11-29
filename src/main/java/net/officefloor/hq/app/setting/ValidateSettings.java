@@ -35,6 +35,9 @@ public class ValidateSettings {
         boolean setLate = keys.contains(SettingRepository.LATE_PCT);
         String policy = request == null || request.policyDate() == null ? "" : request.policyDate().trim();
         boolean setPolicy = keys.contains(SettingRepository.POLICY_DATE);
+        String numbering = request == null || request.periodNumberingFrom() == null ? ""
+                : request.periodNumberingFrom().trim();
+        boolean setNumbering = keys.contains(SettingRepository.PERIOD_NUMBERING_FROM);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -56,6 +59,9 @@ public class ValidateSettings {
         if (setPolicy && !policy.isEmpty() && !isDate(policy)) {
             throw new InvalidSettingException("Enter a policy date as yyyy-mm-dd, or leave it blank for the sheet's today.");
         }
+        if (setNumbering && !numbering.isEmpty() && !isDate(numbering)) {
+            throw new InvalidSettingException("Enter a period numbering date as yyyy-mm-dd, or leave it blank for off.");
+        }
         String lateValue = late.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT
                 : new BigDecimal(late).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         String limitValue = limit.isEmpty() ? null
@@ -65,7 +71,8 @@ public class ValidateSettings {
         settings.set(new ValidSettings(by, id, setLimit, setLimit ? limitValue : null, setFloor,
                 setFloor ? floorValue : null, setTerms,
                 setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null,
-                setLate, setLate ? lateValue : null, setPolicy, setPolicy ? policy : null));
+                setLate, setLate ? lateValue : null, setPolicy, setPolicy ? policy : null,
+                setNumbering, setNumbering ? numbering : null));
     }
 
     private static boolean isDate(String value) {

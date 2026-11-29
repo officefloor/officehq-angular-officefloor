@@ -18,8 +18,8 @@ public class ValidateClaim {
     /** Digits, optionally with one to two decimals, optionally signed with a minus (a correction). */
     private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,13}(\\.\\d{1,2})?");
 
-    /** A claim number: 1 or more, digits only. */
-    private static final Pattern NUMBER = Pattern.compile("\\d{1,9}");
+    /** A claim number: 1 or more, digits only (sheet-wide), or a period's (or X) number: <name>-<n>. */
+    private static final Pattern NUMBER = Pattern.compile("\\d{1,9}|\\S.{0,199}-\\d{1,9}");
 
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
             ClaimRepository repository, Out<ValidClaim> body) throws InvalidClaimException {
@@ -48,12 +48,13 @@ public class ValidateClaim {
             throw new InvalidClaimException("Enter an amount with at most two decimals.");
         }
         BigDecimal value = new BigDecimal(amount).setScale(2);
-        Integer number = null;
+        String number = null;
         if (!corrects.isEmpty()) {
-            if (!NUMBER.matcher(corrects).matches() || Integer.parseInt(corrects) < 1) {
+            if (!NUMBER.matcher(corrects).matches()
+                    || Integer.parseInt(corrects.substring(corrects.lastIndexOf('-') + 1)) < 1) {
                 throw new InvalidClaimException("Enter the number of the claim this corrects as a whole number.");
             }
-            number = Integer.parseInt(corrects);
+            number = corrects.matches("\\d+") ? String.valueOf(Integer.parseInt(corrects)) : corrects;
         }
         if (value.signum() < 0 && number == null) {
             throw new InvalidClaimException(

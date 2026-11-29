@@ -12,10 +12,10 @@ import java.time.LocalDate;
  * correction (a claim with a negative amount) corrects; null for any other claim.
  */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
-        ClaimStatus status, Integer number, BigDecimal settledDue, String openedBy, boolean stated,
-        BigDecimal statedDue, Integer corrects) {
+        ClaimStatus status, String number, BigDecimal settledDue, String openedBy, boolean stated,
+        BigDecimal statedDue, String corrects) {
 
-    Claim withStatus(ClaimStatus to, Integer number) {
+    Claim withStatus(ClaimStatus to, String number) {
         return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects);
     }
 

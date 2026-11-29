@@ -18,6 +18,10 @@ public class SaveSettings {
         if (settings.setPolicyDate()) {
             repository.setSetting(settings.sheetId(), SettingRepository.POLICY_DATE, settings.policyDate(), settings.by());
         }
+        if (settings.setPeriodNumberingFrom()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.PERIOD_NUMBERING_FROM,
+                    settings.periodNumberingFrom(), settings.by());
+        }
         if (settings.setTerms()) {
             repository.setSetting(settings.sheetId(), SettingRepository.TERMS, settings.terms(), settings.by());
         }

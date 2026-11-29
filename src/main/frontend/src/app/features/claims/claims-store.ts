@@ -13,8 +13,8 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** Given when the claim is opened (1, 2, ... on the sheet); null for a draft (or a draft that was voided); a voided claim keeps its number. */
-  number: number | null;
+  /** Given when the claim is opened (1, 2, ... on the sheet; with period numbering on, <period>-1, ... or X-1, ...); null for a draft (or a draft that was voided); a voided claim keeps its number. */
+  number: string | null;
   /** The due with two decimals fixed when the claim was settled; null while its due is live. */
   settledDue: string | null;
   /** The signed-in user who opened the claim; null until it is opened. They may not settle it. */
@@ -24,7 +24,7 @@ export interface Claim {
   /** The figure with two decimals a statement bound the claim to; null when not stated or bound with none (n/a). */
   statedDue: string | null;
   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
-  corrects: number | null;
+  corrects: string | null;
 }
 
 /** Whether the claim is a correction: its amount is below zero. */
@@ -163,7 +163,7 @@ export interface ClaimValues {
 export const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
 /** A claim number: digits only. */
-export const NUMBER = /^\d+$/;
+export const NUMBER = /^(\d+|\S.*-\d+)$/;
 
 /** An amount in whole cents, so sums never pick up floating-point error. */
 function cents(amount: string): number {
