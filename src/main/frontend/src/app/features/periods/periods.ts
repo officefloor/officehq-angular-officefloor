@@ -3,6 +3,7 @@ import { ClaimsStore, countsLive, figureCents } from '../claims/claims-store';
 import { PeopleStore } from '../people/people-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
 import { DATE, PeriodsStore } from './periods-store';
+import { SettingsStore } from '../settings/settings-store';
 
 // The periods on the sheet: a form that adds one, and each period with the due-total of the claims
 // that count whose date falls in it.
@@ -84,6 +85,7 @@ export class Periods {
   private readonly claims = inject(ClaimsStore);
   private readonly people = inject(PeopleStore);
   private readonly rates = inject(RatesStore);
+  private readonly settings = inject(SettingsStore);
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -99,13 +101,14 @@ export class Periods {
   protected readonly dueTotal = computed(() => {
     const grades = new Map(this.people.people().map((p) => [p.id, p.grade]));
     const held = this.claims.held();
+    const floor = this.settings.floorCents();
     const totals = new Map<number, bigint>();
     for (const c of this.claims.claims()) {
       if (!countsLive(c, held)) continue;
       const period = this.store.periodOf(c.date);
       const grade = grades.get(c.personId);
       if (!period || grade === undefined) continue;
-      const figure = figureCents(c, this.rates.rateOn(grade, c.date));
+      const figure = figureCents(c, this.rates.rateOn(grade, c.date), floor);
       if (figure !== null) totals.set(period.id, (totals.get(period.id) ?? 0n) + figure);
     }
     return new Map([...totals].map(([id, cents]) => [id, fixed2(cents)]));

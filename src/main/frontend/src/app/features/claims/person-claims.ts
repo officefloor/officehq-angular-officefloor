@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { AMOUNT, Claim, ClaimAction, ClaimsStore } from './claims-store';
-import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
+import { NA, RatesStore, fixed2, flooredDueCents, hundredths } from '../rates/rates-store';
+import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
@@ -96,6 +97,7 @@ export class PersonClaims {
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
   private readonly rates = inject(RatesStore);
+  private readonly settings = inject(SettingsStore);
   protected readonly periods = inject(PeriodsStore);
   /** The person's grade: each claim's due uses the grade's rate in force on the claim's date. */
   readonly grade = input.required<string>();
@@ -125,14 +127,14 @@ export class PersonClaims {
 
   /**
    * The claim's due with two decimals: fixed when it was settled, else the figure a statement bound
-   * it to, otherwise at the grade's rate in force on the claim's date, or n/a when no rate of the
+   * it to, otherwise at the grade's rate in force on the claim's date (at least the sheet's floor), or n/a when no rate of the
    * grade applies on that date.
    */
   protected due(claim: Claim): string {
     if (claim.settledDue !== null) return claim.settledDue;
     if (claim.stated) return claim.statedDue ?? NA;
     const rate = this.rates.rateOn(this.grade(), claim.date);
-    return rate === null ? NA : fixed2(dueCents(hundredths(claim.amount), rate));
+    return rate === null ? NA : fixed2(flooredDueCents(hundredths(claim.amount), rate, this.settings.floorCents()));
   }
 
   protected async change(claim: Claim, action: ClaimAction): Promise<void> {

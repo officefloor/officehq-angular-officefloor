@@ -12,6 +12,9 @@ public class SettingRepository {
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
     public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String FLOOR = "floor";
+    /** The floor a sheet starts with. */
+    public static final String DEFAULT_FLOOR = "1.00";
 
     private final JdbcTemplate jdbc;
 
@@ -67,5 +70,11 @@ public class SettingRepository {
     public BigDecimal clerkLimit(String sheetId) {
         String v = setting(sheetId, CLERK_LIMIT);
         return v == null || v.isEmpty() ? null : new BigDecimal(v);
+    }
+
+    /** The sheet's floor: the least a claim's live due may be (1.00 until set). */
+    public BigDecimal floor(String sheetId) {
+        String v = setting(sheetId, FLOOR);
+        return new BigDecimal(v == null || v.isEmpty() ? DEFAULT_FLOOR : v).setScale(2);
     }
 }

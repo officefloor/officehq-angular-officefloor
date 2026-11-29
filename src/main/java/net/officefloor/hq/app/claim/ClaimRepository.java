@@ -133,7 +133,8 @@ public class ClaimRepository {
     /**
      * The due on the claim at its person's grade rate in force on the claim's date (the rate whose
      * from-date is the latest on or before it; no from-date is the beginning of time): the amount
-     * times the rate divided by 100, rounded half to even to whole cents; null when no rate applies.
+     * times the rate divided by 100, rounded half to even to whole cents, and at least the sheet's floor;
+     * null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
         return jdbc.query("SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
@@ -142,7 +143,17 @@ public class ClaimRepository {
                 (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(), claim.personId(), claim.date())
                 .stream().findFirst()
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN))
+                .map(due -> due.max(floor(claim.sheetId())))
                 .orElse(null);
+    }
+
+    /** The sheet's floor: the least a claim's live due may be (1.00 until set). */
+    private BigDecimal floor(String sheetId) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'floor'", String.class,
+                sheetId);
+        String v = found.isEmpty() ? null : found.get(0);
+        return new BigDecimal(v == null || v.isEmpty() ? "1.00" : v).setScale(2);
     }
 
     public void updateNumber(Claim claim) {

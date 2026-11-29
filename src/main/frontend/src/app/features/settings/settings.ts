@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { LIMIT, ROLES, SettingsStore } from './settings-store';
+import { LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
 // and the role each user name has (clerk unless set to steward).
@@ -16,9 +16,19 @@ import { LIMIT, ROLES, SettingsStore } from './settings-store';
           inputmode="decimal"
           size="10"
           [value]="limit()"
-          (input)="limit.set($any($event.target).value); settingsError.set(null)"
+          (input)="limit.set($any($event.target).value); limitTouched.set(true); settingsError.set(null)"
         />
         <span>In force: <strong data-testid="setting-clerk-limit-current">{{ store.clerkLimit() ?? '' }}</strong></span>
+        <label for="setting-floor">Floor (least live due; blank for 1.00)</label>
+        <input
+          id="setting-floor"
+          data-testid="setting-floor"
+          inputmode="decimal"
+          size="10"
+          [value]="floor()"
+          (input)="floor.set($any($event.target).value); floorTouched.set(true); settingsError.set(null)"
+        />
+        <span>In force: <strong data-testid="setting-floor-current">{{ store.floor() }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -76,6 +86,10 @@ export class Settings {
   protected readonly store = inject(SettingsStore);
   protected readonly roles = ROLES;
   protected readonly limit = signal('');
+  protected readonly floor = signal('');
+  /** Whether each setting's field was changed since the last save: a save changes only those. */
+  protected readonly limitTouched = signal(false);
+  protected readonly floorTouched = signal(false);
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -87,13 +101,28 @@ export class Settings {
     if (this.busy()) return;
     this.settingsError.set(null);
     const limit = this.limit().trim();
-    if (limit && !LIMIT.test(limit)) {
-      this.settingsError.set('Enter a clerk limit of 0.00 or more, with at most two decimals.');
-      return;
+    const floor = this.floor().trim();
+    const change: SettingsChange = {};
+    if (this.limitTouched()) {
+      if (limit && !LIMIT.test(limit)) {
+        this.settingsError.set('Enter a clerk limit of 0.00 or more, with at most two decimals.');
+        return;
+      }
+      change.clerkLimit = limit || null;
     }
+    if (this.floorTouched()) {
+      if (floor && !LIMIT.test(floor)) {
+        this.settingsError.set('Enter a floor of 0.00 or more, with at most two decimals.');
+        return;
+      }
+      change.floor = floor || null;
+    }
+    if (!this.limitTouched() && !this.floorTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
-      await this.store.save(limit || null);
+      await this.store.save(change);
+      this.limitTouched.set(false);
+      this.floorTouched.set(false);
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

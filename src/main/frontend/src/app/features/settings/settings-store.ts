@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
@@ -11,6 +11,8 @@ export interface RoleEntry {
 interface SettingsResponse {
   /** Two decimals; null for no limit. */
   clerkLimit: string | null;
+  /** Two decimals: the least a claim's live due may be. */
+  floor: string;
   roles: RoleEntry[];
 }
 
@@ -20,6 +22,15 @@ export const ROLES = ['clerk', 'steward'] as const;
 /** A clerk limit of 0.00 or more with at most two decimals. */
 export const LIMIT = /^\d{1,9}(\.\d{1,2})?$/;
 
+/** The floor a sheet starts with. */
+export const DEFAULT_FLOOR = '1.00';
+
+/** The settings a save may change, by key. */
+export interface SettingsChange {
+  clerkLimit?: string | null;
+  floor?: string | null;
+}
+
 /** The active sheet's settings (its clerk limit) and the roles set on it, as the store holds them. */
 @Injectable({ providedIn: 'root' })
 export class SettingsStore {
@@ -27,6 +38,12 @@ export class SettingsStore {
   private readonly session = inject(Session);
 
   readonly clerkLimit = signal<string | null>(null);
+  readonly floor = signal<string>(DEFAULT_FLOOR);
+  /** The floor in cents. */
+  readonly floorCents = computed(() => {
+    const [whole, frac = ''] = this.floor().split('.');
+    return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+  });
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -34,6 +51,7 @@ export class SettingsStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.clerkLimit.set(null);
+    this.floor.set(DEFAULT_FLOOR);
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -57,17 +75,26 @@ export class SettingsStore {
     }
   }
 
-  /** Saves the sheet's clerk limit (null for none). */
-  async save(clerkLimit: string | null): Promise<void> {
+  /** Saves the settings the change carries: the clerk limit (null for none), the floor (null for the default). */
+  async save(change: SettingsChange): Promise<void> {
     const { sheetId, user } = this.context();
+    const keys: string[] = [];
+    if ('clerkLimit' in change) keys.push('clerk-limit');
+    if ('floor' in change) keys.push('floor');
     const s = await this.send(
-      this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, { user, clerkLimit }),
+      this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
+        user,
+        clerkLimit: change.clerkLimit ?? null,
+        floor: change.floor ?? null,
+        keys,
+      }),
     );
     if (this.session.sheetId() === sheetId) this.apply(s);
   }
 
   private apply(s: SettingsResponse): void {
     this.clerkLimit.set(s.clerkLimit);
+    this.floor.set(s.floor ?? DEFAULT_FLOOR);
     this.roles.set(s.roles);
   }
 

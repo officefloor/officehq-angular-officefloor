@@ -1,12 +1,24 @@
 package net.officefloor.hq.app.setting;
 
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.plugin.variable.Val;
 
-/** Records the saved setting in the audit file, once every rule has let it through. */
+/**
+ * Records each saved setting in the audit file, once every rule has let it through, then the figures
+ * the change moved (a new floor moves live dues).
+ */
 public class RecordSettingChanged {
-    public void record(@Val ValidSettings settings, Audit audit) {
-        audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
-                + SettingRepository.CLERK_LIMIT + " value=" + (settings.clerkLimit() == null ? "" : settings.clerkLimit()));
+    public void record(@Val ValidSettings settings, Audit audit, Rollup rollup) {
+        if (settings.setClerkLimit()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.CLERK_LIMIT + " value="
+                    + (settings.clerkLimit() == null ? "" : settings.clerkLimit()));
+        }
+        if (settings.setFloor()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.FLOOR + " value=" + settings.floor());
+        }
+        rollup.record(settings.sheetId(), settings.by());
     }
 }

@@ -1,4 +1,4 @@
-# PUT /api/sheets/{sheetId}/settings — save the sheet's clerk limit (two decimals, blank for none).
+# PUT /api/sheets/{sheetId}/settings — save the settings a save changes: the clerk limit (two decimals, blank for none) and the floor (two decimals; blank for 1.00).
 validate:
   class: net.officefloor.hq.app.setting.ValidateSettings
   govern: [ transaction ]

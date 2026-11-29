@@ -2,12 +2,16 @@ package net.officefloor.hq.app.setting;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.regex.Pattern;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Checks a save of the settings: a signed-in user, a loaded sheet, a clerk limit of 0.00 or more (blank for none). */
+/**
+ * Checks a save of the settings: a signed-in user, a loaded sheet, a clerk limit of 0.00 or more
+ * (blank for none) and a floor of 0.00 or more (blank for the default 1.00).
+ */
 public class ValidateSettings {
 
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
@@ -17,17 +21,28 @@ public class ValidateSettings {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String limit = request == null || request.clerkLimit() == null ? "" : request.clerkLimit().trim();
+        String floor = request == null || request.floor() == null ? "" : request.floor().trim();
+        List<String> keys = request == null || request.keys() == null ? List.of(SettingRepository.CLERK_LIMIT)
+                : request.keys();
+        boolean setLimit = keys.contains(SettingRepository.CLERK_LIMIT);
+        boolean setFloor = keys.contains(SettingRepository.FLOOR);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
         if (id.isEmpty() || !repository.sheetExists(id)) {
             throw new InvalidSettingException("Load the sheet first.");
         }
-        if (!limit.isEmpty() && !MONEY.matcher(limit).matches()) {
+        if (setLimit && !limit.isEmpty() && !MONEY.matcher(limit).matches()) {
             throw new InvalidSettingException("Enter a clerk limit of 0.00 or more, with at most two decimals.");
         }
-        String value = limit.isEmpty() ? null
+        if (setFloor && !floor.isEmpty() && !MONEY.matcher(floor).matches()) {
+            throw new InvalidSettingException("Enter a floor of 0.00 or more, with at most two decimals.");
+        }
+        String limitValue = limit.isEmpty() ? null
                 : new BigDecimal(limit).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
-        settings.set(new ValidSettings(by, id, value));
+        String floorValue = floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR
+                : new BigDecimal(floor).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
+        settings.set(new ValidSettings(by, id, setLimit, setLimit ? limitValue : null, setFloor,
+                setFloor ? floorValue : null));
     }
 }

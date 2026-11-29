@@ -1,5 +1,11 @@
 package net.officefloor.hq.app.setting;
 
-/** Body of a save of the sheet's settings: the signed-in user and the clerk limit (blank for none). */
-public record SettingsRequest(String user, String clerkLimit) {
+import java.util.List;
+
+/**
+ * Body of a save of the sheet's settings: the signed-in user, the clerk limit (blank for none), the
+ * floor (blank for the default 1.00), and the keys the save changes (clerk-limit, floor; when absent,
+ * the clerk limit only).
+ */
+public record SettingsRequest(String user, String clerkLimit, String floor, List<String> keys) {
 }

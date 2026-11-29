@@ -3,7 +3,8 @@ import { ClaimsStore, countsLive } from '../claims/claims-store';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
 import { GRADES, PeopleStore, Person, PersonConflict } from './people-store';
-import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-store';
+import { NA, RatesStore, fixed2, flooredDueCents, hundredths } from '../rates/rates-store';
+import { SettingsStore } from '../settings/settings-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
 // and the list of everyone in the order they were added.
@@ -120,6 +121,7 @@ export class People {
   protected readonly store = inject(PeopleStore);
   protected readonly claims = inject(ClaimsStore);
   protected readonly rates = inject(RatesStore);
+  private readonly settings = inject(SettingsStore);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
@@ -160,6 +162,7 @@ export class People {
     const rates = this.rates.byGrade();
     const byPerson = this.claims.byPerson();
     const held = this.claims.held();
+    const floor = this.settings.floorCents();
     for (const p of this.store.people()) {
       let total = 0n;
       let frozen = false;
@@ -178,7 +181,7 @@ export class People {
           continue;
         }
         const rate = this.rates.rateOn(p.grade, c.date);
-        if (rate !== null) total += dueCents(hundredths(c.amount), rate);
+        if (rate !== null) total += flooredDueCents(hundredths(c.amount), rate, floor);
       }
       if (rates.has(p.grade) || frozen) map.set(p.id, total);
     }

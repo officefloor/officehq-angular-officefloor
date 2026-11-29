@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { dueCents, hundredths } from '../rates/rates-store';
+import { flooredDueCents, hundredths } from '../rates/rates-store';
 
 export interface Claim {
   id: number;
@@ -48,10 +48,10 @@ export function countsLive(claim: Claim, held: ReadonlySet<number>): boolean {
  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
  * otherwise its live due at the given rate (hundredths of a percent); null when it has none.
  */
-export function figureCents(claim: Claim, rate: bigint | null): bigint | null {
+export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigint): bigint | null {
   if (claim.settledDue !== null) return hundredths(claim.settledDue);
   if (claim.stated) return claim.statedDue === null ? null : hundredths(claim.statedDue);
-  return rate === null ? null : dueCents(hundredths(claim.amount), rate);
+  return rate === null ? null : flooredDueCents(hundredths(claim.amount), rate, floorCents);
 }
 
 export interface ClaimValues {
