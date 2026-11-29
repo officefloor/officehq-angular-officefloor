@@ -1,0 +1,115 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 52985597..4cfcc883 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -23,7 +23,7 @@ public class ApplyClaim {
+         }
+         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
+         RetiredPeople.refuse(repository, claim.sheetId(), claim.personId(), date);
+-        Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects());
++        Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects(), claim.id());
+         References.refuse(repository, claim.sheetId(), request.ref(), claim.id());
+         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
+                 request.note(), claim.status(), claim.number(),
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 0ac28296..be9dd286 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -734,6 +734,19 @@ public class ClaimRepository {
+         return n != null && n > 0;
+     }
+ 
++    /**
++     * What remains of the person's settled claim of that number to be corrected: its amount less the
++     * amounts of the corrections made against it, leaving out VOID and DELETED ones and the excluded claim.
++     */
++    public BigDecimal correctableRemainder(String sheetId, long personId, String number, Long excludedId) {
++        BigDecimal target = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
++                + " AND claim_number = ? AND status = 'SETTLED'", BigDecimal.class, sheetId, personId, number);
++        BigDecimal corrected = jdbc.queryForObject("SELECT COALESCE(SUM(-amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
++                + " AND corrects = ? AND amount < 0 AND status NOT IN ('VOID', 'DELETED') AND id <> ?", BigDecimal.class,
++                sheetId, personId, number, excludedId == null ? -1L : excludedId);
++        return target.subtract(corrected);
++    }
++
+     /**
+      * Re-dates the claim to its date and number, only while it is still in the status, on the date and
+      * with the number it was read with: whether it was re-dated.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Corrections.java b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+index 83eb41ee..593942b2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Corrections.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+@@ -14,9 +14,24 @@ final class Corrections {
+     /** Refuses a correction that does not name a settled claim of the person by number. */
+     static void refuse(ClaimRepository repository, String sheetId, long personId, BigDecimal amount,
+             String corrects) throws InvalidClaimException {
++        refuse(repository, sheetId, personId, amount, corrects, null);
++    }
++
++    /**
++     * Refuses a correction that does not name a settled claim of the person by number, or that exceeds
++     * what remains of it: its amount less the corrections already made against it (VOID or DELETED ones
++     * left out, and the claim being edited, when one is, left out too).
++     */
++    static void refuse(ClaimRepository repository, String sheetId, long personId, BigDecimal amount,
++            String corrects, Long editedId) throws InvalidClaimException {
+         if (amount.signum() >= 0) return;
+         if (corrects == null || !repository.settledNumberOfPerson(sheetId, personId, corrects)) {
+             throw new InvalidClaimException("A correction must name the number of a settled claim of this person.");
+         }
++        BigDecimal remains = repository.correctableRemainder(sheetId, personId, corrects, editedId);
++        if (amount.negate().compareTo(remains) > 0) {
++            throw new InvalidClaimException("A correction may not exceed what remains of the claim it corrects: "
++                    + remains.max(BigDecimal.ZERO).setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString() + ".");
++        }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+index 9f56c35e..58cda91c 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+@@ -1,20 +1,40 @@
+ package net.officefloor.hq.app.rate;
+ 
++import java.util.ArrayList;
+ import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
++import net.officefloor.hq.app.setting.SettingRepository;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /**
+  * Responds with the rates set on each of the sheet's ancestors, nearest first (up to three levels): a
+- * grade with no rate in force on the sheet falls back on them. An as-of view gets them as they stand now
+- * (the as-of date is this sheet's history; an ancestor's rates are not part of it).
++ * grade with no rate in force on the sheet falls back on them. An as-of view follows the parent the
++ * sheet had on the as-of date (none when it had none then), and gets the ancestors' rates as they stand
++ * now (an ancestor's rates are not part of this sheet's history).
+  */
+ public class ListInheritedRates {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+-            RateRepository repository, ObjectResponse<List<List<RateResponse>>> response) {
++            RateRepository repository, SettingRepository settings, ObjectResponse<List<List<RateResponse>>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+-        response.send(repository.inherited(id).stream()
++        var date = AsOfDate.parse(asOf);
++        List<List<Rate>> levels;
++        if (date == null) {
++            levels = repository.inherited(id);
++        } else {
++            String parent = settings.settingAsOf(id, SettingRepository.PARENT, date);
++            parent = parent == null ? "" : parent.trim();
++            levels = new ArrayList<>();
++            if (!parent.isEmpty() && !parent.equals(id)) {
++                levels.add(repository.list(parent));
++                for (List<Rate> level : repository.inherited(parent)) {
++                    if (levels.size() >= SettingRepository.PARENT_LEVELS) break;
++                    levels.add(level);
++                }
++            }
++        }
++        response.send(levels.stream()
+                 .map(level -> level.stream().map(r -> RateResponse.from(r, repository.logOf(r.sheetId(), null))).toList()).toList());
+     }
+ }
