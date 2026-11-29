@@ -1,0 +1,137 @@
+import { HttpClient } from '@angular/common/http';
+import { Component, EnvironmentInjector, computed, createEnvironmentInjector, effect, inject, signal, untracked } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+import { ClaimsStore } from '../claims/claims-store';
+import { PeopleStore, liveHolds } from '../people/people-store';
+import { PeriodsStore } from '../periods/periods-store';
+import { PoolsStore } from '../pools/pools-store';
+import { RatesStore, fixed2 } from '../rates/rates-store';
+import { SettingsStore } from '../settings/settings-store';
+import { DueTotals } from '../summary/due-totals';
+
+/** A sheet below the active one, as the store holds it. */
+interface DescendantSheet {
+  id: string;
+  today: string;
+}
+
+/** A sheet's figures as that sheet shows them: its people, its due-total and overdue-total in cents. */
+interface SheetFigures {
+  people: number;
+  due: bigint;
+  overdue: bigint;
+}
+
+/** Cents from a figure with two decimals. */
+function cents(figure: string): bigint {
+  const negative = figure.startsWith('-');
+  const [whole, frac = ''] = figure.replace('-', '').split('.');
+  const value = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+  return negative ? -value : value;
+}
+
+// The consolidated figures over the active sheet and all its descendants (its children — the sheets
+// naming it as their parent — theirs, and so on): each sheet's people, due-total and overdue-total, as
+// that sheet shows them, added up. A sheet with no children shows its own figures.
+@Component({
+  selector: 'app-consolidated',
+  template: `
+    <section aria-label="Consolidated figures" class="consolidated" data-testid="consolidated">
+      <span>Consolidated people <strong data-testid="consolidated-people-count">{{ figures()?.people ?? '' }}</strong></span>
+      <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ figures()?.due ?? '' }}</strong></span>
+      <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ figures()?.overdue ?? '' }}</strong></span>
+    </section>
+  `,
+  styles: `
+    .consolidated { display: flex; gap: 1.25rem; flex-wrap: wrap; padding: 0.5rem 0; border-bottom: 1px solid #ccc; margin-bottom: 0.5rem; }
+  `,
+})
+export class Consolidated {
+  private readonly http = inject(HttpClient);
+  private readonly injector = inject(EnvironmentInjector);
+  private readonly session = inject(Session);
+  private readonly people = inject(PeopleStore);
+  private readonly claims = inject(ClaimsStore);
+  private readonly totals = inject(DueTotals);
+
+  /** The descendants' figures added up; null while they are being read. */
+  private readonly below = signal<SheetFigures | null>(null);
+  /** Counts reads, so a slow answer for a sheet loaded before never overwrites a newer one. */
+  private reads = 0;
+
+  protected readonly figures = computed(() => {
+    const below = this.below();
+    if (below === null) return null;
+    const people = this.people.people().length + below.people;
+    const due = cents(this.totals.dueTotal()) + below.due;
+    const overdue = cents(this.totals.overdueTotals().total) + below.overdue;
+    return { people, due: fixed2(due), overdue: fixed2(overdue) };
+  });
+
+  constructor() {
+    // re-read the descendants each time the sheet is (re)loaded, or shown as of another date
+    effect(() => {
+      const sheetId = this.session.sheetId();
+      const asOf = this.session.asOf();
+      this.claims.loaded();
+      untracked(() => void this.read(sheetId, asOf));
+    });
+  }
+
+  private async read(sheetId: string | null, asOf: string | null): Promise<void> {
+    const read = ++this.reads;
+    this.below.set(null);
+    if (!sheetId) return;
+    try {
+      const sheets = await firstValueFrom(
+        this.http.get<DescendantSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`),
+      );
+      const all = await Promise.all(sheets.map((s) => this.figuresOf(s, asOf)));
+      const sum: SheetFigures = { people: 0, due: 0n, overdue: 0n };
+      for (const f of all) {
+        sum.people += f.people;
+        sum.due += f.due;
+        sum.overdue += f.overdue;
+      }
+      if (read === this.reads) this.below.set(sum);
+    } catch {
+      if (read === this.reads) this.below.set(null);
+    }
+  }
+
+  /** A sheet's figures as that sheet shows them: read into stores of its own and worked out the same way. */
+  private async figuresOf(sheet: DescendantSheet, asOf: string | null): Promise<SheetFigures> {
+    const injector = createEnvironmentInjector(
+      [Session, ClaimsStore, PoolsStore, PeopleStore, RatesStore, PeriodsStore, SettingsStore, DueTotals],
+      this.injector,
+    );
+    try {
+      const session = injector.get(Session);
+      session.user.set(this.session.user());
+      session.sheetId.set(sheet.id);
+      session.sheetToday.set(sheet.today);
+      session.asOf.set(asOf);
+      const people = injector.get(PeopleStore);
+      const claims = injector.get(ClaimsStore);
+      await Promise.all([
+        people.load(sheet.id),
+        claims.load(sheet.id),
+        injector.get(RatesStore).load(sheet.id),
+        injector.get(PeriodsStore).load(sheet.id),
+        injector.get(SettingsStore).load(sheet.id),
+        injector.get(PoolsStore).load(sheet.id),
+      ]);
+      const today = session.today();
+      claims.held.set(new Map(people.people().map((p) => [p.id, liveHolds(p, today)])));
+      const totals = injector.get(DueTotals);
+      return {
+        people: people.people().length,
+        due: cents(totals.dueTotal()),
+        overdue: cents(totals.overdueTotals().total),
+      };
+    } finally {
+      injector.destroy();
+    }
+  }
+}

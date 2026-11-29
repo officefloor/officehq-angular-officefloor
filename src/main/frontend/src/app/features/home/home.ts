@@ -12,6 +12,7 @@ import { Settings } from '../settings/settings';
 import { SettingsStore } from '../settings/settings-store';
 import { Summary } from '../summary/summary';
 import { HeaderCounters } from '../header/header-counters';
+import { Consolidated } from '../consolidated/consolidated';
 import { Holidays } from '../holidays/holidays';
 import { HolidaysStore } from '../holidays/holidays-store';
 import { VoidReasons } from '../void-reasons/void-reasons';
@@ -35,9 +36,10 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, HeaderCounters, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
+  imports: [AuditViewer, Consolidated, HeaderCounters, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
   template: `
     <app-header-counters />
+    <app-consolidated />
     @if (session.user(); as user) {
       <section aria-label="Session" class="bar">
         <span>Signed in as <strong data-testid="current-user">{{ user }}</strong></span>

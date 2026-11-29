@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/descendants — the sheets below the sheet: its children (naming it as their parent), theirs, and so on.
+list:
+  class: net.officefloor.hq.app.sheet.ListDescendants
+  govern: [ readonly-transaction ]
