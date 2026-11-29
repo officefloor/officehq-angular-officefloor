@@ -239,9 +239,22 @@ public class ClaimRepository {
         return settings.gradeTermsOn(sheetId, grade.isEmpty() ? null : grade.get(0), date);
     }
 
-    /** The due-by a claim of the person dated on the date would be fixed with: its date plus its terms. */
+    /**
+     * The due-by a claim of the person dated on the date would be fixed with: its date plus its terms,
+     * moved past the sheet's holidays (the next day that is not a holiday).
+     */
     public LocalDate dueByOf(String sheetId, long personId, LocalDate date) {
-        return date.plusDays(termsOn(sheetId, personId, date));
+        return pastHolidays(sheetId, date.plusDays(termsOn(sheetId, personId, date)));
+    }
+
+    /** The date, or when it is a holiday on the sheet now, the first day after it that is not. */
+    private LocalDate pastHolidays(String sheetId, LocalDate date) {
+        java.util.Set<LocalDate> holidays = java.util.Set.copyOf(jdbc.query(
+                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date >= ?",
+                (rs, n) -> rs.getDate(1).toLocalDate(), sheetId, Date.valueOf(date)));
+        LocalDate day = date;
+        while (holidays.contains(day)) day = day.plusDays(1);
+        return day;
     }
 
     /**
@@ -249,7 +262,7 @@ public class ClaimRepository {
      * with the grade and no terms of their own: its date plus the grade's terms in force then.
      */
     public LocalDate dueByOfNew(String sheetId, String grade, LocalDate date) {
-        return date.plusDays(settings.gradeTermsOn(sheetId, grade, date));
+        return pastHolidays(sheetId, date.plusDays(settings.gradeTermsOn(sheetId, grade, date)));
     }
 
     private String settingValue(String sheetId, String key) {

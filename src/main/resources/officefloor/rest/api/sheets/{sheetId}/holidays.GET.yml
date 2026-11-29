@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/holidays — the holidays on the sheet, earliest first.
+list:
+  class: net.officefloor.hq.app.holiday.ListHolidays
+  govern: [ readonly-transaction ]

@@ -1,0 +1,16 @@
+# POST /api/sheets/{sheetId}/holidays — add a holiday (a date not already on the list).
+validate:
+  class: net.officefloor.hq.app.holiday.ValidateHoliday
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.holiday.SaveHoliday
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.holiday.RecordHolidayAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.holiday.RespondWithHolidayCreated
