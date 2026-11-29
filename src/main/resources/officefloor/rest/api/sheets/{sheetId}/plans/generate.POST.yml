@@ -1,0 +1,18 @@
+# POST /api/sheets/{sheetId}/plans/generate — for every plan, in the order added, a draft claim for each
+# plan date up to the end and the sheet's today that the plan has made none for yet, by the claim form's
+# rules (a refused date is skipped and tried again next time).
+validate:
+  class: net.officefloor.hq.app.plan.ValidateGenerate
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.plan.GeneratePlanClaims
+  govern: [ transaction ]
+  next: audit
+# Last before responding: only claims that were made are recorded.
+audit:
+  class: net.officefloor.hq.app.plan.RecordPlanClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithGenerated

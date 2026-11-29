@@ -1,0 +1,83 @@
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { PlansStore } from './plans-store';
+
+// One person's plans: a form that adds a plan and the person's plans in the order they were added,
+// each with how many claims it has made so far.
+@Component({
+  selector: 'app-person-plans',
+  template: `
+    <form (submit)="submit($event)" class="inline" [attr.aria-label]="'Add plan for ' + personName()">
+      <label [for]="ids.amount">Plan amount</label>
+      <input [id]="ids.amount" data-testid="plan-form-amount" inputmode="decimal" size="8"
+        [value]="amount()" (input)="amount.set($any($event.target).value); error.set(null)" />
+      <label [for]="ids.start">Start</label>
+      <input [id]="ids.start" data-testid="plan-form-start" size="10" placeholder="yyyy-mm-dd"
+        [value]="start()" (input)="start.set($any($event.target).value); error.set(null)" />
+      <label [for]="ids.every">Every (days)</label>
+      <input [id]="ids.every" data-testid="plan-form-every" inputmode="numeric" size="4"
+        [value]="every()" (input)="every.set($any($event.target).value); error.set(null)" />
+      <label [for]="ids.end">End</label>
+      <input [id]="ids.end" data-testid="plan-form-end" size="10" placeholder="yyyy-mm-dd"
+        [value]="end()" (input)="end.set($any($event.target).value); error.set(null)" />
+      <button type="submit" data-testid="plan-form-submit" [disabled]="busy()">Add plan</button>
+    </form>
+    @if (error(); as err) {
+      <p role="alert" class="error" data-testid="plan-error">{{ err }}</p>
+    }
+    @if (plans().length) {
+      <ul class="plans" [attr.aria-label]="'Plans of ' + personName()">
+        @for (p of plans(); track p.id) {
+          <li [attr.data-testid]="'plan-row-' + p.id">
+            <span data-testid="plan-value">{{ p.amount }}</span> from
+            <span data-testid="plan-start">{{ p.start }}</span> every
+            <span data-testid="plan-every">{{ p.every }}</span> days to
+            <span data-testid="plan-end">{{ p.end }}</span>; made
+            <span data-testid="plan-generated">{{ p.generated }}</span>
+          </li>
+        }
+      </ul>
+    }
+  `,
+  styles: `
+    .inline { display: flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; }
+    .error { color: #b00020; margin: 0; }
+    .plans { margin: 0.25rem 0 0; padding-left: 1rem; }
+  `,
+})
+export class PersonPlans {
+  private readonly store = inject(PlansStore);
+  readonly personId = input.required<number>();
+  readonly personName = input.required<string>();
+
+  protected readonly plans = computed(() => this.store.byPerson().get(this.personId()) ?? []);
+  protected readonly amount = signal('');
+  protected readonly start = signal('');
+  protected readonly every = signal('');
+  protected readonly end = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly busy = signal(false);
+
+  private static next = 0;
+  protected readonly ids = (() => {
+    const n = PersonPlans.next++;
+    return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, end: `plan-end-${n}` };
+  })();
+
+  protected async submit(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    this.error.set(null);
+    this.busy.set(true);
+    try {
+      await this.store.add(this.personId(), { amount: this.amount(), start: this.start(), every: this.every(), end: this.end() });
+      this.amount.set('');
+      this.start.set('');
+      this.every.set('');
+      this.end.set('');
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'The plan could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

@@ -577,6 +577,7 @@ public class PersonRepository {
     public void merge(String sheetId, Person from, Person into, String by) {
         long f = from.id(), t = into.id();
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", t, sheetId, f);
+        jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", t, sheetId, f);
         // the merged person's patrons, kept in the order named (not the other, not one they name already)
         jdbc.update("UPDATE person_patron SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND patron_id <> ?"
                 + " AND patron_id NOT IN (SELECT patron_id FROM person_patron WHERE person_id = ?)", t, sheetId, f, t, t);
