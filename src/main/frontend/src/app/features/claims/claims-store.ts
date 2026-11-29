@@ -1,0 +1,119 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Observable, firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+
+export interface Claim {
+  id: number;
+  personId: number;
+  /** The amount with two decimals, as the store holds it. */
+  amount: string;
+  /** yyyy-mm-dd */
+  date: string;
+  note: string;
+}
+
+export interface ClaimValues {
+  amount: string;
+  /** Blank for the sheet's today. */
+  date: string;
+  note: string;
+}
+
+/** An amount of 0.00 or more with at most two decimals. */
+export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+/** An amount in whole cents, so sums never pick up floating-point error. */
+function cents(amount: string): number {
+  const [whole, frac = ''] = amount.split('.');
+  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+}
+
+/** Whole cents as an amount with two decimals. */
+export function money(total: number): string {
+  return `${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+}
+
+/** The claims on the active sheet, newest first, as the store holds them. */
+@Injectable({ providedIn: 'root' })
+export class ClaimsStore {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+
+  readonly claims = signal<Claim[]>([]);
+  /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
+  private loads = 0;
+
+  /** Each person's claims, newest first. */
+  readonly byPerson = computed(() => {
+    const map = new Map<number, Claim[]>();
+    for (const c of this.claims()) {
+      const list = map.get(c.personId);
+      if (list) list.push(c);
+      else map.set(c.personId, [c]);
+    }
+    return map;
+  });
+
+  /** Each person's claimed, in cents. */
+  readonly claimedCents = computed(() => {
+    const map = new Map<number, number>();
+    for (const c of this.claims()) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+    return map;
+  });
+
+  /** Everyone's claimed added up, with two decimals. */
+  readonly total = computed(() => money([...this.claimedCents().values()].reduce((a, b) => a + b, 0)));
+
+  claimed(personId: number): string {
+    return money(this.claimedCents().get(personId) ?? 0);
+  }
+
+  /** Re-reads the claims of a sheet from the store. */
+  async load(sheetId: string): Promise<void> {
+    const load = ++this.loads;
+    this.claims.set([]);
+    const claims = await firstValueFrom(
+      this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`),
+    );
+    if (load === this.loads) this.claims.set(claims);
+  }
+
+  async add(personId: number, values: ClaimValues): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.post<Claim>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${personId}/claims`,
+        { user, ...values },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) this.claims.update((list) => [claim, ...list]);
+  }
+
+  async edit(id: number, values: ClaimValues): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}`, { user, ...values }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  private context(): { sheetId: string; user: string } {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    return { sheetId, user };
+  }
+
+  /** Sends a change; a refusal becomes an Error carrying the server's reason. */
+  private async send<T>(request: Observable<T>): Promise<T> {
+    try {
+      return await firstValueFrom(request);
+    } catch (e) {
+      const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
+      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
+    }
+  }
+}

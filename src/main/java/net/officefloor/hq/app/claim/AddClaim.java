@@ -1,0 +1,19 @@
+package net.officefloor.hq.app.claim;
+
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** Adds the validated claim to the person; a claim with no date is dated the sheet's today. */
+public class AddClaim {
+    public void add(@PathVariable("personId") String personId, @Val ValidClaim request,
+            ClaimRepository repository, Out<Claim> claim) throws InvalidClaimException {
+        long person = ClaimIds.parse(personId, "That person is not on this sheet.");
+        if (!repository.personOnSheet(request.sheetId(), person)) {
+            throw new InvalidClaimException("That person is not on this sheet.");
+        }
+        var date = request.date() != null ? request.date() : repository.today(request.sheetId());
+        claim.set(repository.insert(request.sheetId(), person, request.amount(), date, request.note(),
+                request.user()));
+    }
+}

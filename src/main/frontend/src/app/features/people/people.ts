@@ -1,10 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { ClaimsStore } from '../claims/claims-store';
+import { PersonClaims } from '../claims/person-claims';
 import { GRADES, PeopleStore, Person } from './people-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
 // and the list of everyone in the order they were added.
 @Component({
   selector: 'app-people',
+  imports: [PersonClaims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -37,20 +40,23 @@ import { GRADES, PeopleStore, Person } from './people-store';
       @if (error(); as err) {
         <p role="alert" class="error" data-testid="person-form-error">{{ err }}</p>
       }
+      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       @if (store.people().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of store.people(); track p.id) {
               <tr [attr.data-testid]="'person-row-' + p.id" [class.editing]="p.id === editing()?.id">
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
+                <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                 </td>
+                <td><app-person-claims [personId]="p.id" [personName]="p.name" /></td>
               </tr>
             }
           </tbody>
@@ -64,7 +70,8 @@ import { GRADES, PeopleStore, Person } from './people-store';
     .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
     .error { color: #b00020; }
     table { border-collapse: collapse; margin-top: 1rem; }
-    th, td { text-align: left; padding: 0.25rem 0.75rem; border-bottom: 1px solid #ccc; }
+    th, td { text-align: left; vertical-align: top; padding: 0.25rem 0.75rem; border-bottom: 1px solid #ccc; }
+    td.num { text-align: right; }
     td[data-testid='person-name'] { white-space: pre; }
     tr.editing { background: #fff8d6; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -72,6 +79,7 @@ import { GRADES, PeopleStore, Person } from './people-store';
 })
 export class People {
   protected readonly store = inject(PeopleStore);
+  protected readonly claims = inject(ClaimsStore);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');

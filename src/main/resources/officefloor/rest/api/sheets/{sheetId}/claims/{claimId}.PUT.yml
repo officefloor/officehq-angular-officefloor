@@ -1,0 +1,16 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId} — edit a claim's amount, date and note.
+# Validate first so an invalid body is refused before the claim is looked up.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaim
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim

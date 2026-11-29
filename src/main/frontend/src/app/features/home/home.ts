@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { ClaimsStore } from '../claims/claims-store';
 import { People } from '../people/people';
 import { PeopleStore } from '../people/people-store';
 
@@ -70,6 +71,7 @@ import { PeopleStore } from '../people/people-store';
 export class Home {
   protected readonly session = inject(Session);
   private readonly people = inject(PeopleStore);
+  private readonly claims = inject(ClaimsStore);
   protected readonly nameInput = signal('');
   protected readonly sheetInput = signal('');
   protected readonly signinError = signal<string | null>(null);
@@ -89,7 +91,8 @@ export class Home {
     this.loading.set(true);
     try {
       await this.session.loadSheet(this.sheetInput());
-      await this.people.load(this.session.sheetId()!);
+      const sheetId = this.session.sheetId()!;
+      await Promise.all([this.people.load(sheetId), this.claims.load(sheetId)]);
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
     } finally {

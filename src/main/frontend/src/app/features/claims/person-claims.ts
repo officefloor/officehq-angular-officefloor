@@ -1,0 +1,141 @@
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { AMOUNT, Claim, ClaimsStore } from './claims-store';
+
+// One person's claims: a form that adds a claim, or edits one when its editor is open, and the
+// person's claims listed newest first.
+@Component({
+  selector: 'app-person-claims',
+  template: `
+    <form (submit)="submit($event)" class="inline" [attr.aria-label]="(editing() ? 'Edit claim of ' : 'Add claim for ') + personName()">
+      <label [for]="ids.amount">Amount</label>
+      <input
+        [id]="ids.amount"
+        data-testid="claim-form-amount"
+        inputmode="decimal"
+        size="8"
+        [value]="amount()"
+        (input)="amount.set($any($event.target).value); error.set(null)"
+      />
+      <label [for]="ids.date">Date</label>
+      <input
+        [id]="ids.date"
+        type="date"
+        data-testid="claim-form-date"
+        [value]="date()"
+        (input)="date.set($any($event.target).value); error.set(null)"
+      />
+      <label [for]="ids.note">Note</label>
+      <input
+        [id]="ids.note"
+        data-testid="claim-form-note"
+        [value]="note()"
+        (input)="note.set($any($event.target).value); error.set(null)"
+      />
+      <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
+        {{ editing() ? 'Save claim' : 'Add claim' }}
+      </button>
+    </form>
+    @if (error(); as err) {
+      <p role="alert" class="error" data-testid="claim-form-error">{{ err }}</p>
+    }
+    @if (claims().length) {
+      <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
+        <thead>
+          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+        </thead>
+        <tbody>
+          @for (c of claims(); track c.id) {
+            <tr [attr.data-testid]="'claim-row-' + c.id" [class.editing]="c.id === editing()?.id">
+              <td data-testid="claim-amount" class="num">{{ c.amount }}</td>
+              <td data-testid="claim-date">{{ c.date }}</td>
+              <td data-testid="claim-note">{{ c.note }}</td>
+              <td>
+                @if (c.id === editing()?.id) {
+                  <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+                } @else {
+                  <button type="button" data-testid="claim-edit" (click)="open(c)"
+                    [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  `,
+  styles: `
+    .inline { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .error { color: #b00020; }
+    table { border-collapse: collapse; margin-top: 0.5rem; }
+    th, td { text-align: left; padding: 0.15rem 0.5rem; border-bottom: 1px solid #ddd; }
+    td.num { text-align: right; }
+    td[data-testid='claim-note'] { white-space: pre; }
+    tr.editing { background: #fff8d6; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  `,
+})
+export class PersonClaims {
+  private readonly store = inject(ClaimsStore);
+  readonly personId = input.required<number>();
+  readonly personName = input.required<string>();
+
+  protected readonly ids = {
+    amount: `claim-amount-${crypto.randomUUID()}`,
+    date: `claim-date-${crypto.randomUUID()}`,
+    note: `claim-note-${crypto.randomUUID()}`,
+  };
+  protected readonly amount = signal('');
+  protected readonly date = signal('');
+  protected readonly note = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  private readonly editingId = signal<number | null>(null);
+
+  protected readonly claims = computed(() => this.store.byPerson().get(this.personId()) ?? []);
+  /** The claim whose editor is open, while it is still on the sheet. */
+  protected readonly editing = computed(() => {
+    const id = this.editingId();
+    return id === null ? null : (this.claims().find((c) => c.id === id) ?? null);
+  });
+
+  protected open(claim: Claim): void {
+    this.editingId.set(claim.id);
+    this.amount.set(claim.amount);
+    this.date.set(claim.date);
+    this.note.set(claim.note);
+    this.error.set(null);
+  }
+
+  protected async submit(event: Event): Promise<void> {
+    event.preventDefault();
+    this.error.set(null);
+    const values = { amount: this.amount().trim(), date: this.date().trim(), note: this.note() };
+    if (!values.amount) {
+      this.error.set('Enter an amount.');
+      return;
+    }
+    if (!AMOUNT.test(values.amount)) {
+      this.error.set('Enter an amount of 0.00 or more, with at most two decimals.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const editing = this.editing();
+      if (editing) await this.store.edit(editing.id, values);
+      else await this.store.add(this.personId(), values);
+      this.reset();
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected reset(): void {
+    this.editingId.set(null);
+    this.amount.set('');
+    this.date.set('');
+    this.note.set('');
+    this.error.set(null);
+  }
+}

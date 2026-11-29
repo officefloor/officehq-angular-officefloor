@@ -1,0 +1,12 @@
+# POST /api/sheets/{sheetId}/people/{personId}/claims — add a claim to a person.
+# Validate first so an invalid body is refused before the person is looked up.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaim
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.claim.AddClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaimCreated
