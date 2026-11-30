@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { HeaderCounters } from '../header/header';
 import { PeopleSection } from '../people/people';
 import { PeriodsSection } from '../periods/periods';
 import { RatesSection } from '../rates/rates';
@@ -9,7 +10,7 @@ import { SummarySection } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [PeopleSection, PeriodsSection, RatesSection, SettingsSection, SummarySection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, SummarySection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -28,6 +29,7 @@ import { SummarySection } from '../summary/summary';
           }
         </form>
         @if (session.sheet(); as sheet) {
+          <app-header-counters />
           <p>Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <p>Today <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
