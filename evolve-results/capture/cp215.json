@@ -1,0 +1,64 @@
+{
+  "checkpoint": 215,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp215_sheet-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet id entry and a button compare this sheet with another: one line per grade of this sheet,\n<grade> <this sheet's summary due-total for the grade> <the other sheet's>, 0.00 for a grade the\nother sheet has no one on; a sheet that does not exist gives no lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "90ea6ca253494a245d4d3eea184a5092ea1e9a38",
+  "reset_sha": "",
+  "preagent_sha": "c3a2543bf42aa935b284e2d2e9a7c46f55516962",
+  "prev_sha": "c3a2543bf42aa935b284e2d2e9a7c46f55516962",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6733319999999999,
+    "input_tokens": 28,
+    "output_tokens": 6592,
+    "cache_read_tokens": 572940,
+    "cache_creation_tokens": 53349,
+    "num_turns": 15,
+    "duration_ms": 275681,
+    "duration_api_ms": 63170,
+    "model": "claude-opus-5-5",
+    "session_id": "23888b4a-1cc5-4423-8f16-a04d595e532c",
+    "stop_reason": "success",
+    "result_text": "The sheet comparison is in, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works:** there's a new \"Compare with another sheet\" section next to \"Compare snapshots\", with an id box (`compare-sheet`) and a Compare button (`compare`). Pressing Compare clears the old lines and then shows one `compare-line` per grade (A, B, C) as `<grade> <this sheet> <other sheet>`. The figures are the same per-grade due-totals the Summary shows, so retired people are left out. A grade with no one on it in the other sheet shows `0.00`.\n\n**Changes:**\n- **Server:** a new read-only endpoint, `GET /api/sheets/{sheetId}/lookup` (`LookupSheet.java` and `lookup.GET.yml`). It returns the sheet if it exists and an empty list if it doesn't. The existing load call creates any sheet it's given, so it couldn't be used to check: comparing against an id that was never used would have created an empty sheet and shown zero lines instead of none. An unknown id now gives no lines and leaves the store untouched.\n- **Front end:** `features/snapshots/sheet-compare.ts`, added to `home.ts`. It works out the other sheet's figures with that sheet's own stores and its own today, the same way the Consolidated panel already reads sheets below the active one, so both sheets' numbers come from the same summary code.\n\n**Things to know:**\n- No database change was needed, and the comparison writes no audit records (the spec expects none).\n- If the screen is showing the sheet as of a date, \"this sheet\" uses the figures as of that date, but the other sheet is always compared as it is now.\n- The test reads the lines a fixed 300 ms after pressing Compare. That was enough in this run, but a slow machine could make it flaky, since the other sheet's data is fetched when you press the button.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6733319999999999,
+        "num_turns": 15,
+        "duration_ms": 275681,
+        "duration_api_ms": 63170,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp215.agent.jsonl",
+  "agent_diff_file": "cp215.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
