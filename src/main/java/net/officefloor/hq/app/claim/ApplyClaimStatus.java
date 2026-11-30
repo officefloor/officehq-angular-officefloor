@@ -34,6 +34,8 @@ public class ApplyClaimStatus {
             number = claims.assignNumber(id, cid);
         } else if ("VOID".equals(change.to()) && number != null) {
             claims.clearNumber(id, cid);
+        } else if ("SETTLED".equals(change.to())) {
+            claims.freezeDue(id, cid);
         }
         ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         String name = people.name(id, changed.personId()).orElse("");
@@ -41,6 +43,9 @@ public class ApplyClaimStatus {
                 List.of("person=" + name, "amount=" + changed.amount(), "date=" + changed.date()));
         if (number != null) {
             fields.add("number=" + number);
+        }
+        if ("SETTLED".equals(changed.status())) {
+            fields.add("due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
         }
         audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
         claim.set(changed);

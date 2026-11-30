@@ -16,6 +16,8 @@ export interface Claim {
   status: ClaimStatus;
   /** Given when the claim is opened; null for a draft or a voided claim. */
   number: number | null;
+  /** The due fixed when the claim was settled; null when not settled, or settled while its grade had no rate. */
+  settledDue: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -55,6 +57,11 @@ export class Claims {
     return out;
   });
 
+  /** A claim whose due was fixed when it was settled. */
+  private static frozen(c: Claim): boolean {
+    return c.status === 'SETTLED' && c.settledDue !== null;
+  }
+
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
@@ -65,8 +72,12 @@ export class Claims {
   /** Everyone's claimed added up, with two decimals. */
   readonly total = computed(() => formatCents(this.list().filter(counts).reduce((s, c) => s + toCents(c.amount), 0)));
 
-  /** What is due on a claim at its person's grade's rate, or n/a when the grade has no rate. */
+  /**
+   * What is due on a claim: the figure fixed when it was settled, else its amount at its person's
+   * grade's rate, or n/a when the grade has no rate.
+   */
   due(c: Claim, grade: string): string {
+    if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
     const rate = this.rates.byGrade().get(grade);
     return rate === undefined ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
   }

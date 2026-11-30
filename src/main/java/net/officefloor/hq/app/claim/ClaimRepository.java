@@ -19,7 +19,8 @@ public class ClaimRepository {
     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong("id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
             rs.getDate("claim_date").toLocalDate().toString(), rs.getString("note"), rs.getString("status"),
-            (Integer) rs.getObject("claim_number", Integer.class));
+            (Integer) rs.getObject("claim_number", Integer.class),
+            rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString());
 
     private final JdbcTemplate jdbc;
 
@@ -29,7 +30,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE sheet_id = ? "
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? "
                 + "ORDER BY id DESC", ROW, sheetId);
     }
 
@@ -47,7 +48,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
-                date.toString(), note, "DRAFT", null);
+                date.toString(), note, "DRAFT", null, null);
     }
 
     /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
@@ -57,13 +58,13 @@ public class ClaimRepository {
         if (n == 0) {
             return Optional.empty();
         }
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE id = ?", ROW, id)
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE id = ?", ROW, id)
                 .stream().findFirst();
     }
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE sheet_id = ? AND id = ?",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id).stream().findFirst();
     }
 
@@ -96,5 +97,15 @@ public class ClaimRepository {
     /** Clear a claim's number; the number is not given out again. */
     public void clearNumber(String sheetId, long id) {
         jdbc.update("UPDATE claim SET claim_number = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+    }
+
+    /**
+     * Fix a claim's due at its person's grade's current rate (half up, two decimals); left empty when
+     * the grade has no rate. Called once the claim's row is locked by the settling transaction.
+     */
+    public void freezeDue(String sheetId, long id) {
+        jdbc.update("UPDATE claim c SET settled_due = (SELECT ROUND(c.amount * r.rate / 100, 2) FROM person p "
+                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id) "
+                + "WHERE c.sheet_id = ? AND c.id = ?", sheetId, id);
     }
 }
