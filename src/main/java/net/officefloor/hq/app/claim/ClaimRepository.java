@@ -25,7 +25,7 @@ public class ClaimRepository {
             rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString(),
             rs.getString("opened_by"), rs.getBoolean("stated"),
             rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString(),
-            rs.getString("corrects"), rs.getLong("listed"));
+            rs.getString("corrects"), rs.getLong("listed"), rs.getDate("due_by").toLocalDate().toString());
 
     private final JdbcTemplate jdbc;
 
@@ -35,7 +35,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim WHERE sheet_id = ? "
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE sheet_id = ? "
                 + "ORDER BY listed DESC", ROW, sheetId);
     }
 
@@ -46,10 +46,11 @@ public class ClaimRepository {
     /** Add a claim; corrects is the number of the claim a correction corrects, null for any other claim. */
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
             String corrects) {
+        LocalDate dueBy = date.plusDays(termsOn(sheetId, personId, date));
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -57,10 +58,24 @@ public class ClaimRepository {
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
             ps.setString(6, corrects);
+            ps.setDate(7, Date.valueOf(dueBy));
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
         return find(sheetId, id).orElseThrow();
+    }
+
+    /**
+     * The terms (days) in force now for the grade the person held on the date: the grade's own terms, else
+     * the sheet's terms.
+     */
+    private int termsOn(String sheetId, long personId, LocalDate date) {
+        List<Integer> found = jdbc.query("SELECT COALESCE((SELECT t.terms FROM grade_terms t WHERE t.sheet_id = s.id "
+                + "AND t.grade = (SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
+                + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)), "
+                + "s.terms) AS terms FROM sheet s WHERE s.id = ?", (rs, n) -> rs.getInt("terms"), personId,
+                Date.valueOf(date), sheetId);
+        return found.isEmpty() ? 14 : found.get(0);
     }
 
     /** Change a claim's amount, date, note and the number it corrects; empty when the sheet has no such draft. */
@@ -71,7 +86,7 @@ public class ClaimRepository {
         if (n == 0) {
             return Optional.empty();
         }
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim WHERE id = ?", ROW, id)
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE id = ?", ROW, id)
                 .stream().findFirst();
     }
 
@@ -84,7 +99,7 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim WHERE sheet_id = ? AND id = ?",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id).stream().findFirst();
     }
 
@@ -159,7 +174,7 @@ public class ClaimRepository {
         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
         // a correction carries no late charge
         BigDecimal due = figure == null || c.corrects() != null ? figure
-                : figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
+                : figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)));
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
 
@@ -223,7 +238,7 @@ public class ClaimRepository {
         if (figure == null || !Dues.open(c) || c.corrects() != null) {
             return figure; // a correction carries no late charge
         }
-        return figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
+        return figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)));
     }
 
     /**
@@ -254,7 +269,7 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim "
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId);
     }
 

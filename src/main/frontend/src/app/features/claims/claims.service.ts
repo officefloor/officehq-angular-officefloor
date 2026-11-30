@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
-import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Settings } from '../settings/settings.service';
+import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, Settings } from '../settings/settings.service';
 import { GradeHistory, gradeOn } from '../people/grades';
 import { dueCents, formatCents, toCents } from './money';
 
@@ -30,6 +30,8 @@ export interface Claim {
   corrects: string | null;
   /** Where the claim stands in its person's list: the highest is listed first (newest, or the latest moved in). */
   listed: number;
+  /** The due-by (yyyy-mm-dd), fixed when the claim was created from the terms of its person's grade on its date. */
+  dueBy: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -239,9 +241,9 @@ export class Claims {
     return cents === null ? 'n/a' : formatCents(cents);
   }
 
-  /** A claim's due-by: its date plus the sheet's terms in force. */
+  /** A claim's due-by: fixed when it was created; it does not move with the terms or the claim's date. */
   dueBy(c: Claim): string {
-    return addDays(c.date, this.settings.terms() ?? DEFAULT_TERMS);
+    return c.dueBy;
   }
 
   /** Whether a claim is overdue: it is open and its due-by is before the sheet's today. */

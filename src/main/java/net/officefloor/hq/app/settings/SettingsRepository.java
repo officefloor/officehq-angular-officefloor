@@ -82,6 +82,29 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
     }
 
+    /** The terms of each grade that has its own (days), by grade; a grade left out uses the sheet's terms. */
+    public java.util.Map<String, Integer> gradeTerms(String sheetId) {
+        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT grade, terms FROM grade_terms WHERE sheet_id = ?",
+                rs -> {
+                    out.put(rs.getString("grade"), rs.getInt("terms"));
+                }, sheetId);
+        return out;
+    }
+
+    /** Set a grade's own terms (days); null: the grade uses the sheet's terms. */
+    public void setGradeTerms(String sheetId, String grade, Integer terms) {
+        if (terms == null) {
+            jdbc.update("DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
+            return;
+        }
+        int updated = jdbc.update("UPDATE grade_terms SET terms = ? WHERE sheet_id = ? AND grade = ?", terms, sheetId,
+                grade);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO grade_terms (sheet_id, grade, terms) VALUES (?, ?, ?)", sheetId, grade, terms);
+        }
+    }
+
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
@@ -135,6 +158,6 @@ public class SettingsRepository {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 floor(sheetId).toPlainString(), terms(sheetId),
                 latePct(sheetId).toPlainString(), policyDate(sheetId).map(Object::toString).orElse(null),
-                periodNumberingFrom(sheetId).map(Object::toString).orElse(null));
+                periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId));
     }
 }

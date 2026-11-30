@@ -64,11 +64,11 @@ public final class Dues {
 
     /**
      * The late charge on a figure of an OPEN claim of the given date: the late percent of the figure for
-     * every full 30 days the claim is past its due-by (date plus terms), rounded by the claim's date against the
+     * every full 30 days the claim is past its due-by (fixed when it was created), rounded by the claim's date against the
      * policy date (see {@link #rounding}), two decimals;
      * zero when it is not overdue by a full 30 days, and null when the figure is n/a.
      */
-    public static BigDecimal lateCharge(BigDecimal figure, String date, Late late) {
+    public static BigDecimal lateCharge(BigDecimal figure, String date, String dueByDate, Late late) {
         if (figure == null) {
             return null;
         }
@@ -76,7 +76,7 @@ public final class Dues {
         if (late == null || late.today() == null || late.pct() == null || late.pct().signum() == 0) {
             return zero;
         }
-        LocalDate dueBy = LocalDate.parse(date).plusDays(late.terms());
+        LocalDate dueBy = LocalDate.parse(dueByDate);
         long days = ChronoUnit.DAYS.between(dueBy, LocalDate.parse(late.today()));
         long periods = days > 0 ? days / 30 : 0;
         if (periods == 0) {
@@ -142,7 +142,7 @@ public final class Dues {
         if (figure == null || !open(c) || c.corrects() != null) {
             return figure; // a correction carries no late charge
         }
-        return figure.add(lateCharge(figure, c.date(), late));
+        return figure.add(lateCharge(figure, c.date(), c.dueBy(), late));
     }
 
     /**

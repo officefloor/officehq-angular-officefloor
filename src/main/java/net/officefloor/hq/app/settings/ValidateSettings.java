@@ -13,6 +13,8 @@ public class ValidateSettings {
 
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
 
+    private static final java.util.Set<String> GRADES = java.util.Set.of("A", "B", "C");
+
     public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException {
         boolean limitChanged = request.clerkLimit() != null;
@@ -77,8 +79,29 @@ public class ValidateSettings {
                 }
             }
         }
+        java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms = new java.util.TreeMap<>();
+        if (request.gradeTerms() != null) {
+            for (java.util.Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!GRADES.contains(grade)) {
+                    throw new InvalidSettingException("Terms can be set only for grade A, B or C.");
+                }
+                if (e.getValue() == null) {
+                    continue;
+                }
+                String text = e.getValue().trim();
+                if (text.isEmpty()) {
+                    gradeTerms.put(grade, java.util.Optional.empty());
+                } else if (!TERMS.matcher(text).matches()) {
+                    throw new InvalidSettingException("The terms of grade " + grade
+                            + " must be a whole number of days from 0 to 9999, or blank for the sheet's terms.");
+                } else {
+                    gradeTerms.put(grade, java.util.Optional.of(Integer.valueOf(text)));
+                }
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
-                policy, numberingChanged, numberingFrom));
+                policy, numberingChanged, numberingFrom, gradeTerms));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

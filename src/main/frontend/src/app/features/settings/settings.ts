@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { AMOUNT_PATTERN, RATE_PATTERN } from '../claims/money';
+import { GRADES, Grade } from '../people/people.service';
 import { ROLES, Role, Settings, SettingsChange } from './settings.service';
 
 function refusal(err: unknown): string | null {
@@ -54,6 +55,17 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
           (input)="onTerms($event)"
           (focus)="onFocus('terms')"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank: the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTerms()[g] ?? ''"
+            (input)="onGradeTerms(g, $event)"
+            (focus)="onGradeFocus(g)"
+          />
+        }
         <label for="setting-late-pct">Late percent (added to an overdue claim's due for every full 30 days)</label>
         <input
           id="setting-late-pct"
@@ -99,6 +111,15 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
         Terms in force:
         <span data-testid="setting-terms-current">{{ settings.terms() ?? '' }}</span>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Terms for grade {{ g }} in force:
+          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ settings.gradeTerms()[g] ?? '' }}</span>
+          @if (settings.gradeTerms()[g] === undefined) {
+            <span>(the sheet's terms)</span>
+          }
+        </p>
+      }
       <p>
         Late percent in force:
         <span data-testid="setting-late-pct-current">{{ settings.latePct() ?? '' }}</span>
@@ -153,6 +174,13 @@ export class SettingsSection {
   protected readonly settings = inject(Settings);
   private readonly session = inject(Session);
   protected readonly roles = ROLES;
+  protected readonly grades = GRADES;
+  /** The terms typed in for each grade. */
+  protected readonly gradeTerms = signal<Partial<Record<Grade, string>>>({});
+  /** The grades whose terms were typed in since the last save. */
+  private readonly gradesTouched = new Set<Grade>();
+  /** The grade terms field last focused since the last save. */
+  private focusedGrade: Grade | null = null;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
   protected readonly terms = signal('');
@@ -180,6 +208,9 @@ export class SettingsSection {
         this.latePct.set('');
         this.policyDate.set('');
         this.periodNumberingFrom.set('');
+        this.gradeTerms.set({});
+        this.gradesTouched.clear();
+        this.focusedGrade = null;
         this.touched.clear();
         this.focused = null;
         this.roleUser.set('');
@@ -192,6 +223,19 @@ export class SettingsSection {
 
   protected onFocus(key: SettingKey): void {
     this.focused = key;
+    this.focusedGrade = null;
+  }
+
+  protected onGradeFocus(grade: Grade): void {
+    this.focusedGrade = grade;
+    this.focused = null;
+  }
+
+  protected onGradeTerms(grade: Grade, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeTerms.update((t) => ({ ...t, [grade]: value }));
+    this.gradesTouched.add(grade);
+    this.settingsError.set(null);
   }
 
   protected onLimit(e: Event): void {
@@ -249,8 +293,11 @@ export class SettingsSection {
     // clerk limit and the policy date are saved when what is shown differs from what is in force (a field cleared
     // by filling it with nothing may report no typing); when neither does, the clerk limit is saved as shown
     // (blank: no limit).
-    if (this.touched.size === 0 && this.focused !== null) this.touched.add(this.focused);
-    const typed = this.touched.size > 0;
+    if (this.touched.size === 0 && this.gradesTouched.size === 0) {
+      if (this.focused !== null) this.touched.add(this.focused);
+      else if (this.focusedGrade !== null) this.gradesTouched.add(this.focusedGrade);
+    }
+    const typed = this.touched.size > 0 || this.gradesTouched.size > 0;
     const limitDiffers = this.limit().trim() !== (this.settings.clerkLimit() ?? '');
     const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
     const numberingDiffers = this.periodNumberingFrom().trim() !== (this.settings.periodNumberingFrom() ?? '');
@@ -279,6 +326,15 @@ export class SettingsSection {
         return;
       }
       change.terms = terms;
+    }
+    for (const g of GRADES) {
+      if (!this.gradesTouched.has(g)) continue;
+      const terms = (this.gradeTerms()[g] ?? '').trim();
+      if (terms && !/^\d{1,4}$/.test(terms)) {
+        this.settingsError.set(`The terms of grade ${g} must be a whole number of days from 0 to 9999, or blank for the sheet's terms.`);
+        return;
+      }
+      change.gradeTerms = { ...change.gradeTerms, [g]: terms };
     }
     if (this.touched.has('latePct')) {
       const pct = this.latePct().trim();
@@ -309,6 +365,8 @@ export class SettingsSection {
       await this.settings.save(change);
       this.touched.clear();
       this.focused = null;
+      this.gradesTouched.clear();
+      this.focusedGrade = null;
     } catch (err: unknown) {
       this.settingsError.set(refusal(err) ?? 'The settings could not be saved.');
     } finally {

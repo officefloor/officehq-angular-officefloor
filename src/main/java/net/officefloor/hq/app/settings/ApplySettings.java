@@ -32,6 +32,11 @@ public class ApplySettings {
             settings.setTerms(id, request.terms());
             audit.change("SETTING_CHANGED", id, request.user(), "key=terms", "value=" + request.terms());
         }
+        for (java.util.Map.Entry<String, java.util.Optional<Integer>> e : request.gradeTerms().entrySet()) {
+            settings.setGradeTerms(id, e.getKey(), e.getValue().orElse(null));
+            audit.change("SETTING_CHANGED", id, request.user(), "key=terms-" + e.getKey(),
+                    "value=" + e.getValue().map(String::valueOf).orElse(""));
+        }
         if (request.latePct() != null) {
             settings.setLatePct(id, request.latePct());
             audit.change("SETTING_CHANGED", id, request.user(), "key=late-pct",

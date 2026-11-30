@@ -25,6 +25,8 @@ export interface SheetSettings {
   policyDate: string | null;
   /** The date period numbering runs from (yyyy-mm-dd); null when it is off. */
   periodNumberingFrom: string | null;
+  /** The terms (days) of each grade that has its own; a grade left out uses the sheet's terms. */
+  gradeTerms: Record<string, number>;
 }
 
 /** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
@@ -37,6 +39,8 @@ export interface SettingsChange {
   policyDate?: string;
   /** Blank: period numbering off. */
   periodNumberingFrom?: string;
+  /** Terms per grade being changed; blank: the grade uses the sheet's terms. */
+  gradeTerms?: Record<string, string>;
 }
 
 /** The floor a sheet starts with. */
@@ -67,6 +71,8 @@ export class Settings {
   readonly policyDate = signal<string | null>(null);
   /** The date period numbering runs from; null when off or while being read. */
   readonly periodNumberingFrom = signal<string | null>(null);
+  /** The terms of each grade that has its own (days), by grade. */
+  readonly gradeTerms = signal<Record<string, number>>({});
 
   constructor() {
     effect(() => {
@@ -96,6 +102,7 @@ export class Settings {
     this.latePct.set(s?.latePct ?? null);
     this.policyDate.set(s?.policyDate ?? null);
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
+    this.gradeTerms.set(s?.gradeTerms ?? {});
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */
