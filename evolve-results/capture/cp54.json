@@ -1,0 +1,64 @@
+{
+  "checkpoint": 54,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp54_viewer-role",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A third role, viewer, can be assigned. A viewer sees every screen and figure and can change nothing:\nevery form submission and every action, including changing the sheet's today, a statement, a hold\nand the paste box, is refused with its usual error, writes nothing and changes nothing. A bulk\nbutton (open, settle, reassign, grade, retire, hold, re-date, void) or a generate button (periods, a\nfiscal year, quarters, plans) pressed by a viewer goes through with nothing done: its counts show 0\ndone and every selected item refused, and no error shows; a paste, an import, a rollover and every\nother form or action by a viewer is refused with its error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA third role, viewer, can be assigned. A viewer sees every screen and figure and can change nothing:\nevery form submission and every action, including changing the sheet's today, a statement, a hold\nand the paste box, is refused with its usual error, writes nothing and changes nothing. A bulk\nbutton (open, settle, reassign, grade, retire, hold, re-date, void) or a generate button (periods, a\nfiscal year, quarters, plans) pressed by a viewer goes through with nothing done: its counts show 0\ndone and every selected item refused, and no error shows; a paste, an import, a rollover and every\nother form or action by a viewer is refused with its error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cb258882aeff411114f79ca13f95d0867af15df6",
+  "reset_sha": "",
+  "preagent_sha": "a9e1f58d461dae27c306b176ff32a43f54682364",
+  "prev_sha": "a9e1f58d461dae27c306b176ff32a43f54682364",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0076828,
+    "input_tokens": 38,
+    "output_tokens": 8934,
+    "cache_read_tokens": 1136134,
+    "cache_creation_tokens": 75203,
+    "num_turns": 20,
+    "duration_ms": 296125,
+    "duration_api_ms": 90564,
+    "model": "claude-opus-5-5",
+    "session_id": "b01fb5d7-0779-4945-8796-a7b99b77f59c",
+    "stop_reason": "success",
+    "result_text": "A user can now be given the **viewer** role, and the server refuses every change a viewer tries to make. `bin/e2e` passes all 4 tests in the spec, including the main viewer test.\n\n**How it works**\n- The guard sits in the first step (the \"validate\" step) of all 19 endpoints that change a sheet. If the signed-in user is a viewer on that sheet, the request is refused before anything is written to the store or the audit file. The new helper is `settings/Viewers.java`.\n- A refusal comes back as a 400 with the text \"A viewer may not change anything on this sheet.\" (handled by `HandleViewerRefused`, wired up in `officefloor/escalation/\u2026ViewerRefusedException.yml`). Each form and action already shows any 400 in its own error element, so viewers get the usual error everywhere: adding or editing a person or claim, quick add, paste, changing the sheet's today, statement, hold, retire, settings, rates, claim actions, periods, patrons, proofs, defer, reassign, resettle, and assigning roles.\n- Loading a sheet and the read-only screens are unchanged, so a viewer still sees every screen and figure. No buttons are hidden.\n- `viewer` is now accepted as a role, alongside clerk and steward, in the server check and in the role form (the type, list, label and error message). Any other value, such as `boss`, is still refused. No database change was needed because the role column already holds any short name.\n\n**Bulk and generate buttons:** the only bulk actions this app has are bulk open and bulk settle. They already send one request per claim and count refused ones instead of showing an error. For a viewer, every claim is refused, so they report 0 done and all refused with no error. The other bulk buttons, the generate buttons, import and rollover named in the request don't exist in this app, so I had nothing to change for them.\n\nI left the permission settings alone: they still accept only clerk and steward. A viewer is never allowed to take an action, whatever those settings say.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0076828,
+        "num_turns": 20,
+        "duration_ms": 296125,
+        "duration_api_ms": 90564,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp54.agent.jsonl",
+  "agent_diff_file": "cp54.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

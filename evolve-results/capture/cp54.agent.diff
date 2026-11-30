@@ -1,0 +1,606 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index a129f95f..841f2dd1 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -3,8 +3,8 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ 
+-export type Role = 'clerk' | 'steward';
+-export const ROLES: readonly Role[] = ['clerk', 'steward'];
++export type Role = 'clerk' | 'steward' | 'viewer';
++export const ROLES: readonly Role[] = ['clerk', 'steward', 'viewer'];
+ 
+ export interface RoleAssignment {
+   user: string;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 3e35d5f1..fb0f41be 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -261,7 +261,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+       <form (submit)="saveRole($event)" aria-label="Assign a role">
+         <label for="role-form-user">User name</label>
+         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
+-        <label for="role-form-role">Role (clerk or steward)</label>
++        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -612,7 +612,7 @@ export class SettingsSection {
+       return;
+     }
+     if (!ROLES.includes(role as Role)) {
+-      this.roleError.set('The role must be clerk or steward.');
++      this.roleError.set('The role must be clerk, steward or viewer.');
+       return;
+     }
+     this.busy.set(true);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+index 0a660f29..54f1f83e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.claim;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+@@ -14,8 +18,9 @@ public class ValidateClaim {
+             .withResolverStyle(ResolverStyle.STRICT);
+     static final int NOTE_MAX = 2000;
+ 
+-    public void validate(@RequestBody @Valid ClaimRequest request, Out<ValidClaim> body)
+-            throws InvalidClaimException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimRequest request, Out<ValidClaim> body)
++            throws InvalidClaimException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         BigDecimal amount = ClaimAmount.parseSigned(request.amount());
+         String corrects = ClaimAmount.corrects(request.corrects(), amount);
+         String dateText = request.date() == null ? "" : request.date().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java
+index bdd48f72..f7182cda 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.claim;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+@@ -7,8 +11,9 @@ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateClaimDefer {
+-    public void validate(@RequestBody @Valid ClaimDeferRequest request, Out<ClaimDefer> body)
+-            throws InvalidClaimException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimDeferRequest request, Out<ClaimDefer> body)
++            throws InvalidClaimException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         String until = request.until() == null ? "" : request.until().trim();
+         if (until.isEmpty()) {
+             throw new InvalidClaimException("Pick the date to defer the claim until.");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java
+index f607c969..f7c9cbd2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java
+@@ -1,11 +1,16 @@
+ package net.officefloor.hq.app.claim;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateClaimProof {
+-    public void validate(@RequestBody @Valid ClaimProofRequest request, Out<ClaimProof> body) {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimProofRequest request, Out<ClaimProof> body) throws ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         body.set(new ClaimProof(request.user().trim()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
+index 15186d7c..98cdf6dc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
+@@ -1,12 +1,17 @@
+ package net.officefloor.hq.app.claim;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateClaimReassign {
+-    public void validate(@RequestBody @Valid ClaimReassignRequest request, Out<ClaimReassign> body)
+-            throws InvalidClaimException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimReassignRequest request, Out<ClaimReassign> body)
++            throws InvalidClaimException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         if (request.personId() == null) {
+             throw new InvalidClaimException("Pick the person to move the claim to.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
+index 557c79cc..2c98305b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
+@@ -1,11 +1,16 @@
+ package net.officefloor.hq.app.claim;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateClaimResettle {
+-    public void validate(@RequestBody @Valid ClaimResettleRequest request, Out<ClaimResettle> body) {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimResettleRequest request, Out<ClaimResettle> body) throws ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         body.set(new ClaimResettle(request.user().trim()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
+index adab3e5f..90c3cc0f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
+@@ -1,13 +1,18 @@
+ package net.officefloor.hq.app.claim;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.util.List;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateClaimStatus {
+-    public void validate(@RequestBody @Valid ClaimStatusRequest request, Out<ClaimStatusChange> body)
+-            throws InvalidClaimException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimStatusRequest request, Out<ClaimStatusChange> body)
++            throws InvalidClaimException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         String action = request.action() == null ? "" : request.action().trim();
+         String user = request.user().trim();
+         body.set(switch (action) {
+diff --git a/src/main/java/net/officefloor/hq/app/paste/ValidatePasteClaims.java b/src/main/java/net/officefloor/hq/app/paste/ValidatePasteClaims.java
+index 49f65e20..b2896512 100644
+--- a/src/main/java/net/officefloor/hq/app/paste/ValidatePasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/paste/ValidatePasteClaims.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.paste;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+@@ -19,8 +23,9 @@ public class ValidatePasteClaims {
+             .withResolverStyle(ResolverStyle.STRICT);
+     private static final int NOTE_MAX = 2000;
+ 
+-    public void validate(@RequestBody @Valid PasteClaimsRequest request, Out<ValidPasteClaims> body)
+-            throws InvalidClaimException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PasteClaimsRequest request, Out<ValidPasteClaims> body)
++            throws InvalidClaimException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         String text = request.text() == null ? "" : request.text();
+         List<PasteLine> lines = new ArrayList<>();
+         String[] raw = text.split("\\r?\\n|\\r", -1);
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+index 3565108b..0341ca47 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.period;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeFormatter;
+@@ -13,8 +17,9 @@ public class ValidatePeriod {
+             .withResolverStyle(ResolverStyle.STRICT);
+     private static final int MAX_NAME = 200;
+ 
+-    public void validate(@RequestBody @Valid PeriodRequest request, Out<ValidPeriod> body)
+-            throws InvalidPeriodException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PeriodRequest request, Out<ValidPeriod> body)
++            throws InvalidPeriodException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         String name = request.name() == null ? "" : request.name().trim();
+         if (name.isEmpty()) {
+             throw new InvalidPeriodException("A period needs a name.");
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java b/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java
+index d222ef84..7a5ec788 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java
+@@ -1,11 +1,16 @@
+ package net.officefloor.hq.app.period;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidatePeriodClose {
+-    public void validate(@RequestBody @Valid PeriodCloseRequest request, Out<PeriodCloseRequest> body) {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PeriodCloseRequest request, Out<PeriodCloseRequest> body) throws ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         body.set(request);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateHold.java b/src/main/java/net/officefloor/hq/app/person/ValidateHold.java
+index cd13eb3b..21068bf7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateHold.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateHold.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.person;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+@@ -7,7 +11,8 @@ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateHold {
+-    public void validate(@RequestBody @Valid HoldRequest request, Out<ValidHold> body) throws InvalidPersonException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid HoldRequest request, Out<ValidHold> body) throws InvalidPersonException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         body.set(new ValidHold(request.user().trim(), date(request.from(), "from"), date(request.to(), "to")));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java b/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
+index d6fe58ae..c6dfc037 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
+@@ -1,12 +1,17 @@
+ package net.officefloor.hq.app.person;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidatePatron {
+-    public void validate(@RequestBody @Valid PatronRequest request, Out<PatronRequest> body)
+-            throws InvalidPersonException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PatronRequest request, Out<PatronRequest> body)
++            throws InvalidPersonException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         if (request.patronId() == null) {
+             throw new InvalidPersonException("Pick a person to name as patron.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index 1bc0441f..62a12cf5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.person;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+@@ -10,8 +14,9 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class ValidatePerson {
+     static final Set<String> GRADES = Set.of("A", "B", "C");
+ 
+-    public void validate(@RequestBody @Valid PersonRequest request, Out<PersonRequest> body)
+-            throws InvalidPersonException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PersonRequest request, Out<PersonRequest> body)
++            throws InvalidPersonException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         if (request.name() == null || request.name().trim().isEmpty()) {
+             throw new InvalidPersonException("A person needs a name.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java b/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java
+index be44827a..25391749 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.person;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+@@ -7,8 +11,9 @@ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateRetire {
+-    public void validate(@RequestBody @Valid RetireRequest request, Out<ValidRetire> body)
+-            throws InvalidPersonException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid RetireRequest request, Out<ValidRetire> body)
++            throws InvalidPersonException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         LocalDate date = null;
+         if (request.date() != null && !request.date().trim().isEmpty()) {
+             try {
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/ValidateQuickAdd.java b/src/main/java/net/officefloor/hq/app/quickadd/ValidateQuickAdd.java
+index 47a585f7..c35265c0 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/ValidateQuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/ValidateQuickAdd.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.quickadd;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import net.officefloor.hq.app.claim.InvalidClaimException;
+ import net.officefloor.hq.app.claim.ClaimAmount;
+@@ -8,8 +12,9 @@ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateQuickAdd {
+-    public void validate(@RequestBody @Valid QuickAddRequest request, Out<ValidQuickAdd> body)
+-            throws InvalidPersonException, InvalidClaimException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid QuickAddRequest request, Out<ValidQuickAdd> body)
++            throws InvalidPersonException, InvalidClaimException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         if (request.name() == null || request.name().trim().isEmpty()) {
+             throw new InvalidPersonException("A person needs a name.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+index 357ddc17..553c8a86 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+@@ -1,5 +1,8 @@
+ package net.officefloor.hq.app.rate;
+ 
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+@@ -19,8 +22,9 @@ public class ValidateRate {
+     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+             .withResolverStyle(ResolverStyle.STRICT);
+ 
+-    public void validate(@PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
+-            Out<ValidRate> body) throws InvalidRateException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
++            Out<ValidRate> body) throws InvalidRateException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         String g = grade == null ? "" : grade.trim();
+         if (!GRADES.contains(g)) {
+             throw new InvalidRateException("The grade must be A, B or C.");
+diff --git a/src/main/java/net/officefloor/hq/app/settings/HandleViewerRefused.java b/src/main/java/net/officefloor/hq/app/settings/HandleViewerRefused.java
+new file mode 100644
+index 00000000..9d327d1c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/HandleViewerRefused.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.settings;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleViewerRefused {
++    public void handle(@Parameter ViewerRefusedException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java b/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
+index bd594be6..d89e4ae3 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
+@@ -2,6 +2,6 @@ package net.officefloor.hq.app.settings;
+ 
+ import jakarta.validation.constraints.NotBlank;
+ 
+-/** Body of assigning a role: the signed-in user, the user name given the role, and the role (clerk or steward). */
++/** Body of assigning a role: the signed-in user, the user name given the role, and the role (clerk, steward or viewer). */
+ public record RoleRequest(@NotBlank String user, String name, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/RoleResponse.java b/src/main/java/net/officefloor/hq/app/settings/RoleResponse.java
+index 946dc586..7d99af9c 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/RoleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/settings/RoleResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** A user name and the role assigned to it on a sheet (clerk or steward). */
++/** A user name and the role assigned to it on a sheet (clerk, steward or viewer). */
+ public record RoleResponse(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index 56cf6b32..a52bb31e 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -12,6 +12,7 @@ public class SettingsRepository {
+ 
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
++    public static final String VIEWER = "viewer";
+     /** The floor a sheet starts with. */
+     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java b/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java
+index 1073da9e..6cf6e12f 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java
+@@ -1,11 +1,13 @@
+ package net.officefloor.hq.app.settings;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
+ import jakarta.validation.Valid;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateRole {
+-    public void validate(@RequestBody @Valid RoleRequest request, Out<ValidRole> body) throws InvalidSettingException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid RoleRequest request, Out<ValidRole> body) throws InvalidSettingException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         String name = request.name() == null ? "" : request.name().trim();
+         if (name.isEmpty()) {
+             throw new InvalidSettingException("Type the user name to give a role.");
+@@ -14,8 +16,9 @@ public class ValidateRole {
+             throw new InvalidSettingException("The user name is too long.");
+         }
+         String role = request.role() == null ? "" : request.role().trim();
+-        if (!SettingsRepository.CLERK.equals(role) && !SettingsRepository.STEWARD.equals(role)) {
+-            throw new InvalidSettingException("The role must be clerk or steward.");
++        if (!SettingsRepository.CLERK.equals(role) && !SettingsRepository.STEWARD.equals(role)
++                && !SettingsRepository.VIEWER.equals(role)) {
++            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
+         }
+         body.set(new ValidRole(request.user().trim(), name, role));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+index bcb75a73..98c1c304 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+@@ -1,5 +1,6 @@
+ package net.officefloor.hq.app.settings;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
+ import jakarta.validation.Valid;
+ import java.math.BigDecimal;
+ import java.util.regex.Pattern;
+@@ -19,8 +20,9 @@ public class ValidateSettings {
+     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
+             "terms-B", "terms-C", "clerk-limit", "cap", "proof-threshold");
+ 
+-    public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
+-            throws InvalidSettingException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
++            throws InvalidSettingException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         boolean limitChanged = request.clerkLimit() != null;
+         BigDecimal limit = null;
+         if (limitChanged) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ViewerRefusedException.java b/src/main/java/net/officefloor/hq/app/settings/ViewerRefusedException.java
+new file mode 100644
+index 00000000..5c0f5c5d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/ViewerRefusedException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.settings;
++
++/** A viewer tried to change something on a sheet: a viewer sees everything and may change nothing. */
++public class ViewerRefusedException extends Exception {
++    public ViewerRefusedException() {
++        super("A viewer may not change anything on this sheet.");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Viewers.java b/src/main/java/net/officefloor/hq/app/settings/Viewers.java
+new file mode 100644
+index 00000000..95290814
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/Viewers.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.settings;
++
++/** Guards every change to a sheet: a user whose role is viewer is refused before anything is written. */
++public final class Viewers {
++    private Viewers() {
++    }
++
++    /** Refuse the change when the user is a viewer on the sheet. */
++    public static void refuse(SettingsRepository settings, String sheetId, String user) throws ViewerRefusedException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String name = user == null ? "" : user.trim();
++        if (SettingsRepository.VIEWER.equals(settings.roleOf(id, name))) {
++            throw new ViewerRefusedException();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+index 52e9a217..113846cb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+@@ -1,5 +1,9 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeFormatter;
+@@ -12,8 +16,9 @@ public class ValidateSheetToday {
+     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+             .withResolverStyle(ResolverStyle.STRICT);
+ 
+-    public void validate(@RequestBody @Valid SheetTodayRequest request, Out<SheetTodayRequest> body,
+-            Out<LocalDate> today) throws InvalidTodayException {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SheetTodayRequest request, Out<SheetTodayRequest> body,
++            Out<LocalDate> today) throws InvalidTodayException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         String value = request.today() == null ? "" : request.today().trim();
+         try {
+             today.set(LocalDate.parse(value, ISO));
+diff --git a/src/main/java/net/officefloor/hq/app/statement/ValidateStatement.java b/src/main/java/net/officefloor/hq/app/statement/ValidateStatement.java
+index d0867549..9b8e57a4 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/ValidateStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/ValidateStatement.java
+@@ -1,11 +1,16 @@
+ package net.officefloor.hq.app.statement;
+ 
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
+ import jakarta.validation.Valid;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateStatement {
+-    public void validate(@RequestBody @Valid StatementRequest request, Out<StatementRequest> body) {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid StatementRequest request, Out<StatementRequest> body) throws ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
+         body.set(new StatementRequest(request.user().trim()));
+     }
+ }
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.settings.ViewerRefusedException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.settings.ViewerRefusedException.yml
+new file mode 100644
+index 00000000..8011439b
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.settings.ViewerRefusedException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.settings.HandleViewerRefused
