@@ -348,8 +348,9 @@ public class PersonRepository {
     /** The sheet's today. */
     /** Stores the person's flag, replacing any earlier one. */
     public void flag(String sheetId, long personId, String reason, java.time.LocalDate until, String by) {
-        jdbc.update("MERGE INTO person_flag (sheet_id, person_id, reason, until_date, set_by, set_at) KEY (sheet_id, person_id)"
-                + " VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)", sheetId, personId, reason, until, by);
+        jdbc.update("MERGE INTO person_flag (sheet_id, person_id, reason, until_date, set_by, set_at, made_on) KEY (sheet_id, person_id)"
+                + " VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, (SELECT today FROM sheet WHERE id = ?))", sheetId, personId, reason, until, by,
+                sheetId);
     }
 
     /** Stores the person's approver, replacing any earlier one; blank clears it. */
@@ -358,22 +359,37 @@ public class PersonRepository {
             jdbc.update("DELETE FROM person_approver WHERE sheet_id = ? AND person_id = ?", sheetId, personId);
             return;
         }
-        jdbc.update("MERGE INTO person_approver (sheet_id, person_id, user_name, set_by, set_at) KEY (sheet_id, person_id)"
-                + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)", sheetId, personId, approver, by);
+        jdbc.update("MERGE INTO person_approver (sheet_id, person_id, user_name, set_by, set_at, made_on) KEY (sheet_id, person_id)"
+                + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, (SELECT today FROM sheet WHERE id = ?))", sheetId, personId, approver, by, sheetId);
     }
 
     /** The approvers of the sheet's people, by person id. */
     public java.util.Map<Long, String> approvers(String sheetId) {
+        return approvers(sheetId, null);
+    }
+
+    /** The approvers of the sheet's people, by person id (those set by the date, when given). */
+    public java.util.Map<Long, String> approvers(String sheetId, java.time.LocalDate asOf) {
         java.util.Map<Long, String> out = new java.util.HashMap<>();
-        jdbc.query("SELECT person_id, user_name FROM person_approver WHERE sheet_id = ?",
-                rs -> { out.put(rs.getLong(1), rs.getString(2)); }, sheetId);
+        jdbc.query("SELECT person_id, user_name, made_on FROM person_approver WHERE sheet_id = ?", rs -> {
+            java.sql.Date made = rs.getDate(3);
+            if (asOf != null && made != null && made.toLocalDate().isAfter(asOf)) return;
+            out.put(rs.getLong(1), rs.getString(2));
+        }, sheetId);
         return out;
     }
 
     /** The flags of the sheet's people as stored, by person id, in force or not. */
     public java.util.Map<Long, PersonFlag> flags(String sheetId) {
+        return flags(sheetId, null);
+    }
+
+    /** The flags of the sheet's people as stored, by person id, in force or not (those set by the date, when given). */
+    public java.util.Map<Long, PersonFlag> flags(String sheetId, java.time.LocalDate asOf) {
         java.util.Map<Long, PersonFlag> out = new java.util.HashMap<>();
-        jdbc.query("SELECT person_id, reason, until_date FROM person_flag WHERE sheet_id = ?", rs -> {
+        jdbc.query("SELECT person_id, reason, until_date, made_on FROM person_flag WHERE sheet_id = ?", rs -> {
+            java.sql.Date made = rs.getDate(4);
+            if (asOf != null && made != null && made.toLocalDate().isAfter(asOf)) return;
             out.put(rs.getLong(1), new PersonFlag(rs.getLong(1), rs.getString(2), rs.getObject(3, java.time.LocalDate.class)));
         }, sheetId);
         return out;
@@ -720,7 +736,8 @@ public class PersonRepository {
         moveCrews(f, t);
         combineStatements(sheetId, f, sheetId, t);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
-                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms")) {
+                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms",
+                "person_approver", "person_flag")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         }
         jdbc.update("INSERT INTO person_merged (id, sheet_id, name, grade, version, statement_count, stated_total,"
@@ -805,7 +822,8 @@ public class PersonRepository {
         dropCrews(id);
         combineStatements(sheetId, id, toSheetId, into.id());
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
-                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms")) {
+                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms",
+                "person_approver", "person_flag")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         }
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ? AND (alias = ?"

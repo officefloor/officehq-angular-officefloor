@@ -49,6 +49,18 @@ import { Session } from '../../core/session';
               [attr.aria-label]="'Pause plan from ' + p.start">Pause</button>
             <button type="button" data-testid="plan-resume" [disabled]="busy()" (click)="pause(p.id, false)"
               [attr.aria-label]="'Resume plan from ' + p.start">Resume</button>
+            <label [for]="ids.change + '-' + p.id">New amount</label>
+            <input [id]="ids.change + '-' + p.id" data-testid="plan-amount" inputmode="decimal" size="8"
+              [value]="newAmount()[p.id] ?? ''" (input)="setNewAmount(p.id, $any($event.target).value)" />
+            <button type="button" data-testid="plan-amount-save" [disabled]="busy()" (click)="changeAmount(p.id)"
+              [attr.aria-label]="'Save amount of plan from ' + p.start">Save amount</button>
+            @if (p.changes.length) {
+              <ul class="changes" [attr.aria-label]="'Amount changes of plan from ' + p.start">
+                @for (c of p.changes; track $index) {
+                  <li data-testid="plan-change-line">{{ c }}</li>
+                }
+              </ul>
+            }
             @if (rowError()?.id === p.id) {
               <p role="alert" class="error" data-testid="plan-error">{{ rowError()?.message }}</p>
             }
@@ -60,6 +72,7 @@ import { Session } from '../../core/session';
   styles: `
     .inline { display: flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; }
     .error { color: #b00020; margin: 0; }
+    .changes { margin: 0; padding-left: 1rem; }
     .plans { margin: 0.25rem 0 0; padding-left: 1rem; }
   `,
 })
@@ -80,11 +93,13 @@ export class PersonPlans {
   protected readonly busy = signal(false);
   /** A refused pause or resume, shown on its plan's row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  /** The new amount typed on each plan's row, by the plan's id. */
+  protected readonly newAmount = signal<Record<number, string>>({});
 
   private static next = 0;
   protected readonly ids = (() => {
     const n = PersonPlans.next++;
-    return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, day: `plan-day-${n}`, end: `plan-end-${n}` };
+    return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, day: `plan-day-${n}`, end: `plan-end-${n}`, change: `plan-change-${n}` };
   })();
 
   protected async pause(planId: number, paused: boolean): Promise<void> {
@@ -94,6 +109,26 @@ export class PersonPlans {
     this.busy.set(true);
     try {
       await this.store.pause(planId, paused);
+    } catch (e) {
+      this.rowError.set({ id: planId, message: e instanceof Error ? e.message : 'The plan could not be changed.' });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected setNewAmount(planId: number, value: string): void {
+    this.newAmount.update((m) => ({ ...m, [planId]: value }));
+    if (this.rowError()?.id === planId) this.rowError.set(null);
+  }
+
+  protected async changeAmount(planId: number): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    this.rowError.set(null);
+    this.busy.set(true);
+    try {
+      await this.store.changeAmount(planId, this.newAmount()[planId] ?? '');
+      this.newAmount.update((m) => ({ ...m, [planId]: '' }));
     } catch (e) {
       this.rowError.set({ id: planId, message: e instanceof Error ? e.message : 'The plan could not be changed.' });
     } finally {

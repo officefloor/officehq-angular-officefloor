@@ -47,7 +47,7 @@ public class PlanRepository {
 
     private static final RowMapper<Plan> ROW = (rs, n) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
             rs.getBigDecimal(4).setScale(2), rs.getDate(5).toLocalDate(), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class),
-            rs.getDate(8).toLocalDate(), rs.getInt(9), List.of());
+            rs.getDate(8).toLocalDate(), rs.getInt(9), List.of(), List.of());
 
     /** The plans of the people on the sheet, in the order they were added. */
     public List<Plan> list(String sheetId) {
@@ -66,7 +66,20 @@ public class PlanRepository {
             if (asOf != null && to != null && to.isAfter(asOf)) to = null;
             pauses.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Plan.Pause(from, to));
         }, sheetId);
-        return plans.stream().map(p -> p.withPauses(pauses.getOrDefault(p.id(), List.of()))).toList();
+        Map<Long, List<Plan.Change>> changes = new HashMap<>();
+        jdbc.query("SELECT plan_id, changed_on, amount FROM plan_change WHERE sheet_id = ? ORDER BY id", rs -> {
+            LocalDate on = rs.getDate(2).toLocalDate();
+            if (asOf != null && on.isAfter(asOf)) return;
+            changes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Plan.Change(on, rs.getBigDecimal(3).setScale(2)));
+        }, sheetId);
+        return plans.stream().map(p -> p.withPauses(pauses.getOrDefault(p.id(), List.of()))
+                .withChanges(changes.getOrDefault(p.id(), List.of()))).toList();
+    }
+
+    /** Changes the plan's amount from the sheet's today on. */
+    public void changeAmount(String sheetId, long planId, BigDecimal amount, String by) {
+        jdbc.update("INSERT INTO plan_change (plan_id, sheet_id, amount, changed_on, changed_by)"
+                + " VALUES (?, ?, ?, (SELECT today FROM sheet WHERE id = ?), ?)", planId, sheetId, amount, sheetId, by);
     }
 
     /** Pauses the plan on the sheet's today. */

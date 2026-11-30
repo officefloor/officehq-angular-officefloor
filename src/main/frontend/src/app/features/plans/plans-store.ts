@@ -23,6 +23,8 @@ export interface Plan {
   next: string[];
   /** Whether the plan is paused now (its dates from the pause on are skipped until it is resumed). */
   paused: boolean;
+  /** The plan's amount changes, oldest first, each as "<yyyy-mm-dd> amount=<amount>". */
+  changes: string[];
 }
 
 export interface PlanFields {
@@ -75,6 +77,17 @@ export class PlansStore {
     const { sheetId, user } = this.context();
     const plan = await this.send(
       this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/pause`, { user, paused }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.plans.update((list) => list.map((p) => (p.id === plan.id ? plan : p)));
+    }
+  }
+
+  /** Changes the plan's amount from the sheet's today on; a refusal becomes an Error carrying the server's reason. */
+  async changeAmount(planId: number, amount: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const plan = await this.send(
+      this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/amount`, { user, amount }),
     );
     if (this.session.sheetId() === sheetId) {
       this.plans.update((list) => list.map((p) => (p.id === plan.id ? plan : p)));
