@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "addf9c84e4c9df407b17669dc68187b82c250812",
+  "reset_sha": "",
+  "preagent_sha": "29f34c4fc9f0be28459060fb6b8b490106131a75",
+  "prev_sha": "29f34c4fc9f0be28459060fb6b8b490106131a75",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7812721999999999,
+    "input_tokens": 36,
+    "output_tokens": 9161,
+    "cache_read_tokens": 805141,
+    "cache_creation_tokens": 54610,
+    "num_turns": 18,
+    "duration_ms": 327452,
+    "duration_api_ms": 86045,
+    "model": "claude-opus-5-5",
+    "session_id": "69d4f7f7-7528-439c-ac8d-a4997d142609",
+    "stop_reason": "success",
+    "result_text": "The cap now covers a person's due-total plus their cut total, and all 4 tests in `bin/e2e` pass.\n\n**How it works now:** a person's due-total is capped at the cap minus their cut total, and never goes below 0.00. Their excess is the amount their uncapped due-total goes over that limit. People whose due-total is n/a still show n/a, with an excess of 0.00.\n\n**Server**\n- `SettingRepository.capped(due, cap, cutTotal)` is a new version of the cap function that takes the cut total. The old two-argument version still works and treats the cut as zero.\n- `PoolRepository.cutTotals(sheetId, asOf)` adds up each person's cuts across all their pools.\n- `Rollup` uses these, so the ROLLUP and TOTALS audit lines, snapshots and comparisons all follow the new cap. It only works out cuts when a cap is set.\n- Statements apply the same rule. A current statement uses today's cuts; a statement \"as of\" a date uses the cuts on that date.\n- Adding a pool member now refreshes the rollup, because a new cut can change capped due-totals. When no cap is set this writes no extra audit lines, so the test expectations didn't change.\n\n**Front end**\n- `DueTotals.dueCents` (in `due-totals.ts`) holds each due-total to the cap minus the cut total, using a new `PoolsStore.cutCentsOf`. The excess calculation didn't need to change: it was already the uncapped total minus the capped one.\n\nNo database change was needed, since cut totals are worked out from the pools already stored.\n\n**Not changed:** removing someone from a pool or changing a crew can also change cuts. Those steps don't refresh the rollup themselves, so the audit lines will only catch up at the next change that does.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7812721999999999,
+        "num_turns": 18,
+        "duration_ms": 327452,
+        "duration_api_ms": 86045,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

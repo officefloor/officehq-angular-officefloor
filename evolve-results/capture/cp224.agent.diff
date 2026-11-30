@@ -1,0 +1,277 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools-store.ts b/src/main/frontend/src/app/features/pools/pools-store.ts
+index 9bb8b3a2..32aad8fb 100644
+--- a/src/main/frontend/src/app/features/pools/pools-store.ts
++++ b/src/main/frontend/src/app/features/pools/pools-store.ts
+@@ -92,6 +92,11 @@ export class PoolsStore {
+     return fixed2(sum);
+   });
+ 
++  /** A person's cut total in hundredths. */
++  cutCentsOf(personId: number): bigint {
++    return this.cutHundredths().get(personId) ?? 0n;
++  }
++
+   /** A person's cut total, two decimals. */
+   cutTotalOf(personId: number): string {
+     return fixed2(this.cutHundredths().get(personId) ?? 0n);
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index d97cd3e9..7dd176f5 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -6,6 +6,7 @@ import { Period, PeriodsStore } from '../periods/periods-store';
+ import { NA, RatesStore, fixed2 } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+ import { Crew, CrewsStore } from '../crews/crews-store';
++import { PoolsStore } from '../pools/pools-store';
+ 
+ /** Every status a claim may be counted under. */
+ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
+@@ -58,6 +59,7 @@ export class DueTotals {
+   private readonly periods = inject(PeriodsStore);
+   private readonly settings = inject(SettingsStore);
+   private readonly crews = inject(CrewsStore);
++  private readonly pools = inject(PoolsStore);
+ 
+   /** The sheet's today and late percent: what a late charge follows; and how each claim rounds. */
+   readonly late = computed<LateTerms>(() => {
+@@ -87,7 +89,12 @@ export class DueTotals {
+   readonly dueCents = computed(() => {
+     const map = new Map<number, bigint>();
+     const cap = this.settings.capCents();
+-    for (const [id, total] of this.rawDueCents()) map.set(id, cap !== null && total > cap ? cap : total);
++    for (const [id, total] of this.rawDueCents()) {
++      // the cap covers the due-total and the cut total together: the due-total is held to the cap less the cut total, not below 0
++      let room = cap === null ? null : cap - this.pools.cutCentsOf(id);
++      if (room !== null && room < 0n) room = 0n;
++      map.set(id, room !== null && total > room ? room : total);
++    }
+     return map;
+   });
+ 
+@@ -105,7 +112,7 @@ export class DueTotals {
+     return sums;
+   });
+ 
+-  /** Each person's excess in cents: how far the sum of their figures is above the cap (0 otherwise, and for n/a). */
++  /** Each person's excess in cents: how far the sum of their figures is above the cap less their cut total (0 otherwise, and for n/a). */
+   readonly excessCents = computed(() => {
+     const map = new Map<number, bigint>();
+     const capped = this.dueCents();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7bea4550..231deb62 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -38,10 +38,12 @@ public class Rollup {
+     private final ClaimRepository claims;
+     private final Audit audit;
+     private final SettingRepository settings;
++    private final net.officefloor.hq.app.pool.PoolRepository pools;
+ 
+     public Rollup(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, Audit audit,
+-            SettingRepository settings) {
++            SettingRepository settings, net.officefloor.hq.app.pool.PoolRepository pools) {
+         this.settings = settings;
++        this.pools = pools;
+         this.jdbc = jdbc;
+         this.people = people;
+         this.claims = claims;
+@@ -94,8 +96,9 @@ public class Rollup {
+             if (!net.officefloor.hq.app.rate.RateRepository.fallbacksOf(jdbc, clone).contains(sheetId)) continue;
+             var today = people.today(clone);
+             BigDecimal cap = settings.cap(clone);
++            Map<Long, BigDecimal> cuts = cutTotals(clone, cap);
+             for (Person person : people.list(clone)) {
+-                Figures now = figures(clone, person, today, cap);
++                Figures now = figures(clone, person, today, cap, cuts);
+                 jdbc.update("UPDATE rollup SET claimed = ?, due_total = ?, overdue_total = ? WHERE sheet_id = ? AND person_id = ?",
+                         now.claimed(), now.due(), now.overdue(), clone, person.id());
+             }
+@@ -113,6 +116,7 @@ public class Rollup {
+                 }, sheetId);
+         var today = people.today(sheetId);
+         BigDecimal cap = settings.cap(sheetId);
++        Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
+         BigDecimal threshold = settings.alertThreshold(sheetId);
+         List<String> alerts = new ArrayList<>();
+         BigDecimal claimedBefore = ZERO, claimedAfter = ZERO;
+@@ -126,7 +130,7 @@ public class Rollup {
+             overduesBefore.add(f.overdue());
+         }
+         for (Person person : people.list(sheetId)) {
+-            Figures now = figures(sheetId, person, today, cap);
++            Figures now = figures(sheetId, person, today, cap, cuts);
+             claimedAfter = claimedAfter.add(now.claimed());
+             if (now.due() != null) duesAfter.add(now.due());
+             overduesAfter.add(now.overdue());
+@@ -200,8 +204,9 @@ public class Rollup {
+     public void snapshot(String sheetId, String user, java.time.LocalDate movedTo) {
+         var today = people.today(sheetId);
+         BigDecimal cap = settings.cap(sheetId);
++        Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
+         for (Person person : people.list(sheetId)) {
+-            BigDecimal due = figures(sheetId, person, today, cap).due();
++            BigDecimal due = figures(sheetId, person, today, cap, cuts).due();
+             audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total=" + text(due));
+             jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, left_on, due_total, moved_to) VALUES (?, ?, ?, ?, ?)",
+                     sheetId, person.id(), today, due, movedTo);
+@@ -234,10 +239,11 @@ public class Rollup {
+         Map<Long, String> later = to == null ? null : snapshotsOn(sheetId, to);
+         var today = people.today(sheetId);
+         BigDecimal cap = settings.cap(sheetId);
++        Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
+         List<String> out = new ArrayList<>();
+         for (Person person : people.list(sheetId)) {
+             String now = later != null ? later.getOrDefault(person.id(), "")
+-                    : text(figures(sheetId, person, today, cap).due());
++                    : text(figures(sheetId, person, today, cap, cuts).due());
+             out.add((person.name() + " " + then.getOrDefault(person.id(), "") + " " + now).stripTrailing());
+         }
+         return out;
+@@ -252,8 +258,17 @@ public class Rollup {
+         return out;
+     }
+ 
+-    /** The person's claimed, due-total and overdue-total figures on the date. */
+-    private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap) {
++    /** Each person's cut total on the sheet's today, by person id; only worked out while there is a cap. */
++    private Map<Long, BigDecimal> cutTotals(String sheetId, BigDecimal cap) {
++        return cap == null ? Map.of() : pools.cutTotals(sheetId, null);
++    }
++
++    /**
++     * The person's claimed, due-total and overdue-total figures on the date; the due-total held to the cap
++     * less their cut total (by person id).
++     */
++    private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap,
++            Map<Long, BigDecimal> cuts) {
+         BigDecimal claimed = ZERO;
+         BigDecimal due = ZERO;
+         BigDecimal overdue = ZERO;
+@@ -293,7 +308,7 @@ public class Rollup {
+         }
+         return new Figures(claimed.setScale(2),
+                 fixed || people.hasRateOn(sheetId, person.grade(), today)
+-                        ? SettingRepository.capped(due.setScale(2), cap) : null,
++                        ? SettingRepository.capped(due.setScale(2), cap, cuts.get(person.id())) : null,
+                 overdue.setScale(2));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+index d915ad1f..3db5f3e3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
++++ b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+@@ -35,8 +35,11 @@ public class StatementAsOf {
+     private final JdbcTemplate jdbc;
+     private final ClaimRepository claims;
+     private final SettingRepository settings;
++    private final net.officefloor.hq.app.pool.PoolRepository pools;
+ 
+-    public StatementAsOf(JdbcTemplate jdbc, ClaimRepository claims, SettingRepository settings) {
++    public StatementAsOf(JdbcTemplate jdbc, ClaimRepository claims, SettingRepository settings,
++            net.officefloor.hq.app.pool.PoolRepository pools) {
++        this.pools = pools;
+         this.jdbc = jdbc;
+         this.claims = claims;
+         this.settings = settings;
+@@ -148,7 +151,8 @@ public class StatementAsOf {
+         String capValue = settings.settingOnAsOf(sheetId, SettingRepository.CAP, date, date);
+         BigDecimal cap = capValue == null || capValue.isEmpty() ? null : new BigDecimal(capValue).setScale(2);
+         String dueTotal = fixed || figures.hasRateOn(grade, date)
+-                ? SettingRepository.capped(total.setScale(2), cap).toPlainString()
++                ? SettingRepository.capped(total.setScale(2), cap,
++                        cap == null ? null : pools.cutTotals(sheetId, date).get(person.id())).toPlainString()
+                 : "n/a";
+         return new Result(dueTotal, bound);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index d4fbfda3..edf21fa1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -18,7 +18,7 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class TakeStatement {
+     public void take(@Val Person person, @Val ValidStatement request, ClaimRepository claims, PersonRepository people,
+-            net.officefloor.hq.app.setting.SettingRepository settings, StatementAsOf asOf, Out<Statement> statement)
++            net.officefloor.hq.app.setting.SettingRepository settings, net.officefloor.hq.app.pool.PoolRepository pools, StatementAsOf asOf, Out<Statement> statement)
+             throws InvalidPersonException {
+         if (request.asOf() != null) {
+             takeAsOf(person, request.asOf(), claims, people, asOf, statement);
+@@ -58,7 +58,8 @@ public class TakeStatement {
+             after.add(ClaimResponse.from(changed, claims));
+         }
+         String dueTotal = fixed || people.hasRateOn(person.sheetId(), person.grade(), today)
+-                ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId())).toPlainString()
++                ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId()),
++                        pools.cutTotals(person.sheetId(), null).get(person.id())).toPlainString()
+                 : "n/a";
+         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
+                 person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags(), person.termsNow());
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index b9440adb..9345c338 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -193,6 +193,21 @@ public class PoolRepository {
+     }
+ 
+     /** A member's key within its pool: the person, or the member pool. */
++    /**
++     * Each person's cut total on the day (null: the sheet's today): their cuts across every pool they are in,
++     * a blank cut adding nothing; a person with no cut is absent.
++     */
++    public Map<Long, BigDecimal> cutTotals(String sheetId, java.time.LocalDate asOf) {
++        Map<Long, BigDecimal> totals = new HashMap<>();
++        for (PoolResponse p : build(sheetId, asOf == null ? null : Date.valueOf(asOf), asOf != null)) {
++            for (PoolResponse.Member m : p.members()) {
++                if (m.personId() == null || m.cut() == null || m.cut().isEmpty()) continue;
++                totals.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
++            }
++        }
++        return totals;
++    }
++
+     private static String memberKey(PoolResponse.Member m) {
+         return m.memberPoolId() != null ? "pool:" + m.memberPoolId() : "person:" + m.personId();
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/RecordPoolMemberAdded.java b/src/main/java/net/officefloor/hq/app/pool/RecordPoolMemberAdded.java
+index 0a2f07a6..3264f1b3 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/RecordPoolMemberAdded.java
++++ b/src/main/java/net/officefloor/hq/app/pool/RecordPoolMemberAdded.java
+@@ -5,10 +5,12 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Records the added pool member in the audit file, once every rule has let it through. */
+ public class RecordPoolMemberAdded {
+-    public void record(@Val ValidPoolMember member, Audit audit) {
++    public void record(@Val ValidPoolMember member, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("POOL_MEMBER_ADDED sheet=" + member.sheetId() + " by=" + member.user() + " pool="
+                 + member.poolName() + " name=" + member.memberName() + " share=" + member.share().toPlainString()
+                 + (member.from() == null ? "" : " from=" + member.from())
+                 + (member.to() == null ? "" : " to=" + member.to()));
++        // the member's cut counts against the cap, so it may move due-totals
++        rollup.record(member.sheetId(), member.user());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index ea0f498c..76201008 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -502,7 +502,19 @@ public class SettingRepository {
+ 
+     /** The due-total capped at the cap (null for none); an n/a due-total (null) stays n/a. */
+     public static BigDecimal capped(BigDecimal due, BigDecimal cap) {
+-        return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap;
++        return capped(due, cap, null);
++    }
++
++    /**
++     * The due-total held to the cap less the person's cut total (null for none), not below 0.00: the cap
++     * covers the due-total and the cut total together. No cap (null) leaves it as is; n/a (null) stays n/a.
++     */
++    public static BigDecimal capped(BigDecimal due, BigDecimal cap, BigDecimal cutTotal) {
++        if (due == null || cap == null) return due;
++        BigDecimal room = cutTotal == null ? cap : cap.subtract(cutTotal);
++        if (room.signum() < 0) room = BigDecimal.ZERO;
++        room = room.setScale(2);
++        return due.compareTo(room) <= 0 ? due : room;
+     }
+ 
+     /** The sheet's floor in force on its today. */
