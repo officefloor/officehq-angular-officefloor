@@ -1,0 +1,14 @@
+# Bulk settle (POST /api/sheets/{sheetId}/bulk-settle): settle each selected claim, in list order, as the
+# single settle would (a clerk's claim above the clerk limit goes to PENDING, which is not a refusal), all in
+# one new batch. All or nothing: when any claim is refused (400/404), none is settled and nothing is written.
+# Otherwise each claim's own lines are written, then BATCH_SETTLED batch=<n> count=<claims> total=<settled dues>.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkSettle
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyBulkSettle
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkSettled
+  govern: [ transaction ]

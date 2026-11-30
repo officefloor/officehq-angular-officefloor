@@ -58,13 +58,6 @@ export interface Claim {
   batch?: number | null;
 }
 
-/** A fresh key for one bulk settle: every claim it settles joins the same batch. */
-function batchKey(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** A claim's tags as a list, sorted. */
 export function tagsOf(c: Claim): string[] {
   return c.tags ? c.tags.split(',') : [];
@@ -612,13 +605,30 @@ export class Claims {
   }
 
   /**
-   * Settle every ticked claim, one at a time in list order, by the rules of settling one claim: a
-   * claim that goes to PENDING counts as settled, one the store refuses is left as it is. Answers how
-   * many were settled and how many refused; clears the ticks.
+   * Settle every ticked claim in list order, all or nothing, by the rules of settling one claim: a
+   * claim that goes to PENDING counts as settled. When the store refuses any of them it settles none,
+   * and every one counts as refused. Answers how many were settled and how many refused; clears the ticks.
    */
   async bulkSettle(personOrder: readonly number[]): Promise<{ settled: number; refused: number }> {
-    const r = await this.bulkStatus(personOrder, 'settle', batchKey());
-    return { settled: r.done, refused: r.refused };
+    const ordered = this.selectedInOrder(personOrder);
+    this.selected.set(new Set());
+    if (ordered.length === 0) return { settled: 0, refused: 0 };
+    const { user, sheetId } = this.context();
+    try {
+      const r = await firstValueFrom(
+        this.http.post<{ batch: number | null; settled: number; claims: Claim[] }>(
+          `${this.base(sheetId)}/bulk-settle`,
+          { user, claimIds: ordered },
+        ),
+      );
+      if (this.session.sheet()?.id === sheetId) {
+        const byId = new Map(r.claims.map((c) => [c.id, c]));
+        this.list.update((l) => l.map((c) => byId.get(c.id) ?? c));
+      }
+      return { settled: r.settled, refused: 0 };
+    } catch {
+      return { settled: 0, refused: ordered.length };
+    }
   }
 
   /**

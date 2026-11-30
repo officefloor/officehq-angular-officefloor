@@ -20,6 +20,13 @@ public class ApplyClaimStatus {
             @Val ClaimStatusChange change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
             Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings, Out<ClaimResponse> claim)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
+        claim.set(change(sheetId, claimId, change, sheets, claims, people, audit, rollup, periods, settings));
+    }
+
+    /** Make one status change to one claim, as the status endpoint does; answers the changed claim. */
+    static ClaimResponse change(String sheetId, String claimId, ClaimStatusChange change, SheetRepository sheets,
+            ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
+            SettingsRepository settings) throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         String batchKey = change.batch();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -161,7 +168,7 @@ public class ApplyClaimStatus {
             Watchers.notify(people, audit, id, change.user(), changed.personId(), name, number);
         }
         rollup.record(id, change.user(), before);
-        claim.set(changed);
+        return changed;
     }
 
     /** The date a SETTLED claim was settled: that of the last SETTLED line of its status log; null when none. */
