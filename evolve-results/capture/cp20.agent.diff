@@ -1,0 +1,108 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0c6b1a0e..014fa717 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -132,6 +132,12 @@ export class PersonClaims {
+ 
+   protected open(c: Claim): void {
+     this.actionError.set(null);
++    if (c.status !== 'DRAFT') {
++      // only a draft can be edited; an open claim is voided and added again instead
++      if (this.editingId() === c.id) this.reset();
++      this.actionError.set({ id: c.id, message: 'Only a DRAFT claim can be edited; void it and add a new one.' });
++      return;
++    }
+     this.editingId.set(c.id);
+     this.amount.set(c.amount);
+     this.date.set(c.date);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 004b88f3..dd172fd6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -12,6 +12,8 @@ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ public class ApplyClaim {
++    private static final String NOT_DRAFT = "Only a DRAFT claim can be edited; void it and add a new one.";
++
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @Val ValidClaim request, SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit,
+             Rollup rollup, PeriodRepository periods, Out<ClaimResponse> claim)
+@@ -26,19 +28,18 @@ public class ApplyClaim {
+         }
+         LocalDate date = request.date() == null ? today : request.date();
+         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
++        if (!"DRAFT".equals(current.status())) {
++            throw new InvalidClaimException(NOT_DRAFT);
++        }
+         ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
+         ClosedPeriods.refuse(periods, id, date);
+         Rollup.Snapshot before = rollup.take(id);
+         ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note())
+-                .orElseThrow(() -> new ClaimNotFoundException(id, claimId));
++                .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
+         String name = people.name(id, edited.personId()).orElse("");
+-        if (edited.number() == null) {
+-            audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
+-                    "date=" + edited.date());
+-        } else {
+-            audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
+-                    "date=" + edited.date(), "number=" + edited.number());
+-        }
++        // only a draft is edited, and a draft has no number
++        audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
++                "date=" + edited.date());
+         rollup.record(id, request.user(), before);
+         claim.set(edited);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index e66dad0a..15962694 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -41,8 +41,6 @@ public class ApplyClaimStatus {
+         if ("OPEN".equals(change.to())) {
+             number = claims.assignNumber(id, cid);
+             claims.setOpenedBy(id, cid, change.user());
+-        } else if ("VOID".equals(change.to()) && number != null) {
+-            claims.clearNumber(id, cid);
+         } else if ("SETTLED".equals(change.to())) {
+             claims.freezeDue(id, cid);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 915d356f..898145cc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -56,7 +56,7 @@ public class ClaimRepository {
+ 
+     /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
+     public Optional<ClaimResponse> update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
+-        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
++        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
+                 amount, Date.valueOf(date), note, sheetId, id);
+         if (n == 0) {
+             return Optional.empty();
+@@ -102,11 +102,6 @@ public class ClaimRepository {
+         return number;
+     }
+ 
+-    /** Clear a claim's number; the number is not given out again. */
+-    public void clearNumber(String sheetId, long id) {
+-        jdbc.update("UPDATE claim SET claim_number = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+-    }
+-
+     /**
+      * Fix a claim's due at the rate of its person's grade in force on the claim's date (half to even, two decimals); left empty
+      * when no rate of the grade applies on that date. Called once the claim's row is locked by the settling transaction.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 9a500c01..79f3a76b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,7 +1,7 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen shows it: amount with two decimals, date as yyyy-mm-dd, status DRAFT, OPEN, SETTLED or VOID,
+- * number given when opened (null for a draft or a voided claim), settledDue the due fixed when it was settled
++ * number given when opened (null for a draft; a voided claim keeps its number), settledDue the due fixed when it was settled
+  * (null when it is not settled, or was settled while its grade had no rate), openedBy the user who opened it
+  * (null for a claim never opened), stated whether the claim is bound to a figure by its person's last statement,
+  * and statedDue that bound figure (null when unbound, or when the figure was n/a). */
