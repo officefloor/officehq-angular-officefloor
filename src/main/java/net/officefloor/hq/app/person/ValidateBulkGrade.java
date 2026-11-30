@@ -13,12 +13,20 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Checks a bulk grade before anything is written: a grade, a valid from-date and at least one person. */
+/**
+ * Checks a bulk grade before anything is written: a grade, a valid from-date and at least one person. As a bulk
+ * open counts the claims it may not open, a viewer's bulk grade changes no one: it answers 0 changed and writes
+ * nothing. An archived sheet refuses it.
+ */
 public class ValidateBulkGrade {
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
             @RequestBody @Valid BulkGradeRequest request, Out<BulkGradeRequest> body)
             throws InvalidPersonException, ViewerRefusedException {
-        Viewers.refuse(viewerSettings, sheetId, request.user());
+        if (viewerSettings.archived(sheetId == null ? "" : sheetId.trim())) {
+            Viewers.refuse(viewerSettings, sheetId, request.user());
+        }
+        boolean viewer = SettingsRepository.VIEWER.equals(viewerSettings.roleOf(sheetId == null ? "" : sheetId.trim(),
+                request.user() == null ? "" : request.user().trim()));
         if (request.grade() == null || !ValidatePerson.GRADES.contains(request.grade())) {
             throw new InvalidPersonException("The grade must be A, B or C.");
         }
@@ -35,6 +43,6 @@ public class ValidateBulkGrade {
         if (ids.isEmpty()) {
             throw new InvalidPersonException("Select at least one person to grade.");
         }
-        body.set(new BulkGradeRequest(request.user().trim(), request.grade(), from, ids));
+        body.set(new BulkGradeRequest(request.user().trim(), request.grade(), from, viewer ? List.of() : ids));
     }
 }

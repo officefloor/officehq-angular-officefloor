@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class BuildClaim {
     public void build(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val ValidClaim request, SheetRepository sheets, PersonRepository people, ClaimRepository claims,
-            PeriodRepository periods, Audit audit, Rollup rollup, Out<ClaimResponse> claim)
+            PeriodRepository periods, net.officefloor.hq.app.settings.SettingsRepository settings, Audit audit, Rollup rollup, Out<ClaimResponse> claim)
             throws SheetNotFoundException, PersonNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -26,7 +26,7 @@ public class BuildClaim {
             throw new PersonNotFoundException(id, personId);
         }
         String name = people.name(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
-        LocalDate date = request.date() == null ? today : request.date();
+        LocalDate date = request.date() == null ? settings.newClaimDate(id, today) : request.date();
         ClosedPeriods.refuse(periods, id, date);
         Retirement.refuse(people, id, pid, date);
         Corrections.refuse(claims, id, pid, request.corrects());

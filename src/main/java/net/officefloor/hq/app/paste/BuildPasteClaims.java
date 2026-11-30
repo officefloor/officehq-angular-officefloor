@@ -29,10 +29,10 @@ public class BuildPasteClaims {
     }
 
     public void build(@PathVariable("sheetId") String sheetId, @Val ValidPasteClaims request, SheetRepository sheets,
-            PersonRepository people, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
+            PersonRepository people, ClaimRepository claims, PeriodRepository periods, net.officefloor.hq.app.settings.SettingsRepository settings, Audit audit, Rollup rollup,
             Out<PastedClaims> out) throws SheetNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
-        LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+        LocalDate today = settings.newClaimDate(id, sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id)));
         List<Checked> checked = new ArrayList<>();
         for (PasteLine line : request.lines()) {
             PersonResponse person = people.findByName(id, line.name()).orElseThrow(() -> ValidatePasteClaims

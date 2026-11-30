@@ -200,9 +200,20 @@ public class ValidateSettings {
                 grace = Integer.valueOf(text);
             }
         }
+        boolean entryChanged = request.entryDate() != null;
+        java.time.LocalDate entryDate = null;
+        if (entryChanged) {
+            String text = request.entryDate().trim();
+            if (!text.isEmpty()) {
+                entryDate = date(text);
+                if (entryDate == null) {
+                    throw new InvalidSettingException("The entry date must be a date (yyyy-mm-dd), or blank for off.");
+                }
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
-                permissions, graceChanged, grace));
+                permissions, graceChanged, grace, entryChanged, entryDate));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

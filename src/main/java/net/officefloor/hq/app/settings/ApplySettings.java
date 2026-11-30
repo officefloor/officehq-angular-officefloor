@@ -67,6 +67,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=grace-days",
                     "value=" + (request.graceDays() == null ? "" : request.graceDays().toString()));
         }
+        if (request.entryDateChanged()) {
+            settings.setEntryDate(id, request.entryDate());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=entry-date",
+                    "value=" + (request.entryDate() == null ? "" : request.entryDate().toString()));
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

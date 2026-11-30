@@ -25,6 +25,8 @@ export interface SheetSettings {
   policyDate: string | null;
   /** The date period numbering runs from (yyyy-mm-dd); null when it is off. */
   periodNumberingFrom: string | null;
+  /** The entry date (yyyy-mm-dd): the default date of a new claim while set; null when off (the sheet's today). */
+  entryDate?: string | null;
   /** The terms (days) of each grade that has its own; a grade left out uses the sheet's terms. */
   gradeTerms: Record<string, number>;
   /** The cap with two decimals: a person's due-total is at most this; null when there is none. */
@@ -81,6 +83,8 @@ export interface SettingsChange {
   policyDate?: string;
   /** Blank: period numbering off. */
   periodNumberingFrom?: string;
+  /** Blank: entry date off. */
+  entryDate?: string;
   /** Blank: grace days off. */
   graceDays?: string;
   /** Terms per grade being changed; blank: the grade uses the sheet's terms. */
@@ -120,6 +124,8 @@ export class Settings {
   readonly policyDate = signal<string | null>(null);
   /** The date period numbering runs from; null when off or while being read. */
   readonly periodNumberingFrom = signal<string | null>(null);
+  /** The entry date, the default date of a new claim; null when off or while being read. */
+  readonly entryDate = signal<string | null>(null);
   /** The grace days as text; null when off or while being read. */
   readonly graceDays = signal<string | null>(null);
   /** The permission entries set, by action; an action left out keeps the standing rule. */
@@ -203,6 +209,7 @@ export class Settings {
     this.history.set(s ? (s.history ?? {}) : null);
     this.policyDate.set(s?.policyDate ?? null);
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
+    this.entryDate.set(s?.entryDate ?? null);
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.permissions.set(s?.permissions ?? {});
     this.delegations.set(s?.delegations ?? []);

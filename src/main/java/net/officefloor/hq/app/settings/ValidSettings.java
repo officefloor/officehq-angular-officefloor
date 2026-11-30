@@ -16,7 +16,8 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
         boolean noteThresholdChanged, BigDecimal noteThreshold,
         java.util.Map<String, java.time.LocalDate> from,
         java.util.SortedMap<String, String> permissions,
-        boolean graceDaysChanged, Integer graceDays) {
+        boolean graceDaysChanged, Integer graceDays,
+        boolean entryDateChanged, java.time.LocalDate entryDate) {
 
     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

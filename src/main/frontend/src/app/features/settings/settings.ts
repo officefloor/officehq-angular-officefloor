@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'cap' | 'proofThreshold' | 'noteThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'cap' | 'proofThreshold' | 'noteThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -141,6 +141,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="periodNumberingFrom()"
           (input)="onPeriodNumberingFrom($event)"
           (focus)="onFocus('periodNumberingFrom')"
+        />
+        <label for="setting-entry-date">Entry date (yyyy-mm-dd; while set, the default date of a new claim in place of the sheet's today; blank: off)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          [value]="entryDate()"
+          (input)="onEntryDate($event)"
+          (focus)="onFocus('entryDate')"
         />
         <label for="setting-grace-days">Grace days (whole days after a period's to-date before it closes itself when the today changes; blank: off)</label>
         <input
@@ -263,6 +271,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Entry date:
+        <span data-testid="setting-entry-date-current">{{ settings.entryDate() ?? '' }}</span>
+        @if (settings.entryDate() === null) {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Grace days:
         <span data-testid="setting-grace-days-current">{{ settings.graceDays() ?? '' }}</span>
         @if (settings.graceDays() === null) {
@@ -356,6 +371,7 @@ export class SettingsSection {
   protected readonly latePct = signal('');
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
+  protected readonly entryDate = signal('');
   protected readonly graceDays = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
@@ -383,6 +399,7 @@ export class SettingsSection {
         this.latePct.set('');
         this.policyDate.set('');
         this.periodNumberingFrom.set('');
+        this.entryDate.set('');
         this.graceDays.set('');
         this.cap.set('');
         this.proofThreshold.set('');
@@ -488,6 +505,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onEntryDate(e: Event): void {
+    this.entryDate.set((e.target as HTMLInputElement).value);
+    this.touched.add('entryDate');
+    this.settingsError.set(null);
+  }
+
   protected onGraceDays(e: Event): void {
     this.graceDays.set((e.target as HTMLInputElement).value);
     this.touched.add('graceDays');
@@ -544,7 +567,9 @@ export class SettingsSection {
     const graceDiffers = this.graceDays().trim() !== (this.settings.graceDays() ?? '');
     if (!typed && numberingDiffers) this.touched.add('periodNumberingFrom');
     if (!typed && graceDiffers) this.touched.add('graceDays');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers)))) {
+    const entryDiffers = this.entryDate().trim() !== (this.settings.entryDate() ?? '');
+    if (!typed && entryDiffers) this.touched.add('entryDate');
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -600,6 +625,14 @@ export class SettingsSection {
         return;
       }
       change.periodNumberingFrom = date;
+    }
+    if (this.touched.has('entryDate')) {
+      const date = this.entryDate().trim();
+      if (date && !validDate(date)) {
+        this.settingsError.set('The entry date must be a date (yyyy-mm-dd), or blank for off.');
+        return;
+      }
+      change.entryDate = date;
     }
     if (this.touched.has('graceDays')) {
       const days = this.graceDays().trim();

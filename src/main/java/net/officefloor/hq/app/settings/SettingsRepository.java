@@ -274,6 +274,24 @@ public class SettingsRepository {
                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
+    /** The sheet's entry date, the default date of a new claim; empty when off. */
+    public Optional<java.time.LocalDate> entryDate(String sheetId) {
+        List<java.sql.Date> found = jdbc.query("SELECT entry_date FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getDate("entry_date"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).toLocalDate());
+    }
+
+    /** Set the sheet's entry date (null: off). */
+    public void setEntryDate(String sheetId, java.time.LocalDate date) {
+        jdbc.update("UPDATE sheet SET entry_date = ? WHERE id = ?", date == null ? null : java.sql.Date.valueOf(date),
+                sheetId);
+    }
+
+    /** The default date of a new claim: the entry date while it is set, else the sheet's today. */
+    public java.time.LocalDate newClaimDate(String sheetId, java.time.LocalDate today) {
+        return entryDate(sheetId).orElse(today);
+    }
+
     /** The sheet's grace days; empty when off. */
     public Optional<Integer> graceDays(String sheetId) {
         List<Integer> found = jdbc.query("SELECT grace_days FROM sheet WHERE id = ?",
@@ -329,6 +347,7 @@ public class SettingsRepository {
                 cap(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
-                permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId));
+                permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
+                entryDate(sheetId).map(Object::toString).orElse(null));
     }
 }

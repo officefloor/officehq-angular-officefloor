@@ -22,16 +22,16 @@ import org.springframework.web.bind.annotation.PathVariable;
 /**
  * One change: every rule of the claim is checked before the person is created, so a refused
  * quick-add stores nothing and audits nothing. A new person takes grade A; the claim is a draft
- * dated the sheet's today with an empty note.
+ * dated the sheet's entry date while set, else its today with an empty note.
  */
 public class BuildQuickAdd {
     static final String NEW_GRADE = "A";
 
     public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd request, SheetRepository sheets,
-            PersonRepository people, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
+            PersonRepository people, ClaimRepository claims, PeriodRepository periods, net.officefloor.hq.app.settings.SettingsRepository settings, Audit audit, Rollup rollup,
             Out<QuickAddResponse> out) throws SheetNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
-        LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+        LocalDate today = settings.newClaimDate(id, sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id)));
         ClosedPeriods.refuse(periods, id, today);
         Optional<PersonResponse> found = people.findByName(id, request.name());
         PersonResponse person;
