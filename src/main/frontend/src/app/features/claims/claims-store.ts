@@ -59,6 +59,8 @@ export interface Claim {
   waived?: boolean;
   /** Whether the claim is held: while open or pending it counts in no live total unless a statement binds it. */
   held?: boolean;
+  /** The user a REVIEW claim is assigned to for review (null when never assigned). */
+  reviewAssigned?: string | null;
   /** The people holding a share of the claim, in the order shared: each holder's id and share percent (two decimals). */
   shares?: ClaimShare[];
 }
@@ -616,6 +618,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/shares`, { user, personId, share }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Assigns a REVIEW claim's review to a user; only a steward may, and the store refuses anything else. */
+  async assignReview(id: number, assignee: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/review-assign`, { user, assignee }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

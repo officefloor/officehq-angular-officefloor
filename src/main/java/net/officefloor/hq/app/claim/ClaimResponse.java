@@ -20,71 +20,79 @@ import java.util.List;
  * and whether its late charge is waived;
  * and how many of its proofs are photos (the rest are receipts);
  * and whether it is held;
- * and the people holding a share of it, in the order shared. */
+ * and the people holding a share of it, in the order shared;
+ * and the user it is assigned to for review (null when never assigned). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
         String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
         List<String> comments, Integer batch, List<String> lines, Long seq, boolean waived, int proofPhotos, boolean held,
-        List<ClaimShare> shares) {
+        List<ClaimShare> shares, String reviewAssigned) {
 
     /** The claim as locked by the user's open editor (null for none). */
     public ClaimResponse withLockedBy(String by) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
     }
 
     /** The claim with the last day it was reminded (null for never). */
     public ClaimResponse withReminded(String on) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
     }
 
     /** The claim with the number of the bulk-settle batch that settled it (null for none). */
     public ClaimResponse withBatch(Integer settleBatch) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, settleBatch, lines, seq, waived, proofPhotos, held, shares);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, settleBatch, lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
     }
 
     /** The claim with its comments (oldest first). */
     public ClaimResponse withComments(List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
-                lines == null ? List.of() : lines, batch, this.lines, seq, waived, proofPhotos, held, shares);
+                lines == null ? List.of() : lines, batch, this.lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
     }
 
     /** The claim with its lines (in the order added). */
     public ClaimResponse withLines(List<String> claimLines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
-                claimLines == null ? List.of() : claimLines, seq, waived, proofPhotos, held, shares);
+                claimLines == null ? List.of() : claimLines, seq, waived, proofPhotos, held, shares, reviewAssigned);
     }
 
     /** The claim with when it was added (null: every rate applies). */
     public ClaimResponse withSeq(Long added) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
-                lines, added, waived, proofPhotos, held, shares);
+                lines, added, waived, proofPhotos, held, shares, reviewAssigned);
     }
 
     /** The claim with whether its late charge is waived. */
     public ClaimResponse withWaived(boolean isWaived) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
-                lines, seq, isWaived, proofPhotos, held, shares);
+                lines, seq, isWaived, proofPhotos, held, shares, reviewAssigned);
     }
 
     /** The claim with how many of its proofs are photos. */
     public ClaimResponse withProofPhotos(int photos) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
-                lines, seq, waived, photos, held, shares);
+                lines, seq, waived, photos, held, shares, reviewAssigned);
     }
 
     /** The claim with the people holding a share of it (in the order shared). */
     public ClaimResponse withShares(List<ClaimShare> holders) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
-                lines, seq, waived, proofPhotos, held, holders == null ? List.of() : holders);
+                lines, seq, waived, proofPhotos, held, holders == null ? List.of() : holders, reviewAssigned);
+    }
+
+    /** The claim with the user it is assigned to for review (null for none). */
+    public ClaimResponse withReviewAssigned(String assignee) {
+        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
+                lines, seq, waived, proofPhotos, held, shares, assignee);
     }
 
     /** The claim with its status log, comments and lines as the store holds them. */
@@ -97,7 +105,8 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
                 .withSeq(repository.addedSeqOf(claim.sheetId(), claim.id()))
                 .withWaived(repository.waivedOn(claim.sheetId(), claim.id()) != null)
                 .withProofPhotos(repository.proofCount(claim.sheetId(), claim.id(), ProofKind.PHOTO))
-                .withShares(repository.sharesOf(claim.sheetId(), claim.id()));
+                .withShares(repository.sharesOf(claim.sheetId(), claim.id()))
+                .withReviewAssigned(repository.reviewAssignedOf(claim.sheetId(), claim.id()));
     }
 
     /** The claim with no status log lines (as the audit reads it). */
@@ -110,7 +119,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
                 claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs(),
-                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of(), null, List.of(), null, false, 0, claim.held(), List.of());
+                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of(), null, List.of(), null, false, 0, claim.held(), List.of(), null);
     }
 
     private static String money(BigDecimal value) {

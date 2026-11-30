@@ -3,6 +3,7 @@ import { PeopleStore } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
 import { FigurePipe } from '../../core/figure';
 import { Session } from '../../core/session';
+import { ClaimsStore } from '../claims/claims-store';
 import { SettingsStore } from '../settings/settings-store';
 
 // The sheet's counters, shown at all times: people (retired included), claims per status, and the
@@ -20,6 +21,7 @@ import { SettingsStore } from '../settings/settings-store';
       <span>Overdue total <strong data-testid="header-overdue-total">{{ (totals.overdueTotals().total) | figure: figLocale() }}</strong></span>
       <span>My due total <strong data-testid="my-due-total">{{ (totals.mine()?.due ?? '') | figure: figLocale() }}</strong></span>
       <span>My overdue total <strong data-testid="my-overdue-total">{{ (totals.mine()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+      <span>My reviews <strong data-testid="my-reviews-count">{{ myReviews() }}</strong></span>
       <span>My crew due total <strong data-testid="my-crew-due-total">{{ (totals.myCrewDue() ?? '') | figure: figLocale() }}</strong></span>
     </header>
     <section aria-label="Steward dashboard" class="counters" data-testid="dash">
@@ -39,6 +41,12 @@ export class HeaderCounters {
   private readonly settings = inject(SettingsStore);
   private readonly people = inject(PeopleStore);
   protected readonly totals = inject(DueTotals);
+  private readonly claims = inject(ClaimsStore);
+  /** How many REVIEW claims are assigned to the signed-in user for review. */
+  protected readonly myReviews = computed(() => {
+    const me = this.session.user();
+    return this.claims.claims().filter((c) => c.status === 'REVIEW' && !!me && c.reviewAssigned === me).length;
+  });
   /** Everyone on the sheet, retired people included. */
   protected readonly peopleCount = computed(() => this.people.people().length);
 

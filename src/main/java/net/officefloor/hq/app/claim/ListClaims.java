@@ -39,9 +39,10 @@ public class ListClaims {
         var waived = repository.waivedOf(id, null);
         var photos = repository.proofPhotosOf(id);
         var shares = repository.sharesOf(id, (java.time.LocalDate) null);
+        var reviews = repository.reviewAssignedOf(id);
         response.send(repository.list(id).stream()
                 .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())).withSeq(seqs.get(c.id())).withWaived(waived.contains(c.id()))
-                        .withProofPhotos(photos.getOrDefault(c.id(), 0)).withShares(shares.get(c.id())))
+                        .withProofPhotos(photos.getOrDefault(c.id(), 0)).withShares(shares.get(c.id())).withReviewAssigned(reviews.get(c.id())))
                 .toList());
     }
 }

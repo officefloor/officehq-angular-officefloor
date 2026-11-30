@@ -638,6 +638,27 @@ public class ClaimRepository {
     }
 
     /** The last day the claim was reminded, or null when never reminded. */
+    /** Assigns the review of the claim to the user, while the claim is still in the status it was loaded in. */
+    public boolean setReviewAssigned(Claim claim, String assignee) {
+        return jdbc.update("UPDATE claim SET review_assigned = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                assignee, claim.sheetId(), claim.id(), claim.status().name()) == 1;
+    }
+
+    /** The user the claim is assigned to for review (null when never assigned). */
+    public String reviewAssignedOf(String sheetId, long claimId) {
+        List<String> found = jdbc.query("SELECT review_assigned FROM claim WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> rs.getString(1), sheetId, claimId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Every assigned claim's review user on the sheet, by claim id. */
+    public java.util.Map<Long, String> reviewAssignedOf(String sheetId) {
+        java.util.Map<Long, String> out = new java.util.HashMap<>();
+        jdbc.query("SELECT id, review_assigned FROM claim WHERE sheet_id = ? AND review_assigned IS NOT NULL",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getLong(1), rs.getString(2)), sheetId);
+        return out;
+    }
+
     public LocalDate remindedOn(String sheetId, long claimId) {
         List<LocalDate> found = jdbc.query("SELECT reminded_on FROM claim WHERE sheet_id = ? AND id = ?",
                 (rs, n) -> rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate(),

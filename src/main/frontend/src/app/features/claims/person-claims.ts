@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Held</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Receipts</th><th scope="col">Photos</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Shared with</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Review assigned to</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Held</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Receipts</th><th scope="col">Photos</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Shared with</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -107,6 +107,7 @@ import { FigurePipe } from '../../core/figure';
               <td data-testid="claim-due" class="num">{{ (due(c)) | figure: figLocale() }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
               <td data-testid="claim-review-late">{{ reviewLate()(c) ? 'yes' : 'no' }}</td>
+              <td data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</td>
               <td data-testid="claim-batch" class="num">{{ c.batch ?? '' }}</td>
               <td>
                 @if (c.log?.length) {
@@ -201,6 +202,11 @@ import { FigurePipe } from '../../core/figure';
                   [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
                 <button type="button" data-testid="claim-review" (click)="change(c, 'review')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
+                <input data-testid="claim-review-user" size="8" [value]="reviewUsers().get(c.id) ?? ''"
+                  (input)="setReviewUser(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'User to assign the review of claim of ' + c.amount + ' on ' + c.date + ' to'" />
+                <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Assign the review of claim of ' + c.amount + ' on ' + c.date">Assign review</button>
                 <button type="button" data-testid="claim-resettle" (click)="change(c, 'resettle')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
                 <button type="button" data-testid="claim-delete" (click)="change(c, 'delete')" [disabled]="changing() === c.id"
@@ -433,6 +439,36 @@ export class PersonClaims {
       if (!until) throw new Error('Enter the date to defer the claim until.');
       await this.store.defer(claim.id, until);
       this.setDeferDate(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The user typed for each claim's review, until the review is assigned. */
+  protected readonly reviewUsers = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setReviewUser(id: number, user: string): void {
+    this.setRowError(id, null);
+    this.reviewUsers.update((users) => {
+      const next = new Map(users);
+      if (user) next.set(id, user);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Assigns a REVIEW claim to a user; only a steward may, and the store refuses anything else. */
+  protected async assignReview(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const user = (this.reviewUsers().get(claim.id) ?? '').trim();
+      if (!user) throw new Error('Enter the user to assign the review to.');
+      await this.store.assignReview(claim.id, user);
+      this.setReviewUser(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
