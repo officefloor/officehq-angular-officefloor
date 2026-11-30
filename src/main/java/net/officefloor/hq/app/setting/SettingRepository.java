@@ -51,6 +51,10 @@ public class SettingRepository {
     /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. Not dated. */
     public static final String PROOF_KINDS = "proof-kinds";
     public static final String DEFAULT_GRADE = "default-grade";
+    /** The score (a whole number, not dated) at or above which a person is in the MID band; blank for no bands. */
+    public static final String SCORE_MID = "score-mid";
+    /** The score (a whole number, not dated) at or above which a person is in the HIGH band; blank for no bands. */
+    public static final String SCORE_HIGH = "score-high";
 
     /** The kinds of proof there are. */
     public static final List<String> PROOF_KIND_NAMES = List.of("receipt", "photo");

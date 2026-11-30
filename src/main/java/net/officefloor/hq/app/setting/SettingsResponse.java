@@ -8,7 +8,8 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
         java.util.Map<String, List<SettingRepository.DatedValue>> history, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations,
         String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth,
-        String alertThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+        String alertThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+        String scoreMid, String scoreHigh) {
     static SettingsResponse of(String sheetId, SettingRepository repository) {
         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
@@ -21,7 +22,9 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 repository.parent(sheetId), repository.fiscalStartMonth(sheetId),
                 nonNull(repository.setting(sheetId, SettingRepository.ALERT_THRESHOLD)),
                 repository.escalateAfter(sheetId), repository.reviewSla(sheetId), repository.proofKindsText(sheetId),
-                nonNull(repository.setting(sheetId, SettingRepository.DEFAULT_GRADE)));
+                nonNull(repository.setting(sheetId, SettingRepository.DEFAULT_GRADE)),
+                nonNull(repository.setting(sheetId, SettingRepository.SCORE_MID)),
+                nonNull(repository.setting(sheetId, SettingRepository.SCORE_HIGH)));
     }
 
     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
@@ -47,7 +50,8 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 or.apply(SettingRepository.POT, ""), repository.parent(sheetId), repository.fiscalStartMonth(sheetId),
                 or.apply(SettingRepository.ALERT_THRESHOLD, ""), or.apply(SettingRepository.ESCALATE_AFTER, ""),
                 or.apply(SettingRepository.REVIEW_SLA, ""), or.apply(SettingRepository.PROOF_KINDS, ""),
-                or.apply(SettingRepository.DEFAULT_GRADE, ""));
+                or.apply(SettingRepository.DEFAULT_GRADE, ""), or.apply(SettingRepository.SCORE_MID, ""),
+                or.apply(SettingRepository.SCORE_HIGH, ""));
     }
 
     private static String nonNull(String v) {

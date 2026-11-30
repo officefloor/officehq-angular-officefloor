@@ -17,6 +17,8 @@ public class ValidateSettings {
 
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
 
+    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,9}");
+
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
 
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
@@ -57,6 +59,10 @@ public class ValidateSettings {
         boolean setKinds = keys.contains(SettingRepository.PROOF_KINDS);
         String defaultGrade = request == null || request.defaultGrade() == null ? "" : request.defaultGrade().trim();
         boolean setDefaultGrade = keys.contains(SettingRepository.DEFAULT_GRADE);
+        String scoreMid = request == null || request.scoreMid() == null ? "" : request.scoreMid().trim();
+        boolean setScoreMid = keys.contains(SettingRepository.SCORE_MID);
+        String scoreHigh = request == null || request.scoreHigh() == null ? "" : request.scoreHigh().trim();
+        boolean setScoreHigh = keys.contains(SettingRepository.SCORE_HIGH);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
         String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
@@ -143,6 +149,12 @@ public class ValidateSettings {
         }
         if (setEscalate && !escalate.isEmpty() && !DAYS.matcher(escalate).matches()) {
             throw new InvalidSettingException("Enter an escalation gap of 0 or more whole days, or leave it blank for off.");
+        }
+        if (setScoreMid && !scoreMid.isEmpty() && !WHOLE.matcher(scoreMid).matches()) {
+            throw new InvalidSettingException("Enter a mid score threshold as a whole number, or leave it blank for no bands.");
+        }
+        if (setScoreHigh && !scoreHigh.isEmpty() && !WHOLE.matcher(scoreHigh).matches()) {
+            throw new InvalidSettingException("Enter a high score threshold as a whole number, or leave it blank for no bands.");
         }
         java.util.List<String> kinds = new java.util.ArrayList<>();
         if (setKinds && !kindsText.isEmpty()) {
@@ -253,7 +265,9 @@ public class ValidateSettings {
                 setEscalate, setEscalate ? (escalate.isEmpty() ? "" : String.valueOf(Integer.parseInt(escalate))) : null,
                 setReviewSla, setReviewSla ? (reviewSla.isEmpty() ? "" : String.valueOf(Integer.parseInt(reviewSla))) : null,
                 setKinds, setKinds ? String.join(",", kinds) : null,
-                setDefaultGrade, setDefaultGrade ? defaultGrade : null));
+                setDefaultGrade, setDefaultGrade ? defaultGrade : null,
+                setScoreMid, setScoreMid ? (scoreMid.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreMid))) : null,
+                setScoreHigh, setScoreHigh ? (scoreHigh.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreHigh))) : null));
     }
 
     private static boolean isDate(String value) {

@@ -45,6 +45,10 @@ interface SettingsResponse {
   graceDays?: string;
   /** Whole days between reminders after which a reminder escalates its claim; blank for off. */
   escalateAfter?: string;
+  /** Whole number: the score at or above which a person is in the MID band; blank for no bands. */
+  scoreMid?: string;
+  /** Whole number: the score at or above which a person is in the HIGH band; blank for no bands. */
+  scoreHigh?: string;
   /** Whole days a claim may stay in REVIEW before it is late; blank for none. */
   reviewSla?: string;
   /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. */
@@ -110,6 +114,8 @@ export const DEFAULT_LATE_PCT = '0.00';
 
 /** Terms of 0 or more whole days. */
 export const DAYS = /^\d{1,4}$/;
+/** A whole number, possibly negative (a score threshold). */
+export const WHOLE = /^-?\d{1,9}$/;
 
 /** The settings a save may change, by key. */
 export interface SettingsChange {
@@ -133,6 +139,10 @@ export interface SettingsChange {
   graceDays?: string | null;
   /** Whole days; null or blank for off. */
   escalateAfter?: string | null;
+  /** Whole number; null or blank for no bands. */
+  scoreMid?: string | null;
+  /** Whole number; null or blank for no bands. */
+  scoreHigh?: string | null;
   /** Whole days; null or blank for none. */
   reviewSla?: string | null;
   proofKinds?: string | null;
@@ -225,6 +235,10 @@ export class SettingsStore {
   readonly graceDays = signal<string>('');
   /** The escalation gap as set (whole days); blank for off. */
   readonly escalateAfter = signal<string>('');
+  /** The mid score threshold as set (a whole number); blank for no bands. */
+  readonly scoreMid = signal<string>('');
+  /** The high score threshold as set (a whole number); blank for no bands. */
+  readonly scoreHigh = signal<string>('');
   /** The review SLA as set (whole days); blank for none. */
   readonly reviewSla = signal<string>('');
   readonly proofKinds = signal<string>('');
@@ -300,6 +314,8 @@ export class SettingsStore {
     this.periodNumberingFrom.set('');
     this.graceDays.set('');
     this.escalateAfter.set('');
+    this.scoreMid.set('');
+    this.scoreHigh.set('');
     this.reviewSla.set('');
     this.proofKinds.set('');
     this.defaultGrade.set('');
@@ -360,6 +376,8 @@ export class SettingsStore {
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
     if ('graceDays' in change) keys.push('grace-days');
     if ('escalateAfter' in change) keys.push('escalate-after');
+    if ('scoreMid' in change) keys.push('score-mid');
+    if ('scoreHigh' in change) keys.push('score-high');
     if ('reviewSla' in change) keys.push('review-sla');
     if ('proofKinds' in change) keys.push('proof-kinds');
     if ('defaultGrade' in change) keys.push('default-grade');
@@ -405,6 +423,8 @@ export class SettingsStore {
         periodNumberingFrom: change.periodNumberingFrom ?? null,
         graceDays: change.graceDays ?? null,
         escalateAfter: change.escalateAfter ?? null,
+        scoreMid: change.scoreMid ?? null,
+        scoreHigh: change.scoreHigh ?? null,
         reviewSla: change.reviewSla ?? null,
         proofKinds: change.proofKinds ?? null,
         defaultGrade: change.defaultGrade ?? null,
@@ -436,6 +456,8 @@ export class SettingsStore {
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
     this.escalateAfter.set(s.escalateAfter ?? '');
+    this.scoreMid.set(s.scoreMid ?? '');
+    this.scoreHigh.set(s.scoreHigh ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
     this.defaultGrade.set(s.defaultGrade ?? '');

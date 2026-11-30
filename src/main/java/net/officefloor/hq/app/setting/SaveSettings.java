@@ -49,6 +49,12 @@ public class SaveSettings {
         if (settings.setDefaultGrade()) {
             repository.setSetting(settings.sheetId(), SettingRepository.DEFAULT_GRADE, settings.defaultGrade(), settings.by());
         }
+        if (settings.setScoreMid()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.SCORE_MID, settings.scoreMid(), settings.by());
+        }
+        if (settings.setScoreHigh()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.SCORE_HIGH, settings.scoreHigh(), settings.by());
+        }
         if (settings.setProofKinds()) {
             repository.setSetting(settings.sheetId(), SettingRepository.PROOF_KINDS, settings.proofKinds(), settings.by());
         }

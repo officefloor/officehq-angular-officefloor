@@ -91,6 +91,14 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.DEFAULT_GRADE + " value=" + settings.defaultGrade());
         }
+        if (settings.setScoreMid()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.SCORE_MID + " value=" + settings.scoreMid());
+        }
+        if (settings.setScoreHigh()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.SCORE_HIGH + " value=" + settings.scoreHigh());
+        }
         if (settings.setPot()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.POT + " value=" + settings.pot());

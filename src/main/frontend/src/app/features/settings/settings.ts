@@ -2,7 +2,7 @@ import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { PoolsStore } from '../pools/pools-store';
 import { RatesStore } from '../rates/rates-store';
-import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, ROUNDING_MODES, SettingsChange, SettingsStore } from './settings-store';
+import { DATE, DAYS, WHOLE, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, ROUNDING_MODES, SettingsChange, SettingsStore } from './settings-store';
 import { FigurePipe } from '../../core/figure';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
@@ -232,6 +232,28 @@ import { FigurePipe } from '../../core/figure';
           (focus)="escalateTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-escalate-after-current">{{ (store.escalateAfter()) | figure: figLocale() }}</strong></span>
+        <label for="setting-score-mid">Mid score threshold: a score at or above it is MID (blank for no bands)</label>
+        <input
+          id="setting-score-mid"
+          data-testid="setting-score-mid"
+          inputmode="numeric"
+          size="6"
+          [value]="scoreMid()"
+          (input)="scoreMid.set($any($event.target).value); scoreMidTouched.set(true); settingsError.set(null)"
+          (focus)="scoreMidTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-score-mid-current">{{ store.scoreMid() }}</strong></span>
+        <label for="setting-score-high">High score threshold: a score at or above it is HIGH (blank for no bands)</label>
+        <input
+          id="setting-score-high"
+          data-testid="setting-score-high"
+          inputmode="numeric"
+          size="6"
+          [value]="scoreHigh()"
+          (input)="scoreHigh.set($any($event.target).value); scoreHighTouched.set(true); settingsError.set(null)"
+          (focus)="scoreHighTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-score-high-current">{{ store.scoreHigh() }}</strong></span>
         <label for="setting-review-sla">Review SLA: days a claim may stay in review before it is late (blank for none)</label>
         <input
           id="setting-review-sla"
@@ -564,6 +586,10 @@ export class Settings {
   protected readonly graceTouched = signal(false);
   protected readonly escalateAfter = linkedSignal(() => this.store.escalateAfter());
   protected readonly escalateTouched = signal(false);
+  protected readonly scoreMid = linkedSignal(() => this.store.scoreMid());
+  protected readonly scoreMidTouched = signal(false);
+  protected readonly scoreHigh = linkedSignal(() => this.store.scoreHigh());
+  protected readonly scoreHighTouched = signal(false);
   protected readonly reviewSla = linkedSignal(() => this.store.reviewSla());
   protected readonly reviewSlaTouched = signal(false);
   protected readonly proofKinds = linkedSignal(() => this.store.proofKinds());
@@ -753,6 +779,22 @@ export class Settings {
       }
       change.escalateAfter = gap || null;
     }
+    if (this.scoreMidTouched()) {
+      const mid = this.scoreMid().trim();
+      if (mid && !WHOLE.test(mid)) {
+        this.settingsError.set('Enter a mid score threshold as a whole number, or leave it blank for no bands.');
+        return;
+      }
+      change.scoreMid = mid || null;
+    }
+    if (this.scoreHighTouched()) {
+      const high = this.scoreHigh().trim();
+      if (high && !WHOLE.test(high)) {
+        this.settingsError.set('Enter a high score threshold as a whole number, or leave it blank for no bands.');
+        return;
+      }
+      change.scoreHigh = high || null;
+    }
     if (this.reviewSlaTouched()) {
       const sla = this.reviewSla().trim();
       if (sla && !DAYS.test(sla)) {
@@ -845,7 +887,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -874,6 +916,8 @@ export class Settings {
       this.numberingTouched.set(false);
       this.graceTouched.set(false);
       this.escalateTouched.set(false);
+      this.scoreMidTouched.set(false);
+      this.scoreHighTouched.set(false);
       this.reviewSlaTouched.set(false);
       this.proofKindsTouched.set(false);
       this.defaultGradeTouched.set(false);
