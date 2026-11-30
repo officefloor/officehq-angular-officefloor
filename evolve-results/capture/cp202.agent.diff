@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index fc82eb63..cd290ea3 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -31,6 +31,7 @@ import { Crews } from '../crews/crews';
+ import { CrewsStore } from '../crews/crews-store';
+ import { TemplatesStore } from '../templates/templates-store';
+ import { Dups } from '../dups/dups';
++import { SnapshotCompare } from '../snapshots/snapshot-compare';
+ 
+ /** The server's reason for a refusal when it gave one, else the fallback. */
+ function errorText(e: unknown, fallback: string): string {
+@@ -45,7 +46,7 @@ function errorText(e: unknown, fallback: string): string {
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [Dups, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
++  imports: [Dups, SnapshotCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
+   template: `
+     <app-header-counters />
+     <app-consolidated />
+@@ -141,6 +142,7 @@ function errorText(e: unknown, fallback: string): string {
+         <app-tree-search />
+         <app-people />
+         <app-dups />
++        <app-snapshot-compare />
+         <app-pools />
+         <app-crews />
+         <app-summary />
+diff --git a/src/main/frontend/src/app/features/snapshots/snapshot-compare.ts b/src/main/frontend/src/app/features/snapshots/snapshot-compare.ts
+new file mode 100644
+index 00000000..864d0b5d
+--- /dev/null
++++ b/src/main/frontend/src/app/features/snapshots/snapshot-compare.ts
+@@ -0,0 +1,58 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++// Compares two snapshot dates: per person, in list order, "<name> <then> <now>" — then is the due-total
++// of the snapshot written when the sheet's today left the from-date, now that of the to-date (or the
++// person's due-total now when the to-date is blank); an empty figure leaves no trailing space.
++@Component({
++  selector: 'app-snapshot-compare',
++  template: `
++    <section aria-labelledby="snapshot-compare-heading">
++      <h2 id="snapshot-compare-heading">Compare snapshots</h2>
++      <form (submit)="compare($event)" class="inline">
++        <label for="snapshot-from">From</label>
++        <input id="snapshot-from" type="date" data-testid="snapshot-from"
++          [value]="from()" (input)="from.set($any($event.target).value)" />
++        <label for="snapshot-to">To</label>
++        <input id="snapshot-to" type="date" data-testid="snapshot-to"
++          [value]="to()" (input)="to.set($any($event.target).value)" />
++        <button type="submit" data-testid="snapshot-compare">Compare</button>
++      </form>
++      @if (lines(); as all) {
++        <ul aria-label="Snapshot comparison">
++          @for (line of all; track $index) {
++            <li data-testid="snapshot-line">{{ line }}</li>
++          }
++        </ul>
++      }
++    </section>
++  `,
++})
++export class SnapshotCompare {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  protected readonly from = signal('');
++  protected readonly to = signal('');
++  protected readonly lines = signal<string[] | null>(null);
++  private reads = 0;
++
++  protected async compare(event: Event): Promise<void> {
++    event.preventDefault();
++    const read = ++this.reads;
++    this.lines.set(null);
++    const sheetId = this.session.sheetId();
++    if (!sheetId) return;
++    try {
++      const lines = await firstValueFrom(
++        this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/snapshot-compare`, {
++          params: { from: this.from().trim(), to: this.to().trim() },
++        }),
++      );
++      if (read === this.reads) this.lines.set(lines);
++    } catch {
++      if (read === this.reads) this.lines.set([]);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index c6444b47..4be0f547 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -192,6 +192,35 @@ public class Rollup {
+         return lines;
+     }
+ 
++    /**
++     * Compares two snapshot dates: one line per person, in list order, "<name> <then> <now>", where then is
++     * the due-total of the latest snapshot written when the sheet's today was changed away from the from-date
++     * (empty when none) and now likewise for the to-date, or the person's due-total now when no to-date is
++     * given. Each line is trimmed.
++     */
++    public List<String> compareSnapshots(String sheetId, java.time.LocalDate from, java.time.LocalDate to) {
++        Map<Long, String> then = from == null ? Map.of() : snapshotsOn(sheetId, from);
++        Map<Long, String> later = to == null ? null : snapshotsOn(sheetId, to);
++        var today = people.today(sheetId);
++        BigDecimal cap = settings.cap(sheetId);
++        List<String> out = new ArrayList<>();
++        for (Person person : people.list(sheetId)) {
++            String now = later != null ? later.getOrDefault(person.id(), "")
++                    : text(figures(sheetId, person, today, cap).due());
++            out.add((person.name() + " " + then.getOrDefault(person.id(), "") + " " + now).stripTrailing());
++        }
++        return out;
++    }
++
++    /** Each person's due-total in the latest snapshot written when the sheet's today left the date. */
++    private Map<Long, String> snapshotsOn(String sheetId, java.time.LocalDate date) {
++        Map<Long, String> out = new HashMap<>();
++        jdbc.query("SELECT person_id, due_total FROM person_snapshot WHERE sheet_id = ? AND left_on = ? ORDER BY id",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getLong(1), text(money(rs.getBigDecimal(2)))),
++                sheetId, date);
++        return out;
++    }
++
+     /** The person's claimed, due-total and overdue-total figures on the date. */
+     private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap) {
+         BigDecimal claimed = ZERO;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CompareSnapshots.java b/src/main/java/net/officefloor/hq/app/sheet/CompareSnapshots.java
+new file mode 100644
+index 00000000..250889e8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CompareSnapshots.java
+@@ -0,0 +1,19 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++import net.officefloor.hq.app.AsOfDate;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Responds with the comparison of two snapshot dates: one line per person, in list order. */
++public class CompareSnapshots {
++    public void compare(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "from", required = false) String from,
++            @RequestParam(value = "to", required = false) String to, Rollup rollup,
++            ObjectResponse<List<String>> response) {
++        String id = sheetId == null ? "" : sheetId.trim();
++        response.send(rollup.compareSnapshots(id, AsOfDate.parse(from), AsOfDate.parse(to)));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshot-compare.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshot-compare.GET.yml
+new file mode 100644
+index 00000000..d13197d7
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshot-compare.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/snapshot-compare?from=&to= — each person's due-total in the snapshot left on the from-date and on the to-date (or now).
++compare:
++  class: net.officefloor.hq.app.sheet.CompareSnapshots
++  govern: [ readonly-transaction ]
