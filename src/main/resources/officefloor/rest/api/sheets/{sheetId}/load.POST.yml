@@ -1,0 +1,11 @@
+# Load a sheet by id (POST /api/sheets/{sheetId}/load). A never-used id starts an empty sheet.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateSheetLoad
+  next: open
+open:
+  class: net.officefloor.hq.app.sheet.OpenSheet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]
