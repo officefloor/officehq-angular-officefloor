@@ -1179,4 +1179,34 @@ public class ClaimRepository {
     public static BigDecimal part(BigDecimal due, BigDecimal share) {
         return due.multiply(share).divide(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
     }
+
+    /**
+     * A holder's part of a shared claim: a settled claim keeps its parts as frozen (its settled due times
+     * the share divided by 100, see {@link #part}); otherwise the claim's amount times the share divided by
+     * 100, times the rate, in force on the claim's date, of the holder's own grade in force on that date,
+     * divided by 100, rounded like the claim. Null when the holder's grade has no rate then (a part of 0.00).
+     */
+    public BigDecimal holderPart(Claim claim, ClaimShare share) {
+        BigDecimal pct = new BigDecimal(share.share());
+        if (claim.settledDue() != null) return part(claim.settledDue(), pct);
+        List<String> grades = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+                + " AND (g.from_date IS NULL OR g.from_date <= ?)"
+                + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class,
+                claim.sheetId(), share.personId(), Date.valueOf(claim.date()));
+        if (grades.isEmpty() || grades.get(0) == null) return null;
+        return net.officefloor.hq.app.rate.RateRepository.inForce(jdbc, claim.sheetId(), grades.get(0), claim.date(),
+                addedSeqOf(claim.sheetId(), claim.id()))
+                .map(rate -> claim.amount().multiply(pct).multiply(rate).movePointLeft(4).setScale(2, rounding(claim)))
+                .orElse(null);
+    }
+
+    /** The parts of the claim held by those it is shared with (see {@link #holderPart}), added up. */
+    public BigDecimal heldParts(Claim claim, List<ClaimShare> shares) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (shares != null) for (ClaimShare share : shares) {
+            BigDecimal part = holderPart(claim, share);
+            if (part != null) sum = sum.add(part);
+        }
+        return sum;
+    }
 }

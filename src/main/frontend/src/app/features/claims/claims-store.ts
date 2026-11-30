@@ -86,11 +86,24 @@ export function sharePartCents(due: bigint, share: string): bigint {
   return neg ? -q : q;
 }
 
-/** The parts in cents of a claim's due held by those it is shared with, added up. */
-export function sharedPartsCents(claim: Claim, due: bigint): bigint {
-  let sum = 0n;
-  for (const s of claim.shares ?? []) sum += sharePartCents(due, s.share);
-  return sum;
+/**
+ * A holder's part in cents of a shared claim: a settled claim keeps its parts as frozen (its settled due
+ * times the share divided by 100, see sharePartCents); otherwise the claim's amount times the share divided
+ * by 100, times `rate` (hundredths of a percent: the rate, in force on the claim's date, of the holder's own
+ * grade in force on that date) divided by 100, rounded like the claim. Null when that grade has no rate (0.00).
+ */
+export function holderPartCents(claim: Claim, share: string, rate: bigint | null, halfUp: boolean): bigint | null {
+  if (claim.settledDue !== null) return sharePartCents(hundredths(claim.settledDue), share);
+  if (rate === null) return null;
+  // amount in cents * share in hundredths * rate in hundredths / 10^8, rounded once
+  const num = hundredths(claim.amount) * hundredths(share) * rate;
+  const neg = num < 0n;
+  const abs = neg ? -num : num;
+  const d = 100000000n;
+  let q = abs / d;
+  const r = abs % d;
+  if (r * 2n > d || (r * 2n === d && (halfUp || q % 2n === 1n))) q += 1n;
+  return neg ? -q : q;
 }
 
 /** A claim's tags, sorted; none for a claim without. */

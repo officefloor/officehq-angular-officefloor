@@ -304,7 +304,7 @@ public class Rollup {
             if (!claim.countsLive(person.liveHolds(today), today)) continue;
             BigDecimal figure = claims.due(claim);
             // the claim's own person counts its due less the parts of those holding a share of it
-            if (figure != null) due = due.add(figure.subtract(heldParts(figure, shares.get(claim.id()))));
+            if (figure != null) due = due.add(figure.subtract(claims.heldParts(claim, shares.get(claim.id()))));
             // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today
             if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) {
                 overdue = overdue.add(figure);
@@ -323,9 +323,10 @@ public class Rollup {
                 if (claim == null) continue;
                 Person owner = people.find(sheetId, claim.personId()).orElse(null);
                 if (owner == null || !claim.countsLive(owner.liveHolds(today), today)) continue;
-                BigDecimal figure = claims.due(claim);
-                if (figure == null) continue;
-                due = due.add(ClaimRepository.part(figure, new BigDecimal(share.share())));
+                // their part at the rate of their own grade; none (0.00) when that grade has no rate
+                BigDecimal part = claims.holderPart(claim, share);
+                if (part == null) continue;
+                due = due.add(part);
                 fixed = true;
             }
         }
@@ -333,13 +334,6 @@ public class Rollup {
                 fixed || people.hasRateOn(sheetId, person.grade(), today)
                         ? SettingRepository.capped(due.setScale(2), cap, cuts.get(person.id())) : null,
                 overdue.setScale(2));
-    }
-
-    /** The parts of a claim's due held by those it is shared with, added up. */
-    private static BigDecimal heldParts(BigDecimal figure, List<net.officefloor.hq.app.claim.ClaimShare> shares) {
-        BigDecimal sum = BigDecimal.ZERO;
-        if (shares != null) for (var share : shares) sum = sum.add(ClaimRepository.part(figure, new BigDecimal(share.share())));
-        return sum;
     }
 
     /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */

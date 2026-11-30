@@ -38,11 +38,7 @@ public class TakeStatement {
                 BigDecimal due = claims.due(claim);
                 if (figure != null) {
                     // the claim's own person counts its due less the parts of those holding a share of it
-                    BigDecimal held = BigDecimal.ZERO;
-                    for (var share : shares.getOrDefault(claim.id(), List.of())) {
-                        held = held.add(ClaimRepository.part(due, new BigDecimal(share.share())));
-                    }
-                    total = total.add(due.subtract(held));
+                    total = total.add(due.subtract(claims.heldParts(claim, shares.get(claim.id()))));
                 }
                 if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) {
                     fixed = true;
@@ -71,9 +67,10 @@ public class TakeStatement {
                 if (claim == null) continue;
                 Person owner = people.find(person.sheetId(), claim.personId()).orElse(null);
                 if (owner == null || !claim.countsLive(owner.liveHolds(today), today)) continue;
-                BigDecimal due = claims.due(claim);
-                if (due == null) continue;
-                total = total.add(ClaimRepository.part(due, new BigDecimal(share.share())));
+                // their part at the rate of their own grade; none (0.00) when that grade has no rate
+                BigDecimal part = claims.holderPart(claim, share);
+                if (part == null) continue;
+                total = total.add(part);
                 fixed = true;
             }
         }

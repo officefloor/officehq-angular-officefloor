@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claim, ClaimsStore, LateTerms, claimDueCents, sharePartCents, sharedPartsCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, pendingDayOf, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
+import { Claim, ClaimsStore, LateTerms, claimDueCents, holderPartCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, pendingDayOf, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
 import { GradesStore } from '../grades/grades-store';
 import { Grade, PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
@@ -144,16 +144,24 @@ export class DueTotals {
     // each holder's parts of the claims shared with them that count, by the claim's status
     const persons = new Map(this.people.people().map((p) => [p.id, p]));
     const parts = new Map<number, { settled: bigint; scored: bigint; open: bigint }>();
+    // each shared claim's parts held by others, added up, by claim id
+    const heldOf = new Map<number, bigint>();
     for (const c of this.claims.claims()) {
       if (!c.shares?.length || !countsLive(c, held, this.session.today())) continue;
-      const owner = persons.get(c.personId);
-      if (!owner) continue;
-      const due = claimDueCents(c, this.rates.rateOn(gradeOn(owner, c.date), c.date, c), floor(c.date), late);
-      if (due === null) continue;
+      if (!persons.has(c.personId)) continue;
+      const shared = new Map<number, bigint>();
       for (const s of c.shares) {
-        const part = sharePartCents(due, s.share);
-        let b = parts.get(s.personId);
-        if (!b) parts.set(s.personId, (b = { settled: 0n, scored: 0n, open: 0n }));
+        const holder = persons.get(s.personId);
+        const rate = holder ? this.rates.rateOn(gradeOn(holder, c.date), c.date, c) : null;
+        // a holder whose grade has no rate holds 0.00 of it
+        const part = holderPartCents(c, s.share, rate, late.halfUp(c));
+        if (part === null) continue;
+        shared.set(s.personId, (shared.get(s.personId) ?? 0n) + part);
+        heldOf.set(c.id, (heldOf.get(c.id) ?? 0n) + part);
+      }
+      for (const [personId, part] of shared) {
+        let b = parts.get(personId);
+        if (!b) parts.set(personId, (b = { settled: 0n, scored: 0n, open: 0n }));
         if (c.status === 'SETTLED') {
           b.settled += part;
           if (!c.corrects) b.scored += part;
@@ -174,7 +182,7 @@ export class DueTotals {
         const grade = gradeOn(p, c.date);
         const full = claimDueCents(c, this.rates.rateOn(grade, c.date, c), floor(c.date), late);
         // the claim's own person counts its due less the parts of those holding a share of it
-        const due = full === null ? null : full - sharedPartsCents(c, full);
+        const due = full === null ? null : full - (heldOf.get(c.id) ?? 0n);
         if (due !== null) {
           if (c.status === 'SETTLED') {
             settled += due;
