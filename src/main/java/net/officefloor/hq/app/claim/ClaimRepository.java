@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import net.officefloor.hq.app.statement.Dues;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -112,7 +113,7 @@ public class ClaimRepository {
 
     /**
      * What is due on a claim as the screen shows it: the due fixed when it was settled, else the figure its person's last
-     * statement bound it to, else its amount at its person's grade's rate in force on its date; null when that is n/a.
+     * statement bound it to, else its amount at its person's grade's rate in force on its date raised to the sheet's floor; null when that is n/a.
      */
     public BigDecimal due(String sheetId, long id) {
         ClaimResponse c = find(sheetId, id).orElse(null);
@@ -128,7 +129,10 @@ public class ClaimRepository {
         return rateDue(sheetId, id);
     }
 
-    /** A claim's amount at its person's grade's rate in force on its date (half to even, two decimals); null when none applies. */
+    /**
+     * A claim's amount at its person's grade's rate in force on its date (half to even, two decimals), raised to the sheet's
+     * floor; null when no rate applies.
+     */
     private BigDecimal rateDue(String sheetId, long id) {
         List<BigDecimal> products = jdbc.query("SELECT (SELECT c.amount * r.rate FROM person p "
                 + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id "
@@ -136,7 +140,13 @@ public class ClaimRepository {
                 + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
                 + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"), sheetId, id);
         BigDecimal product = products.isEmpty() ? null : products.get(0);
-        return product == null ? null : product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        if (product == null) {
+            return null;
+        }
+        List<BigDecimal> floors = jdbc.query("SELECT floor FROM sheet WHERE id = ?", (rs, n) -> rs.getBigDecimal("floor"),
+                sheetId);
+        BigDecimal floor = floors.isEmpty() ? null : floors.get(0);
+        return Dues.floored(product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
     }
 
     /** A person's claims on the sheet, newest first. */

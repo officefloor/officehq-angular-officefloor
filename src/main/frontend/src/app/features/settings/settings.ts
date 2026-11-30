@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { AMOUNT_PATTERN } from '../claims/money';
-import { ROLES, Role, Settings } from './settings.service';
+import { ROLES, Role, Settings, SettingsChange } from './settings.service';
 
 function refusal(err: unknown): string | null {
   return err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
@@ -10,7 +10,7 @@ function refusal(err: unknown): string | null {
     : null;
 }
 
-// The sheet's settings: the clerk limit, and the role given to each user name (clerk unless set).
+// The sheet's settings: the clerk limit, the floor, and the role given to each user name (clerk unless set).
 @Component({
   selector: 'app-settings',
   template: `
@@ -25,6 +25,14 @@ function refusal(err: unknown): string | null {
           [value]="limit()"
           (input)="onLimit($event)"
         />
+        <label for="setting-floor">Floor (a claim's live due is at least this)</label>
+        <input
+          id="setting-floor"
+          data-testid="setting-floor"
+          inputmode="decimal"
+          [value]="floor()"
+          (input)="onFloor($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -36,6 +44,10 @@ function refusal(err: unknown): string | null {
         @if (settings.clerkLimit() === null) {
           <span>(no limit)</span>
         }
+      </p>
+      <p>
+        Floor in force:
+        <span data-testid="setting-floor-current">{{ settings.floor() ?? '' }}</span>
       </p>
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
@@ -74,6 +86,9 @@ export class SettingsSection {
   private readonly session = inject(Session);
   protected readonly roles = ROLES;
   protected readonly limit = signal('');
+  protected readonly floor = signal('');
+  /** The settings typed in since the last save. */
+  private readonly touched = new Set<'clerkLimit' | 'floor'>();
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -86,6 +101,8 @@ export class SettingsSection {
       this.session.loads();
       untracked(() => {
         this.limit.set('');
+        this.floor.set('');
+        this.touched.clear();
         this.roleUser.set('');
         this.role.set('');
         this.settingsError.set(null);
@@ -96,6 +113,13 @@ export class SettingsSection {
 
   protected onLimit(e: Event): void {
     this.limit.set((e.target as HTMLInputElement).value);
+    this.touched.add('clerkLimit');
+    this.settingsError.set(null);
+  }
+
+  protected onFloor(e: Event): void {
+    this.floor.set((e.target as HTMLInputElement).value);
+    this.touched.add('floor');
     this.settingsError.set(null);
   }
 
@@ -113,14 +137,29 @@ export class SettingsSection {
     e.preventDefault();
     if (this.busy()) return;
     this.settingsError.set(null);
-    const limit = this.limit().trim();
-    if (limit && !AMOUNT_PATTERN.test(limit)) {
-      this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
-      return;
+    const change: SettingsChange = {};
+    // The floor is saved only when typed in (it cannot be blank); the clerk limit is saved when typed
+    // in, or when the floor is not — a save with nothing typed saves the clerk limit as shown (blank: no limit).
+    if (this.touched.has('clerkLimit') || !this.touched.has('floor')) {
+      const limit = this.limit().trim();
+      if (limit && !AMOUNT_PATTERN.test(limit)) {
+        this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
+        return;
+      }
+      change.clerkLimit = limit;
+    }
+    if (this.touched.has('floor')) {
+      const floor = this.floor().trim();
+      if (!AMOUNT_PATTERN.test(floor)) {
+        this.settingsError.set('The floor must be 0.00 or more with up to two decimals.');
+        return;
+      }
+      change.floor = floor;
     }
     this.busy.set(true);
     try {
-      await this.settings.saveClerkLimit(limit);
+      await this.settings.save(change);
+      this.touched.clear();
     } catch (err: unknown) {
       this.settingsError.set(refusal(err) ?? 'The settings could not be saved.');
     } finally {

@@ -9,6 +9,7 @@ import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.statement.Dues;
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ClosePeriod {
     public void close(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
             @Val PeriodCloseRequest request, SheetRepository sheets, PeriodRepository periods,
-            PersonRepository people, ClaimRepository claims, RateRepository rates, Audit audit,
+            PersonRepository people, ClaimRepository claims, RateRepository rates, SettingsRepository settings, Audit audit,
             Out<PeriodResponse> period) throws SheetNotFoundException, InvalidPeriodException {
         String id = sheetId.trim();
         if (sheets.today(id).isEmpty()) {
@@ -41,7 +42,7 @@ public class ClosePeriod {
             grades.put(p.id(), p.grade());
             held.put(p.id(), p.held());
         }
-        Dues dues = new Dues(rates.list(id));
+        Dues dues = new Dues(rates.list(id), settings.floor(id));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (ClaimResponse c : claims.list(id)) {
             String grade = grades.get(c.personId());

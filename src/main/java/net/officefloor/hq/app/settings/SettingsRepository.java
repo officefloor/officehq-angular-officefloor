@@ -6,12 +6,14 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Stores each sheet's settings: the role of each user name and the clerk limit. */
+/** Stores each sheet's settings: the role of each user name, the clerk limit and the floor. */
 @Repository
 public class SettingsRepository {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
+    /** The floor a sheet starts with. */
+    public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 
     private final JdbcTemplate jdbc;
 
@@ -53,8 +55,21 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, sheetId);
     }
 
+    /** The sheet's floor: a claim's live due is at least this (two decimals). */
+    public BigDecimal floor(String sheetId) {
+        List<BigDecimal> found = jdbc.query("SELECT floor FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getBigDecimal("floor"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? DEFAULT_FLOOR : found.get(0).setScale(2);
+    }
+
+    /** Set the sheet's floor. */
+    public void setFloor(String sheetId, BigDecimal floor) {
+        jdbc.update("UPDATE sheet SET floor = ? WHERE id = ?", floor, sheetId);
+    }
+
     /** The sheet's settings as the screen shows them. */
     public SettingsResponse settings(String sheetId) {
-        return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null));
+        return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
+                floor(sheetId).toPlainString());
     }
 }

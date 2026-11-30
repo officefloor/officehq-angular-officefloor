@@ -3,6 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
+import { DEFAULT_FLOOR, Settings } from '../settings/settings.service';
 import { dueCents, formatCents, toCents } from './money';
 
 export interface Claim {
@@ -49,6 +50,7 @@ export class Claims {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   private readonly rates = inject(Rates);
+  private readonly settings = inject(Settings);
 
   readonly list = signal<Claim[]>([]);
   /** The ids of the people on hold: their open claims count in no live total. */
@@ -109,13 +111,15 @@ export class Claims {
   /**
    * What is due on a claim: the figure fixed when it was settled, else the figure its person's last
    * statement bound it to, else its amount at its person's grade's rate in force on the claim's
-   * date, or n/a when no rate of the grade applies then.
+   * date raised to the sheet's floor, or n/a when no rate of the grade applies then.
    */
   due(c: Claim, grade: string): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
     if (c.stated) return c.statedDue === null ? 'n/a' : formatCents(toCents(c.statedDue));
     const rate = this.rates.rateOn(grade, c.date);
-    return rate === undefined ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
+    if (rate === undefined) return 'n/a';
+    const floor = toCents(this.settings.floor() ?? DEFAULT_FLOOR);
+    return formatCents(Math.max(dueCents(toCents(c.amount), rate), floor));
   }
 
   /**

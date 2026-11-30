@@ -12,6 +12,7 @@ import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import org.springframework.stereotype.Service;
 
@@ -37,9 +38,11 @@ public class Rollup {
     private final ClaimRepository claims;
     private final RateRepository rates;
     private final Audit audit;
+    private final SettingsRepository settings;
 
     public Rollup(SheetRepository sheets, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            Audit audit) {
+            Audit audit, SettingsRepository settings) {
+        this.settings = settings;
         this.sheets = sheets;
         this.people = people;
         this.claims = claims;
@@ -50,7 +53,7 @@ public class Rollup {
     /** The sheet's figures as stored now. */
     public Snapshot take(String sheetId) {
         String today = sheets.today(sheetId).map(Object::toString).orElse(null);
-        Dues dues = new Dues(rates.list(sheetId));
+        Dues dues = new Dues(rates.list(sheetId), settings.floor(sheetId));
         List<ClaimResponse> all = claims.list(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);

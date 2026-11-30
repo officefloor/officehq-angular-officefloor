@@ -10,6 +10,7 @@ import net.officefloor.hq.app.person.PersonNotFoundException;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
@@ -19,7 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class TakeStatement {
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val StatementRequest request, SheetRepository sheets, PersonRepository people, ClaimRepository claims,
-            RateRepository rates, Audit audit, Rollup rollup, Out<StatementResponse> statement)
+            RateRepository rates, SettingsRepository settings, Audit audit, Rollup rollup, Out<StatementResponse> statement)
             throws SheetNotFoundException, PersonNotFoundException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -37,7 +38,7 @@ public class TakeStatement {
         PersonResponse person = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         Rollup.Snapshot before = rollup.take(id);
         List<ClaimResponse> mine = claims.listOf(id, pid);
-        Dues dues = new Dues(rates.list(id));
+        Dues dues = new Dues(rates.list(id), settings.floor(id));
         BigDecimal total = dues.dueTotal(mine, person.grade(), today.toString());
         String dueTotal = total == null ? "n/a" : total.toPlainString();
         int counted = 0;

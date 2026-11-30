@@ -1,0 +1,11 @@
+package net.officefloor.hq.app.settings;
+
+import jakarta.validation.constraints.NotBlank;
+
+/**
+ * Body of saving the settings: the signed-in user and each setting being changed. A setting left out
+ * (null) is left as it is. The clerk limit has two decimals, blank for no limit; the floor has two
+ * decimals.
+ */
+public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor) {
+}

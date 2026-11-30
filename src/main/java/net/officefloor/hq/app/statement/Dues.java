@@ -9,14 +9,21 @@ import net.officefloor.hq.app.rate.RateResponse;
 /**
  * The figures the screen shows for a person's claims, worked the same way: a settled claim's fixed
  * due, else the figure its last statement bound it to, else its amount at its grade's rate in force
- * on its date (half to even, two decimals); null (n/a) when there is none.
+ * on its date (half to even, two decimals) but never below the sheet's floor; null (n/a) when there is none.
  */
 public final class Dues {
 
     private final List<RateResponse> rates;
+    private final BigDecimal floor;
 
-    public Dues(List<RateResponse> rates) {
+    public Dues(List<RateResponse> rates, BigDecimal floor) {
         this.rates = rates;
+        this.floor = floor;
+    }
+
+    /** A live figure raised to the floor; null (n/a) stays null. */
+    public static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+        return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
     /** Only open and settled claims count toward claimed, due-total and the totals. */
@@ -57,7 +64,8 @@ public final class Dues {
         }
         BigDecimal rate = rateOn(grade, c.date());
         return rate == null ? null
-                : new BigDecimal(c.amount()).multiply(rate).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+                : floored(new BigDecimal(c.amount()).multiply(rate).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN),
+                        floor);
     }
 
     /** The due-total of a person's claims; null (n/a) when no rate is in force today and no claim keeps a figure. */

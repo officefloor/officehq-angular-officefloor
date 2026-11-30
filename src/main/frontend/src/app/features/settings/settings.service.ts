@@ -15,9 +15,20 @@ export interface SheetSettings {
   roles: RoleAssignment[];
   /** The clerk limit with two decimals; null when there is no limit. */
   clerkLimit: string | null;
+  /** The floor with two decimals: a claim's live due is at least this. */
+  floor: string;
 }
 
-/** The active sheet's settings: the role of each user name and the clerk limit. Re-read on each sheet load. */
+/** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
+export interface SettingsChange {
+  clerkLimit?: string;
+  floor?: string;
+}
+
+/** The floor a sheet starts with. */
+export const DEFAULT_FLOOR = '1.00';
+
+/** The active sheet's settings: the role of each user name, the clerk limit and the floor. Re-read on each sheet load. */
 @Injectable({ providedIn: 'root' })
 export class Settings {
   private readonly http = inject(HttpClient);
@@ -26,6 +37,8 @@ export class Settings {
 
   readonly roles = signal<RoleAssignment[]>([]);
   readonly clerkLimit = signal<string | null>(null);
+  /** The floor in force; null while the sheet's settings are being read. */
+  readonly floor = signal<string | null>(null);
 
   constructor() {
     effect(() => {
@@ -50,6 +63,7 @@ export class Settings {
   private apply(s: SheetSettings | null): void {
     this.roles.set(s?.roles ?? []);
     this.clerkLimit.set(s?.clerkLimit ?? null);
+    this.floor.set(s?.floor ?? null);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */
@@ -59,12 +73,10 @@ export class Settings {
     if (this.session.sheet()?.id === sheetId) this.apply(res);
   }
 
-  /** Save the clerk limit (blank: no limit). Rejects when the store refuses it. */
-  async saveClerkLimit(clerkLimit: string): Promise<void> {
+  /** Save the settings that changed. Rejects when the store refuses it. */
+  async save(change: SettingsChange): Promise<void> {
     const { user, sheetId } = this.context();
-    const res = await firstValueFrom(
-      this.http.put<SheetSettings>(this.base(sheetId), { user, clerkLimit: clerkLimit || null }),
-    );
+    const res = await firstValueFrom(this.http.put<SheetSettings>(this.base(sheetId), { user, ...change }));
     if (this.session.sheet()?.id === sheetId) this.apply(res);
   }
 

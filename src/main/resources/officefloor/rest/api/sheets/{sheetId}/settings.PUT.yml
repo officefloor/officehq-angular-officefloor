@@ -1,10 +1,11 @@
-# Save the sheet's clerk limit (PUT /api/sheets/{sheetId}/settings): two decimals, blank for no
-# limit. Anything else is refused with 400 and writes nothing. Responds with the settings.
+# Save the sheet's settings (PUT /api/sheets/{sheetId}/settings): the clerk limit (two decimals,
+# blank for no limit) and the floor (two decimals); a setting left out is left as it is. Anything
+# else is refused with 400 and writes nothing. Responds with the settings.
 validate:
-  class: net.officefloor.hq.app.settings.ValidateClerkLimit
+  class: net.officefloor.hq.app.settings.ValidateSettings
   next: apply
 apply:
-  class: net.officefloor.hq.app.settings.ApplyClerkLimit
+  class: net.officefloor.hq.app.settings.ApplySettings
   govern: [ transaction ]
   next: respond
 respond:
