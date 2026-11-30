@@ -204,7 +204,7 @@ public class ClaimRepository {
 
     /**
      * Fix a claim's due: its figure (the one its last statement bound it to, else its amount at the rate of the grade its person held on its date, in
-     * force on its date, half to even, two decimals, raised to the floor) with the late charge it has now added on top; left
+     * force on its date, half to even, two decimals) with the late charge it has now added on top, raised last to the floor; left
      * empty when the figure is n/a. Called once the claim's row is locked by the settling transaction.
      */
     public void freezeDue(String sheetId, long id) {
@@ -223,7 +223,8 @@ public class ClaimRepository {
         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
         // a correction carries no late charge
         BigDecimal due = figure == null || c.corrects() != null ? figure
-                : figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)));
+                : Dues.floored(figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId))),
+                        floorOn(sheetId, c));
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
 
@@ -235,9 +236,9 @@ public class ClaimRepository {
         return liveFigure(sheetId, c);
     }
 
-    /** A claim's live figure: its amount at its rate, raised to the floor (a correction's is not); null when n/a. */
+    /** A claim's live figure: its amount at its rate (not floored: the floor is applied last to the due); null when n/a. */
     private BigDecimal liveFigure(String sheetId, ClaimResponse c) {
-        return rateDue(sheetId, c.id(), c.corrects() == null, Dues.rounding(roundingDate(sheetId, c), late(sheetId)));
+        return rateDue(sheetId, c.id(), false, Dues.rounding(roundingDate(sheetId, c), late(sheetId)));
     }
 
     /** The date a claim rounds by: its own, or for a correction that of the claim it corrects. */
@@ -281,10 +282,17 @@ public class ClaimRepository {
             return new BigDecimal(c.settledDue());
         }
         BigDecimal figure = figure(sheetId, c);
-        if (figure == null || !Dues.open(c) || c.corrects() != null) {
-            return figure; // a correction carries no late charge
+        if (figure == null || c.corrects() != null) {
+            return figure; // a correction carries no floor and no late charge
         }
-        return figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)));
+        BigDecimal charged = Dues.open(c) ? figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)))
+                : figure;
+        return Dues.floored(charged, floorOn(sheetId, c));
+    }
+
+    /** The floor in force on a claim's date. */
+    private BigDecimal floorOn(String sheetId, ClaimResponse c) {
+        return settings.floors(sheetId).apply(c.date());
     }
 
     /**

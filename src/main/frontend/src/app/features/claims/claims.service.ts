@@ -220,28 +220,29 @@ export class Claims {
   /**
    * What is due on a claim: the figure fixed when it was settled, else the figure its person's last
    * statement bound it to, else its amount at the rate in force on the claim's date of the grade its
-   * person held on that date, raised to the sheet's floor, or n/a when no rate of that grade applies then.
+   * person held on that date, with an open overdue claim's late charge on top, then raised to the floor
+   * in force on its date (a correction has neither), or n/a when no rate of that grade applies then.
    */
   due(c: Claim, grades: GradeHistory): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
     const figure = this.figureCents(c, grades);
     if (figure === null) return 'n/a';
-    return formatCents(figure + (isOpen(c) ? this.lateCents(c, figure) : 0));
+    const charged = figure + (isOpen(c) ? this.lateCents(c, figure) : 0);
+    if (c.corrects !== null) return formatCents(charged); // a correction has no floor
+    // the floor is applied last: the greater of the floor in force on the claim's date and figure plus charge
+    return formatCents(Math.max(charged, toCents(this.settings.floorOn(c.date))));
   }
 
   /**
    * The figure under a claim's due (the one a statement binds), in cents: the figure its person's last
-   * statement bound it to, else its live figure raised to the floor; null (n/a) when there is none.
+   * statement bound it to, else its live figure (not floored); null (n/a) when there is none.
    */
   private figureCents(c: Claim, grades: GradeHistory): number | null {
     if (bound(c)) return c.statedDue === null ? null : toCents(c.statedDue);
     const grade = gradeOn(grades, c.date);
     const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date);
     if (rate === undefined) return null;
-    const due = dueCents(toCents(c.amount), rate, this.halfUp(c));
-    if (c.corrects !== null) return due; // a correction has no floor
-    const floor = toCents(this.settings.floorOn(c.date)); // the floor in force on the claim's date
-    return Math.max(due, floor);
+    return dueCents(toCents(c.amount), rate, this.halfUp(c)); // not floored: the floor is applied last, in due()
   }
 
   /**
