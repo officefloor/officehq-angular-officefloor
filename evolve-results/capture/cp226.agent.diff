@@ -1,0 +1,211 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1c31a8f5..5efbdb97 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -36,7 +36,15 @@ export class Session {
+    * The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the sheet's
+    * today. Use this — never the real clock — for dates.
+    */
+-  readonly today = computed(() => this.asOf() ?? this.sheetToday());
++  readonly today = computed(() => this.asOf() ?? this.preview() ?? this.sheetToday());
++  /**
++   * The preview date this screen shows the figures at (yyyy-mm-dd), or null for none. It belongs to this
++   * screen only: every figure is worked out over the sheet's current records as if the sheet's today were
++   * that date, while every change still goes by the sheet's real today (the store's own).
++   */
++  readonly preview = signal<string | null>(null);
++  /** The sheet's today as the screen's changes see it: the as-of date while one is set, never the preview date. */
++  readonly realToday = computed(() => this.asOf() ?? this.sheetToday());
+   /** The number of the active sheet's last bulk-settle batch; null when there has been none. */
+   readonly lastBatch = signal<number | null>(null);
+   /** The signed-in user's locale on the active sheet: how figures are shown to them (en unless chosen). */
+@@ -135,6 +143,17 @@ export class Session {
+     this.asOf.set(d);
+   }
+ 
++  /** Shows the figures as if the sheet's today were the date (yyyy-mm-dd), or as they are for null. */
++  setPreview(date: string | null): void {
++    if (date === null) {
++      this.preview.set(null);
++      return;
++    }
++    const d = date.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new Error('Enter the preview date as yyyy-mm-dd.');
++    this.preview.set(d);
++  }
++
+   /** Changes the active sheet's today. */
+   async setToday(date: string): Promise<void> {
+     const today = date.trim();
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0b6e259a..786e4691 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -915,10 +915,10 @@ export class PersonClaims {
+         if (mine) this.fill(mine);
+       });
+     });
+-    // A new today releases every lock: an open editor closes.
++    // A new today releases every lock: an open editor closes (a preview date is no new today).
+     let today: string | null | undefined;
+     effect(() => {
+-      const now = this.session.today();
++      const now = this.session.realToday();
+       untracked(() => {
+         if (today !== undefined && today !== null && now !== today) {
+           this.store.unlockedAll();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 98f3b96e..9fac158c 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -101,6 +101,22 @@ function errorText(e: unknown, fallback: string): string {
+           @if (asOfError(); as err) {
+             <p role="alert" class="error" data-testid="asof-error">{{ err }}</p>
+           }
++          <form (submit)="setPreview($event)" class="inline" aria-label="Preview date">
++            <span>Preview <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></span>
++            <label for="preview-date">Show the figures as if today were</label>
++            <input
++              id="preview-date"
++              type="date"
++              data-testid="preview-date"
++              [value]="previewInput()"
++              (input)="previewInput.set($any($event.target).value); previewError.set(null)"
++            />
++            <button type="submit" data-testid="preview-set">Set preview</button>
++            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
++          </form>
++          @if (previewError(); as err) {
++            <p role="alert" class="error" data-testid="preview-error">{{ err }}</p>
++          }
+           <form (submit)="saveLocale($event)" class="inline" aria-label="Your locale">
+             <span>Locale <strong data-testid="user-locale-current">{{ session.locale() }}</strong></span>
+             <label for="user-locale">Show figures as</label>
+@@ -201,6 +217,8 @@ export class Home {
+   protected readonly todayInput = signal('');
+   protected readonly asOfInput = signal('');
+   protected readonly asOfError = signal<string | null>(null);
++  protected readonly previewInput = signal('');
++  protected readonly previewError = signal<string | null>(null);
+   protected readonly cloneInput = signal('');
+   /** The locale chosen in the select; follows the saved locale until changed. */
+   protected readonly localeInput = linkedSignal(() => this.session.locale());
+@@ -260,6 +278,23 @@ export class Home {
+     await this.reload('The sheet could not be loaded.');
+   }
+ 
++  /** Shows every figure as if the sheet's today were the typed date, on this screen only. */
++  protected setPreview(event: Event): void {
++    event.preventDefault();
++    this.previewError.set(null);
++    try {
++      this.session.setPreview(this.previewInput());
++    } catch (e) {
++      this.previewError.set(e instanceof Error ? e.message : 'Enter the preview date as yyyy-mm-dd.');
++    }
++  }
++
++  /** Shows the figures at the sheet's real today again. */
++  protected clearPreview(): void {
++    this.previewError.set(null);
++    this.session.setPreview(null);
++  }
++
+   private async reload(failure: string): Promise<void> {
+     this.loading.set(true);
+     try {
+diff --git a/src/main/frontend/src/app/features/tree/tree-figures.ts b/src/main/frontend/src/app/features/tree/tree-figures.ts
+index acde9828..de2e1e3f 100644
+--- a/src/main/frontend/src/app/features/tree/tree-figures.ts
++++ b/src/main/frontend/src/app/features/tree/tree-figures.ts
+@@ -127,12 +127,13 @@ export class TreeFigures {
+     effect(() => {
+       const sheetId = this.session.sheetId();
+       const asOf = this.session.asOf();
++      const preview = this.session.preview();
+       this.claims.loaded();
+-      untracked(() => void this.read(sheetId, asOf));
++      untracked(() => void this.read(sheetId, asOf, preview));
+     });
+   }
+ 
+-  private async read(sheetId: string | null, asOf: string | null): Promise<void> {
++  private async read(sheetId: string | null, asOf: string | null, preview: string | null): Promise<void> {
+     const read = ++this.reads;
+     this.below.set(null);
+     this.self.set(null);
+@@ -143,8 +144,8 @@ export class TreeFigures {
+         this.http.get<DescendantSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`),
+       );
+       const [self, ...all] = await Promise.all([
+-        asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf) : Promise.resolve(null),
+-        ...sheets.map((s) => this.figuresOf(s, asOf)),
++        asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf, preview) : Promise.resolve(null),
++        ...sheets.map((s) => this.figuresOf(s, asOf, preview)),
+       ]);
+       const sum = emptyFigures();
+       for (const f of all) addInto(sum, f);
+@@ -162,7 +163,7 @@ export class TreeFigures {
+    * one is given: read into stores of its own (with an HTTP client and session of its own) and worked out
+    * the same way.
+    */
+-  private async figuresOf(sheet: DescendantSheet, asOf: string | null): Promise<SheetFigures> {
++  private async figuresOf(sheet: DescendantSheet, asOf: string | null, preview: string | null): Promise<SheetFigures> {
+     const injector = createEnvironmentInjector(
+       [
+         provideHttpClient(withInterceptors([asOfInterceptor])),
+@@ -176,6 +177,7 @@ export class TreeFigures {
+       session.sheetId.set(sheet.id);
+       session.sheetToday.set(asOf ?? sheet.today);
+       session.asOf.set(asOf);
++      session.preview.set(preview);
+       const people = injector.get(PeopleStore);
+       const claims = injector.get(ClaimsStore);
+       await Promise.all([
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index edf21fa1..ad35af0d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -29,6 +29,7 @@ public class TakeStatement {
+         boolean fixed = false;
+         int bound = 0;
+         List<ClaimResponse> after = new ArrayList<>();
++        var shares = claims.sharesOf(person.sheetId(), (java.time.LocalDate) null);
+         for (Claim claim : claims.listOfPerson(person.sheetId(), person.id())) {
+             Claim changed;
+             if (claim.countsLive(person.liveHolds(today), today)) {
+@@ -36,7 +37,12 @@ public class TakeStatement {
+                 // The claim is bound to its due as shown, late charge included (a bound one keeps its bound due).
+                 BigDecimal due = claims.due(claim);
+                 if (figure != null) {
+-                    total = total.add(due);
++                    // the claim's own person counts its due less the parts of those holding a share of it
++                    BigDecimal held = BigDecimal.ZERO;
++                    for (var share : shares.getOrDefault(claim.id(), List.of())) {
++                        held = held.add(ClaimRepository.part(due, new BigDecimal(share.share())));
++                    }
++                    total = total.add(due.subtract(held));
+                 }
+                 if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) {
+                     fixed = true;
+@@ -57,6 +63,20 @@ public class TakeStatement {
+             claims.updateStated(changed);
+             after.add(ClaimResponse.from(changed, claims));
+         }
++        // a holder's part of each claim shared with them that counts
++        for (var entry : shares.entrySet()) {
++            for (var share : entry.getValue()) {
++                if (share.personId() != person.id()) continue;
++                Claim claim = claims.find(person.sheetId(), entry.getKey()).orElse(null);
++                if (claim == null) continue;
++                Person owner = people.find(person.sheetId(), claim.personId()).orElse(null);
++                if (owner == null || !claim.countsLive(owner.liveHolds(today), today)) continue;
++                BigDecimal due = claims.due(claim);
++                if (due == null) continue;
++                total = total.add(ClaimRepository.part(due, new BigDecimal(share.share())));
++                fixed = true;
++            }
++        }
+         String dueTotal = fixed || people.hasRateOn(person.sheetId(), person.grade(), today)
+                 ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId()),
+                         pools.cutTotals(person.sheetId(), null).get(person.id())).toPlainString()
