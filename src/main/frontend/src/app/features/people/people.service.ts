@@ -32,6 +32,9 @@ export interface Person {
   /** Every hold on the person, in the order they were added: their open claims dated within one, and
    *  not bound by a statement, count in no live total. */
   holds: HoldFrom[];
+  /** The person's own terms (days): they fix the due-by of the person's new claims ahead of their grade's and
+   *  the sheet's terms; null when they have none. */
+  terms: number | null;
 }
 
 /** A person on the sheet has named another person on it as their patron. */
@@ -128,9 +131,12 @@ export class People {
     }
   }
 
-  async add(name: string, grade: Grade): Promise<void> {
+  /** Add a person with their own terms (days; blank: none). */
+  async add(name: string, grade: Grade, terms: string): Promise<void> {
     const { user, sheetId } = this.context();
-    const person = await firstValueFrom(this.http.post<Person>(this.base(sheetId), { user, name, grade }));
+    const person = await firstValueFrom(
+      this.http.post<Person>(this.base(sheetId), { user, name, grade, terms: terms.trim() || null }),
+    );
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, person]);
   }
 
@@ -169,14 +175,21 @@ export class People {
 
   /**
    * Save an edit of the person at the version its editor loaded, recording the grade from a date
-   * (blank: the sheet's today); throws PersonConflict when it moved on.
+   * (blank: the sheet's today) and the person's own terms (blank: none); throws PersonConflict when it moved on.
    */
-  async edit(id: number, name: string, grade: Grade, gradeFrom: string, version: number): Promise<void> {
+  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, version: number): Promise<void> {
     const { user, sheetId } = this.context();
     let person: Person;
     try {
       person = await firstValueFrom(
-        this.http.put<Person>(`${this.base(sheetId)}/${id}`, { user, name, grade, version, gradeFrom: gradeFrom.trim() || null }),
+        this.http.put<Person>(`${this.base(sheetId)}/${id}`, {
+          user,
+          name,
+          grade,
+          version,
+          gradeFrom: gradeFrom.trim() || null,
+          terms: terms.trim() || null,
+        }),
       );
     } catch (err: unknown) {
       const body = err instanceof HttpErrorResponse && err.status === 409 ? err.error : null;

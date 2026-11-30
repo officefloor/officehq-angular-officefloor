@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidatePerson {
     static final Set<String> GRADES = Set.of("A", "B", "C");
+    private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,4}");
 
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PersonRequest request, Out<PersonRequest> body)
             throws InvalidPersonException, ViewerRefusedException {
@@ -31,6 +32,13 @@ public class ValidatePerson {
                 throw new InvalidPersonException("The grade's from-date must be a date (yyyy-mm-dd).");
             }
         }
-        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from));
+        String terms = request.terms() == null || request.terms().isBlank() ? null : request.terms().trim();
+        if (terms != null) {
+            if (!TERMS.matcher(terms).matches()) {
+                throw new InvalidPersonException("The terms must be a whole number of days from 0 to 9999, or blank for none.");
+            }
+            terms = String.valueOf(Integer.parseInt(terms));
+        }
+        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms));
     }
 }

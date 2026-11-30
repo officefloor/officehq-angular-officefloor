@@ -20,14 +20,14 @@ public class PersonRepository {
     private static final String COLUMNS = "SELECT p.id, p.name, (SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
             + " AND (g.from_date IS NULL OR g.from_date <= s.today) ORDER BY g.from_date DESC NULLS LAST"
             + " FETCH FIRST 1 ROW ONLY) AS grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
-            + " p.retired_from FROM person p JOIN sheet s ON s.id = p.sheet_id";
+            + " p.retired_from, p.terms FROM person p JOIN sheet s ON s.id = p.sheet_id";
 
     private static final RowMapper<PersonResponse> ROW =
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
                     rs.getLong("version"), rs.getInt("statement_count"), rs.getString("stated_total"),
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
-                    false, List.of(), List.of());
+                    false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"));
 
     private final JdbcTemplate jdbc;
 
@@ -71,13 +71,23 @@ public class PersonRepository {
     }
 
     public PersonResponse add(String sheetId, String name, String grade) {
+        return add(sheetId, name, grade, null);
+    }
+
+    /** Add a person with their own terms (days; null: none). */
+    public PersonResponse add(String sheetId, String name, String grade, Integer terms) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", new String[] { "ID" });
+                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
+            if (terms == null) {
+                ps.setNull(4, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(4, terms);
+            }
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -138,6 +148,11 @@ public class PersonRepository {
                 : jdbc.update("UPDATE person SET name = ?, version = version + 1"
                         + " WHERE sheet_id = ? AND id = ? AND version = ?", name, sheetId, id, version);
         return n > 0;
+    }
+
+    /** Set the person's own terms (days; null: none). */
+    public void setTerms(String sheetId, long id, Integer terms) {
+        jdbc.update("UPDATE person SET terms = ? WHERE sheet_id = ? AND id = ?", terms, sheetId, id);
     }
 
     /** Lock the person's row until the transaction ends; false when the sheet has no such person. */

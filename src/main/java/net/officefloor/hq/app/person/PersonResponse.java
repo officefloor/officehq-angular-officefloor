@@ -5,15 +5,16 @@ package net.officefloor.hq.app.person;
  * have been taken of them, the last statement's due-total and date (null before the first), and the
  * date they are retired from (null when not retired), and whether they have any hold. {@code grade} is
  * the grade in force on the sheet's today; {@code grades} every grade recorded, the one from the
- * start first, then by from-date; {@code holds} every hold, in the order they were added.
+ * start first, then by from-date; {@code holds} every hold, in the order they were added;
+ * {@code terms} the person's own terms in days (null: none).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, String retiredFrom, boolean held, java.util.List<GradeFrom> grades,
-        java.util.List<HoldFrom> holds) {
+        java.util.List<HoldFrom> holds, Integer terms) {
 
     /** This person with these recorded grades and holds. */
     public PersonResponse with(java.util.List<GradeFrom> grades, java.util.List<HoldFrom> holds) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                !holds.isEmpty(), grades, holds);
+                !holds.isEmpty(), grades, holds, terms);
     }
 }

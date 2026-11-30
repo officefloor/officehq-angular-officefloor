@@ -78,10 +78,15 @@ public class ClaimRepository {
     }
 
     /**
-     * The terms (days) that fix a claim's due-by: those in force on its date for the grade the person held
-     * on the date (the grade's own terms, else the sheet's terms).
+     * The terms (days) that fix a claim's due-by: the person's own terms, else those in force on its date for
+     * the grade the person held on the date (the grade's own terms, else the sheet's terms).
      */
     private int termsOn(String sheetId, long personId, LocalDate date) {
+        List<Integer> own = jdbc.queryForList("SELECT terms FROM person WHERE sheet_id = ? AND id = ? AND terms IS NOT NULL",
+                Integer.class, sheetId, personId);
+        if (!own.isEmpty()) {
+            return own.get(0);
+        }
         List<String> grades = jdbc.query("SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
                 + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
                 (rs, n) -> rs.getString("grade"), personId, Date.valueOf(date));

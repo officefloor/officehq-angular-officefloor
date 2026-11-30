@@ -38,8 +38,18 @@ public class ApplyPerson {
                     : sheets.today(id).orElseThrow(() -> new PersonNotFoundException(id, personId));
             people.setGrade(id, pid, request.grade(), from);
         }
+        Integer terms = request.terms() == null ? null : Integer.valueOf(request.terms());
+        boolean termsChanged = !java.util.Objects.equals(terms, stored.terms());
+        if (termsChanged) {
+            people.setTerms(id, pid, terms);
+        }
         PersonResponse edited = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
-        audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade());
+        if (termsChanged) {
+            audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade(),
+                    "terms=" + (terms == null ? "" : terms));
+        } else {
+            audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade());
+        }
         rollup.record(id, request.user().trim(), before);
         person.set(edited);
     }

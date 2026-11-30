@@ -73,6 +73,14 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           [value]="gradeFrom()"
           (input)="onGradeFrom($event)"
         />
+        <label for="person-form-terms">Terms (days; blank: none)</label>
+        <input
+          id="person-form-terms"
+          data-testid="person-form-terms"
+          inputmode="numeric"
+          [value]="terms()"
+          (input)="onTerms($event)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -123,6 +131,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
+            — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
@@ -239,6 +248,8 @@ export class PeopleSection {
   protected readonly grade = signal<Grade>('A');
   /** The date the form's grade applies from; blank takes the sheet's today. */
   protected readonly gradeFrom = signal('');
+  /** The person's own terms typed in (days); blank for none. */
+  protected readonly terms = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal(0);
@@ -332,6 +343,11 @@ export class PeopleSection {
 
   protected onGradeFrom(e: Event): void {
     this.gradeFrom.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  protected onTerms(e: Event): void {
+    this.terms.set((e.target as HTMLInputElement).value);
     this.error.set(null);
   }
 
@@ -570,6 +586,7 @@ export class PeopleSection {
     this.name.set(p.name);
     this.grade.set(this.gradeNow(p));
     this.gradeFrom.set('');
+    this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.error.set(null);
   }
 
@@ -584,6 +601,7 @@ export class PeopleSection {
     const name = this.name();
     const grade = this.grade();
     const gradeFrom = this.gradeFrom();
+    const terms = this.terms().trim();
     if (!name.trim()) {
       this.error.set('Type a name for the person.');
       return;
@@ -593,10 +611,14 @@ export class PeopleSection {
       return;
     }
     const id = this.editingId();
+    if (terms && !/^\d{1,4}$/.test(terms)) {
+      this.refuse(id, 'The terms must be a whole number of days from 0 to 9999, or blank for none.');
+      return;
+    }
     this.busy.set(true);
     try {
-      if (id === null) await this.people.add(name, grade);
-      else await this.people.edit(id, name, grade, gradeFrom, this.editingVersion());
+      if (id === null) await this.people.add(name, grade, terms);
+      else await this.people.edit(id, name, grade, gradeFrom, terms, this.editingVersion());
       this.reset();
     } catch (err: unknown) {
       if (err instanceof PersonConflict) {
@@ -604,6 +626,7 @@ export class PeopleSection {
         this.editingVersion.set(err.current.version);
         this.name.set(err.current.name);
         this.grade.set(this.gradeNow(err.current));
+        this.terms.set(err.current.terms === null || err.current.terms === undefined ? '' : String(err.current.terms));
         this.error.set(err.message);
         return;
       }
@@ -611,12 +634,16 @@ export class PeopleSection {
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
           ? err.error
           : null;
-      this.error.set(
-        refusal ?? (id === null ? 'The person could not be added.' : 'The person could not be saved.'),
-      );
+      this.refuse(id, refusal ?? (id === null ? 'The person could not be added.' : 'The person could not be saved.'));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** Show a refusal of the form; a refused edit closes the editor (nothing was saved), so the form adds again. */
+  private refuse(editingId: number | null, message: string): void {
+    if (editingId !== null) this.reset();
+    this.error.set(message);
   }
 
   private reset(): void {
@@ -629,6 +656,7 @@ export class PeopleSection {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.terms.set('');
     this.error.set(null);
   }
 }

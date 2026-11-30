@@ -20,8 +20,14 @@ public class BuildPerson {
             throw InvalidPersonException.nameInUse();
         }
         Rollup.Snapshot before = rollup.take(id);
-        PersonResponse added = people.add(id, request.name(), request.grade());
-        audit.change("PERSON_ADDED", id, request.user().trim(), "name=" + added.name(), "grade=" + added.grade());
+        Integer terms = request.terms() == null ? null : Integer.valueOf(request.terms());
+        PersonResponse added = people.add(id, request.name(), request.grade(), terms);
+        if (terms == null) {
+            audit.change("PERSON_ADDED", id, request.user().trim(), "name=" + added.name(), "grade=" + added.grade());
+        } else {
+            audit.change("PERSON_ADDED", id, request.user().trim(), "name=" + added.name(), "grade=" + added.grade(),
+                    "terms=" + terms);
+        }
         rollup.record(id, request.user().trim(), before);
         person.set(added);
     }
