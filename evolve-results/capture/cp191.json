@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "184b698fb80ff31a17d23031dd2ebd1def65c47a",
+  "reset_sha": "",
+  "preagent_sha": "9cd2eb6e95024e745baaf5c85dad83f40fe38ca7",
+  "prev_sha": "9cd2eb6e95024e745baaf5c85dad83f40fe38ca7",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3489097999999997,
+    "input_tokens": 64,
+    "output_tokens": 13884,
+    "cache_read_tokens": 2088229,
+    "cache_creation_tokens": 81666,
+    "num_turns": 34,
+    "duration_ms": 565269,
+    "duration_api_ms": 140344,
+    "model": "claude-opus-5-5",
+    "session_id": "700e5b4b-24f3-424e-a057-68aa227abcc3",
+    "stop_reason": "success",
+    "result_text": "The per-grade clerk limit works, and 3 of the 4 tests in `bin/e2e` pass. \"Scenario 1\" still fails, at a step that doesn't touch the clerk limit, and I stopped there rather than change an unrelated rule.\n\n**The failure:** at `e2e/specs/acceptance.spec.ts:223`, the test moves a \u22121.00 draft correction claim (which corrects X-1) from Cam to Ben and expects it to go through. The server refuses it with \"A correction cannot move to another person.\" I confirmed that message by logging refusals during a run, then removed the logging. The refusal comes from a deliberate rule in `ApplyReassign.java:33` (\"a correction names a settled claim of its own person, so it stays with them\"). My change doesn't go near that code, so this test was most likely failing before I started.\n\nMaking it pass would mean loosening that rule, for example letting a draft correction move. That's a business decision outside this change request, so I've left it alone. Tell me if you want me to relax it, and how far.\n\n**What I changed for the per-grade limit:**\n- **Rule:** when a clerk settles or part-settles a claim, the limit used is the one set for the person's grade on the sheet's today. If that grade has none, the sheet's `clerk-limit` applies. This is in `SettingRepository.clerkLimit(sheetId, grade)`, which `ApplyStatusChange` and `ApplyPartSettle` now call.\n- **Grade lookup:** I added `ClaimRepository.gradeAt(claim, date)` and pass it the sheet's today. The existing `gradeOn` uses the claim's own date instead.\n- **Saving:** `clerk-limit-A`, `clerk-limit-B` and `clerk-limit-C` are dated keys, so they get a from-date like the floor, and a blank value means none. Saves are checked, stored and audited as `SETTING_CHANGED \u2026 key=clerk-limit-<grade> value=<amount>`, with ` from=<date>` added when a from-date is given.\n- **Screen:** the settings panel has a value field, a from-date field and an \"in force\" display for each grade (`setting-clerk-limit-<grade>`, `-from` and `-current`).\n- **Database:** no schema change was needed, because dated settings already have their own table.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3489097999999997,
+        "num_turns": 34,
+        "duration_ms": 565269,
+        "duration_api_ms": 140344,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
