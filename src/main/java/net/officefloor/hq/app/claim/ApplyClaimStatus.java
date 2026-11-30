@@ -60,6 +60,19 @@ public class ApplyClaimStatus {
                         + " needs a proof before it can be " + (approve ? "approved" : "settled") + ".");
             }
         }
+        boolean voidSettled = "CLAIM_VOIDED".equals(change.event()) && "SETTLED".equals(current.status());
+        if (voidSettled) {
+            // a SETTLED claim may be voided only by a steward, within 7 days of its settlement by the sheet's today
+            if (!steward) {
+                throw new InvalidClaimException("Only a steward can void a SETTLED claim.");
+            }
+            java.time.LocalDate today = sheets.today(id).orElse(null);
+            java.time.LocalDate settledOn = settledOn(current);
+            if (today == null || settledOn == null || today.isBefore(settledOn)
+                    || java.time.temporal.ChronoUnit.DAYS.between(settledOn, today) > 7) {
+                throw new InvalidClaimException("A SETTLED claim can be voided only within 7 days of its settlement.");
+            }
+        }
         if (approve && !steward) {
             throw new InvalidClaimException("Only a steward can approve a PENDING claim.");
         }
@@ -104,6 +117,9 @@ public class ApplyClaimStatus {
         if ("SETTLED".equals(changed.status())) {
             fields.add("due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
         }
+        if (voidSettled) {
+            fields.add("reversed=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
+        }
         if (change.reason() != null) {
             fields.add("reason=" + change.reason());
         }
@@ -113,5 +129,19 @@ public class ApplyClaimStatus {
         }
         rollup.record(id, change.user(), before);
         claim.set(changed);
+    }
+
+    /** The date a SETTLED claim was settled: that of the last SETTLED line of its status log; null when none. */
+    private static java.time.LocalDate settledOn(ClaimResponse c) {
+        java.time.LocalDate on = null;
+        for (String line : c.log() == null ? List.<String>of() : c.log()) {
+            if (line.startsWith("SETTLED by ")) {
+                int at = line.lastIndexOf(" on ");
+                if (at >= 0 && line.length() >= at + 14) {
+                    on = java.time.LocalDate.parse(line.substring(at + 4, at + 14));
+                }
+            }
+        }
+        return on;
     }
 }

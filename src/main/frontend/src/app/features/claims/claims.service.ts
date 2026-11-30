@@ -149,7 +149,7 @@ export class Claims {
 
   /** A claim whose due was fixed when it was settled. */
   private static frozen(c: Claim): boolean {
-    return c.status === 'SETTLED' && c.settledDue !== null;
+    return (c.status === 'SETTLED' || c.status === 'VOID') && c.settledDue !== null;
   }
 
   /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */

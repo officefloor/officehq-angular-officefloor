@@ -175,7 +175,7 @@ public final class Dues {
 
     /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */
     static boolean kept(ClaimResponse c) {
-        return ("SETTLED".equals(c.status()) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
+        return (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
     }
 
     /** The grade's rate in force on a date (yyyy-mm-dd): the latest from on or before it, unless its to-date has passed; null when none applies. */
@@ -198,7 +198,7 @@ public final class Dues {
      * floor in force on its date (a correction has neither floor nor charge).
      */
     public BigDecimal due(ClaimResponse c, List<GradeFrom> grades) {
-        if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
+        if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
         BigDecimal figure = figure(c, grades);
@@ -215,7 +215,7 @@ public final class Dues {
      * settled claim's fixed due stands in for it.
      */
     public BigDecimal figure(ClaimResponse c, List<GradeFrom> grades) {
-        if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
+        if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
         if (bound(c)) {

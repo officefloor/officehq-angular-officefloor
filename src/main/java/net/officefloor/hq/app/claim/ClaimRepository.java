@@ -278,7 +278,7 @@ public class ClaimRepository {
         if (c == null) {
             return null;
         }
-        if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
+        if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
         BigDecimal figure = figure(sheetId, c);

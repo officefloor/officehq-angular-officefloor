@@ -1,5 +1,6 @@
 # Change a claim's status (PUT /api/sheets/{sheetId}/claims/{claimId}/status) with an action:
-# open (DRAFT -> OPEN), settle (OPEN -> SETTLED), void (DRAFT, OPEN or PENDING -> VOID), approve
+# open (DRAFT -> OPEN), settle (OPEN -> SETTLED), void (DRAFT, OPEN or PENDING -> VOID; a SETTLED claim only by a steward within 7 days of
+# its settlement, keeping its frozen due, which leaves every total), approve
 # (PENDING -> SETTLED) or reject with a reason (PENDING -> OPEN). A change the claim's current status
 # does not allow is refused with 400 and writes nothing. Settling or approving is also refused when the
 # user opened the claim; approving when the user is not a steward. A clerk (not a steward) settling a
