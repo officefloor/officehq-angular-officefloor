@@ -40,6 +40,15 @@ public class ApplyClaimStatus {
             throw new InvalidClaimException("A claim deferred until " + current.deferUntil()
                     + " cannot be settled before then.");
         }
+        if (settle || approve) {
+            // a claim above the proof threshold in force on its date needs a proof, before any clerk limit
+            BigDecimal threshold = settings.proofThresholdOn(id, current.date()).orElse(null);
+            BigDecimal due = threshold == null ? null : claims.due(id, cid);
+            if (threshold != null && due != null && due.compareTo(threshold) > 0 && current.proofs() == 0) {
+                throw new InvalidClaimException("A claim whose due is above the proof threshold of " + threshold
+                        + " needs a proof before it can be " + (approve ? "approved" : "settled") + ".");
+            }
+        }
         if (approve && !steward) {
             throw new InvalidClaimException("Only a steward can approve a PENDING claim.");
         }

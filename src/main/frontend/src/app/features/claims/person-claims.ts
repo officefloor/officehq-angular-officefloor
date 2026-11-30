@@ -84,6 +84,7 @@ import { People } from '../people/people.service';
           — deferred <span data-testid="claim-deferred">{{ claims.deferred(c) ? 'yes' : 'no' }}</span>
           until <span data-testid="claim-deferred-until">{{ claims.deferredUntil(c) }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
+          — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           <ol class="claim-log" aria-label="Status log">
@@ -96,6 +97,9 @@ import { People } from '../people/people.service';
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
             </button>
           }
+          <button type="button" data-testid="claim-proof" (click)="addProof(c)">
+            Add proof<span class="visually-hidden"> to claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
             Re-settle<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
@@ -274,6 +278,23 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be deferred.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  protected async addProof(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.acting.add(c.id);
+    this.actionError.set(null);
+    try {
+      await this.claims.addProof(c.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The proof could not be added.' });
     } finally {
       this.acting.delete(c.id);
     }

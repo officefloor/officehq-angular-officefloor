@@ -29,6 +29,8 @@ export interface SheetSettings {
   gradeTerms: Record<string, number>;
   /** The cap with two decimals: a person's due-total is at most this; null when there is none. */
   cap: string | null;
+  /** The proof threshold with two decimals; null when there is none. */
+  proofThreshold: string | null;
   /** Every value recorded for each dated setting, by key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap), oldest first. */
   history: Record<string, DatedValue[]>;
 }
@@ -53,6 +55,8 @@ export interface SettingsChange {
   gradeTerms?: Record<string, string>;
   /** Blank: no cap. */
   cap?: string;
+  /** Blank: no proof threshold. */
+  proofThreshold?: string;
   /** The from-date of each dated setting being changed, by key; left out or blank: the sheet's today. */
   from?: Record<string, string>;
 }
@@ -106,6 +110,8 @@ export class Settings {
   });
   /** The cap in force on the sheet's today; null when there is none or while being read. */
   readonly cap = computed(() => this.valueOn('cap', this.today()));
+  /** The proof threshold in force on the sheet's today; null when there is none or while being read. */
+  readonly proofThreshold = computed(() => this.valueOn('proof-threshold', this.today()));
 
   /** The floor in force on a date: the latest recorded on or before it, else the sheet's starting value. */
   floorOn(date: string | null): string {

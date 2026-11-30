@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'cap';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'cap' | 'proofThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -29,6 +29,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
   terms: 'terms',
   latePct: 'late-pct',
   cap: 'cap',
+  proofThreshold: 'proof-threshold',
 };
 
 @Component({
@@ -157,6 +158,23 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onFrom('cap', $event)"
           (focus)="onFocus('cap')"
         />
+        <label for="setting-proof-threshold">Proof threshold (a claim due above this needs a proof to be settled; blank: none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          [value]="proofThreshold()"
+          (input)="onProofThreshold($event)"
+          (focus)="onFocus('proofThreshold')"
+        />
+        <label for="setting-proof-threshold-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          [value]="froms()['proof-threshold'] ?? ''"
+          (input)="onFrom('proof-threshold', $event)"
+          (focus)="onFocus('proofThreshold')"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -211,6 +229,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(no cap)</span>
         }
       </p>
+      <p>
+        Proof threshold in force:
+        <span data-testid="setting-proof-threshold-current">{{ settings.proofThreshold() ?? '' }}</span>
+        @if (settings.proofThreshold() === null) {
+          <span>(none)</span>
+        }
+      </p>
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
@@ -261,6 +286,7 @@ export class SettingsSection {
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   protected readonly cap = signal('');
+  protected readonly proofThreshold = signal('');
   /** The from-date typed in for each dated setting, by its key (floor, late-pct, terms, terms-A, clerk-limit, cap). */
   protected readonly froms = signal<Record<string, string>>({});
   /** The settings typed in since the last save. */
@@ -285,6 +311,7 @@ export class SettingsSection {
         this.policyDate.set('');
         this.periodNumberingFrom.set('');
         this.cap.set('');
+        this.proofThreshold.set('');
         this.froms.set({});
         this.gradeTerms.set({});
         this.gradesTouched.clear();
@@ -371,6 +398,12 @@ export class SettingsSection {
   protected onCap(e: Event): void {
     this.cap.set((e.target as HTMLInputElement).value);
     this.touched.add('cap');
+    this.settingsError.set(null);
+  }
+
+  protected onProofThreshold(e: Event): void {
+    this.proofThreshold.set((e.target as HTMLInputElement).value);
+    this.touched.add('proofThreshold');
     this.settingsError.set(null);
   }
 
@@ -467,6 +500,14 @@ export class SettingsSection {
         return;
       }
       change.cap = cap;
+    }
+    if (this.touched.has('proofThreshold')) {
+      const threshold = this.proofThreshold().trim();
+      if (threshold && !AMOUNT_PATTERN.test(threshold)) {
+        this.settingsError.set('The proof threshold must be 0.00 or more with up to two decimals, or blank for none.');
+        return;
+      }
+      change.proofThreshold = threshold;
     }
     // Each dated setting being saved goes with its from-date, when one was typed in.
     const from: Record<string, string> = {};

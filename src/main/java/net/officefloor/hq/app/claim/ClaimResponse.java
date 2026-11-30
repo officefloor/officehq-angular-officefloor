@@ -10,15 +10,15 @@ package net.officefloor.hq.app.claim;
  * status log, oldest first: "<STATUS> by <user> on <date> due=<due>", and deferUntil the date an OPEN claim was
  * deferred until (null when never deferred), and deferred whether it is deferred now: OPEN with that date after the
  * sheet's today (a deferred claim counts in no total, is not overdue, cannot be settled and is left unbound by a
- * statement). */
+ * statement), and proofs the number of proofs added to it. */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
-        boolean deferred) {
+        boolean deferred, int proofs) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs);
     }
 }

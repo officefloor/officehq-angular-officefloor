@@ -36,6 +36,8 @@ export interface Claim {
   log: string[];
   /** The date (yyyy-mm-dd) an OPEN claim was deferred until; null when never deferred. */
   deferUntil: string | null;
+  /** The number of proofs added to the claim. */
+  proofs: number;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -313,9 +315,9 @@ export class Claims {
     return c.status === 'OPEN' && !!c.deferUntil && !!today && c.deferUntil > today;
   }
 
-  /** The date a claim is deferred until while it is deferred; blank otherwise. */
+  /** The date a claim was last deferred until (kept once the deferral has passed); blank when never deferred. */
   deferredUntil(c: Claim): string {
-    return this.deferred(c) ? (c.deferUntil ?? '') : '';
+    return c.deferUntil ?? '';
   }
 
   /** A person's overdue claims that count live, and their due added up (skipping n/a). */
@@ -474,6 +476,15 @@ export class Claims {
   async defer(id: number, until: string): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/defer`, { user, until }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Add a proof to a claim; the store refuses a SETTLED or VOID claim, and a claim in a closed period. */
+  async addProof(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/proof`, { user }));
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }

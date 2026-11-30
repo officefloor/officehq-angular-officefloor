@@ -50,6 +50,10 @@ public class ApplySettings {
             dated(id, request, SettingsRepository.CAP, request.cap() == null ? null : request.cap().toPlainString(),
                     today, settings, audit);
         }
+        if (request.proofThresholdChanged()) {
+            dated(id, request, SettingsRepository.PROOF_THRESHOLD,
+                    request.proofThreshold() == null ? null : request.proofThreshold().toPlainString(), today, settings, audit);
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

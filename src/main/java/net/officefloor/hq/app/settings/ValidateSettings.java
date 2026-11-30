@@ -17,7 +17,7 @@ public class ValidateSettings {
 
     /** The keys of the dated settings, which take a from-date. */
     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
-            "terms-B", "terms-C", "clerk-limit", "cap");
+            "terms-B", "terms-C", "clerk-limit", "cap", "proof-threshold");
 
     public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException {
@@ -116,6 +116,18 @@ public class ValidateSettings {
                 cap = new BigDecimal(text).setScale(2);
             }
         }
+        boolean thresholdChanged = request.proofThreshold() != null;
+        BigDecimal threshold = null;
+        if (thresholdChanged) {
+            String text = request.proofThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!AMOUNT.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The proof threshold must be 0.00 or more with up to two decimals, or blank for none.");
+                }
+                threshold = new BigDecimal(text).setScale(2);
+            }
+        }
         java.util.Map<String, java.time.LocalDate> from = new java.util.HashMap<>();
         if (request.from() != null) {
             for (java.util.Map.Entry<String, String> e : request.from().entrySet()) {
@@ -135,7 +147,7 @@ public class ValidateSettings {
             }
         }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
-                policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, from));
+                policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, from));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

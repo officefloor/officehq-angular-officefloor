@@ -12,6 +12,7 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
         boolean periodNumberingFromChanged, java.time.LocalDate periodNumberingFrom,
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms,
         boolean capChanged, BigDecimal cap,
+        boolean proofThresholdChanged, BigDecimal proofThreshold,
         java.util.Map<String, java.time.LocalDate> from) {
 
     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
