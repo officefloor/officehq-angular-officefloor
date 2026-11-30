@@ -91,6 +91,8 @@ export interface SettingsChange {
   graceDays?: string;
   /** Terms per grade being changed; blank: the grade uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
+  /** Grace days per grade being changed; blank: none. */
+  gradeGrace?: Record<string, string>;
   /** Blank: no cap. */
   cap?: string;
   /** Blank: no proof threshold. */
@@ -160,6 +162,15 @@ export class Settings {
     }
     return out;
   });
+  /** The grace days of each grade that has some in force on the sheet's today, by grade. */
+  readonly gradeGrace = computed(() => {
+    const out: Record<string, number> = {};
+    for (const g of ['A', 'B', 'C']) {
+      const v = this.valueOn(`grace-${g}`, this.today());
+      if (v !== null && v !== '') out[g] = Number(v);
+    }
+    return out;
+  });
   /** The cap in force on the sheet's today; null when there is none or while being read. */
   readonly cap = computed(() => this.valueOn('cap', this.today()));
   /** The proof threshold in force on the sheet's today; null when there is none or while being read. */
@@ -175,6 +186,13 @@ export class Settings {
   /** The late percent in force on a date: the latest recorded on or before it, else the sheet's starting value. */
   latePctOn(date: string | null): string {
     return this.valueOn('late-pct', date) || DEFAULT_LATE_PCT;
+  }
+
+  /** The grace days of a grade in force on a date; 0 when none. */
+  graceOn(grade: string | undefined, date: string): number {
+    if (grade === undefined) return 0;
+    const v = this.valueOn(`grace-${grade}`, date);
+    return v === null || v === '' ? 0 : Number(v);
   }
 
   /** A dated setting's value recorded latest on or before the date; null when none (or blank). */

@@ -108,7 +108,11 @@ public class TakeStatement {
             String terms = setting.apply(SettingsRepository.TERMS).on(end);
             Dues.Late late = new Dues.Late(end,
                     terms == null || terms.isEmpty() ? SettingsRepository.DEFAULT_TERMS : Integer.parseInt(terms),
-                    latePcts.apply(end), then.policyDate() == null ? end : then.policyDate(), latePcts);
+                    latePcts.apply(end), then.policyDate() == null ? end : then.policyDate(), latePcts,
+                    (grade, d) -> {
+                        String g = setting.apply(SettingsRepository.gradeGraceKey(grade)).on(d);
+                        return g == null || g.isEmpty() ? 0 : Integer.parseInt(g);
+                    });
             Dues dues = new Dues(then.rates(), floors, late, then.numberDates());
             List<ClaimResponse> live = new ArrayList<>();
             for (ClaimResponse c : then.claims()) {

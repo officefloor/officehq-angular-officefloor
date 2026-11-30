@@ -91,7 +91,7 @@ import { People } from '../people/people.service';
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>
           — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
-          — overdue <span data-testid="claim-overdue">{{ claims.overdue(c) ? 'yes' : 'no' }}</span>
+          — overdue <span data-testid="claim-overdue">{{ claims.overdue(c, personGrades()) ? 'yes' : 'no' }}</span>
           — deferred <span data-testid="claim-deferred">{{ claims.deferred(c) ? 'yes' : 'no' }}</span>
           until <span data-testid="claim-deferred-until">{{ claims.deferredUntil(c) }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>

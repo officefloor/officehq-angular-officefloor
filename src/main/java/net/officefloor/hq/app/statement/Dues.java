@@ -23,13 +23,28 @@ public final class Dues {
      * claim's live figures round.
      */
     public record Late(String today, int terms, BigDecimal pct, String policy,
-            java.util.function.Function<String, BigDecimal> pcts) {
+            java.util.function.Function<String, BigDecimal> pcts,
+            java.util.function.BiFunction<String, String, Integer> graces) {
         public Late(String today, int terms, BigDecimal pct) {
-            this(today, terms, pct, today, null);
+            this(today, terms, pct, today, null, null);
         }
 
         public Late(String today, int terms, BigDecimal pct, String policy) {
-            this(today, terms, pct, policy, null);
+            this(today, terms, pct, policy, null, null);
+        }
+
+        public Late(String today, int terms, BigDecimal pct, String policy,
+                java.util.function.Function<String, BigDecimal> pcts) {
+            this(today, terms, pct, policy, pcts, null);
+        }
+
+        /** The grace days (0: none) of a grade in force on a date (yyyy-mm-dd). */
+        public int graceOn(String grade, String date) {
+            if (graces == null || grade == null || date == null) {
+                return 0;
+            }
+            Integer g = graces.apply(grade, date);
+            return g == null ? 0 : g;
         }
 
         /** The late percent in force on a date (yyyy-mm-dd), such as a late-charge boundary. */
@@ -105,6 +120,29 @@ public final class Dues {
             total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
         }
         return total;
+    }
+
+    /**
+     * The date a claim's overdue and late charge count from: its due-by plus the grace days in force on its date
+     * for the grade its person held on its date (the due-by itself when there is no grace); null when it has no due-by.
+     */
+    public static String graceDueBy(String dueBy, String grade, String date, Late late) {
+        if (dueBy == null || late == null) {
+            return dueBy;
+        }
+        int grace = late.graceOn(grade, date);
+        return grace <= 0 ? dueBy : LocalDate.parse(dueBy).plusDays(grace).toString();
+    }
+
+    /** {@link #graceDueBy(String, String, String, Late)} of a claim of a person with the given grades. */
+    public String graceDueBy(ClaimResponse c, List<GradeFrom> grades) {
+        return graceDueBy(c.dueBy(), GradeFrom.on(grades, c.date()), c.date(), late);
+    }
+
+    /** Whether an open claim is overdue on today: its due-by plus its grace is before today. */
+    public boolean overdue(ClaimResponse c, List<GradeFrom> grades, String today) {
+        String by = graceDueBy(c, grades);
+        return today != null && open(c) && by != null && by.compareTo(today) < 0;
     }
 
     /** A live figure raised to the floor; null (n/a) stays null. */
@@ -205,7 +243,7 @@ public final class Dues {
         if (figure == null || c.corrects() != null) {
             return figure; // a correction carries no floor and no late charge
         }
-        BigDecimal charged = open(c) ? figure.add(lateCharge(figure, c.date(), c.dueBy(), late)) : figure;
+        BigDecimal charged = open(c) ? figure.add(lateCharge(figure, c.date(), graceDueBy(c, grades), late)) : figure;
         return floored(charged, floor.apply(c.date()));
     }
 

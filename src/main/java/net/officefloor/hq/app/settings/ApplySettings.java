@@ -33,6 +33,10 @@ public class ApplySettings {
             dated(id, request, SettingsRepository.gradeTermsKey(e.getKey()), e.getValue().map(String::valueOf).orElse(null),
                     today, settings, audit);
         }
+        for (java.util.Map.Entry<String, java.util.Optional<Integer>> e : request.gradeGrace().entrySet()) {
+            dated(id, request, SettingsRepository.gradeGraceKey(e.getKey()), e.getValue().map(String::valueOf).orElse(null),
+                    today, settings, audit);
+        }
         if (request.latePct() != null) {
             dated(id, request, SettingsRepository.LATE_PCT, request.latePct().toPlainString(), today, settings, audit);
         }

@@ -126,6 +126,37 @@ public class SettingsRepository {
         return "terms-" + grade;
     }
 
+    /** The key of a grade's grace days. */
+    public static String gradeGraceKey(String grade) {
+        return "grace-" + grade;
+    }
+
+    /** The grace days (0: none) of each grade on each date, as recorded for the sheet. */
+    public java.util.function.BiFunction<String, String, Integer> graces(String sheetId) {
+        java.util.Map<String, Dated> byGrade = new java.util.HashMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            byGrade.put(g, dated(sheetId, gradeGraceKey(g)));
+        }
+        return (grade, date) -> {
+            Dated d = byGrade.get(grade);
+            String v = d == null ? null : d.on(date);
+            return v == null || v.isEmpty() ? 0 : Integer.parseInt(v);
+        };
+    }
+
+    /** The grace days of each grade that has some in force on the sheet's today, by grade. */
+    public java.util.Map<String, Integer> gradeGrace(String sheetId) {
+        String today = today(sheetId);
+        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            String v = dated(sheetId, gradeGraceKey(g)).on(today);
+            if (v != null && !v.isEmpty()) {
+                out.put(g, Integer.valueOf(v));
+            }
+        }
+        return out;
+    }
+
     /** The sheet's starting value of a dated setting, in force before every from-date; null: none. */
     public static String startOf(String key) {
         return switch (key) {
@@ -310,7 +341,7 @@ public class SettingsRepository {
         return new net.officefloor.hq.app.statement.Dues.Late(today == null ? null : today.toString(),
                 today == null ? DEFAULT_TERMS : termsOn(sheetId, today.toString()),
                 today == null ? DEFAULT_LATE_PCT : latePcts(sheetId).apply(today.toString()),
-                policy == null ? null : policy.toString(), latePcts(sheetId));
+                policy == null ? null : policy.toString(), latePcts(sheetId), graces(sheetId));
     }
 
     /** The sheet's cap in force on its today: a person's due-total is at most this (two decimals); empty when there is none. */
@@ -348,7 +379,7 @@ public class SettingsRepository {
                 proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
-                entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId));
+                entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId));
     }
 
     /** The sheet's holidays (yyyy-mm-dd), earliest first. */

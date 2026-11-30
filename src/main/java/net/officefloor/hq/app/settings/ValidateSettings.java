@@ -18,7 +18,7 @@ public class ValidateSettings {
 
     /** The keys of the dated settings, which take a from-date. */
     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
-            "terms-B", "terms-C", "clerk-limit", "cap", "proof-threshold", "note-threshold");
+            "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "clerk-limit", "cap", "proof-threshold", "note-threshold");
 
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException, ViewerRefusedException {
@@ -103,6 +103,27 @@ public class ValidateSettings {
                             + " must be a whole number of days from 0 to 9999, or blank for the sheet's terms.");
                 } else {
                     gradeTerms.put(grade, java.util.Optional.of(Integer.valueOf(text)));
+                }
+            }
+        }
+        java.util.SortedMap<String, java.util.Optional<Integer>> gradeGrace = new java.util.TreeMap<>();
+        if (request.gradeGrace() != null) {
+            for (java.util.Map.Entry<String, String> e : request.gradeGrace().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!GRADES.contains(grade)) {
+                    throw new InvalidSettingException("Grace days can be set only for grade A, B or C.");
+                }
+                if (e.getValue() == null) {
+                    continue;
+                }
+                String text = e.getValue().trim();
+                if (text.isEmpty()) {
+                    gradeGrace.put(grade, java.util.Optional.empty());
+                } else if (!TERMS.matcher(text).matches()) {
+                    throw new InvalidSettingException("The grace days of grade " + grade
+                            + " must be a whole number of days from 0 to 9999, or blank for none.");
+                } else {
+                    gradeGrace.put(grade, java.util.Optional.of(Integer.valueOf(text)));
                 }
             }
         }
@@ -213,7 +234,7 @@ public class ValidateSettings {
         }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
-                permissions, graceChanged, grace, entryChanged, entryDate));
+                permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

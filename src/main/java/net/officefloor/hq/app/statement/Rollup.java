@@ -69,7 +69,7 @@ public class Rollup {
                 if (c.personId() == p.id() && Dues.live(c, p.liveHolds(today))) {
                     mine.add(c);
                     claimed = claimed.add(new BigDecimal(c.amount()));
-                    if (today != null && Dues.open(c) && c.dueBy() != null && c.dueBy().compareTo(today) < 0) {
+                    if (today != null && dues.overdue(c, p.grades(), today)) {
                         BigDecimal d = dues.due(c, p.grades());
                         if (d != null) {
                             overdue = overdue.add(d);

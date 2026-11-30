@@ -245,7 +245,7 @@ export class Claims {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
     const figure = this.figureCents(c, grades);
     if (figure === null) return 'n/a';
-    const charged = figure + (isOpen(c) ? this.lateCents(c, figure) : 0);
+    const charged = figure + (isOpen(c) ? this.lateCents(c, figure, grades) : 0);
     if (c.corrects !== null) return formatCents(charged); // a correction has no floor
     // the floor is applied last: the greater of the floor in force on the claim's date and figure plus charge
     return formatCents(Math.max(charged, toCents(this.settings.floorOn(c.date))));
@@ -269,10 +269,10 @@ export class Claims {
    * each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
    * Never bound by a statement: it follows today.
    */
-  private lateCents(c: Claim, figure: number): number {
+  private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
     const today = this.session.sheet()?.today;
     if (!today || c.corrects !== null) return 0; // a correction carries no late charge
-    const dueBy = this.dueBy(c);
+    const dueBy = this.graceDueBy(c, grades);
     const days = daysBetween(dueBy, today);
     const periods = days > 0 ? Math.floor(days / 30) : 0;
     const halfUp = this.halfUp(c);
@@ -393,10 +393,19 @@ export class Claims {
     return c.dueBy;
   }
 
-  /** Whether a claim is overdue: it is open, not deferred, and its due-by is before the sheet's today. */
-  overdue(c: Claim): boolean {
+  /**
+   * The date a claim's overdue and late charge count from: its due-by plus the grace days in force on its date
+   * for the grade its person held on its date (the due-by itself when there is no grace).
+   */
+  graceDueBy(c: Claim, grades: GradeHistory): string {
+    const grace = this.settings.graceOn(gradeOn(grades, c.date), c.date);
+    return grace > 0 ? addDays(c.dueBy, grace) : c.dueBy;
+  }
+
+  /** Whether a claim is overdue: it is open, not deferred, and its due-by plus its grace is before the sheet's today. */
+  overdue(c: Claim, grades: GradeHistory): boolean {
     const today = this.session.sheet()?.today;
-    return isOpen(c) && !this.deferred(c) && !!today && this.dueBy(c) < today;
+    return isOpen(c) && !this.deferred(c) && !!today && this.graceDueBy(c, grades) < today;
   }
 
   /**
@@ -418,7 +427,7 @@ export class Claims {
     let count = 0;
     let cents = 0;
     for (const c of this.byPerson().get(personId) ?? []) {
-      if (!this.live(c) || !this.overdue(c)) continue;
+      if (!this.live(c) || !this.overdue(c, grades)) continue;
       count++;
       const d = this.due(c, grades);
       if (d !== 'n/a') cents += toCents(d);

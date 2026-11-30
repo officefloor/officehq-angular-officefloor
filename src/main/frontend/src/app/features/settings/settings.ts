@@ -159,6 +159,25 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onGraceDays($event)"
           (focus)="onFocus('graceDays')"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (whole days after a claim's due-by before it is overdue; blank: none)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGrace()[g] ?? ''"
+            (input)="onGradeGrace(g, $event)"
+            (focus)="onGraceFocus(g)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            [value]="froms()['grace-' + g] ?? ''"
+            (input)="onGraceFrom(g, $event)"
+            (focus)="onGraceFocus(g)"
+          />
+        }
         <label for="setting-cap">Cap (a person's due-total is at most this; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -284,6 +303,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(off)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Grace days for grade {{ g }} in force:
+          <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ settings.gradeGrace()[g] ?? '' }}</span>
+          @if (settings.gradeGrace()[g] === undefined) {
+            <span>(none)</span>
+          }
+        </p>
+      }
       <p>
         Cap in force:
         <span data-testid="setting-cap-current">{{ settings.cap() ?? '' }}</span>
@@ -378,6 +406,12 @@ export class SettingsSection {
   private readonly gradesTouched = new Set<Grade>();
   /** The grade terms field last focused since the last save. */
   private focusedGrade: Grade | null = null;
+  /** The grace days typed in for each grade. */
+  protected readonly gradeGrace = signal<Partial<Record<Grade, string>>>({});
+  /** The grades whose grace days were typed in since the last save. */
+  private readonly graceTouched = new Set<Grade>();
+  /** The grade grace field last focused since the last save. */
+  private focusedGrace: Grade | null = null;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
   protected readonly terms = signal('');
@@ -423,6 +457,9 @@ export class SettingsSection {
         this.gradeTerms.set({});
         this.gradesTouched.clear();
         this.focusedGrade = null;
+        this.gradeGrace.set({});
+        this.graceTouched.clear();
+        this.focusedGrace = null;
         this.perms.set({});
         this.permsTouched.clear();
         this.focusedPerm = null;
@@ -442,11 +479,20 @@ export class SettingsSection {
     this.focused = key;
     this.focusedGrade = null;
     this.focusedPerm = null;
+    this.focusedGrace = null;
   }
 
   protected onGradeFocus(grade: Grade): void {
     this.focusedGrade = grade;
     this.focused = null;
+    this.focusedPerm = null;
+    this.focusedGrace = null;
+  }
+
+  protected onGraceFocus(grade: Grade): void {
+    this.focusedGrace = grade;
+    this.focused = null;
+    this.focusedGrade = null;
     this.focusedPerm = null;
   }
 
@@ -454,6 +500,21 @@ export class SettingsSection {
     this.focusedPerm = action;
     this.focused = null;
     this.focusedGrade = null;
+    this.focusedGrace = null;
+  }
+
+  protected onGradeGrace(grade: Grade, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeGrace.update((t) => ({ ...t, [grade]: value }));
+    this.graceTouched.add(grade);
+    this.settingsError.set(null);
+  }
+
+  protected onGraceFrom(grade: Grade, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.froms.update((f) => ({ ...f, [`grace-${grade}`]: value }));
+    this.graceTouched.add(grade);
+    this.settingsError.set(null);
   }
 
   protected onPerm(action: PermAction, e: Event): void {
@@ -595,12 +656,13 @@ export class SettingsSection {
     // clerk limit and the policy date are saved when what is shown differs from what is in force (a field cleared
     // by filling it with nothing may report no typing); when neither does, the clerk limit is saved as shown
     // (blank: no limit).
-    if (this.touched.size === 0 && this.gradesTouched.size === 0 && this.permsTouched.size === 0) {
+    if (this.touched.size === 0 && this.gradesTouched.size === 0 && this.permsTouched.size === 0 && this.graceTouched.size === 0) {
       if (this.focused !== null) this.touched.add(this.focused);
       else if (this.focusedGrade !== null) this.gradesTouched.add(this.focusedGrade);
       else if (this.focusedPerm !== null) this.permsTouched.add(this.focusedPerm);
+      else if (this.focusedGrace !== null) this.graceTouched.add(this.focusedGrace);
     }
-    const typed = this.touched.size > 0 || this.gradesTouched.size > 0 || this.permsTouched.size > 0;
+    const typed = this.touched.size > 0 || this.gradesTouched.size > 0 || this.permsTouched.size > 0 || this.graceTouched.size > 0;
     const limitDiffers = this.limit().trim() !== (this.settings.clerkLimit() ?? '');
     const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
     const numberingDiffers = this.periodNumberingFrom().trim() !== (this.settings.periodNumberingFrom() ?? '');
@@ -642,6 +704,15 @@ export class SettingsSection {
         return;
       }
       change.gradeTerms = { ...change.gradeTerms, [g]: terms };
+    }
+    for (const g of GRADES) {
+      if (!this.graceTouched.has(g)) continue;
+      const days = (this.gradeGrace()[g] ?? '').trim();
+      if (days && !/^\d{1,4}$/.test(days)) {
+        this.settingsError.set(`The grace days of grade ${g} must be a whole number of days from 0 to 9999, or blank for none.`);
+        return;
+      }
+      change.gradeGrace = { ...change.gradeGrace, [g]: days };
     }
     if (this.touched.has('latePct')) {
       const pct = this.latePct().trim();
@@ -723,6 +794,7 @@ export class SettingsSection {
         .filter((k) => change[k as keyof SettingsChange] !== undefined)
         .map((k) => DATED_KEYS[k] as string),
       ...Object.keys(change.gradeTerms ?? {}).map((g) => `terms-${g}`),
+      ...Object.keys(change.gradeGrace ?? {}).map((g) => `grace-${g}`),
     ];
     for (const key of dated) {
       const date = (this.froms()[key] ?? '').trim();
@@ -741,6 +813,8 @@ export class SettingsSection {
       this.focused = null;
       this.gradesTouched.clear();
       this.focusedGrade = null;
+      this.graceTouched.clear();
+      this.focusedGrace = null;
       this.permsTouched.clear();
       this.focusedPerm = null;
     } catch (err: unknown) {

@@ -286,7 +286,7 @@ public class ClaimRepository {
         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
         // a correction carries no late charge
         BigDecimal due = figure == null || c.corrects() != null ? figure
-                : Dues.floored(figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId))),
+                : Dues.floored(figure.add(Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId))),
                         floorOn(sheetId, c));
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
@@ -348,9 +348,17 @@ public class ClaimRepository {
         if (figure == null || c.corrects() != null) {
             return figure; // a correction carries no floor and no late charge
         }
-        BigDecimal charged = Dues.open(c) ? figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)))
+        BigDecimal charged = Dues.open(c) ? figure.add(Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId)))
                 : figure;
         return Dues.floored(charged, floorOn(sheetId, c));
+    }
+
+    /** A claim's due-by plus the grace days in force on its date for the grade its person held on its date. */
+    private String graceDueBy(String sheetId, ClaimResponse c) {
+        List<String> grades = jdbc.query("SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
+                + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> rs.getString("grade"), c.personId(), Date.valueOf(LocalDate.parse(c.date())));
+        return Dues.graceDueBy(c.dueBy(), grades.isEmpty() ? null : grades.get(0), c.date(), late(sheetId));
     }
 
     /** The floor in force on a claim's date. */
