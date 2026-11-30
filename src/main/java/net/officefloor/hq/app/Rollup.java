@@ -175,7 +175,7 @@ public class Rollup {
     }
 
     /**
-     * The person's score on the date: the due of their settled claims that count divided by 100, minus 5
+     * The person's score on the date: the due of their settled claims that count and correct nothing divided by 100, minus 5
      * for every overdue claim of theirs that counts, rounded half to even to a whole number.
      */
     private String score(String sheetId, Person person, java.time.LocalDate today) {
@@ -184,7 +184,8 @@ public class Rollup {
         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
             if (!claim.countsLive(person.liveHolds(today), today)) continue;
             BigDecimal figure = claims.due(claim);
-            if (figure != null && claim.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED) settled = settled.add(figure);
+            if (figure != null && claim.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED
+                    && claim.corrects() == null) settled = settled.add(figure);
             if (claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) overdue++;
         }
         return settled.divide(BigDecimal.valueOf(100)).subtract(BigDecimal.valueOf(5L * overdue))

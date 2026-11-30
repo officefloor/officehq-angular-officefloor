@@ -760,11 +760,11 @@ export class People {
   }
 
   /**
-   * The person's score: their settled figures divided by 100, minus 5 for every overdue claim of theirs
+   * The person's score: the settled figures of their claims that correct nothing divided by 100, minus 5 for every overdue claim of theirs
    * that counts, rounded half to even to a whole number.
    */
   protected scoreOf(person: Person): string {
-    const settled = this.totals.splitCents().get(person.id)?.settled ?? 0n;
+    const settled = this.totals.splitCents().get(person.id)?.scored ?? 0n;
     const count = BigInt(this.overdue().get(person.id)?.count ?? 0);
     // settled is in cents, so the score is (settled - 5 * 100 * 100 per overdue claim) / 10000
     const num = settled - 50000n * count;
