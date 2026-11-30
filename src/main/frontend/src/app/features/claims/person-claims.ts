@@ -4,6 +4,7 @@ import { Claim, ClaimAction, Claims } from './claims.service';
 import { Periods } from '../periods/periods.service';
 import { CLAIM_AMOUNT_PATTERN } from './money';
 import { GradeHistory } from '../people/grades';
+import { People } from '../people/people.service';
 
 // A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
 // the claims, newest first.
@@ -84,6 +85,20 @@ import { GradeHistory } from '../people/grades';
             [value]="rejectReasons()[c.id] ?? ''"
             (input)="onReason($event, c)"
           />
+          <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+          <select
+            [id]="'claim-reassign-to-' + c.id"
+            data-testid="claim-reassign-to"
+            (change)="onReassignTo($event, c)"
+          >
+            <option value="" [selected]="!reassignTo()[c.id]">Pick a person</option>
+            @for (p of others(); track p.id) {
+              <option [value]="p.id" [selected]="reassignTo()[c.id] === p.id">{{ p.name }}</option>
+            }
+          </select>
+          <button type="button" data-testid="claim-reassign" (click)="reassign(c)">
+            Move<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }} to another person</span>
+          </button>
           @if (actionError()?.id === c.id) {
             <span role="alert" data-testid="claim-error">{{ actionError()?.message }}</span>
           }
@@ -116,6 +131,11 @@ export class PersonClaims {
   /** The person's recorded grades: a claim uses the one in force on its date. */
   readonly personGrades = input.required<GradeHistory>();
 
+  private readonly people = inject(People);
+  /** Everyone else on the sheet: the people a claim could be moved to. */
+  protected readonly others = computed(() => this.people.list().filter((p) => p.id !== this.personId()));
+  /** The person picked to move each claim to, by claim id. */
+  protected readonly reassignTo = signal<Readonly<Record<number, number>>>({});
   protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
   protected readonly amount = signal('');
   protected readonly date = signal('');
@@ -157,6 +177,44 @@ export class PersonClaims {
     const value = (e.target as HTMLInputElement).value;
     this.rejectReasons.update((r) => ({ ...r, [c.id]: value }));
     if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected onReassignTo(e: Event, c: Claim): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.reassignTo.update((r) => {
+      const next = { ...r };
+      if (value) next[c.id] = Number(value);
+      else delete next[c.id];
+      return next;
+    });
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async reassign(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const to = this.reassignTo()[c.id];
+    if (to === undefined) {
+      this.actionError.set({ id: c.id, message: 'Pick the person to move the claim to.' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.reassign(c.id, to);
+      this.reassignTo.update((r) => {
+        const next = { ...r };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be moved.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
   }
 
   protected async act(c: Claim, action: ClaimAction): Promise<void> {

@@ -25,7 +25,7 @@ public class ClaimRepository {
             rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString(),
             rs.getString("opened_by"), rs.getBoolean("stated"),
             rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString(),
-            rs.getString("corrects"));
+            rs.getString("corrects"), rs.getLong("listed"));
 
     private final JdbcTemplate jdbc;
 
@@ -35,8 +35,8 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? "
-                + "ORDER BY id DESC", ROW, sheetId);
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim WHERE sheet_id = ? "
+                + "ORDER BY listed DESC", ROW, sheetId);
     }
 
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
@@ -59,8 +59,8 @@ public class ClaimRepository {
             ps.setString(6, corrects);
             return ps;
         }, keys);
-        return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
-                date.toString(), note, "DRAFT", null, null, null, false, null, corrects);
+        long id = keys.getKey().longValue();
+        return find(sheetId, id).orElseThrow();
     }
 
     /** Change a claim's amount, date, note and the number it corrects; empty when the sheet has no such draft. */
@@ -71,7 +71,7 @@ public class ClaimRepository {
         if (n == 0) {
             return Optional.empty();
         }
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE id = ?", ROW, id)
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim WHERE id = ?", ROW, id)
                 .stream().findFirst();
     }
 
@@ -84,7 +84,7 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? AND id = ?",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id).stream().findFirst();
     }
 
@@ -254,13 +254,23 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim "
-                + "WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC", ROW, sheetId, personId);
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed FROM claim "
+                + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId);
     }
 
     /** Bind a claim to a figure (null: n/a), or leave it unbound when {@code stated} is false. */
     public void bind(String sheetId, long id, boolean stated, BigDecimal due) {
         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE sheet_id = ? AND id = ?", stated,
                 stated ? due : null, sheetId, id);
+    }
+
+    /**
+     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its number and date, loses any figure a
+     * statement bound it to, and is listed as its new person's newest claim. False when it is in no such status.
+     */
+    public boolean reassign(String sheetId, long id, long personId) {
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                + "listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? "
+                + "AND status IN ('DRAFT', 'OPEN', 'PENDING')", personId, sheetId, id) == 1;
     }
 }

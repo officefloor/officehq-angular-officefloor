@@ -28,6 +28,8 @@ export interface Claim {
   statedDue: string | null;
   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
   corrects: string | null;
+  /** Where the claim stands in its person's list: the highest is listed first (newest, or the latest moved in). */
+  listed: number;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -99,10 +101,10 @@ export class Claims {
     return counts(c) && !(isOpen(c) && this.held().has(c.personId));
   }
 
-  /** Each person's claims, newest first. */
+  /** Each person's claims, newest first (a claim moved to a person is listed as their newest). */
   readonly byPerson = computed(() => {
     const out = new Map<number, Claim[]>();
-    for (const c of [...this.list()].sort((a, b) => b.id - a.id)) {
+    for (const c of [...this.list()].sort((a, b) => b.listed - a.listed)) {
       const l = out.get(c.personId);
       if (l) l.push(c);
       else out.set(c.personId, [c]);
@@ -360,6 +362,20 @@ export class Claims {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(
       this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action, reason }),
+    );
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
+   * Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses any other.
+   * The claim keeps its number and date and loses any figure a statement bound it to.
+   */
+  async reassign(id: number, personId: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/reassign`, { user, personId }),
     );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));

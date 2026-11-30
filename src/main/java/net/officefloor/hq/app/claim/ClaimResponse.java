@@ -5,8 +5,9 @@ package net.officefloor.hq.app.claim;
  * (null when it is not settled, or was settled while its grade had no rate), openedBy the user who opened it
  * (null for a claim never opened), stated whether the claim is bound to a figure by its person's last statement,
  * statedDue that bound figure (null when unbound, or when the figure was n/a), and corrects the number of the
- * settled claim a correction (a negative amount) corrects (null for any other claim). */
+ * settled claim a correction (a negative amount) corrects (null for any other claim), and listed the key its person's
+ * claims are listed by, newest (highest) first. */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
-        String corrects) {
+        String corrects, long listed) {
 }
