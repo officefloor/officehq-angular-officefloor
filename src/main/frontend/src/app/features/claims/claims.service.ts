@@ -149,6 +149,8 @@ export class Claims {
     for (const c of this.list()) for (const t of tagsOf(c)) all.add(t);
     return [...all].sort();
   });
+  /** Every calendar month (yyyy-mm) that any claim on the sheet is dated in, in order. */
+  readonly usedMonths = computed(() => [...new Set(this.list().map((c) => c.date.slice(0, 7)))].sort());
   /** Each person's holds, by person id: their open claims dated within one, unbound, count in no live total. */
   readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
 
@@ -525,6 +527,19 @@ export class Claims {
     for (const p of people) {
       for (const c of this.byPerson().get(p.id) ?? []) {
         if (!this.live(c) || !tagsOf(c).includes(tag)) continue;
+        const d = this.due(c, p.grades);
+        if (d !== 'n/a') cents += toCents(d);
+      }
+    }
+    return formatCents(cents);
+  }
+
+  /** A month's due-total: the due of the claims that count dated in that month (yyyy-mm), of the people given, skipping n/a. */
+  monthDueTotal(month: string, people: readonly { id: number; grades: GradeHistory }[]): string {
+    let cents = 0;
+    for (const p of people) {
+      for (const c of this.byPerson().get(p.id) ?? []) {
+        if (!this.live(c) || c.date.slice(0, 7) !== month) continue;
         const d = this.due(c, p.grades);
         if (d !== 'n/a') cents += toCents(d);
       }

@@ -97,11 +97,12 @@ public class ClaimRepository {
      */
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
             String corrects, String ref, String tags) {
-        LocalDate dueBy = dueByFor(sheetId, personId, date);
+        int terms = termsOn(sheetId, personId, date);
+        LocalDate dueBy = settings.businessDaysAfter(sheetId, date, terms);
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, tags, due_terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -112,6 +113,7 @@ public class ClaimRepository {
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setString(8, ref);
             ps.setString(9, tags);
+            ps.setInt(10, terms);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -128,22 +130,25 @@ public class ClaimRepository {
     /**
      * A holiday was added to the sheet: every claim not SETTLED or VOID whose due-by is on or after it has its due-by
      * worked out again from its date, with the terms it was fixed with (the business days from its date to its
-     * due-by over the holidays before), over the holidays on the sheet now.
+     * due-by over the holidays before, or as recorded when it was created — its date may since have been edited),
+     * over the holidays on the sheet now.
      */
     public void refixDueBy(String sheetId, LocalDate holiday) {
         java.util.Set<String> now = new java.util.HashSet<>(settings.holidays(sheetId));
         java.util.Set<String> before = new java.util.HashSet<>(now);
         before.remove(holiday.toString());
-        record Due(long id, LocalDate date, LocalDate dueBy) {
+        record Due(long id, LocalDate date, LocalDate dueBy, Integer terms) {
         }
-        List<Due> dues = jdbc.query("SELECT id, claim_date, due_by FROM claim WHERE sheet_id = ? "
+        List<Due> dues = jdbc.query("SELECT id, claim_date, due_by, due_terms FROM claim WHERE sheet_id = ? "
                 + "AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
                 (rs, n) -> new Due(rs.getLong("id"), rs.getDate("claim_date").toLocalDate(),
-                        rs.getDate("due_by").toLocalDate()),
+                        rs.getDate("due_by").toLocalDate(), (Integer) rs.getObject("due_terms")),
                 sheetId, Date.valueOf(holiday));
         for (Due d : dues) {
             int terms = 0;
-            for (LocalDate x = d.date().plusDays(1); !x.isAfter(d.dueBy()); x = x.plusDays(1)) {
+            if (d.terms() != null) {
+                terms = d.terms();
+            } else for (LocalDate x = d.date().plusDays(1); !x.isAfter(d.dueBy()); x = x.plusDays(1)) {
                 java.time.DayOfWeek w = x.getDayOfWeek();
                 if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY
                         && !before.contains(x.toString())) {
