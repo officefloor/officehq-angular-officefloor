@@ -1,0 +1,154 @@
+diff --git a/src/main/frontend/src/app/features/periods/periods-store.ts b/src/main/frontend/src/app/features/periods/periods-store.ts
+index a79c0eaf..a00fd308 100644
+--- a/src/main/frontend/src/app/features/periods/periods-store.ts
++++ b/src/main/frontend/src/app/features/periods/periods-store.ts
+@@ -26,6 +26,8 @@ export interface Period {
+   cap: number | null;
+   /** Whether a steward has locked it: a locked period cannot be reopened. */
+   locked: boolean;
++  /** How many claims belong to it (their due-by falls inside it), VOID and DELETED claims left out. */
++  claimsCount: number;
+ }
+ 
+ /** A date as yyyy-mm-dd. */
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 431062cf..2e201f7d 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -135,7 +135,7 @@ import { PasteOpenings } from './paste-openings';
+       @if (store.periods().length) {
+         <table aria-label="Periods">
+           <thead>
+-            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Actions</th></tr>
++            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Claims</th><th scope="col">Actions</th></tr>
+           </thead>
+           <tbody>
+             @for (p of store.periods(); track p.id) {
+@@ -148,6 +148,7 @@ import { PasteOpenings } from './paste-openings';
+                 <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
+                 <td class="num" data-testid="period-cap">{{ (p.cap ?? '') | figure: figLocale() }}</td>
+                 <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
++                <td class="num" data-testid="period-claims-count">{{ p.claimsCount ?? 0 }}</td>
+                 <td>
+                   @if (!p.closed || p.soft) {
+                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
+diff --git a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+index 1f184559..6c626d42 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+@@ -14,7 +14,9 @@ public class ListPeriods {
+         var date = AsOfDate.parse(asOf);
+         var openings = repository.openingsOf(id);
+         var locked = repository.lockedIds(id);
++        var counts = repository.claimCountsOf(id);
+         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
+-                .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.id(), java.util.Map.of()), locked.contains(p.id()))).toList());
++                .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.id(), java.util.Map.of()), locked.contains(p.id()),
++                        counts.getOrDefault(p.id(), 0))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 70879066..52e543fb 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -237,6 +237,26 @@ public class PeriodRepository {
+         return reopened;
+     }
+ 
++    /**
++     * How many claims belong to each period on the sheet (those whose due-by falls inside it), VOID and
++     * DELETED claims left out, by period id (a period with none is absent).
++     */
++    public java.util.Map<Long, Integer> claimCountsOf(String sheetId) {
++        java.util.Map<Long, Integer> counts = new java.util.HashMap<>();
++        jdbc.query("SELECT p.id, COUNT(c.id) FROM period p JOIN claim c ON c.sheet_id = p.sheet_id"
++                + " AND c.due_by >= p.from_date AND c.due_by <= p.to_date"
++                + " WHERE p.sheet_id = ? AND c.status NOT IN ('VOID', 'DELETED') GROUP BY p.id",
++                rs -> { counts.put(rs.getLong(1), rs.getInt(2)); }, sheetId);
++        return counts;
++    }
++
++    /** How many claims belong to the period (their due-by falls inside it), VOID and DELETED claims left out. */
++    public int claimsCount(Period period) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND due_by >= ? AND due_by <= ?"
++                + " AND status NOT IN ('VOID', 'DELETED')", Integer.class, period.sheetId(), period.from(), period.to());
++        return n == null ? 0 : n;
++    }
++
+     /** The ids of the locked periods on the sheet. */
+     public java.util.Set<Long> lockedIds(String sheetId) {
+         return new java.util.HashSet<>(jdbc.queryForList("SELECT id FROM period WHERE sheet_id = ? AND locked",
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+index d7804e71..712f6d2b 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+@@ -5,20 +5,22 @@ package net.officefloor.hq.app.period;
+  * and, when closed, the due-total fixed then (two decimals; null while open) and each person's
+  * due-total for it fixed then, by person id (empty while open), each person's carried figure fixed then, whether a closed period is soft-closed, and its cap on
+  * open claims per person (null for none), and each person's opening balance for it, by person id (counted in
+- * the live carried figure while open), and whether it is locked (a locked period cannot be reopened).
++ * the live carried figure while open), and whether it is locked (a locked period cannot be reopened), and the
++ * count of claims belonging to it (those whose due-by falls inside it), VOID and DELETED claims left out.
+  */
+ public record PeriodResponse(long id, String name, String from, String to, boolean closed, String closedTotal,
+         java.util.Map<String, String> personTotals, boolean soft, Integer cap, java.util.Map<String, String> personCarried,
+-        java.util.Map<String, String> personOpening, boolean locked) {
++        java.util.Map<String, String> personOpening, boolean locked, int claimsCount) {
+ 
+-    static PeriodResponse from(Period period, boolean locked) {
+-        return from(period, java.util.Map.of(), locked);
++    static PeriodResponse from(Period period, boolean locked, int claimsCount) {
++        return from(period, java.util.Map.of(), locked, claimsCount);
+     }
+ 
+-    static PeriodResponse from(Period period, java.util.Map<Long, java.math.BigDecimal> openings, boolean locked) {
++    static PeriodResponse from(Period period, java.util.Map<Long, java.math.BigDecimal> openings, boolean locked,
++            int claimsCount) {
+         return new PeriodResponse(period.id(), period.name(), period.from().toString(), period.to().toString(),
+                 period.closed(), period.closedTotal() == null ? null : period.closedTotal().setScale(2).toPlainString(),
+-                figures(period.personTotals()), period.soft(), period.cap(), figures(period.personCarried()), figures(openings), locked);
++                figures(period.personTotals()), period.soft(), period.cap(), figures(period.personCarried()), figures(openings), locked, claimsCount);
+     }
+ 
+     private static java.util.Map<String, String> figures(java.util.Map<Long, java.math.BigDecimal> fixed) {
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithGenerated.java b/src/main/java/net/officefloor/hq/app/period/RespondWithGenerated.java
+index 0a0a33e8..dbed95b5 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithGenerated.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithGenerated.java
+@@ -5,8 +5,8 @@ import net.officefloor.web.ObjectResponse;
+ 
+ /** Responds with how many periods were made and the periods themselves. */
+ public class RespondWithGenerated {
+-    public void respond(@Val GeneratedPeriods made, ObjectResponse<GenerateResponse> response) {
++    public void respond(@Val GeneratedPeriods made, PeriodRepository repository, ObjectResponse<GenerateResponse> response) {
+         response.send(new GenerateResponse(made.periods().size(),
+-                made.periods().stream().map(p -> PeriodResponse.from(p, false)).toList()));
++                made.periods().stream().map(p -> PeriodResponse.from(p, false, repository.claimsCount(p))).toList()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java
+index 2e9cfc61..8c7d9f06 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java
+@@ -6,6 +6,7 @@ import net.officefloor.web.ObjectResponse;
+ /** Responds 200 with the period as it now stands. */
+ public class RespondWithPeriod {
+     public void respond(@Val Period period, PeriodRepository repository, ObjectResponse<PeriodResponse> response) {
+-        response.send(PeriodResponse.from(period, repository.isLocked(period.id())));
++        response.send(PeriodResponse.from(period, repository.isLocked(period.id()),
++                repository.claimsCount(period)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java
+index 5324d313..ac7573b2 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java
+@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
+ /** Responds 201 with the period as added. */
+ public class RespondWithPeriodCreated {
+     public void respond(@Val Period period, PeriodRepository repository, ObjectResponse<ResponseEntity<PeriodResponse>> response) {
+-        response.send(new ResponseEntity<>(PeriodResponse.from(period, repository.isLocked(period.id())), HttpStatus.CREATED));
++        response.send(new ResponseEntity<>(PeriodResponse.from(period, repository.isLocked(period.id()),
++                repository.claimsCount(period)), HttpStatus.CREATED));
+     }
+ }
