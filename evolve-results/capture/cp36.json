@@ -1,0 +1,74 @@
+{
+  "checkpoint": 36,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp36_approvals",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    23,
+    26,
+    27,
+    32
+  ],
+  "replaced_tests": [
+    "cp23_roles-and-clerk-limit.spec.ts::roles and clerk limit",
+    "cp26_late-charge.spec.ts::late charge scenario 3",
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1"
+  ],
+  "request": {
+    "spec": "When a clerk settles a claim whose due is above the clerk limit, the claim now goes to PENDING\ninstead of being refused (CLAIM_PENDING, naming the claim like every claim line). A PENDING claim\ncounts as open in every total, but is not bound by a statement: while PENDING it shows and totals\nits live figure. A steward approves it (it becomes SETTLED, frozen at that moment, CLAIM_APPROVED\nwith due=<due> at the end like CLAIM_SETTLED) or rejects it with a reason (back to OPEN, bound\nagain by the last statement if that statement included it, CLAIM_REJECTED with reason=<reason> at\nthe end). The opener cannot approve their own claim. In every other way a PENDING claim is handled\nlike an OPEN one: it cannot be edited, it can be voided (CLAIM_VOIDED), it goes overdue and bears\nthe late charge, and a hold takes it out of the totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a clerk settles a claim whose due is above the clerk limit, the claim now goes to PENDING\ninstead of being refused (CLAIM_PENDING, naming the claim like every claim line). A PENDING claim\ncounts as open in every total, but is not bound by a statement: while PENDING it shows and totals\nits live figure. A steward approves it (it becomes SETTLED, frozen at that moment, CLAIM_APPROVED\nwith due=<due> at the end like CLAIM_SETTLED) or rejects it with a reason (back to OPEN, bound\nagain by the last statement if that statement included it, CLAIM_REJECTED with reason=<reason> at\nthe end). The opener cannot approve their own claim. In every other way a PENDING claim is handled\nlike an OPEN one: it cannot be edited, it can be voided (CLAIM_VOIDED), it goes overdue and bears\nthe late charge, and a hold takes it out of the totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b4a21cfd68e26c1b0043dd3a6603c817ca27893a",
+  "reset_sha": "",
+  "preagent_sha": "a3d6c163180161e8922d742e426190f542b4ed63",
+  "prev_sha": "a3d6c163180161e8922d742e426190f542b4ed63",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4246072000000003,
+    "input_tokens": 50,
+    "output_tokens": 15218,
+    "cache_read_tokens": 1725836,
+    "cache_creation_tokens": 96860,
+    "num_turns": 26,
+    "duration_ms": 534646,
+    "duration_api_ms": 152922,
+    "model": "claude-opus-5-5",
+    "session_id": "30dc19f6-148c-4039-9a4a-feed5c390357",
+    "stop_reason": "success",
+    "result_text": "Claims can now be PENDING, and `bin/e2e` passes all 4 tests in the spec.\n\n**What changed**\n- **Settle above the limit:** when a clerk settles a claim whose due is over the clerk limit, the claim now becomes PENDING instead of being refused. This writes a `CLAIM_PENDING` line with person, amount, date and number. The existing check is kept: the person who opened a claim can't settle it.\n- **New actions:** a claim can now be approved or rejected.\n  - **Approve** (PENDING \u2192 SETTLED): only a steward can do it, and not the person who opened the claim. The due is frozen at the live figure and the audit line is `CLAIM_APPROVED \u2026 due=<due>`.\n  - **Reject** (PENDING \u2192 OPEN): a reason is required and the audit line ends `reason=<reason>`. The claim keeps its number and opener, and is bound again by the last statement if that statement included it.\n  - **Void** now works on PENDING claims too.\n- **How PENDING behaves:** it counts as open in every total, goes overdue and bears the late charge, drops out of the totals while its person is on hold, and can't be edited. While PENDING it shows its live figure, not the statement figure. The statement figure is still stored, which is what lets a reject restore it. The server and the screen work the figures out the same way.\n- **Screen:** each claim row has Approve and Reject buttons and a reject-reason box (`claim-approve`, `claim-reject`, `claim-reject-reason`). A blank reason shows `claim-error`.\n- No database change was needed, because the status column already fits `PENDING`.\n\n**One fix outside the request:** scenario 1 failed on a settings audit line, and the cause wasn't my change. When saving settings with nothing typed, the form guessed which setting to save. Clearing a policy date that was already empty registers no typing, so it saved period-numbering-from instead. The form now saves the setting field you were last in. A side effect: if you click into the floor, terms or late-percent field, leave it empty and save, you now get an error. Before, it silently saved the clerk limit.\n\nThe main changes are in `ApplyClaimStatus.java`, `ValidateClaimStatus.java`, `Dues.java` and `ClaimRepository.java`, with the screen changes in `claims.service.ts`, `person-claims.ts` and `settings.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4246072000000003,
+        "num_turns": 26,
+        "duration_ms": 534646,
+        "duration_api_ms": 152922,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp36.agent.jsonl",
+  "agent_diff_file": "cp36.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
