@@ -127,6 +127,17 @@ export class Claims {
     return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
   }
 
+  /** Whether a person is active: they have an open (OPEN or PENDING) claim that counts toward the live totals,
+   *  dated within the 30 days up to and including the sheet's today. */
+  isActive(personId: number): boolean {
+    const today = this.session.sheet()?.today;
+    if (!today) return false;
+    const from = addDays(today, -29);
+    return (this.byPerson().get(personId) ?? []).some(
+      (c) => isOpen(c) && this.live(c) && c.date >= from && c.date <= today,
+    );
+  }
+
   /** Whether a claim counts toward a period's due-total: by the live rules, taken at the status it had at the
    *  end of the period's last day (a claim added after then does not count); deferred as it is now. */
   private liveAt(c: Claim, end: string): boolean {

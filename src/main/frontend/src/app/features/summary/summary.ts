@@ -10,7 +10,7 @@ import { Periods } from '../periods/periods.service';
 export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
 // The sheet at a glance, worked from the same figures the lists show: per grade, the people on it
-// today (retired people left out) and their due-totals added up; per period, its due-total; per
+// today (retired people left out), their due-totals added up and how many are active; per period, its due-total; per
 // status, how many claims have it.
 @Component({
   selector: 'app-summary',
@@ -20,7 +20,7 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
       <table>
         <caption>By grade</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th><th scope="col">Active</th></tr>
         </thead>
         <tbody>
           @for (g of byGrade(); track g.grade) {
@@ -28,6 +28,7 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
               <th scope="row">{{ g.grade }}</th>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
             </tr>
           }
         </tbody>
@@ -71,14 +72,14 @@ export class SummarySection {
 
   protected readonly byGrade = computed(() => {
     const today = this.session.sheet()?.today ?? '';
-    const active = this.people.list().filter((p) => p.retiredFrom === null);
+    const current = this.people.list().filter((p) => p.retiredFrom === null);
     return GRADES.map((grade) => {
-      const mine = active.filter((p) => (gradeOn(p.grades, today) ?? p.grade) === grade);
+      const mine = current.filter((p) => (gradeOn(p.grades, today) ?? p.grade) === grade);
       const cents = mine.reduce((s, p) => {
         const d = this.claims.dueTotal(p.id, p.grades);
         return d === 'n/a' ? s : s + toCents(d);
       }, 0);
-      return { grade, count: mine.length, dueTotal: formatCents(cents) };
+      return { grade, count: mine.length, dueTotal: formatCents(cents), active: mine.filter((p) => this.claims.isActive(p.id)).length };
     });
   });
 

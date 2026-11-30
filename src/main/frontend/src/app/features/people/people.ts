@@ -162,6 +162,9 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             </span>
             <span>
+              Active <span data-testid="person-active">{{ claims.isActive(p.id) ? 'yes' : 'no' }}</span>
+            </span>
+            <span>
               Watched <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
             </span>
             <button
