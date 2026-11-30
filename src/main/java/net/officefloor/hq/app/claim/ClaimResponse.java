@@ -14,21 +14,21 @@ package net.officefloor.hq.app.claim;
  * a claim that was not split off another), and lockedBy the user whose open editor locks it for everyone else
  * (null when no editor holds it), and lateEntry whether it was added while its period was soft-closed, and reminded the last day (yyyy-mm-dd) a reminder was
  * written for it (null when never reminded), and ref its external reference, unique on the sheet without regard to case (null
- * when none was given). */
+ * when none was given), and tags its tags, sorted and comma separated ("a,b"; null when none). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
-        boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref) {
+        boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags);
     }
 
     /** This claim taken at another status (to judge whether it counted then). */
     public ClaimResponse withStatus(String status) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags);
     }
 }

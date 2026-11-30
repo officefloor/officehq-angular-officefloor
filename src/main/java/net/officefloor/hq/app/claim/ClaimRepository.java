@@ -30,7 +30,7 @@ public class ClaimRepository {
             rs.getBoolean("deferred"), rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
             rs.getBoolean("late_entry"),
             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
-            rs.getString("ref"));
+            rs.getString("ref"), rs.getString("tags"));
 
     /**
      * Whether a claim is deferred now: OPEN, with a deferred-until date after its sheet's today. Worked in
@@ -50,8 +50,26 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
                 + "ORDER BY listed DESC", ROW, sheetId));
+    }
+
+    /** Give a claim tags (stored form "a,b"; null for none), and note them as used on the sheet. */
+    public void setTags(String sheetId, long id, String tags) {
+        jdbc.update("UPDATE claim SET tags = ? WHERE sheet_id = ? AND id = ?", tags, sheetId, id);
+        useTags(sheetId, tags);
+    }
+
+    /** Note each of the tags (stored form "a,b"; null for none) as used on the sheet. */
+    private void useTags(String sheetId, String tags) {
+        for (String tag : ClaimTags.split(tags)) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
+        }
+    }
+
+    /** Every tag ever used on the sheet, sorted. */
+    public List<String> usedTags(String sheetId) {
+        return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
     }
 
     /** Mark a claim a late entry (added while its period was soft-closed). */
@@ -68,17 +86,22 @@ public class ClaimRepository {
         return add(sheetId, personId, amount, date, note, corrects, null);
     }
 
+    public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
+            String corrects, String ref) {
+        return add(sheetId, personId, amount, date, note, corrects, ref, null);
+    }
+
     /**
      * Add a claim; corrects is the number of the claim a correction corrects, null for any other claim; ref its
      * external reference (null for none).
      */
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
-            String corrects, String ref) {
+            String corrects, String ref, String tags) {
         LocalDate dueBy = dueByFor(sheetId, personId, date);
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -88,9 +111,11 @@ public class ClaimRepository {
             ps.setString(6, corrects);
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setString(8, ref);
+            ps.setString(9, tags);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
+        useTags(sheetId, tags);
         return find(sheetId, id).orElseThrow();
     }
 
@@ -136,12 +161,13 @@ public class ClaimRepository {
      * such draft.
      */
     public Optional<ClaimResponse> update(String sheetId, long id, BigDecimal amount, LocalDate date, String note,
-            String corrects, String ref) {
-        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
-                amount, Date.valueOf(date), note, corrects, ref, sheetId, id);
+            String corrects, String ref, String tags) {
+        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
+                amount, Date.valueOf(date), note, corrects, ref, tags, sheetId, id);
         if (n == 0) {
             return Optional.empty();
         }
+        useTags(sheetId, tags);
         return find(sheetId, id);
     }
 
@@ -180,7 +206,7 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id)).stream().findFirst();
     }
 
@@ -417,7 +443,7 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, " + DEFERRED + " FROM claim "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, " + DEFERRED + " FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId));
     }
 

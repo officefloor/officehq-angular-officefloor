@@ -11,7 +11,7 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
 
 // The sheet at a glance, worked from the same figures the lists show: per grade, the people on it
 // today (retired people left out), their due-totals added up and how many are active; per period, its due-total; per
-// status, how many claims have it.
+// status, how many claims have it; per tag ever used on the sheet, the due of the claims that count which carry it.
 @Component({
   selector: 'app-summary',
   template: `
@@ -43,6 +43,20 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
             <tr>
               <th scope="row">{{ p.name }}</th>
               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>By tag</caption>
+        <thead>
+          <tr><th scope="col">Tag</th><th scope="col">Due total</th></tr>
+        </thead>
+        <tbody>
+          @for (t of byTag(); track t.tag) {
+            <tr>
+              <th scope="row">{{ t.tag }}</th>
+              <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.dueTotal }}</td>
             </tr>
           }
         </tbody>
@@ -85,6 +99,10 @@ export class SummarySection {
 
   protected readonly byPeriod = computed(() =>
     this.periods.list().map((p) => ({ name: p.name, dueTotal: this.claims.shownPeriodDueTotal(p, this.people.list()) })),
+  );
+
+  protected readonly byTag = computed(() =>
+    this.claims.usedTags().map((tag) => ({ tag, dueTotal: this.claims.tagDueTotal(tag, this.people.list()) })),
   );
 
   protected readonly byStatus = computed(() => {

@@ -48,6 +48,13 @@ export interface Claim {
   reminded?: string | null;
   /** The claim's external reference, unique on the sheet without regard to case; null when none was given. */
   ref?: string | null;
+  /** The claim's tags, sorted and comma separated ("a,b"); null when it has none. */
+  tags?: string | null;
+}
+
+/** A claim's tags as a list, sorted. */
+export function tagsOf(c: Claim): string[] {
+  return c.tags ? c.tags.split(',') : [];
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -117,6 +124,8 @@ export interface ClaimFields {
   corrects: string;
   /** The external reference; blank for none. */
   ref: string;
+  /** Comma separated tags; blank for none. */
+  tags: string;
 }
 
 /** The claims on the active sheet, newest first; filled with the people when a sheet is loaded. */
@@ -128,6 +137,14 @@ export class Claims {
   private readonly settings = inject(Settings);
 
   readonly list = signal<Claim[]>([]);
+  /** Every tag the store holds as ever used on the active sheet, sorted. */
+  readonly storedTags = signal<readonly string[]>([]);
+  /** Every tag ever used on the sheet: the stored ones and any a claim shown now carries, sorted. */
+  readonly usedTags = computed(() => {
+    const all = new Set(this.storedTags());
+    for (const c of this.list()) for (const t of tagsOf(c)) all.add(t);
+    return [...all].sort();
+  });
   /** Each person's holds, by person id: their open claims dated within one, unbound, count in no live total. */
   readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
 
@@ -493,6 +510,19 @@ export class Claims {
         if (c.status === 'SETTLED' && c.settledDue !== null && c.date >= from && c.date <= today) {
           cents += toCents(c.settledDue);
         }
+      }
+    }
+    return formatCents(cents);
+  }
+
+  /** A tag's due-total: the due of the claims that count which carry it, of the people given, skipping n/a. */
+  tagDueTotal(tag: string, people: readonly { id: number; grades: GradeHistory }[]): string {
+    let cents = 0;
+    for (const p of people) {
+      for (const c of this.byPerson().get(p.id) ?? []) {
+        if (!this.live(c) || !tagsOf(c).includes(tag)) continue;
+        const d = this.due(c, p.grades);
+        if (d !== 'n/a') cents += toCents(d);
       }
     }
     return formatCents(cents);

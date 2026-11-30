@@ -31,11 +31,16 @@ public final class ClaimRefs {
         return "The reference " + ref + " is already used on the sheet.";
     }
 
-    /** The fields of a CLAIM_ADDED record: person, amount, date, and ref when the claim has one. */
+    /** The fields of a CLAIM_ADDED record: person, amount, date, ref when the claim has one, then tags when it has any. */
     public static String[] addedFields(String name, ClaimResponse added) {
-        return added.ref() == null
-                ? new String[] { "person=" + name, "amount=" + added.amount(), "date=" + added.date() }
-                : new String[] { "person=" + name, "amount=" + added.amount(), "date=" + added.date(),
-                        "ref=" + added.ref() };
+        java.util.List<String> fields = new java.util.ArrayList<>(
+                java.util.List.of("person=" + name, "amount=" + added.amount(), "date=" + added.date()));
+        if (added.ref() != null) {
+            fields.add("ref=" + added.ref());
+        }
+        if (added.tags() != null) {
+            fields.add("tags=" + added.tags());
+        }
+        return fields.toArray(String[]::new);
     }
 }

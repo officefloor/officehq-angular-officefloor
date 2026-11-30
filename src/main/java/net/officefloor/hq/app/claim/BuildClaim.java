@@ -33,7 +33,7 @@ public class BuildClaim {
         ClaimRefs.refuseTakenRef(claims, id, request.ref(), 0);
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note(), request.corrects(),
-                request.ref());
+                request.ref(), request.tags());
         audit.change("CLAIM_ADDED", id, request.user(), ClaimRefs.addedFields(name, added));
         LateEntries.record(periods, claims, audit, id, request.user(), name, added);
         claims.log(id, added.id(), request.user());

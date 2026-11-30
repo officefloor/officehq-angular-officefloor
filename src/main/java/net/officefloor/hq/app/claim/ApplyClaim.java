@@ -41,7 +41,7 @@ public class ApplyClaim {
         ClaimRefs.refuseTakenRef(claims, id, request.ref(), cid);
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note(), request.corrects(),
-                request.ref())
+                request.ref(), request.tagsGiven() ? request.tags() : current.tags())
                 .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
         // saving the editor releases its lock
         claims.unlock(id, cid, request.user());

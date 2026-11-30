@@ -35,6 +35,7 @@ public class ValidateClaim {
         if (note.length() > NOTE_MAX) {
             throw new InvalidClaimException("The note is too long.");
         }
-        body.set(new ValidClaim(request.user().trim(), amount, date, note, corrects, ClaimRefs.ref(request.ref())));
+        body.set(new ValidClaim(request.user().trim(), amount, date, note, corrects, ClaimRefs.ref(request.ref()),
+                ClaimTags.tags(request.tags()), request.tags() != null));
     }
 }

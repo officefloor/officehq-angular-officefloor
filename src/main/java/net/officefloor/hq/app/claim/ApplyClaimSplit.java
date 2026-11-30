@@ -64,6 +64,8 @@ public class ApplyClaimSplit {
         LocalDate date = LocalDate.parse(current.date());
         ClaimResponse added = claims.add(id, current.personId(), change.amount(), date, current.note());
         long nid = added.id();
+        // the split-off claim carries the original's tags
+        claims.setTags(id, nid, current.tags());
         claims.changeStatus(id, nid, List.of("DRAFT"), "OPEN");
         String number;
         LocalDate from = settings.periodNumberingFrom(id).orElse(null);

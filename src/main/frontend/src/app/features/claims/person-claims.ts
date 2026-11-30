@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claim, ClaimAction, Claims } from './claims.service';
+import { Claim, ClaimAction, Claims, tagsOf } from './claims.service';
 import { Periods } from '../periods/periods.service';
 import { CLAIM_AMOUNT_PATTERN } from './money';
 import { GradeHistory } from '../people/grades';
@@ -60,6 +60,8 @@ import { People } from '../people/people.service';
       <input [id]="fid('note')" data-testid="claim-form-note" [value]="note()" (input)="onField($event, note)" />
       <label [for]="fid('ref')">Reference</label>
       <input [id]="fid('ref')" data-testid="claim-form-ref" [value]="ref()" (input)="onField($event, ref)" />
+      <label [for]="fid('tags')">Tags (comma separated)</label>
+      <input [id]="fid('tags')" data-testid="claim-form-tags" [value]="tags()" (input)="onField($event, tags)" />
       <label [for]="fid('corrects')">Corrects claim number</label>
       <input
         [id]="fid('corrects')"
@@ -91,6 +93,7 @@ import { People } from '../people/people.service';
           — period <span data-testid="claim-period">{{ periods.of(c.dueBy)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
+          — tags <span data-testid="claim-tags">{{ shownTags(c) }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>
           — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
@@ -231,6 +234,7 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly corrects = signal('');
   protected readonly ref = signal('');
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -357,7 +361,7 @@ export class PersonClaims {
     }
     this.acting.add(c.id);
     try {
-      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects, ref: c.ref ?? '' });
+      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects, ref: c.ref ?? '', tags: c.tags ?? '' });
       this.inlineAmounts.update((r) => {
         const next = { ...r };
         delete next[c.id];
@@ -590,6 +594,11 @@ export class PersonClaims {
     }
   }
 
+  /** A claim's tags as shown: sorted, comma and space separated. */
+  protected shownTags(c: Claim): string {
+    return tagsOf(c).join(', ');
+  }
+
   private fill(c: Claim, keep: ReadonlySet<WritableSignal<string>> = new Set()): void {
     this.editingId.set(c.id);
     const set = (field: WritableSignal<string>, value: string) => {
@@ -600,6 +609,7 @@ export class PersonClaims {
     set(this.note, c.note);
     set(this.corrects, c.corrects === null ? '' : String(c.corrects));
     set(this.ref, c.ref ?? '');
+    set(this.tags, (c.tags ?? '').split(',').filter((t) => t).join(', '));
     this.error.set(null);
   }
 
@@ -632,6 +642,7 @@ export class PersonClaims {
     const note = this.note();
     const corrects = this.corrects().trim();
     const ref = this.ref().trim();
+    const tags = this.tags();
     if (!amount) {
       this.error.set('Type an amount for the claim.');
       return;
@@ -651,8 +662,8 @@ export class PersonClaims {
     const id = this.editingId();
     this.busy.set(true);
     try {
-      if (id === null) await this.claims.add(this.personId(), { amount, date, note, corrects, ref });
-      else await this.claims.edit(id, { amount, date, note, corrects, ref });
+      if (id === null) await this.claims.add(this.personId(), { amount, date, note, corrects, ref, tags });
+      else await this.claims.edit(id, { amount, date, note, corrects, ref, tags });
       this.reset();
     } catch (err: unknown) {
       const refusal =
@@ -672,6 +683,7 @@ export class PersonClaims {
     this.note.set('');
     this.corrects.set('');
     this.ref.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 }
