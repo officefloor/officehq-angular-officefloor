@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3816ee9ebbdf7b2a6a65ad4e2a881d2078a2c778",
+  "reset_sha": "",
+  "preagent_sha": "2da0af0dbc2a9491ada0cae6c182d8a7f1957339",
+  "prev_sha": "2da0af0dbc2a9491ada0cae6c182d8a7f1957339",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6020196,
+    "input_tokens": 64,
+    "output_tokens": 18839,
+    "cache_read_tokens": 2261518,
+    "cache_creation_tokens": 96585,
+    "num_turns": 32,
+    "duration_ms": 436196,
+    "duration_api_ms": 176826,
+    "model": "claude-opus-5-5",
+    "session_id": "78d8817e-361c-41b0-b330-e64e99ec1557",
+    "stop_reason": "success",
+    "result_text": "Grades can now be added. `bin/e2e` passes all 4 tests in the spec on the first full run.\n\n**What it does**\n- The Grades section has a new entry (`grade-add-code`) and an \"Add grade\" button (`grade-add`). Spaces around the code are dropped. The code must be one to three capital letters and not already a grade on the sheet. Anything else is refused: the reason shows in `grade-error`, and nothing is stored or written to the audit file.\n- A grade that goes through writes `GRADE_ADDED sheet=<id> by=<user> grade=<grade>` to the audit file.\n- Grades belong to a sheet. Every sheet has A, B and C, followed by the grades added to it in the order they were added.\n- A new grade appears in:\n  - every grade select (the person form, the inline edit, bulk grade, the rate form, and retire/merge)\n  - the summary\n  - the rates today and the rate calendar\n  - the consolidated figures and the sheet comparison\n\n**Stored data**\n- Migration `V106__grade_added.java` adds a `grade` table. It also removes the \"A, B or C only\" checks from the six tables that store a grade and widens their grade column from one character to three.\n- Cloning a sheet now copies its added grades too.\n\n**Server**\n- New endpoint `POST /api/sheets/{sheetId}/grades`, built the same way as grade retirement: check, save, write the audit line, respond.\n- Adding a person or quick-adding one, editing, bulk grading, importing, setting a rate, and retiring or merging grades now accept any of the sheet's grades, not just A, B and C. The refusal message for these is now \"Choose one of the sheet's grades.\"\n\n**Front end**\n- The grades store loads the sheet's grade codes. Each screen that used the fixed A, B, C list now reads from it.\n\n**Not changed:** the settings that are set separately for each grade (terms, grace days, proof threshold, clerk limit) and the default-grade setting still cover only A, B and C. They are typed-in fields, not grade selects, so the request didn't cover them. Say if you want new grades there as well.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6020196,
+        "num_turns": 32,
+        "duration_ms": 436196,
+        "duration_api_ms": 176826,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
