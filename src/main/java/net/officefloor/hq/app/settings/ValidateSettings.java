@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.settings;
 
+import org.springframework.web.bind.annotation.PathVariable;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.util.regex.Pattern;
@@ -19,8 +20,9 @@ public class ValidateSettings {
     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
             "terms-B", "terms-C", "clerk-limit", "cap", "proof-threshold");
 
-    public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
-            throws InvalidSettingException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
+            throws InvalidSettingException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
         boolean limitChanged = request.clerkLimit() != null;
         BigDecimal limit = null;
         if (limitChanged) {

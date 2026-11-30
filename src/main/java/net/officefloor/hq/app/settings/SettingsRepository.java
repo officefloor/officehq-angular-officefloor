@@ -12,6 +12,7 @@ public class SettingsRepository {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
+    public static final String VIEWER = "viewer";
     /** The floor a sheet starts with. */
     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 

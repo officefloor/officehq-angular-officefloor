@@ -1,5 +1,9 @@
 package net.officefloor.hq.app.paste;
 
+import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.Viewers;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -19,8 +23,9 @@ public class ValidatePasteClaims {
             .withResolverStyle(ResolverStyle.STRICT);
     private static final int NOTE_MAX = 2000;
 
-    public void validate(@RequestBody @Valid PasteClaimsRequest request, Out<ValidPasteClaims> body)
-            throws InvalidClaimException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PasteClaimsRequest request, Out<ValidPasteClaims> body)
+            throws InvalidClaimException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
         String text = request.text() == null ? "" : request.text();
         List<PasteLine> lines = new ArrayList<>();
         String[] raw = text.split("\\r?\\n|\\r", -1);

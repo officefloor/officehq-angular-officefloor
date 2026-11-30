@@ -3,8 +3,8 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
-export type Role = 'clerk' | 'steward';
-export const ROLES: readonly Role[] = ['clerk', 'steward'];
+export type Role = 'clerk' | 'steward' | 'viewer';
+export const ROLES: readonly Role[] = ['clerk', 'steward', 'viewer'];
 
 export interface RoleAssignment {
   user: string;

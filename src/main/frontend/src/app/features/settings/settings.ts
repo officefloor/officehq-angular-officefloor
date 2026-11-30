@@ -261,7 +261,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
-        <label for="role-form-role">Role (clerk or steward)</label>
+        <label for="role-form-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -612,7 +612,7 @@ export class SettingsSection {
       return;
     }
     if (!ROLES.includes(role as Role)) {
-      this.roleError.set('The role must be clerk or steward.');
+      this.roleError.set('The role must be clerk, steward or viewer.');
       return;
     }
     this.busy.set(true);

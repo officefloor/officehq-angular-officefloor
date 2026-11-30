@@ -1,5 +1,9 @@
 package net.officefloor.hq.app.sheet;
 
+import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.Viewers;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -12,8 +16,9 @@ public class ValidateSheetToday {
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
-    public void validate(@RequestBody @Valid SheetTodayRequest request, Out<SheetTodayRequest> body,
-            Out<LocalDate> today) throws InvalidTodayException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SheetTodayRequest request, Out<SheetTodayRequest> body,
+            Out<LocalDate> today) throws InvalidTodayException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
         String value = request.today() == null ? "" : request.today().trim();
         try {
             today.set(LocalDate.parse(value, ISO));

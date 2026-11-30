@@ -1,5 +1,9 @@
 package net.officefloor.hq.app.claim;
 
+import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.Viewers;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -14,8 +18,9 @@ public class ValidateClaim {
             .withResolverStyle(ResolverStyle.STRICT);
     static final int NOTE_MAX = 2000;
 
-    public void validate(@RequestBody @Valid ClaimRequest request, Out<ValidClaim> body)
-            throws InvalidClaimException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimRequest request, Out<ValidClaim> body)
+            throws InvalidClaimException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
         BigDecimal amount = ClaimAmount.parseSigned(request.amount());
         String corrects = ClaimAmount.corrects(request.corrects(), amount);
         String dateText = request.date() == null ? "" : request.date().trim();

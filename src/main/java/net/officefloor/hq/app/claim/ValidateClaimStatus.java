@@ -1,13 +1,18 @@
 package net.officefloor.hq.app.claim;
 
+import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.Viewers;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
 import jakarta.validation.Valid;
 import java.util.List;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidateClaimStatus {
-    public void validate(@RequestBody @Valid ClaimStatusRequest request, Out<ClaimStatusChange> body)
-            throws InvalidClaimException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimStatusRequest request, Out<ClaimStatusChange> body)
+            throws InvalidClaimException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
         String action = request.action() == null ? "" : request.action().trim();
         String user = request.user().trim();
         body.set(switch (action) {

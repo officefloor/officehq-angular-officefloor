@@ -1,5 +1,8 @@
 package net.officefloor.hq.app.rate;
 
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.Viewers;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -19,8 +22,9 @@ public class ValidateRate {
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
-    public void validate(@PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
-            Out<ValidRate> body) throws InvalidRateException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
+            Out<ValidRate> body) throws InvalidRateException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
         String g = grade == null ? "" : grade.trim();
         if (!GRADES.contains(g)) {
             throw new InvalidRateException("The grade must be A, B or C.");

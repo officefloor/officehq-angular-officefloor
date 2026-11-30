@@ -1,5 +1,9 @@
 package net.officefloor.hq.app.period;
 
+import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.Viewers;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -13,8 +17,9 @@ public class ValidatePeriod {
             .withResolverStyle(ResolverStyle.STRICT);
     private static final int MAX_NAME = 200;
 
-    public void validate(@RequestBody @Valid PeriodRequest request, Out<ValidPeriod> body)
-            throws InvalidPeriodException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PeriodRequest request, Out<ValidPeriod> body)
+            throws InvalidPeriodException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
         String name = request.name() == null ? "" : request.name().trim();
         if (name.isEmpty()) {
             throw new InvalidPeriodException("A period needs a name.");
