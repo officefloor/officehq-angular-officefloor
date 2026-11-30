@@ -204,7 +204,7 @@ export function countsAsOf(
 /**
  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
  * otherwise its rate figure at the given rate (hundredths of a percent), with no floor (the floor is
- * applied last, see claimDueCents); null when it has none.
+ * applied before the late charge, see claimDueCents); null when it has none.
  */
 export function figureCents(claim: Claim, rate: bigint | null, halfUp = false): bigint | null {
   if (claim.settledDue !== null) return hundredths(claim.settledDue);
@@ -298,16 +298,16 @@ function civilFromDays(z: number): string {
 }
 
 /**
- * What the claim is due in cents: the greater of the floor in force on its date (in cents) and its
- * figure plus its late charge, the floor applied last; a settled claim's figure is frozen, and a
+ * What the claim is due in cents: its figure raised to the floor in force on its date (in cents), plus
+ * the late charge worked out on that floored figure (the floor applied before the late charge); a settled claim's figure is frozen, and a
  * correction takes no floor and no charge; null when it has no figure.
  */
 export function claimDueCents(claim: Claim, rate: bigint | null, floorCents: bigint, late: LateTerms): bigint | null {
   const figure = figureCents(claim, rate, late.halfUp(claim));
   // a bound claim's figure is its due as the statement showed it, late charge and floor included
   if (figure === null || claim.settledDue !== null || isBound(claim) || isCorrection(claim)) return figure;
-  const due = figure + lateCents(claim, figure, late);
-  return due < floorCents ? floorCents : due;
+  const floored = figure < floorCents ? floorCents : figure;
+  return floored + lateCents(claim, floored, late);
 }
 
 function daysFromCivil(y: number, m: number, d: number): number {

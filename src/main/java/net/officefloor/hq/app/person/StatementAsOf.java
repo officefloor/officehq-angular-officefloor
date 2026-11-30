@@ -206,7 +206,8 @@ public class StatementAsOf {
             if (figure == null || claim.settledDue() != null || claim.bound() || claim.isCorrection()) return figure;
             String floor = settings.settingOnAsOf(sheetId, SettingRepository.FLOOR, claim.date(), today);
             BigDecimal min = new BigDecimal(floor == null || floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR : floor).setScale(2);
-            return figure.add(lateCharge(claim, figure)).max(min);
+            BigDecimal floored = figure.max(min);
+            return floored.add(lateCharge(claim, floored));
         }
 
         private BigDecimal lateCharge(Claim claim, BigDecimal figure) {

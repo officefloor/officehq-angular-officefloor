@@ -352,7 +352,7 @@ export class PersonClaims {
   /**
    * The claim's due with two decimals: fixed when it was settled, else the figure a statement bound
    * it to, otherwise at the grade's rate in force on the claim's date, or n/a when no rate of the
-   * grade applies on that date; an overdue claim's late charge is added on top, and the floor in force on its date applied last.
+   * grade applies on that date; the floor in force on its date is applied, and an overdue claim's late charge is added on top of the floored figure.
    */
   protected due(claim: Claim): string {
     const cents = claimDueCents(claim, this.rates.rateOn(gradeOn(this.person(), claim.date), claim.date, claim), this.settings.floorCentsOn(claim.date), this.late());

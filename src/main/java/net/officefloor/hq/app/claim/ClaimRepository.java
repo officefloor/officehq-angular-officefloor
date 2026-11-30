@@ -201,8 +201,8 @@ public class ClaimRepository {
     }
 
     /**
-     * What the claim is due now: the greater of the floor in force on its date and its figure (the rate
-     * figure, or the figure a statement bound) plus its late charge, the floor applied last. A settled
+     * What the claim is due now: its figure raised to the floor in force on its date, plus the late charge
+     * worked out on that floored figure (the floor applied before the late charge). A settled
      * claim's settled due is frozen as it was settled; a correction takes no floor and no late charge;
      * null when it has no figure (n/a).
      */
@@ -212,7 +212,8 @@ public class ClaimRepository {
         // A bound claim's figure is its due as the statement showed it, late charge and floor included.
         if (claim.bound()) return figure;
         if (claim.isCorrection()) return figure;
-        return figure.add(lateCharge(claim, figure)).max(settings.floorOn(claim.sheetId(), claim.date()));
+        BigDecimal floored = figure.max(settings.floorOn(claim.sheetId(), claim.date()));
+        return floored.add(lateCharge(claim, floored));
     }
 
     /**
@@ -792,7 +793,7 @@ public class ClaimRepository {
      * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
      * from-date is the latest on or before it; no from-date is the beginning of time; none after that rate's to-date): the amount
      * times the rate divided by 100, rounded to whole cents as {@link #rounding} says (the rate figure, with no floor: {@link #due}
-     * applies the floor last); null when no rate applies.
+     * applies the floor, before the late charge); null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
         List<String> grades = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
@@ -804,7 +805,7 @@ public class ClaimRepository {
         return net.officefloor.hq.app.rate.RateRepository.inForce(jdbc, claim.sheetId(), grades.get(0), claim.date(),
                 addedSeqOf(claim.sheetId(), claim.id()))
                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
-                // The floor is applied last, in due(), after the late charge.
+                // The floor is applied in due(), before the late charge.
                 .orElse(null);
     }
 
