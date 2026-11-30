@@ -244,6 +244,30 @@ export class DueTotals {
   });
 
   /**
+   * Per policy version (the one in force on a claim's date; 0 before any): the due in cents of the
+   * claims of that version that count (as each person's due-total counts them; a claim with no figure,
+   * or of a person whose due-total is n/a, adds nothing).
+   */
+  readonly byPolicyVersion = computed(() => {
+    const cents = new Map<number, bigint>();
+    const persons = new Map(this.people.people().map((p) => [p.id, p]));
+    const split = this.splitCents();
+    const held = this.claims.held();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
+    const late = this.late();
+    for (const c of this.claims.claims()) {
+      if (!countsLive(c, held, late.today)) continue;
+      const person = persons.get(c.personId);
+      if (!person || !split.get(person.id)?.counted) continue;
+      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
+      if (due === null) continue;
+      const v = this.settings.policyVersionOn(c.date);
+      cents.set(v, (cents.get(v) ?? 0n) + due);
+    }
+    return cents;
+  });
+
+  /**
    * Per calendar month (yyyy-mm) any claim on the sheet is dated in, sorted: the due in cents of the
    * claims dated in it that count (as each person's due-total counts them; a claim with no figure, or of
    * a person whose due-total is n/a, adds nothing).
