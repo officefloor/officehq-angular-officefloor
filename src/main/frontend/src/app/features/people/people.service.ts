@@ -27,6 +27,12 @@ export interface Person {
   held: boolean;
 }
 
+/** A person on the sheet has named another person on it as their patron. */
+export interface PatronLink {
+  personId: number;
+  patronId: number;
+}
+
 /** A save refused because someone else saved the person since the editor loaded it. */
 export class PersonConflict extends Error {
   constructor(
@@ -48,6 +54,22 @@ export class People {
   private request = 0;
 
   readonly list = signal<Person[]>([]);
+  /** Every patron named on the sheet. */
+  readonly patronLinks = signal<PatronLink[]>([]);
+  /** Each person's patrons by person id, sorted by name. */
+  readonly patrons = computed(() => {
+    const byId = new Map(this.list().map((p) => [p.id, p]));
+    const out = new Map<number, Person[]>();
+    for (const link of this.patronLinks()) {
+      const patron = byId.get(link.patronId);
+      if (!patron) continue;
+      const mine = out.get(link.personId) ?? [];
+      mine.push(patron);
+      out.set(link.personId, mine);
+    }
+    for (const mine of out.values()) mine.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return out;
+  });
   /** Whether the list shows retired people: off when the screen opens, kept as it is across sheet loads. */
   readonly showRetired = signal(false);
   /** The people the list shows: everyone when retired people are shown, else those not retired. */
@@ -68,17 +90,19 @@ export class People {
   async reload(): Promise<void> {
     const token = ++this.request;
     this.list.set([]);
+    this.patronLinks.set([]);
     this.claims.set([]);
     this.rates.set([]);
     this.periods.set([]);
     const sheet = this.session.sheet();
     if (!sheet) return;
-    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[] }>(this.base(sheet.id)));
+    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[] }>(this.base(sheet.id)));
     if (token === this.request && this.session.sheet()?.id === sheet.id) {
       this.claims.set(res.claims);
       this.rates.set(res.rates);
       this.periods.set(res.periods);
       this.list.set(res.people);
+      this.patronLinks.set(res.patrons ?? []);
     }
   }
 
@@ -151,6 +175,15 @@ export class People {
     const { user, sheetId } = this.context();
     const person = await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { user }));
     this.replace(sheetId, person);
+  }
+
+  /** Name another person on the sheet as the person's patron; rejects when the store refuses it. */
+  async addPatron(id: number, patronId: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const link = await firstValueFrom(
+      this.http.post<PatronLink>(`${this.base(sheetId)}/${id}/patrons`, { user, patronId }),
+    );
+    if (this.session.sheet()?.id === sheetId) this.patronLinks.update((l) => [...l, link]);
   }
 
   private replace(sheetId: string, person: Person): void {

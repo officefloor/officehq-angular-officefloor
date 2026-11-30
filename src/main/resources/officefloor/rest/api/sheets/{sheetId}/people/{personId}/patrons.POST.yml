@@ -1,0 +1,13 @@
+# Name another person on the sheet as the person's patron
+# (POST /api/sheets/{sheetId}/people/{personId}/patrons). The person themselves, or someone who is
+# already their patron, is refused with 400. Responds with the link as stored.
+validate:
+  class: net.officefloor.hq.app.person.ValidatePatron
+  next: add
+add:
+  class: net.officefloor.hq.app.person.AddPatron
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPatron
+  govern: [ transaction ]

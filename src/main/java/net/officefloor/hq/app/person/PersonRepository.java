@@ -122,4 +122,24 @@ public class PersonRepository {
     public boolean setHeld(String sheetId, long id, boolean held) {
         return jdbc.update("UPDATE person SET held = ? WHERE sheet_id = ? AND id = ?", held, sheetId, id) > 0;
     }
+
+    /** Whether the person has already named this patron. */
+    public boolean hasPatron(String sheetId, long personId, long patronId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_patron WHERE sheet_id = ? AND person_id = ? AND patron_id = ?",
+                Integer.class, sheetId, personId, patronId);
+        return n != null && n > 0;
+    }
+
+    /** Record that the person names this patron. */
+    public void addPatron(String sheetId, long personId, long patronId) {
+        jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)",
+                sheetId, personId, patronId);
+    }
+
+    /** Every patron named on the sheet. */
+    public List<PatronResponse> patrons(String sheetId) {
+        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
+                (rs, n) -> new PatronResponse(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
+    }
 }

@@ -110,6 +110,29 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)">
               {{ p.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> {{ p.name }}</span>
             </button>
+            <span>
+              Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>
+              — backing <span data-testid="person-backing">{{ claims.sheetDueTotal(people.patrons().get(p.id) ?? []) }}</span>
+            </span>
+            <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
+            <select
+              [id]="'person-patron-select-' + p.id"
+              data-testid="person-patron-select"
+              (change)="onPatronPick(p, $event)"
+            >
+              <option value="" [selected]="!patronPicks()[p.id]">Pick a person</option>
+              @for (o of people.list(); track o.id) {
+                @if (o.id !== p.id) {
+                  <option [value]="o.id" [selected]="patronPicks()[p.id] === '' + o.id">{{ o.name }}</option>
+                }
+              }
+            </select>
+            <button type="button" data-testid="person-patron-add" (click)="addPatron(p)">
+              Add patron<span class="visually-hidden"> to {{ p.name }}</span>
+            </button>
+            @if (patronError()?.id === p.id) {
+              <span role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</span>
+            }
             @if (rowError()?.id === p.id) {
               <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
             }
@@ -148,6 +171,12 @@ export class PeopleSection {
   protected readonly quickBusy = signal(false);
   /** The refusal of the last action taken on a person's row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  /** The refusal of the last patron added on a person's row. */
+  protected readonly patronError = signal<{ id: number; message: string } | null>(null);
+  /** The patron picked on each person's row (the patron's id), by person id. */
+  protected readonly patronPicks = signal<Record<number, string>>({});
+  /** The people whose patron has been sent and not yet answered. */
+  private readonly patroning = new Set<number>();
   /** The retirement date typed on each person's row, by id. */
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people whose retirement has been sent and not yet answered. */
@@ -223,6 +252,7 @@ export class PeopleSection {
     if (this.stating.has(p.id)) return; // a second press before the first has answered
     this.stating.add(p.id);
     this.rowError.set(null);
+    this.patronError.set(null);
     try {
       await this.people.statement(p.id);
     } catch (err: unknown) {
@@ -244,12 +274,14 @@ export class PeopleSection {
     const value = (e.target as HTMLInputElement).value;
     this.retireDates.update((d) => ({ ...d, [p.id]: value }));
     if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
   }
 
   protected async retire(p: Person): Promise<void> {
     if (this.retiring.has(p.id)) return; // a second press before the first has answered
     this.retiring.add(p.id);
     this.rowError.set(null);
+    this.patronError.set(null);
     try {
       await this.people.retire(p.id, this.retireDates()[p.id] ?? '');
       this.retireDates.update((d) => ({ ...d, [p.id]: '' }));
@@ -268,6 +300,7 @@ export class PeopleSection {
     if (this.holding.has(p.id)) return; // a second press before the first has answered
     this.holding.add(p.id);
     this.rowError.set(null);
+    this.patronError.set(null);
     try {
       await this.people.toggleHold(p.id);
     } catch (err: unknown) {
@@ -281,8 +314,49 @@ export class PeopleSection {
     }
   }
 
+  protected patronNames(id: number): string {
+    return (this.people.patrons().get(id) ?? []).map((o) => o.name).join(', ');
+  }
+
+  protected onPatronPick(p: Person, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.patronPicks.update((d) => ({ ...d, [p.id]: value }));
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+  }
+
+  protected async addPatron(p: Person): Promise<void> {
+    if (this.patroning.has(p.id)) return; // a second press before the first has answered
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const pick = this.patronPicks()[p.id] ?? '';
+    if (!pick) {
+      this.patronError.set({ id: p.id, message: 'Pick a person to name as patron.' });
+      return;
+    }
+    const patronId = Number(pick);
+    if (patronId === p.id) {
+      this.patronError.set({ id: p.id, message: 'A person cannot be their own patron.' });
+      return;
+    }
+    this.patroning.add(p.id);
+    try {
+      await this.people.addPatron(p.id, patronId);
+      this.patronPicks.update((d) => ({ ...d, [p.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.patronError.set({ id: p.id, message: refusal ?? 'The patron could not be added.' });
+    } finally {
+      this.patroning.delete(p.id);
+    }
+  }
+
   protected open(p: Person): void {
     this.rowError.set(null);
+    this.patronError.set(null);
     this.editingId.set(p.id);
     this.editingVersion.set(p.version);
     this.name.set(p.name);
@@ -337,7 +411,9 @@ export class PeopleSection {
 
   private reset(): void {
     this.rowError.set(null);
+    this.patronError.set(null);
     this.retireDates.set({});
+    this.patronPicks.set({});
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');
