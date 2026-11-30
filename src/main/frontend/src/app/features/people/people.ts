@@ -274,7 +274,7 @@ function csvField(v: string): string {
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Score</th><th scope="col">Band</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">Statement lines</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Flagged</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Score</th><th scope="col">Band</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Timeline</th><th scope="col">Snapshots</th><th scope="col">Statement lines</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Flagged</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of sorted(); track p.id) {
@@ -305,6 +305,11 @@ function csvField(v: string): string {
                 <td data-testid="person-retirements">
                   @for (r of p.retirements ?? []; track $index) {
                     <div data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</div>
+                  }
+                </td>
+                <td data-testid="person-timeline">
+                  @for (line of timelineOf(p); track $index) {
+                    <div data-testid="person-timeline-line">{{ line }}</div>
                   }
                 </td>
                 <td data-testid="person-snapshots">
@@ -1570,6 +1575,29 @@ export class People {
     this.contact.set('');
     this.tags.set('');
     this.error.set(null);
+  }
+
+  /**
+   * The person's timeline: one line per dated thing about them, in date order; on one date their grade
+   * changes, then claims (by their line), then holds, then retirements, then unretirements.
+   */
+  protected timelineOf(person: Person): string[] {
+    const items: { date: string; kind: number; seq: number; text: string }[] = [];
+    let seq = 0;
+    for (const g of person.grades ?? []) {
+      if (g.from) items.push({ date: g.from, kind: 0, seq: seq++, text: `grade ${g.grade}` });
+    }
+    for (const c of this.claims.byPerson().get(person.id) ?? []) {
+      items.push({ date: c.date, kind: 1, seq: 0, text: `claim ${c.amount} ${c.status}` });
+    }
+    for (const h of person.holds ?? []) {
+      items.push({ date: h.from, kind: 2, seq: seq++, text: h.to ? `hold to ${h.to}` : 'hold' });
+    }
+    for (const r of person.retirements ?? []) items.push({ date: r.from, kind: 3, seq: seq++, text: 'retired' });
+    if (person.retiredFrom) items.push({ date: person.retiredFrom, kind: 3, seq: seq++, text: 'retired' });
+    for (const r of person.retirements ?? []) items.push({ date: r.to, kind: 4, seq: seq++, text: 'unretired' });
+    items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind - b.kind || a.seq - b.seq || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
+    return items.map((i) => `${i.date} ${i.text}`);
   }
 
   /** The person's tags as shown: sorted, comma and space separated. */

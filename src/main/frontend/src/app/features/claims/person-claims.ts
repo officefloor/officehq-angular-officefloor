@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, claimDueCents, tagsOf, isDeferred, isOverdue } from './claims-store';
 import { Session } from '../../core/session';
-import { NA, RatesStore, fixed2 } from '../rates/rates-store';
+import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { PeopleStore, Person, gradeOn } from '../people/people-store';
@@ -1083,6 +1083,14 @@ export class PersonClaims {
     }
     if (values.amount.startsWith('-') && !values.corrects) {
       this.error.set('A negative amount is a correction: name the number of the settled claim it corrects.');
+      return;
+    }
+    const open = this.editing();
+    if (open && (open.lines?.length ?? 0) > 0 && hundredths(values.amount) !== hundredths(open.amount)) {
+      // A claim with lines takes its amount from them: the editor cannot change it. Refused at once, as the
+      // store would; the editor is closed (its lock released) so the form is back to adding, the error shown.
+      this.cancel();
+      this.error.set('This claim has lines: its amount is their total, ' + open.amount + '. Add a line to change it.');
       return;
     }
     this.busy.set(true);
