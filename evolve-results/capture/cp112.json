@@ -1,0 +1,73 @@
+{
+  "checkpoint": 112,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp112_uniqueness-across-tree",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    109,
+    110,
+    111
+  ],
+  "replaced_tests": [
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 3",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 1",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 2",
+    "cp111_transfer-person.spec.ts::transfer person scenario 3"
+  ],
+  "request": {
+    "spec": "A name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "79d05bacc06c0b06ad3acad559f6f8efa26c9c09",
+  "reset_sha": "",
+  "preagent_sha": "a6d4eafbbaefd1fe3bec9abd2ad6ffc8b46d6ab7",
+  "prev_sha": "a6d4eafbbaefd1fe3bec9abd2ad6ffc8b46d6ab7",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.998944,
+    "input_tokens": 98,
+    "output_tokens": 24619,
+    "cache_read_tokens": 3575140,
+    "cache_creation_tokens": 98893,
+    "num_turns": 49,
+    "duration_ms": 2033017,
+    "duration_api_ms": 255028,
+    "model": "claude-opus-5-5",
+    "session_id": "e03f7d94-c64b-4bf8-b962-67955497eb1a",
+    "stop_reason": "success",
+    "result_text": "The change is in and `bin/e2e` passes all 4 tests. It passed on two separate runs. A run in between failed before any test started because the Java runtime itself crashed on startup (a segfault inside the JVM, not in app code). I deleted the crash dump it left in the project folder.\n\n**What the change does**\n- **Which sheets count:** a sheet's tree is its parent, the parent's parent and so on, plus its children and their children, counting only sheets that exist. The code is `treeSheets`, `usedInTree` and `nameTaken` in `PersonRepository`.\n- **Refusals:**\n  - Adding a person, adding an alias, and moving a person to another sheet are refused when the name or alias is already used anywhere in the tree.\n  - Quick-add is refused when it would create a new person with such a name. If the name matches someone already on the sheet, the claim goes to that person as before.\n  - Paste was already refused for a name that isn't on the sheet, so it didn't need to change.\n  - Every refusal happens before anything is written, so nothing reaches the store or the audit file.\n- **Editing people who already clash:** these people are left as they are. Saving them through the person form is refused until the new name clashes with nothing in the tree and none of their aliases clash either.\n- **`clashing` flag:** each person now carries `clashing`, worked out from the tree each time the list is read, so the database schema doesn't change. The person row shows it as `person-clashing` (yes/no).\n\n**Two existing bugs I also fixed** \u2014 scenario 1 kept failing on both, and neither is about names:\n1. **Deferred claims were charged the late fee.** The database notes say a deferred claim \"is not overdue\", yet both copies of the due calculation added the late charge to it. The test expected 2.59 and the screen showed 2.72. I made the change in `Dues.java` and `claims.service.ts`.\n2. **An add-claim could silently do nothing.** If a claim's edit button was refused, the next press of the claim form's submit button was thrown away, with no request sent and no error shown. That held even when the user had moved on to adding a new claim. In `person-claims.ts`, the flag behind this is now cleared when a refused edit is followed by a click elsewhere on the page, and after the one submit it was meant to swallow.\n\nDecision for you: on the quick-add bar, I let a name that matches a person already on the sheet go through, even if that person clashes with another sheet. My reading was that the request only blocks edits to such people made through the person form. Say if you want quick-add refused for them too.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.998944,
+        "num_turns": 49,
+        "duration_ms": 2033017,
+        "duration_api_ms": 255028,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp112.agent.jsonl",
+  "agent_diff_file": "cp112.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
