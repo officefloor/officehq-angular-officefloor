@@ -6,6 +6,7 @@ import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.Watchers;
 import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -55,6 +56,7 @@ public class ApplyClaimResettle {
         fields.add("old=" + (old == null ? "n/a" : old));
         fields.add("new=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
         audit.change("CLAIM_RESETTLED", id, change.user(), fields.toArray(String[]::new));
+        Watchers.notify(people, audit, id, change.user(), changed.personId(), name, changed.number());
         rollup.record(id, change.user(), before);
         claim.set(changed);
     }

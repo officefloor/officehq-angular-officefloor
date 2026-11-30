@@ -8,8 +8,8 @@ import net.officefloor.hq.app.rate.RateResponse;
 /**
  * The people on a sheet, in the order they were added, all their claims, newest first, and the
  * sheet's rate for each grade that has one, its periods by from-date, and
- * every patron each person has named.
+ * every patron each person has named, and every watch on a person, in the order it was started.
  */
 public record PeopleResponse(List<PersonResponse> people, List<ClaimResponse> claims, List<RateResponse> rates,
-        List<PeriodResponse> periods, List<PatronResponse> patrons) {
+        List<PeriodResponse> periods, List<PatronResponse> patrons, List<WatchResponse> watches) {
 }

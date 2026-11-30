@@ -40,6 +40,12 @@ export interface PatronLink {
   patronId: number;
 }
 
+/** A signed-in user watches a person on the sheet. */
+export interface WatchLink {
+  personId: number;
+  user: string;
+}
+
 /** A save refused because someone else saved the person since the editor loaded it. */
 export class PersonConflict extends Error {
   constructor(
@@ -77,6 +83,13 @@ export class People {
     for (const mine of out.values()) mine.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return out;
   });
+  /** Every watch on the sheet, in the order it was started. */
+  readonly watchLinks = signal<WatchLink[]>([]);
+  /** The ids of the people the signed-in user watches. */
+  readonly watched = computed(() => {
+    const user = this.session.user();
+    return new Set(this.watchLinks().filter((w) => w.user === user).map((w) => w.personId));
+  });
   /** Whether the list shows retired people: off when the screen opens, kept as it is across sheet loads. */
   readonly showRetired = signal(false);
   /** The people the list shows: everyone when retired people are shown, else those not retired. */
@@ -98,18 +111,20 @@ export class People {
     const token = ++this.request;
     this.list.set([]);
     this.patronLinks.set([]);
+    this.watchLinks.set([]);
     this.claims.set([]);
     this.rates.set([]);
     this.periods.set([]);
     const sheet = this.session.sheet();
     if (!sheet) return;
-    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[] }>(this.base(sheet.id)));
+    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[] }>(this.base(sheet.id)));
     if (token === this.request && this.session.sheet()?.id === sheet.id) {
       this.claims.set(res.claims);
       this.rates.set(res.rates);
       this.periods.set(res.periods);
       this.list.set(res.people);
       this.patronLinks.set(res.patrons ?? []);
+      this.watchLinks.set(res.watches ?? []);
     }
   }
 
@@ -216,6 +231,19 @@ export class People {
       this.http.post<PatronLink>(`${this.base(sheetId)}/${id}/patrons`, { user, patronId }),
     );
     if (this.session.sheet()?.id === sheetId) this.patronLinks.update((l) => [...l, link]);
+  }
+
+  /** Start (true) or stop (false) watching the person as the signed-in user; rejects when the store refuses it. */
+  async watch(id: number, watch: boolean): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.put<{ personId: number; user: string; watched: boolean }>(`${this.base(sheetId)}/${id}/watch`, { user, watch }),
+    );
+    if (this.session.sheet()?.id !== sheetId) return;
+    this.watchLinks.update((l) => {
+      const rest = l.filter((w) => !(w.personId === res.personId && w.user === res.user));
+      return res.watched ? [...rest, { personId: res.personId, user: res.user }] : rest;
+    });
   }
 
   private replace(sheetId: string, person: Person): void {

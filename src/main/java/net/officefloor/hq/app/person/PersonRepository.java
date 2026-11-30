@@ -189,4 +189,35 @@ public class PersonRepository {
         return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
                 (rs, n) -> new PatronResponse(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
     }
+
+    /** Whether the user watches the person. */
+    public boolean watches(String sheetId, long personId, String user) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_watch WHERE sheet_id = ? AND person_id = ? AND watcher = ?",
+                Integer.class, sheetId, personId, user);
+        return n != null && n > 0;
+    }
+
+    /** Record that the user watches the person, after everyone already watching. */
+    public void addWatch(String sheetId, long personId, String user) {
+        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, watcher) VALUES (?, ?, ?)", sheetId, personId, user);
+    }
+
+    /** Record that the user no longer watches the person. */
+    public void removeWatch(String sheetId, long personId, String user) {
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND watcher = ?", sheetId, personId,
+                user);
+    }
+
+    /** The users watching the person, in the order they started watching. */
+    public List<String> watchers(String sheetId, long personId) {
+        return jdbc.queryForList("SELECT watcher FROM person_watch WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                String.class, sheetId, personId);
+    }
+
+    /** Every watch on the sheet, in the order they were started. */
+    public List<WatchResponse> watches(String sheetId) {
+        return jdbc.query("SELECT person_id, watcher FROM person_watch WHERE sheet_id = ? ORDER BY id",
+                (rs, n) -> new WatchResponse(rs.getLong("person_id"), rs.getString("watcher")), sheetId);
+    }
 }

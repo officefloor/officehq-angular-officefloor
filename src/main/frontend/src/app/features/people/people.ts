@@ -152,6 +152,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <span>
               On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             </span>
+            <span>
+              Watched <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
+            </span>
+            <button
+              type="button"
+              data-testid="person-watch"
+              [attr.aria-pressed]="people.watched().has(p.id)"
+              (click)="watch(p)"
+            >
+              {{ people.watched().has(p.id) ? 'Unwatch' : 'Watch' }}<span class="visually-hidden"> {{ p.name }}</span>
+            </button>
             <ul aria-label="Holds">
               @for (h of p.holds; track $index) {
                 <li data-testid="person-hold-line">Held from {{ h.from ?? 'the start' }} to {{ h.to ?? 'no end' }}</li>
@@ -258,6 +269,8 @@ export class PeopleSection {
   protected readonly holdDates = signal<Record<number, { from: string; to: string }>>({});
   /** The people whose hold has been sent and not yet answered. */
   private readonly holding = new Set<number>();
+  /** The people whose watch has been sent and not yet answered. */
+  private readonly watching = new Set<number>();
   /** The people whose statement has been sent and not yet answered. */
   private readonly stating = new Set<number>();
 
@@ -488,6 +501,24 @@ export class PeopleSection {
       this.rowError.set({ id: p.id, message: refusal ?? 'The hold could not be changed.' });
     } finally {
       this.holding.delete(p.id);
+    }
+  }
+
+  protected async watch(p: Person): Promise<void> {
+    if (this.watching.has(p.id)) return; // a second press before the first has answered
+    this.watching.add(p.id);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    try {
+      await this.people.watch(p.id, !this.people.watched().has(p.id));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The watch could not be changed.' });
+    } finally {
+      this.watching.delete(p.id);
     }
   }
 

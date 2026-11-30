@@ -1,0 +1,13 @@
+# Start (watch: true) or stop (watch: false) watching a person as the signed-in user
+# (PUT /api/sheets/{sheetId}/people/{personId}/watch). Asking for the state already held writes
+# nothing. Responds with whether the user now watches the person.
+validate:
+  class: net.officefloor.hq.app.person.ValidateWatch
+  next: watch
+watch:
+  class: net.officefloor.hq.app.person.WatchPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithWatched
+  govern: [ transaction ]

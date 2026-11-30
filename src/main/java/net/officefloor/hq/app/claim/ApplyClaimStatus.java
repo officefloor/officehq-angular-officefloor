@@ -6,6 +6,7 @@ import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.Watchers;
 import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -107,6 +108,9 @@ public class ApplyClaimStatus {
             fields.add("reason=" + change.reason());
         }
         audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
+        if ("SETTLED".equals(changed.status())) {
+            Watchers.notify(people, audit, id, change.user(), changed.personId(), name, number);
+        }
         rollup.record(id, change.user(), before);
         claim.set(changed);
     }
