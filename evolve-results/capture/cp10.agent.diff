@@ -1,0 +1,151 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 0f61a438..2f04c009 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -16,6 +16,8 @@ export interface Claim {
+   status: ClaimStatus;
+   /** Given when the claim is opened; null for a draft or a voided claim. */
+   number: number | null;
++  /** The due fixed when the claim was settled; null when not settled, or settled while its grade had no rate. */
++  settledDue: string | null;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+@@ -55,6 +57,11 @@ export class Claims {
+     return out;
+   });
+ 
++  /** A claim whose due was fixed when it was settled. */
++  private static frozen(c: Claim): boolean {
++    return c.status === 'SETTLED' && c.settledDue !== null;
++  }
++
+   /** Each person's claimed, in cents. */
+   readonly claimedCents = computed(() => {
+     const out = new Map<number, number>();
+@@ -65,8 +72,12 @@ export class Claims {
+   /** Everyone's claimed added up, with two decimals. */
+   readonly total = computed(() => formatCents(this.list().filter(counts).reduce((s, c) => s + toCents(c.amount), 0)));
+ 
+-  /** What is due on a claim at its person's grade's rate, or n/a when the grade has no rate. */
++  /**
++   * What is due on a claim: the figure fixed when it was settled, else its amount at its person's
++   * grade's rate, or n/a when the grade has no rate.
++   */
+   due(c: Claim, grade: string): string {
++    if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
+     const rate = this.rates.byGrade().get(grade);
+     return rate === undefined ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index 6e1da298..c9a581f9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -34,6 +34,8 @@ public class ApplyClaimStatus {
+             number = claims.assignNumber(id, cid);
+         } else if ("VOID".equals(change.to()) && number != null) {
+             claims.clearNumber(id, cid);
++        } else if ("SETTLED".equals(change.to())) {
++            claims.freezeDue(id, cid);
+         }
+         ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+         String name = people.name(id, changed.personId()).orElse("");
+@@ -42,6 +44,9 @@ public class ApplyClaimStatus {
+         if (number != null) {
+             fields.add("number=" + number);
+         }
++        if ("SETTLED".equals(changed.status())) {
++            fields.add("due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
++        }
+         audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
+         claim.set(changed);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 83bbf7f2..84d496e2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -19,7 +19,8 @@ public class ClaimRepository {
+     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong("id"),
+             rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
+             rs.getDate("claim_date").toLocalDate().toString(), rs.getString("note"), rs.getString("status"),
+-            (Integer) rs.getObject("claim_number", Integer.class));
++            (Integer) rs.getObject("claim_number", Integer.class),
++            rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString());
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -29,7 +30,7 @@ public class ClaimRepository {
+ 
+     /** Every claim on the sheet, newest first. */
+     public List<ClaimResponse> list(String sheetId) {
+-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE sheet_id = ? "
++        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? "
+                 + "ORDER BY id DESC", ROW, sheetId);
+     }
+ 
+@@ -47,7 +48,7 @@ public class ClaimRepository {
+             return ps;
+         }, keys);
+         return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
+-                date.toString(), note, "DRAFT", null);
++                date.toString(), note, "DRAFT", null, null);
+     }
+ 
+     /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
+@@ -57,13 +58,13 @@ public class ClaimRepository {
+         if (n == 0) {
+             return Optional.empty();
+         }
+-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE id = ?", ROW, id)
++        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE id = ?", ROW, id)
+                 .stream().findFirst();
+     }
+ 
+     /** A claim on the sheet; empty when there is none. */
+     public Optional<ClaimResponse> find(String sheetId, long id) {
+-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE sheet_id = ? AND id = ?",
++        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? AND id = ?",
+                 ROW, sheetId, id).stream().findFirst();
+     }
+ 
+@@ -97,4 +98,14 @@ public class ClaimRepository {
+     public void clearNumber(String sheetId, long id) {
+         jdbc.update("UPDATE claim SET claim_number = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+     }
++
++    /**
++     * Fix a claim's due at its person's grade's current rate (half up, two decimals); left empty when
++     * the grade has no rate. Called once the claim's row is locked by the settling transaction.
++     */
++    public void freezeDue(String sheetId, long id) {
++        jdbc.update("UPDATE claim c SET settled_due = (SELECT ROUND(c.amount * r.rate / 100, 2) FROM person p "
++                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id) "
++                + "WHERE c.sheet_id = ? AND c.id = ?", sheetId, id);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 3253e869..0143ae34 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,7 +1,8 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen shows it: amount with two decimals, date as yyyy-mm-dd, status DRAFT, OPEN, SETTLED or VOID,
+- * number given when opened (null for a draft or a voided claim). */
++ * number given when opened (null for a draft or a voided claim), settledDue the due fixed when it was settled
++ * (null when it is not settled, or was settled while its grade had no rate). */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
+-        Integer number) {
++        Integer number, String settledDue) {
+ }
+diff --git a/src/main/resources/db/migration/V9__claim_settled_due.sql b/src/main/resources/db/migration/V9__claim_settled_due.sql
+new file mode 100644
+index 00000000..356af02d
+--- /dev/null
++++ b/src/main/resources/db/migration/V9__claim_settled_due.sql
+@@ -0,0 +1,5 @@
++-- A settled claim's due, fixed when it is settled: its amount times its person's grade's rate at
++-- that moment, divided by 100 and rounded half up to two decimals. Later rate or grade changes do
++-- not alter it. NULL for a claim that is not settled, or that was settled while its grade had no
++-- rate (such a claim's due stays live).
++ALTER TABLE claim ADD COLUMN settled_due DECIMAL(15, 2);
