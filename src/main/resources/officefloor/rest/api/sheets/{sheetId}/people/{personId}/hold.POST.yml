@@ -1,10 +1,10 @@
-# Put a person on hold, or take them off it when held
+# Add a hold on a person from a date to an optional to-date
 # (POST /api/sheets/{sheetId}/people/{personId}/hold). Responds with the person as stored now.
 validate:
   class: net.officefloor.hq.app.person.ValidateHold
-  next: toggle
-toggle:
-  class: net.officefloor.hq.app.person.TogglePersonHold
+  next: hold
+hold:
+  class: net.officefloor.hq.app.person.HoldPerson
   govern: [ transaction ]
   next: respond
 respond:

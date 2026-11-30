@@ -5,7 +5,7 @@ import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
 import { Period, Periods } from '../periods/periods.service';
 import { Rate, Rates } from '../rates/rates.service';
-import { GradeFrom } from './grades';
+import { GradeFrom, HoldFrom } from './grades';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
@@ -27,8 +27,11 @@ export interface Person {
   statementDate: string | null;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: their open claims count in no live total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** Every hold on the person, in the order they were added: their open claims dated within one, and
+   *  not bound by a statement, count in no live total. */
+  holds: HoldFrom[];
 }
 
 /** A person on the sheet has named another person on it as their patron. */
@@ -82,8 +85,8 @@ export class People {
   );
 
   constructor() {
-    // The claims' live totals leave out the open claims of the people on hold.
-    effect(() => this.claims.held.set(new Set(this.list().filter((p) => p.held).map((p) => p.id))));
+    // The claims' live totals leave out the unbound open claims dated within a hold of their person.
+    effect(() => this.claims.holds.set(new Map(this.list().map((p) => [p.id, p.holds ?? []]))));
   }
 
   private base(sheetId: string): string {
@@ -177,10 +180,16 @@ export class People {
     this.replace(sheetId, person);
   }
 
-  /** Put the person on hold, or take them off it when held. */
-  async toggleHold(id: number): Promise<void> {
+  /** Add a hold on the person from a date (blank: the sheet's today) to an optional to-date (blank: without end). */
+  async hold(id: number, from: string, to: string): Promise<void> {
     const { user, sheetId } = this.context();
-    const person = await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { user }));
+    const person = await firstValueFrom(
+      this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, {
+        user,
+        from: from.trim() || null,
+        to: to.trim() || null,
+      }),
+    );
     this.replace(sheetId, person);
   }
 

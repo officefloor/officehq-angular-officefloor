@@ -108,10 +108,10 @@ public final class Dues {
 
     /**
      * Whether a claim counts toward the live totals (claimed, due-totals, a period's total): it
-     * counts, and it is not an open claim of a person on hold.
+     * counts, and it is not an open claim, unbound by a statement, dated within one of its person's holds.
      */
-    public static boolean live(ClaimResponse c, boolean held) {
-        return counts(c) && !(held && open(c));
+    public static boolean live(ClaimResponse c, java.util.List<net.officefloor.hq.app.person.HoldFrom> holds) {
+        return counts(c) && !(open(c) && !c.stated() && net.officefloor.hq.app.person.HoldFrom.any(holds, c.date()));
     }
 
     /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */

@@ -62,7 +62,7 @@ public class Rollup {
             List<ClaimResponse> mine = new ArrayList<>();
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             for (ClaimResponse c : all) {
-                if (c.personId() == p.id() && Dues.live(c, p.held())) {
+                if (c.personId() == p.id() && Dues.live(c, p.holds())) {
                     mine.add(c);
                     claimed = claimed.add(new BigDecimal(c.amount()));
                 }

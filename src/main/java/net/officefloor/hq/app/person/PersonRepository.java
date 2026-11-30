@@ -20,14 +20,14 @@ public class PersonRepository {
     private static final String COLUMNS = "SELECT p.id, p.name, (SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
             + " AND (g.from_date IS NULL OR g.from_date <= s.today) ORDER BY g.from_date DESC NULLS LAST"
             + " FETCH FIRST 1 ROW ONLY) AS grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
-            + " p.retired_from, p.held FROM person p JOIN sheet s ON s.id = p.sheet_id";
+            + " p.retired_from FROM person p JOIN sheet s ON s.id = p.sheet_id";
 
     private static final RowMapper<PersonResponse> ROW =
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
                     rs.getLong("version"), rs.getInt("statement_count"), rs.getString("stated_total"),
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
-                    rs.getBoolean("held"), List.of());
+                    false, List.of(), List.of());
 
     private final JdbcTemplate jdbc;
 
@@ -91,7 +91,7 @@ public class PersonRepository {
                 .stream().findFirst();
     }
 
-    /** The people with their grades filled in, the one from the start first, then by from-date. */
+    /** The people with their grades filled in (the one from the start first, then by from-date) and their holds. */
     private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
         if (found.isEmpty()) {
             return found;
@@ -103,7 +103,16 @@ public class PersonRepository {
                             rs.getString("grade"),
                             rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString()));
                 }, sheetId);
-        return found.stream().map(p -> p.withGrades(grades.getOrDefault(p.id(), List.of()))).toList();
+        Map<Long, List<HoldFrom>> holds = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? ORDER BY person_id, id",
+                rs -> {
+                    holds.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(new HoldFrom(
+                            rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(),
+                            rs.getDate("to_date") == null ? null : rs.getDate("to_date").toLocalDate().toString()));
+                }, sheetId);
+        return found.stream()
+                .map(p -> p.with(grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of())))
+                .toList();
     }
 
     /** Record the person's grade from a date (null: from the beginning of time), replacing one from that same date. */
@@ -155,9 +164,10 @@ public class PersonRepository {
                 java.sql.Date.valueOf(from), sheetId, id) > 0;
     }
 
-    /** Put the person on hold, or take them off it; false when the sheet has no such person. */
-    public boolean setHeld(String sheetId, long id, boolean held) {
-        return jdbc.update("UPDATE person SET held = ? WHERE sheet_id = ? AND id = ?", held, sheetId, id) > 0;
+    /** Add a hold on the person from a date to an optional to-date (null: without end). */
+    public void addHold(String sheetId, long id, java.time.LocalDate from, java.time.LocalDate to) {
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
+                id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to));
     }
 
     /** Whether the person has already named this patron. */

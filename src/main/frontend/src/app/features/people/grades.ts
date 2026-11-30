@@ -4,6 +4,18 @@ export interface GradeFrom {
   from: string | null;
 }
 
+/** A hold on a person from a date to an optional to-date (yyyy-mm-dd, both inclusive); a null from-date runs
+ *  from the beginning of time, a null to-date without end. */
+export interface HoldFrom {
+  from: string | null;
+  to: string | null;
+}
+
+/** Whether a date (yyyy-mm-dd) falls within any of the holds. */
+export function heldOn(holds: readonly HoldFrom[], date: string): boolean {
+  return holds.some((h) => (h.from === null || h.from <= date) && (h.to === null || h.to >= date));
+}
+
 /** A person's recorded grades, the one from the start first, then by from-date. */
 export type GradeHistory = readonly GradeFrom[];
 

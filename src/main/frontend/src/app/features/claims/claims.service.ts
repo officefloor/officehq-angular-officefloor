@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
 import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, Settings } from '../settings/settings.service';
-import { GradeHistory, gradeOn } from '../people/grades';
+import { GradeHistory, HoldFrom, gradeOn, heldOn } from '../people/grades';
 import { dueCents, formatCents, toCents } from './money';
 
 export interface Claim {
@@ -97,12 +97,13 @@ export class Claims {
   private readonly settings = inject(Settings);
 
   readonly list = signal<Claim[]>([]);
-  /** The ids of the people on hold: their open claims count in no live total. */
-  readonly held = signal<ReadonlySet<number>>(new Set());
+  /** Each person's holds, by person id: their open claims dated within one, unbound, count in no live total. */
+  readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
 
-  /** Whether a claim counts toward the live totals: it counts, and is not an open claim of a person on hold. */
+  /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
+   *  statement, dated within a hold of its person. */
   private live(c: Claim): boolean {
-    return counts(c) && !(isOpen(c) && this.held().has(c.personId));
+    return counts(c) && !(isOpen(c) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
   }
 
   /** Each person's claims, newest first (a claim moved to a person is listed as their newest). */

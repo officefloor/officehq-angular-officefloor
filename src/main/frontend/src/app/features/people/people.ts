@@ -130,8 +130,29 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <span>
               On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             </span>
-            <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)">
-              {{ p.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> {{ p.name }}</span>
+            <ul aria-label="Holds">
+              @for (h of p.holds; track $index) {
+                <li data-testid="person-hold-line">Held from {{ h.from ?? 'the start' }} to {{ h.to ?? 'no end' }}</li>
+              }
+            </ul>
+            <label [attr.for]="'person-hold-from-' + p.id">Hold from</label>
+            <input
+              [id]="'person-hold-from-' + p.id"
+              type="date"
+              data-testid="person-hold-from"
+              [value]="holdDates()[p.id]?.from ?? ''"
+              (input)="onHoldDate(p, 'from', $event)"
+            />
+            <label [attr.for]="'person-hold-to-' + p.id">to</label>
+            <input
+              [id]="'person-hold-to-' + p.id"
+              type="date"
+              data-testid="person-hold-to"
+              [value]="holdDates()[p.id]?.to ?? ''"
+              (input)="onHoldDate(p, 'to', $event)"
+            />
+            <button type="button" data-testid="person-hold-toggle" (click)="hold(p)">
+              Hold<span class="visually-hidden"> {{ p.name }}</span>
             </button>
             <span>
               Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>
@@ -206,7 +227,9 @@ export class PeopleSection {
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people whose retirement has been sent and not yet answered. */
   private readonly retiring = new Set<number>();
-  /** The people whose hold toggle has been sent and not yet answered. */
+  /** The hold dates typed on each person's row, by id. */
+  protected readonly holdDates = signal<Record<number, { from: string; to: string }>>({});
+  /** The people whose hold has been sent and not yet answered. */
   private readonly holding = new Set<number>();
   /** The people whose statement has been sent and not yet answered. */
   private readonly stating = new Set<number>();
@@ -367,13 +390,22 @@ export class PeopleSection {
     }
   }
 
-  protected async toggleHold(p: Person): Promise<void> {
+  protected onHoldDate(p: Person, which: 'from' | 'to', e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.holdDates.update((d) => ({ ...d, [p.id]: { ...(d[p.id] ?? { from: '', to: '' }), [which]: value } }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  protected async hold(p: Person): Promise<void> {
     if (this.holding.has(p.id)) return; // a second press before the first has answered
     this.holding.add(p.id);
     this.rowError.set(null);
     this.patronError.set(null);
     try {
-      await this.people.toggleHold(p.id);
+      const dates = this.holdDates()[p.id] ?? { from: '', to: '' };
+      await this.people.hold(p.id, dates.from, dates.to);
+      this.holdDates.update((d) => ({ ...d, [p.id]: { from: '', to: '' } }));
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
@@ -486,6 +518,7 @@ export class PeopleSection {
     this.rowError.set(null);
     this.patronError.set(null);
     this.retireDates.set({});
+    this.holdDates.set({});
     this.patronPicks.set({});
     this.editingId.set(null);
     this.name.set('');
