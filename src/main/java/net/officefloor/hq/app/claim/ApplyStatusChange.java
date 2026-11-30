@@ -7,9 +7,10 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Moves the claim to its new status, refusing a change its stored status does not allow. Opening a
- * claim gives it the sheet's next number and records who opened it, who then (like the claim's last
- * editor) may not settle or approve
- * it; voiding keeps it (a number is never given again); settling keeps it and fixes its due. A clerk
+ * claim records who opened it, who then (like the claim's last editor) may not settle or approve it; an
+ * OPEN, PENDING or REVIEW claim has no number. Settling or approving a claim gives it the next number in
+ * its sequence (a claim numbered before keeps its number) and fixes its due; voiding keeps a settled
+ * claim's number (a number is never given again). A clerk
  * settling a claim whose due is above the clerk limit leaves it PENDING instead: a steward then approves
  * it (SETTLED, its due fixed then) or rejects it (back to OPEN, still bound by the last statement that
  * included it).
@@ -63,18 +64,14 @@ public class ApplyStatusChange {
         if (!repository.updateStatus(changed, claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }
-        if (action == ClaimStatus.Action.OPEN && to == ClaimStatus.REVIEW) {
-            // Held for a steward's review: who opened it is recorded, the number waits for the review.
+        if (action == ClaimStatus.Action.OPEN) {
+            // Opened (or held for a steward's review): who opened it is recorded; the number waits for settlement.
             changed = changed.withOpenedBy(request.user());
             repository.updateNumber(changed);
-        } else if (action == ClaimStatus.Action.REVIEW) {
-            // Reviewed: open now, and numbered; who opened it stays as recorded.
-            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()));
-            repository.updateNumber(changed);
-        } else if (action == ClaimStatus.Action.OPEN) {
-            // Numbered only once the claim is ours to open, so a refused opening never takes a number.
-            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
-                    .withOpenedBy(request.user());
+        } else if (to == ClaimStatus.SETTLED && changed.number() == null) {
+            // Settled or approved: numbered now, the next number in its sequence by the date that places it
+            // (taken only once the change went through, so a refused settle never takes a number).
+            changed = changed.withStatus(to, repository.nextNumber(claim.sheetId(), claim.dueBy()));
             repository.updateNumber(changed);
         }
         if (action == ClaimStatus.Action.VOID && request.reason() != null) {

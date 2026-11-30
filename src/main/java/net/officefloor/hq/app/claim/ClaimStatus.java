@@ -8,7 +8,7 @@ package net.officefloor.hq.app.claim;
  */
 public enum ClaimStatus {
     DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED,
-    /** Opened with a due above the review threshold: unnumbered, counts nowhere, until a steward reviews it (OPEN). */
+    /** Opened with a due above the review threshold: unnumbered (a claim is numbered when settled), counts nowhere, until a steward reviews it (OPEN). */
     REVIEW;
 
     /** Whether the claim is open or waiting on a steward: both are live, go overdue and are held. */

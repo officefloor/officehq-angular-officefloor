@@ -14,8 +14,8 @@ import net.officefloor.plugin.variable.Val;
  * (by id), newest claim first within a person. A claim that cannot be opened (not on the sheet, not a
  * draft, dated in a closed period, of a flagged person
  * opened by anyone but a steward, or
- * over its period's cap on open claims per person) is left as it is and counted as refused. Each opening takes the
- * sheet's next number and is recorded as a single opening would be: its CLAIM_OPENED line, then the
+ * over its period's cap on open claims per person) is left as it is and counted as refused. Each opening (unnumbered until
+ * the claim is settled) is recorded as a single opening would be: its CLAIM_OPENED line, then the
  * figures it moved.
  */
 public class BulkOpenClaims {
@@ -46,10 +46,9 @@ public class BulkOpenClaims {
                 refused++;
                 continue;
             }
-            Claim changed = review
-                    ? claim.withStatus(ClaimStatus.REVIEW, claim.number()).withOpenedBy(request.user())
-                    : claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.dueBy()))
-                            .withOpenedBy(request.user());
+            // Unnumbered until it is settled.
+            Claim changed = claim.withStatus(review ? ClaimStatus.REVIEW : ClaimStatus.OPEN, claim.number())
+                    .withOpenedBy(request.user());
             repository.updateNumber(changed);
             repository.log(changed, request.user());
             ClaimResponse response = ClaimResponse.from(changed, repository);

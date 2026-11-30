@@ -156,8 +156,8 @@ public class AddPastedClaims {
         if (!claims.updateStatus(claim.withStatus(to, claim.number()), claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }
-        Claim changed = (review ? claim.withStatus(to, claim.number())
-                : claim.withStatus(to, claims.nextNumber(claim.sheetId(), claim.dueBy()))).withOpenedBy(user);
+        // Unnumbered until it is settled.
+        Claim changed = claim.withStatus(to, claim.number()).withOpenedBy(user);
         claims.updateNumber(changed);
         claims.log(changed, user);
         ClaimResponse response = ClaimResponse.from(changed, claims);

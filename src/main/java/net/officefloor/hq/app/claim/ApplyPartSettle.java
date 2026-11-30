@@ -35,7 +35,7 @@ public class ApplyPartSettle {
             net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.Rollup rollup) throws InvalidClaimException {
         SplitResponse split = ApplySplit.split(request, claim, repository);
         audit.record(ClaimAudit.line("CLAIM_SPLIT", request.sheetId(), request.user(), split.original(),
-                split.original().number(), repository) + " into=" + split.created().number());
+                split.original().number(), repository) + " into=" + (split.created().number() == null ? "" : split.created().number()));
         audit.record(ClaimAudit.line("CLAIM_OPENED", request.sheetId(), request.user(), split.created(),
                 split.created().number(), repository));
         rollup.record(request.sheetId(), request.user());
@@ -57,6 +57,11 @@ public class ApplyPartSettle {
         }
         if (!repository.updateStatus(changed, created.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+        }
+        if (to == ClaimStatus.SETTLED && changed.number() == null) {
+            // Numbered at settlement.
+            changed = changed.withStatus(to, repository.nextNumber(created.sheetId(), created.dueBy()));
+            repository.updateNumber(changed);
         }
         repository.log(changed, request.user());
         return new PartSettled(split, ClaimResponse.from(changed, repository));

@@ -14,7 +14,7 @@ public class RecordStatusChanged {
         boolean review = ClaimStatus.REVIEW.name().equals(changed.status());
         String event = pending ? "CLAIM_PENDING" : review ? "CLAIM_REVIEW" : action.event;
         if (action == ClaimStatus.Action.REVIEW) {
-            // The review, then the opening it makes (numbered then).
+            // The review, then the opening it makes (still unnumbered until settled).
             audit.record(ClaimAudit.line(action.event, request.sheetId(), request.user(), changed, null, repository));
             event = ClaimStatus.Action.OPEN.event;
         }
