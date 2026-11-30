@@ -21,4 +21,10 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs);
     }
+
+    /** This claim taken at another status (to judge whether it counted then). */
+    public ClaimResponse withStatus(String status) {
+        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs);
+    }
 }

@@ -22,8 +22,9 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Close a period: its due-total — the figures of the claims that count live (not
- * an unbound open claim dated within a hold of its person) whose date falls in it, at
+ * Close a period: its due-total — the figures (as shown now) of the claims that count by the live rules
+ * at the status they had at the end of the period's last day (not an unbound open claim dated within a
+ * hold of its person) whose date falls in it, at
  * each person's grade, skipping the ones that are n/a — is fixed now.
  */
 public class ClosePeriod {
@@ -54,7 +55,7 @@ public class ClosePeriod {
         }
         for (ClaimResponse c : claims.list(id)) {
             List<GradeFrom> grade = grades.get(c.personId());
-            if (grade == null || !Dues.live(c, held.get(c.personId())) || c.date().compareTo(current.from()) < 0
+            if (grade == null || !Dues.liveAt(c, held.get(c.personId()), current.to()) || c.date().compareTo(current.from()) < 0
                     || c.date().compareTo(current.to()) > 0) {
                 continue;
             }

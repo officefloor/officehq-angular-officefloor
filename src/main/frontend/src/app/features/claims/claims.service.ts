@@ -55,6 +55,21 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
+/**
+ * The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it (each line dated the
+ * sheet's today when the change was made): the last line on or before that day; null when the claim was added
+ * after it. A claim with no log at all is taken at its status now.
+ */
+export function statusAt(c: Claim, end: string): ClaimStatus | null {
+  if (c.log.length === 0) return c.status;
+  let found: ClaimStatus | null = null;
+  for (const line of c.log) {
+    const m = / on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m && m[1] <= end) found = line.split(' ')[0] as ClaimStatus;
+  }
+  return found;
+}
+
 /** Whether a statement's bound figure holds the claim: it is bound, and not PENDING (which shows its live figure). */
 function bound(c: Claim): boolean {
   return c.stated && c.status !== 'PENDING';
@@ -110,6 +125,15 @@ export class Claims {
     return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
   }
 
+  /** Whether a claim counts toward a period's due-total: by the live rules, taken at the status it had at the
+   *  end of the period's last day (a claim added after then does not count); deferred as it is now. */
+  private liveAt(c: Claim, end: string): boolean {
+    const status = statusAt(c, end);
+    if (status === null) return false;
+    const then = { ...c, status };
+    return counts(then) && !this.deferred(c) && !(isOpen(then) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
+  }
+
   /** Each person's claims, newest first (a claim moved to a person is listed as their newest). */
   readonly byPerson = computed(() => {
     const out = new Map<number, Claim[]>();
@@ -132,13 +156,14 @@ export class Claims {
   }
 
   /**
-   * A person's live due-total for a period: the figures of their claims that count live whose date falls
-   * in it (each already rounded, at their grade), skipping the ones that are n/a; in cents.
+   * A person's live due-total for a period: the figures (as shown now) of their claims whose date falls in
+   * it that count by the live rules at the status they had at the end of the period's last day (each already rounded, at their grade), skipping the ones that are n/a; in cents.
    */
   private personPeriodCents(personId: number, grades: GradeHistory, from: string, to: string): number {
     let sum = 0;
     for (const c of this.byPerson().get(personId) ?? []) {
-      if (!this.live(c) || c.date < from || c.date > to) continue;
+      if (c.date < from || c.date > to) continue;
+      if (!this.liveAt(c, to)) continue;
       const d = this.due(c, grades);
       if (d !== 'n/a') sum += toCents(d);
     }

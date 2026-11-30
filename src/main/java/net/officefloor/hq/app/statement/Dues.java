@@ -138,6 +138,37 @@ public final class Dues {
                 && !(open(c) && !c.stated() && net.officefloor.hq.app.person.HoldFrom.any(holds, c.date()));
     }
 
+    /**
+     * The status a claim had at the end of a day (yyyy-mm-dd), as its status log records it (each line dated the
+     * sheet's today when the change was made): the last line on or before that day; null when the claim was
+     * added after it. A claim with no log at all is taken at its status now.
+     */
+    public static String statusAt(ClaimResponse c, String end) {
+        java.util.List<String> log = c.log();
+        if (log == null || log.isEmpty()) {
+            return c.status();
+        }
+        String found = null;
+        for (String line : log) { // "<STATUS> by <user> on <date> due=<due>"
+            int on = line.lastIndexOf(" on ");
+            String date = line.substring(on + 4, on + 14);
+            if (date.compareTo(end) <= 0) {
+                found = line.substring(0, line.indexOf(' '));
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Whether a claim counts toward a period's due-total: by the live rules, taking the claim at the status it had at
+     * the end of the period's last day (a claim added after then does not count).
+     */
+    public static boolean liveAt(ClaimResponse c, java.util.List<net.officefloor.hq.app.person.HoldFrom> holds,
+            String end) {
+        String status = statusAt(c, end);
+        return status != null && live(c.withStatus(status), holds);
+    }
+
     /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */
     static boolean kept(ClaimResponse c) {
         return ("SETTLED".equals(c.status()) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
