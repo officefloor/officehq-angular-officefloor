@@ -33,6 +33,16 @@ public final class PeriodClosing {
     public static PeriodResponse fix(String id, PeriodResponse current, String user, boolean auto, SheetRepository sheets,
             PeriodRepository periods, PersonRepository people, ClaimRepository claims, RateRepository rates,
             SettingsRepository settings, Audit audit) {
+        return fix(id, current, user, auto, false, sheets, periods, people, claims, rates, settings, audit);
+    }
+
+    /**
+     * Fix a period's due-total now and record it closed — or, when soft, soft-closed, writing
+     * PERIOD_SOFT_CLOSED instead; the period is returned.
+     */
+    public static PeriodResponse fix(String id, PeriodResponse current, String user, boolean auto, boolean soft,
+            SheetRepository sheets, PeriodRepository periods, PersonRepository people, ClaimRepository claims,
+            RateRepository rates, SettingsRepository settings, Audit audit) {
         Map<Long, List<GradeFrom>> grades = new HashMap<>();
         Map<Long, List<net.officefloor.hq.app.person.HoldFrom>> held = new HashMap<>();
         for (PersonResponse p : people.list(id)) {
@@ -57,15 +67,17 @@ public final class PeriodClosing {
                 personTotals.merge(c.personId(), d, BigDecimal::add);
             }
         }
-        periods.close(id, current.name(), total, personTotals);
-        if (auto) {
+        periods.close(id, current.name(), total, personTotals, soft);
+        if (soft) {
+            audit.change("PERIOD_SOFT_CLOSED", id, user, "period=" + current.name(), "total=" + total.toPlainString());
+        } else if (auto) {
             audit.change("PERIOD_CLOSED", id, user, "period=" + current.name(), "total=" + total.toPlainString(),
                     "auto=yes");
         } else {
             audit.change("PERIOD_CLOSED", id, user, "period=" + current.name(), "total=" + total.toPlainString());
         }
-        return new PeriodResponse(current.name(), current.from(), current.to(), true, total.toPlainString(),
+        return new PeriodResponse(current.name(), current.from(), current.to(), !soft, total.toPlainString(),
                 personTotals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)));
+                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft);
     }
 }

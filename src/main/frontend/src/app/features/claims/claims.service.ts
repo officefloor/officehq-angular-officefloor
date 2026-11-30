@@ -42,6 +42,8 @@ export interface Claim {
   splitFrom: string | null;
   /** The user whose open editor locks the claim for everyone else; null when no editor holds it. */
   lockedBy: string | null;
+  /** Whether it was added while its period was soft-closed. */
+  lateEntry?: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -190,17 +192,17 @@ export class Claims {
    * (0.00 for a person added after that), else worked live.
    */
   shownPersonPeriodDueTotal(
-    p: { from: string; to: string; closed: boolean; personTotals?: Readonly<Record<string, string>> },
+    p: { from: string; to: string; closed: boolean; soft?: boolean; personTotals?: Readonly<Record<string, string>> },
     person: { id: number; grades: GradeHistory },
   ): string {
     return formatCents(this.shownPersonPeriodCents(p, person));
   }
 
   private shownPersonPeriodCents(
-    p: { from: string; to: string; closed: boolean; personTotals?: Readonly<Record<string, string>> },
+    p: { from: string; to: string; closed: boolean; soft?: boolean; personTotals?: Readonly<Record<string, string>> },
     person: { id: number; grades: GradeHistory },
   ): number {
-    if (p.closed) return toCents(p.personTotals?.[String(person.id)] ?? '0.00');
+    if (p.closed || p.soft) return toCents(p.personTotals?.[String(person.id)] ?? '0.00');
     return this.personPeriodCents(person.id, person.grades, p.from, p.to);
   }
 
@@ -211,12 +213,13 @@ export class Claims {
       from: string;
       to: string;
       closed: boolean;
+      soft?: boolean;
       closedTotal: string | null;
       personTotals?: Readonly<Record<string, string>>;
     },
     people: readonly { id: number; grades: GradeHistory }[],
   ): string {
-    if (p.closed && p.closedTotal !== null && Object.keys(p.personTotals ?? {}).length === 0) return p.closedTotal;
+    if ((p.closed || p.soft) && p.closedTotal !== null && Object.keys(p.personTotals ?? {}).length === 0) return p.closedTotal;
     return formatCents(people.reduce((s, person) => s + this.shownPersonPeriodCents(p, person), 0));
   }
 

@@ -12,21 +12,21 @@ package net.officefloor.hq.app.claim;
  * sheet's today (a deferred claim counts in no total, is not overdue, cannot be settled and is left unbound by a
  * statement), and proofs the number of proofs added to it, and splitFrom the number of the claim it was split from (null for
  * a claim that was not split off another), and lockedBy the user whose open editor locks it for everyone else
- * (null when no editor holds it). */
+ * (null when no editor holds it), and lateEntry whether it was added while its period was soft-closed. */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
-        boolean deferred, int proofs, String splitFrom, String lockedBy) {
+        boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry);
     }
 
     /** This claim taken at another status (to judge whether it counted then). */
     public ClaimResponse withStatus(String status) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry);
     }
 }

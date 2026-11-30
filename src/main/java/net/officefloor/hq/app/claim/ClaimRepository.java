@@ -27,7 +27,8 @@ public class ClaimRepository {
             rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString(),
             rs.getString("corrects"), rs.getLong("listed"), rs.getDate("due_by").toLocalDate().toString(), List.of(),
             rs.getDate("defer_until") == null ? null : rs.getDate("defer_until").toLocalDate().toString(),
-            rs.getBoolean("deferred"), rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"));
+            rs.getBoolean("deferred"), rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
+            rs.getBoolean("late_entry"));
 
     /**
      * Whether a claim is deferred now: OPEN, with a deferred-until date after its sheet's today. Worked in
@@ -47,8 +48,13 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
                 + "ORDER BY listed DESC", ROW, sheetId));
+    }
+
+    /** Mark a claim a late entry (added while its period was soft-closed). */
+    public void markLate(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET late_entry = TRUE WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
@@ -139,7 +145,7 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id)).stream().findFirst();
     }
 
@@ -358,7 +364,7 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, " + DEFERRED + " FROM claim "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, " + DEFERRED + " FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId));
     }
 

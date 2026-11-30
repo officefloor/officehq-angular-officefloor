@@ -1,0 +1,12 @@
+# Soft-close a period (PUT /api/sheets/{sheetId}/periods/{name}/soft-close), fixing its figures while its
+# claims stay changeable. A period not on the sheet, or one closed or soft-closed, is refused with 400.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: soft-close
+soft-close:
+  class: net.officefloor.hq.app.period.SoftClosePeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

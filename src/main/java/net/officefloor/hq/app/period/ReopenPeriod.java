@@ -27,11 +27,11 @@ public class ReopenPeriod {
         if (!settings.allowed(id, "reopen", user)) {
             throw new InvalidPeriodException("Your role (" + settings.roleOf(id, user) + ") may not reopen a period on this sheet.");
         }
-        if (!current.closed()) {
+        if (!current.fixed()) {
             throw new InvalidPeriodException("The period " + current.name() + " is not closed.");
         }
         periods.reopen(id, current.name());
         audit.change("PERIOD_REOPENED", id, user, "period=" + current.name());
-        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of()));
+        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of(), false));
     }
 }

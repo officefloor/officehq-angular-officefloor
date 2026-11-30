@@ -5,6 +5,7 @@ import java.util.Optional;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.claim.LateEntries;
 import net.officefloor.hq.app.claim.ClosedPeriods;
 import net.officefloor.hq.app.claim.InvalidClaimException;
 import net.officefloor.hq.app.claim.Retirement;
@@ -47,6 +48,7 @@ public class BuildQuickAdd {
         ClaimResponse claim = claims.add(id, person.id(), request.amount(), today, "");
         audit.change("CLAIM_ADDED", id, request.user(), "person=" + person.name(), "amount=" + claim.amount(),
                 "date=" + claim.date());
+        LateEntries.record(periods, claims, audit, id, request.user(), person.name(), claim);
         claims.log(id, claim.id(), request.user());
         claim = claims.find(id, claim.id()).orElse(claim);
         rollup.record(id, request.user(), before);

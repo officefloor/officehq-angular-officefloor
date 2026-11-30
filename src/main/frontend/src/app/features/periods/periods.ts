@@ -71,7 +71,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="period-to">{{ p.to }}</span>
             — due total
             <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) }}</span>
-            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
+            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
             <button
               type="button"
               data-testid="period-close"
@@ -79,6 +79,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               (click)="close(p.name)"
             >
               Close
+            </button>
+            <button
+              type="button"
+              data-testid="period-soft-close"
+              [disabled]="closing() === p.name"
+              (click)="softClose(p.name)"
+            >
+              Soft-close
             </button>
             <button
               type="button"
@@ -127,22 +135,30 @@ export class PeriodsSection {
     return this.act(name, 'close');
   }
 
+  protected softClose(name: string): Promise<void> {
+    return this.act(name, 'soft-close');
+  }
+
   protected reopen(name: string): Promise<void> {
     return this.act(name, 'reopen');
   }
 
-  private async act(name: string, action: 'close' | 'reopen'): Promise<void> {
+  private async act(name: string, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
     if (this.closing()) return;
     this.rowError.set(null);
     this.closing.set(name);
     try {
-      await (action === 'close' ? this.periods.close(name) : this.periods.reopen(name));
+      await (action === 'close'
+        ? this.periods.close(name)
+        : action === 'soft-close'
+          ? this.periods.softClose(name)
+          : this.periods.reopen(name));
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
           ? err.error
           : null;
-      this.rowError.set({ name, message: refusal ?? (action === 'close' ? 'The period could not be closed.' : 'The period could not be reopened.') });
+      this.rowError.set({ name, message: refusal ?? (action === 'close' ? 'The period could not be closed.' : action === 'soft-close' ? 'The period could not be soft-closed.' : 'The period could not be reopened.') });
     } finally {
       this.closing.set(null);
     }

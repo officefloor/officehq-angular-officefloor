@@ -6,6 +6,7 @@ import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.claim.LateEntries;
 import net.officefloor.hq.app.claim.ClosedPeriods;
 import net.officefloor.hq.app.claim.InvalidClaimException;
 import net.officefloor.hq.app.claim.Retirement;
@@ -51,6 +52,7 @@ public class BuildPasteClaims {
             ClaimResponse claim = claims.add(id, c.person().id(), c.line().amount(), c.date(), c.line().note(), null);
             audit.change("CLAIM_ADDED", id, request.user(), "person=" + c.person().name(),
                     "amount=" + claim.amount(), "date=" + claim.date());
+            LateEntries.record(periods, claims, audit, id, request.user(), c.person().name(), claim);
             claims.log(id, claim.id(), request.user());
             rollup.record(id, request.user(), before);
             added.add(claims.find(id, claim.id()).orElse(claim));
