@@ -180,6 +180,17 @@ import { People } from '../people/people.service';
           <button type="button" data-testid="claim-edit" (click)="open(c)">
             Edit claim<span class="visually-hidden"> {{ c.amount }} on {{ c.date }}</span>
           </button>
+          <label [for]="'claim-inline-amount-' + c.id">Amount</label>
+          <input
+            [id]="'claim-inline-amount-' + c.id"
+            data-testid="claim-inline-amount"
+            inputmode="decimal"
+            [value]="inlineAmounts()[c.id] ?? ''"
+            (input)="onInlineAmount($event, c)"
+          />
+          <button type="button" data-testid="claim-inline-save" (click)="saveInline(c)">
+            Save amount<span class="visually-hidden"> of claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           @if (editingId() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
           }
@@ -229,6 +240,8 @@ export class PersonClaims {
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
   ];
+  /** The amount typed into each claim's own amount entry, by claim id. */
+  protected readonly inlineAmounts = signal<Readonly<Record<number, string>>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Readonly<Record<number, string>>>({});
   /** The reason typed for rejecting each PENDING claim, by claim id. */
@@ -314,6 +327,46 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be moved.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  protected onInlineAmount(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.inlineAmounts.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  /** The row's save button: edit the claim's amount alone, under the claim form's rules (the store
+   *  refuses a claim that cannot be edited, a locked one, a closed period and a viewer). */
+  protected async saveInline(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const amount = (this.inlineAmounts()[c.id] ?? '').trim();
+    const corrects = c.corrects === null ? '' : String(c.corrects);
+    const refuse = (message: string) => this.actionError.set({ id: c.id, message });
+    if (!amount) return refuse('Type an amount for the claim.');
+    if (!CLAIM_AMOUNT_PATTERN.test(amount)) return refuse('The amount must be a number with up to two decimals.');
+    if (amount.startsWith('-') && !corrects) {
+      return refuse('A negative amount is a correction: name the number of the settled claim it corrects.');
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects });
+      this.inlineAmounts.update((r) => {
+        const next = { ...r };
+        delete next[c.id];
+        return next;
+      });
+      // a save releases this user's lock on the claim: an editor open on it closes
+      if (this.editingId() === c.id) this.reset();
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      refuse(refusal ?? 'The claim could not be saved.');
     } finally {
       this.acting.delete(c.id);
     }
