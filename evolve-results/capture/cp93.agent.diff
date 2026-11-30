@@ -1,0 +1,208 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 7d9cfa30..c6a8a29c 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -592,19 +592,32 @@ export class Claims {
+     return { settled: r.done, refused: r.refused };
+   }
+ 
++  /**
++   * Move every ticked claim to one person, one at a time in list order, by the rules of moving one
++   * claim; one the store refuses is left as it is. Answers how many were moved and how many refused;
++   * clears the ticks.
++   */
++  async bulkReassign(personOrder: readonly number[], personId: number): Promise<{ reassigned: number; refused: number }> {
++    let reassigned = 0;
++    let refused = 0;
++    for (const id of this.selectedInOrder(personOrder)) {
++      try {
++        await this.reassign(id, personId, true);
++        reassigned++;
++      } catch {
++        refused++;
++      }
++    }
++    this.selected.set(new Set());
++    return { reassigned, refused };
++  }
++
+   /** Apply one status action to every ticked claim in list order; counts those done and refused. */
+   private async bulkStatus(
+     personOrder: readonly number[],
+     action: ClaimAction,
+   ): Promise<{ done: number; refused: number }> {
+-    const chosen = this.selected();
+-    const byPerson = this.byPerson();
+-    const ordered: number[] = [];
+-    for (const pid of personOrder) {
+-      for (const c of byPerson.get(pid) ?? []) if (chosen.has(c.id)) ordered.push(c.id);
+-    }
+-    // a ticked claim whose person is not in the order (should not happen) goes last
+-    for (const id of chosen) if (!ordered.includes(id)) ordered.push(id);
++    const ordered = this.selectedInOrder(personOrder);
+     let done = 0;
+     let refused = 0;
+     for (const id of ordered) {
+@@ -619,6 +632,19 @@ export class Claims {
+     return { done, refused };
+   }
+ 
++  /** The ticked claims in list order: the people in the order given, each person's claims newest first. */
++  private selectedInOrder(personOrder: readonly number[]): number[] {
++    const chosen = this.selected();
++    const byPerson = this.byPerson();
++    const ordered: number[] = [];
++    for (const pid of personOrder) {
++      for (const c of byPerson.get(pid) ?? []) if (chosen.has(c.id)) ordered.push(c.id);
++    }
++    // a ticked claim whose person is not in the order (should not happen) goes last
++    for (const id of chosen) if (!ordered.includes(id)) ordered.push(id);
++    return ordered;
++  }
++
+   async add(personId: number, f: ClaimFields): Promise<void> {
+     const { user, sheetId } = this.context();
+     const claim = await firstValueFrom(
+@@ -740,10 +766,10 @@ export class Claims {
+    * Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses any other.
+    * The claim keeps its number and date and loses any figure a statement bound it to.
+    */
+-  async reassign(id: number, personId: number): Promise<void> {
++  async reassign(id: number, personId: number, bulk = false): Promise<void> {
+     const { user, sheetId } = this.context();
+     const claim = await firstValueFrom(
+-      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/reassign`, { user, personId }),
++      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/reassign`, { user, personId, bulk }),
+     );
+     if (this.session.sheet()?.id === sheetId) {
+       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4dc86afa..51c537fa 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -130,6 +130,24 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+           </span>
+         }
+       </p>
++      <p>
++        <label for="bulk-reassign-to">Move selected claims to</label>
++        <select id="bulk-reassign-to" data-testid="bulk-reassign-to" (change)="onBulkReassignTo($event)">
++          <option value="" [selected]="bulkReassignTo() === null">Pick a person</option>
++          @for (o of people.list(); track o.id) {
++            <option [value]="o.id" [selected]="bulkReassignTo() === o.id">{{ o.name }}</option>
++          }
++        </select>
++        <button type="button" data-testid="bulk-reassign" [disabled]="bulkBusy()" (click)="bulkReassign()">
++          Move selected claims
++        </button>
++        @if (bulkReassignResult(); as r) {
++          <span role="status">
++            Moved <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>,
++            refused <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong>
++          </span>
++        }
++      </p>
+       <form (submit)="bulkGrade($event)" aria-label="Grade the selected people">
+         <label for="bulk-grade">Grade for selected people</label>
+         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()" (change)="onBulkGrade($event)">
+@@ -341,6 +359,10 @@ export class PeopleSection {
+   /** How many claims the last bulk settle settled and refused; cleared while one runs. */
+   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+   protected readonly bulkBusy = signal(false);
++  /** The person the ticked claims are moved to; null until one is picked. */
++  protected readonly bulkReassignTo = signal<number | null>(null);
++  /** How many claims the last bulk move moved and refused; cleared while one runs. */
++  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+   /** The ids of the people ticked for a bulk grade. */
+   protected readonly selected = signal<ReadonlySet<number>>(new Set());
+   protected readonly bulkGradeValue = signal<Grade>('A');
+@@ -359,6 +381,7 @@ export class PeopleSection {
+         this.reset();
+         this.bulkResult.set(null);
+         this.bulkSettleResult.set(null);
++        this.bulkReassignResult.set(null);
+         this.selected.set(new Set());
+         this.bulkGraded.set(null);
+         this.bulkGradeError.set(null);
+@@ -394,6 +417,29 @@ export class PeopleSection {
+     }
+   }
+ 
++  protected onBulkReassignTo(e: Event): void {
++    const v = (e.target as HTMLSelectElement).value;
++    this.bulkReassignTo.set(v === '' ? null : Number(v));
++  }
++
++  /** Move the ticked claims to the picked person in list order; each that cannot move is refused. */
++  protected async bulkReassign(): Promise<void> {
++    if (this.bulkBusy()) return;
++    this.bulkBusy.set(true);
++    this.bulkReassignResult.set(null);
++    try {
++      const to = this.bulkReassignTo();
++      const order = this.people.list().map((p) => p.id);
++      this.bulkReassignResult.set(
++        to === null
++          ? { reassigned: 0, refused: this.claims.selected().size }
++          : await this.claims.bulkReassign(order, to),
++      );
++    } finally {
++      this.bulkBusy.set(false);
++    }
++  }
++
+   protected onSelect(p: Person, e: Event): void {
+     const checked = (e.target as HTMLInputElement).checked;
+     this.selected.update((s) => {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+index e8ea1643..d3e303c6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+@@ -38,10 +38,11 @@ public class ApplyClaimReassign {
+         }
+         String to = people.name(id, change.personId())
+                 .orElseThrow(() -> new InvalidClaimException("No such person on the sheet."));
+-        if (current.personId() == change.personId()) {
++        if (current.personId() == change.personId() && !change.bulk()) {
+             throw new InvalidClaimException("The claim is already " + to + "'s.");
+         }
+         ClosedPeriods.refuse(periods, id, current);
++        Retirement.refuse(people, id, change.personId(), java.time.LocalDate.parse(current.date()));
+         String from = people.name(id, current.personId()).orElse("");
+         Rollup.Snapshot before = rollup.take(id);
+         if (!claims.reassign(id, cid, change.personId())) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ClaimReassign.java
+index 630837c4..8a1bdec2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimReassign.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A validated reassignment: who asks for it and the person the claim moves to. */
+-public record ClaimReassign(String user, long personId) {
++public record ClaimReassign(String user, long personId, boolean bulk) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimReassignRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimReassignRequest.java
+index 8eb4f269..0e8bb433 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimReassignRequest.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimReassignRequest.java
+@@ -3,5 +3,6 @@ package net.officefloor.hq.app.claim;
+ import jakarta.validation.constraints.NotBlank;
+ 
+ /** Body of a claim reassignment: the signed-in user and the id of the person the claim moves to. */
+-public record ClaimReassignRequest(@NotBlank String user, Long personId) {
++/* bulk: a move of selected claims together, where a claim already the person's is moved (relisted) too. */
++public record ClaimReassignRequest(@NotBlank String user, Long personId, Boolean bulk) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
+index 98cdf6dc..d5156f69 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
+@@ -15,6 +15,6 @@ public class ValidateClaimReassign {
+         if (request.personId() == null) {
+             throw new InvalidClaimException("Pick the person to move the claim to.");
+         }
+-        body.set(new ClaimReassign(request.user().trim(), request.personId()));
++        body.set(new ClaimReassign(request.user().trim(), request.personId(), Boolean.TRUE.equals(request.bulk())));
+     }
+ }
