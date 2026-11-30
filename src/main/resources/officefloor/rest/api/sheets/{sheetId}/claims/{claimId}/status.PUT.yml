@@ -1,6 +1,8 @@
 # Change a claim's status (PUT /api/sheets/{sheetId}/claims/{claimId}/status) with an action:
 # open (DRAFT -> OPEN), settle (OPEN -> SETTLED) or void (DRAFT or OPEN -> VOID). A change the
-# claim's current status does not allow is refused with 400 and writes nothing.
+# claim's current status does not allow is refused with 400 and writes nothing. Settling is also
+# refused when the user opened the claim, or is a clerk (not a steward) and the claim's due is above
+# the sheet's clerk limit (a due of n/a is within any limit).
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaimStatus
   next: apply

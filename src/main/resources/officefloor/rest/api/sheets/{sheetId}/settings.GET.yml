@@ -1,0 +1,9 @@
+# The sheet's settings (GET /api/sheets/{sheetId}/settings): the roles assigned by user name and
+# the clerk limit (null: no limit).
+load:
+  class: net.officefloor.hq.app.settings.LoadSettings
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.settings.RespondWithSettings
+  govern: [ readonly-transaction ]

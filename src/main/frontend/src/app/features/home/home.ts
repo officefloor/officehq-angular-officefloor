@@ -3,11 +3,12 @@ import { Session } from '../../core/session';
 import { PeopleSection } from '../people/people';
 import { PeriodsSection } from '../periods/periods';
 import { RatesSection } from '../rates/rates';
+import { SettingsSection } from '../settings/settings';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [PeopleSection, PeriodsSection, RatesSection],
+  imports: [PeopleSection, PeriodsSection, RatesSection, SettingsSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -39,6 +40,7 @@ import { RatesSection } from '../rates/rates';
             />
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
+          <app-settings />
           <app-rates />
           <app-periods />
           <app-people />

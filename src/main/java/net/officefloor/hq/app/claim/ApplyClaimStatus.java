@@ -1,10 +1,12 @@
 package net.officefloor.hq.app.claim;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.statement.Rollup;
@@ -15,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyClaimStatus {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimStatusChange change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
-            Audit audit, Rollup rollup, PeriodRepository periods, Out<ClaimResponse> claim)
+            Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings, Out<ClaimResponse> claim)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -30,6 +32,15 @@ public class ApplyClaimStatus {
         if ("SETTLED".equals(change.to()) && "OPEN".equals(current.status())
                 && change.user().equals(current.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
+        }
+        if ("SETTLED".equals(change.to()) && "OPEN".equals(current.status())
+                && !SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()))) {
+            BigDecimal limit = settings.clerkLimit(id).orElse(null);
+            BigDecimal due = claims.due(id, cid);
+            if (limit != null && due != null && due.compareTo(limit) > 0) {
+                throw new InvalidClaimException("A clerk can settle a claim only when its due is at or below the clerk limit ("
+                        + limit.toPlainString() + ").");
+            }
         }
         Rollup.Snapshot before = rollup.take(id);
         if (!claims.changeStatus(id, cid, change.from(), change.to())) {

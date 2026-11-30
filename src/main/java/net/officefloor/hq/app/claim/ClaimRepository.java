@@ -107,14 +107,36 @@ public class ClaimRepository {
      * when no rate of the grade applies on that date. Called once the claim's row is locked by the settling transaction.
      */
     public void freezeDue(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", rateDue(sheetId, id), sheetId, id);
+    }
+
+    /**
+     * What is due on a claim as the screen shows it: the due fixed when it was settled, else the figure its person's last
+     * statement bound it to, else its amount at its person's grade's rate in force on its date; null when that is n/a.
+     */
+    public BigDecimal due(String sheetId, long id) {
+        ClaimResponse c = find(sheetId, id).orElse(null);
+        if (c == null) {
+            return null;
+        }
+        if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
+            return new BigDecimal(c.settledDue());
+        }
+        if (c.stated()) {
+            return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        }
+        return rateDue(sheetId, id);
+    }
+
+    /** A claim's amount at its person's grade's rate in force on its date (half to even, two decimals); null when none applies. */
+    private BigDecimal rateDue(String sheetId, long id) {
         List<BigDecimal> products = jdbc.query("SELECT (SELECT c.amount * r.rate FROM person p "
                 + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id "
                 + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
                 + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
                 + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"), sheetId, id);
         BigDecimal product = products.isEmpty() ? null : products.get(0);
-        BigDecimal due = product == null ? null : product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
-        jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+        return product == null ? null : product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
     }
 
     /** A person's claims on the sheet, newest first. */

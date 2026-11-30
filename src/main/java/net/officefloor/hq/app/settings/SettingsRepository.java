@@ -1,0 +1,60 @@
+package net.officefloor.hq.app.settings;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Stores each sheet's settings: the role of each user name and the clerk limit. */
+@Repository
+public class SettingsRepository {
+
+    public static final String CLERK = "clerk";
+    public static final String STEWARD = "steward";
+
+    private final JdbcTemplate jdbc;
+
+    public SettingsRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** The roles assigned on the sheet, by user name. */
+    public List<RoleResponse> roles(String sheetId) {
+        return jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+                (rs, n) -> new RoleResponse(rs.getString("user_name"), rs.getString("role")), sheetId);
+    }
+
+    /** The user's role on the sheet: clerk unless assigned otherwise. */
+    public String roleOf(String sheetId, String user) {
+        List<String> found = jdbc.queryForList("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
+                String.class, sheetId, user);
+        return found.isEmpty() ? CLERK : found.get(0);
+    }
+
+    /** Assign (or replace) a user's role on the sheet. */
+    public void setRole(String sheetId, String user, String role) {
+        int updated = jdbc.update("UPDATE sheet_role SET role = ? WHERE sheet_id = ? AND user_name = ?", role, sheetId,
+                user);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role) VALUES (?, ?, ?)", sheetId, user, role);
+        }
+    }
+
+    /** The sheet's clerk limit; empty when there is none. */
+    public Optional<BigDecimal> clerkLimit(String sheetId) {
+        List<BigDecimal> found = jdbc.query("SELECT clerk_limit FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getBigDecimal("clerk_limit"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).setScale(2));
+    }
+
+    /** Set the sheet's clerk limit (null: no limit). */
+    public void setClerkLimit(String sheetId, BigDecimal limit) {
+        jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, sheetId);
+    }
+
+    /** The sheet's settings as the screen shows them. */
+    public SettingsResponse settings(String sheetId) {
+        return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null));
+    }
+}
