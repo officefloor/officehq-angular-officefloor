@@ -11,6 +11,13 @@ import { GradeFrom, HoldFrom } from './grades';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
+/** The figures of a sheet's descendants (the sheet itself left out), each sheet's as that sheet shows them, added up. */
+export interface DescendantFigures {
+  peopleCount: number;
+  dueTotal: string;
+  overdueTotal: string;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -121,6 +128,8 @@ export class People {
   });
   /** Whether the list shows retired people: off when the screen opens, kept as it is across sheet loads. */
   readonly showRetired = signal(false);
+  /** The figures of the active sheet's descendants as the store holds them; null until they arrive. */
+  readonly descendants = signal<DescendantFigures | null>(null);
   /** The people the list shows: everyone when retired people are shown, else those not retired. */
   readonly visible = computed(() =>
     this.showRetired() ? this.list() : this.list().filter((p) => p.retiredFrom === null),
@@ -158,10 +167,15 @@ export class People {
     this.rates.set([]);
     this.rates.setInherited([]);
     this.periods.set([]);
+    this.descendants.set(null);
     const sheet = this.session.sheet();
     if (!sheet) return;
-    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[]; tags?: string[]; inheritedRates?: Rate[] }>(this.base(sheet.id)));
+    const [res, descendants] = await Promise.all([
+      firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[]; tags?: string[]; inheritedRates?: Rate[] }>(this.base(sheet.id))),
+      firstValueFrom(this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheet.id)}/descendants`)),
+    ]);
     if (token === this.request && this.session.sheet()?.id === sheet.id) {
+      this.descendants.set(descendants);
       this.claims.set(res.claims);
       this.claims.storedTags.set(res.tags ?? []);
       this.rates.set(res.rates);

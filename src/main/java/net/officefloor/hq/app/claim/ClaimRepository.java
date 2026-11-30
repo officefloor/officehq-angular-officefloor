@@ -505,14 +505,27 @@ public class ClaimRepository {
      * floor (unless {@code floored} is false: a correction has no floor); null when no rate applies.
      */
     private BigDecimal rateDue(String sheetId, long id, boolean floored, RoundingMode mode) {
-        List<BigDecimal> products = jdbc.query("SELECT (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN c.amount * r.rate END FROM person p "
-                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g "
-                + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
-                + "ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) WHERE p.id = c.person_id "
-                + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
-                + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
-                + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"), sheetId, id);
-        BigDecimal product = products.isEmpty() ? null : products.get(0);
+        // the sheet's own rate in force on the claim's date; when it has none, its parent's, then the parent's parent,
+        // up to three levels up (as the screen's dues are worked)
+        BigDecimal product = null;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String rateSheet = sheetId;
+        for (int level = 0; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS && rateSheet != null
+                && seen.add(rateSheet); level++) {
+            List<BigDecimal> products = jdbc.query("SELECT (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN c.amount * r.rate END FROM person p "
+                    + "JOIN rate r ON r.sheet_id = ? AND r.grade = (SELECT g.grade FROM person_grade g "
+                    + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
+                    + "ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) WHERE p.id = c.person_id "
+                    + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
+                    + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
+                    + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"),
+                    rateSheet, sheetId, id);
+            product = products.isEmpty() ? null : products.get(0);
+            if (product != null) {
+                break;
+            }
+            rateSheet = settings.parent(rateSheet).orElse(null);
+        }
         if (product == null) {
             return null;
         }

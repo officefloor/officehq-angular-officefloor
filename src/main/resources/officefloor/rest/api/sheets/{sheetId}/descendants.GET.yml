@@ -1,0 +1,9 @@
+# The figures of the sheet's descendants, the sheet itself left out
+# (GET /api/sheets/{sheetId}/descendants): people count, due-total and overdue-total added up.
+load:
+  class: net.officefloor.hq.app.statement.LoadDescendants
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.statement.RespondWithDescendants
+  govern: [ readonly-transaction ]

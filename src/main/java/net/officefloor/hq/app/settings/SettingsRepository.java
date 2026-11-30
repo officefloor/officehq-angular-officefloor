@@ -419,6 +419,12 @@ public class SettingsRepository {
         return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
     }
 
+    /** The ids of the sheet's children: the sheets naming it as their parent, by id. */
+    public List<String> children(String sheetId) {
+        return jdbc.queryForList("SELECT child_id FROM sheet_parent WHERE parent_id = ? ORDER BY child_id",
+                String.class, sheetId);
+    }
+
     /** Name the sheet's parent; null: none. */
     public void setParent(String sheetId, String parent) {
         jdbc.update("DELETE FROM sheet_parent WHERE child_id = ?", sheetId);
