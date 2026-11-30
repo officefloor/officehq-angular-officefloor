@@ -1,0 +1,88 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4b1b4808..b69845d8 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -760,11 +760,11 @@ export class People {
+   }
+ 
+   /**
+-   * The person's score: their settled figures divided by 100, minus 5 for every overdue claim of theirs
++   * The person's score: the settled figures of their claims that correct nothing divided by 100, minus 5 for every overdue claim of theirs
+    * that counts, rounded half to even to a whole number.
+    */
+   protected scoreOf(person: Person): string {
+-    const settled = this.totals.splitCents().get(person.id)?.settled ?? 0n;
++    const settled = this.totals.splitCents().get(person.id)?.scored ?? 0n;
+     const count = BigInt(this.overdue().get(person.id)?.count ?? 0);
+     // settled is in cents, so the score is (settled - 5 * 100 * 100 per overdue claim) / 10000
+     const num = settled - 50000n * count;
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 75086d7c..2a8b13eb 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -123,10 +123,11 @@ export class DueTotals {
+   /**
+    * Each person's due in cents of the claims that count toward their due-total, split into their settled
+    * claims (at their frozen figures) and their open and pending ones; `counted` is false when the
+-   * due-total is n/a. The two add up to the due-total before the cap.
++   * due-total is n/a. The two add up to the due-total before the cap. `scored` is the part of `settled`
++   * from claims that correct nothing (what the score counts).
+    */
+   readonly splitCents = computed(() => {
+-    const map = new Map<number, { settled: bigint; open: bigint; counted: boolean }>();
++    const map = new Map<number, { settled: bigint; scored: bigint; open: bigint; counted: boolean }>();
+     const rates = this.rates.byGrade();
+     const byPerson = this.claims.byPerson();
+     const held = this.claims.held();
+@@ -136,6 +137,7 @@ export class DueTotals {
+       const sheetToday = this.session.today() ?? '';
+       const today = gradeOn(p, sheetToday);
+       let settled = 0n;
++      let scored = 0n;
+       let open = 0n;
+       let frozen = false;
+       for (const c of byPerson.get(p.id) ?? []) {
+@@ -144,15 +146,17 @@ export class DueTotals {
+         const grade = gradeOn(p, c.date);
+         const due = claimDueCents(c, this.rates.rateOn(grade, c.date, c), floor(c.date), late);
+         if (due !== null) {
+-          if (c.status === 'SETTLED') settled += due;
+-          else open += due;
++          if (c.status === 'SETTLED') {
++            settled += due;
++            if (!c.corrects) scored += due;
++          } else open += due;
+         }
+         // a claim priced under another grade, the one in force on its date, keeps its figure
+         if (due !== null && grade !== today) frozen = true;
+         // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
+         if (due !== null && c.date <= sheetToday) frozen = true;
+       }
+-      map.set(p.id, { settled, open, counted: rates.has(today) || frozen });
++      map.set(p.id, { settled, scored, open, counted: rates.has(today) || frozen });
+     }
+     return map;
+   });
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8a518bc7..60779fde 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -175,7 +175,7 @@ public class Rollup {
+     }
+ 
+     /**
+-     * The person's score on the date: the due of their settled claims that count divided by 100, minus 5
++     * The person's score on the date: the due of their settled claims that count and correct nothing divided by 100, minus 5
+      * for every overdue claim of theirs that counts, rounded half to even to a whole number.
+      */
+     private String score(String sheetId, Person person, java.time.LocalDate today) {
+@@ -184,7 +184,8 @@ public class Rollup {
+         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+             if (!claim.countsLive(person.liveHolds(today), today)) continue;
+             BigDecimal figure = claims.due(claim);
+-            if (figure != null && claim.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED) settled = settled.add(figure);
++            if (figure != null && claim.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED
++                    && claim.corrects() == null) settled = settled.add(figure);
+             if (claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) overdue++;
+         }
+         return settled.divide(BigDecimal.valueOf(100)).subtract(BigDecimal.valueOf(5L * overdue))
