@@ -82,6 +82,9 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         />
         <label for="show-retired">Show retired</label>
       </p>
+      <p>
+        <button type="button" data-testid="export-people" (click)="exportCsv()">Export people as CSV</button>
+      </p>
       <ul aria-label="People on the sheet">
         @for (p of people.visible(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -222,6 +225,25 @@ export class PeopleSection {
   protected onGradeFrom(e: Event): void {
     this.gradeFrom.set((e.target as HTMLInputElement).value);
     this.error.set(null);
+  }
+
+  /**
+   * Download the people as CSV: a header, then one line per person in list order (retired people
+   * included) with the grade in force today, the retired-from date or nothing, and the due-total as shown.
+   */
+  protected exportCsv(): void {
+    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const lines = [['name', 'grade', 'retired-from', 'due-total']];
+    for (const p of this.people.list()) {
+      lines.push([p.name, this.gradeNow(p), p.retiredFrom ?? '', this.claims.dueTotal(p.id, p.grades)]);
+    }
+    const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${this.session.sheet()?.id ?? 'sheet'}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   /** The grade in force on the sheet's today, as the row shows it. */
