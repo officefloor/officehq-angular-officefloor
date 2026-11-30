@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/app/features/plans/plans-store.ts b/src/main/frontend/src/app/features/plans/plans-store.ts
+index ba6a1663..d1f07b3a 100644
+--- a/src/main/frontend/src/app/features/plans/plans-store.ts
++++ b/src/main/frontend/src/app/features/plans/plans-store.ts
+@@ -87,7 +87,10 @@ export class PlansStore {
+     }
+   }
+ 
+-  /** Changes the plan's amount from the sheet's today on; a refusal becomes an Error carrying the server's reason. */
++  /**
++   * Changes the plan's amount from the sheet's today on, and that of the claims it made that are still
++   * drafts (so the claims are re-read); a refusal becomes an Error carrying the server's reason.
++   */
+   async changeAmount(planId: number, amount: string): Promise<void> {
+     const { sheetId, user } = this.context();
+     const plan = await this.send(
+@@ -95,6 +98,7 @@ export class PlansStore {
+     );
+     if (this.session.sheetId() === sheetId) {
+       this.plans.update((list) => list.map((p) => (p.id === plan.id ? plan : p)));
++      await this.claims.load(sheetId);
+     }
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 7be08c3f..c7682ecf 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -10,6 +10,11 @@ import net.officefloor.plugin.variable.Val;
+ public class ApplyClaim {
+     public void apply(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository,
+             Out<ClaimResponse> response) throws InvalidClaimException {
++        response.set(edit(request, claim, repository));
++    }
++
++    /** The claim form's edit of the loaded claim: its rules, then the save; the edited claim. */
++    static ClaimResponse edit(ValidClaim request, Claim claim, ClaimRepository repository) throws InvalidClaimException {
+         if (claim.status() != ClaimStatus.DRAFT) {
+             throw new InvalidClaimException(refusal(claim.status()));
+         }
+@@ -37,7 +42,7 @@ public class ApplyClaim {
+         repository.markEdited(claim.sheetId(), claim.id(), request.user());
+         // The save closes the editor: its lock is released.
+         repository.unlock(edited, request.user());
+-        response.set(ClaimResponse.from(edited, repository));
++        return ClaimResponse.from(edited, repository);
+     }
+ 
+     static String refusal(ClaimStatus status) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/DraftAmounts.java b/src/main/java/net/officefloor/hq/app/claim/DraftAmounts.java
+new file mode 100644
+index 00000000..b521e461
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/DraftAmounts.java
+@@ -0,0 +1,34 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++
++/** Changes the amount of a draft claim as the claim form would edit it, for other packages. */
++public final class DraftAmounts {
++    private DraftAmounts() {
++    }
++
++    /**
++     * Gives the claim, when it is still a draft, the amount, keeping its other values, held to the claim
++     * form's rules, and records CLAIM_EDITED. True when the claim was edited; a claim in any other status,
++     * or one the form would refuse, is left as it was.
++     */
++    public static boolean edit(String sheetId, long claimId, String user, BigDecimal amount,
++            ClaimRepository repository, PeriodRepository periods, Audit audit) {
++        var found = repository.find(sheetId, claimId);
++        if (found.isEmpty() || found.get().status() != ClaimStatus.DRAFT) return false;
++        Claim claim = found.get();
++        if (claim.amount().compareTo(amount) == 0) return false;
++        try {
++            ValidClaim request = ValidateClaim.check(sheetId, new ClaimRequest(user, amount.toPlainString(),
++                    claim.date().toString(), claim.note(), claim.corrects(), claim.ref(), claim.tags()), repository);
++            ClosedPeriods.refuse(periods, sheetId, claim.dueBy());
++            ClaimResponse edited = ApplyClaim.edit(request, claim, repository);
++            audit.record(ClaimAudit.line("CLAIM_EDITED", request, edited, repository));
++            return true;
++        } catch (InvalidClaimException e) {
++            return false;
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/EditPlanDrafts.java b/src/main/java/net/officefloor/hq/app/plan/EditPlanDrafts.java
+new file mode 100644
+index 00000000..808ef5cd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/EditPlanDrafts.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.plan;
++
++import java.util.LinkedHashSet;
++import java.util.Set;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.DraftAmounts;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * After the plan's amount has changed (and PLAN_CHANGED is recorded), gives each claim the plan generated
++ * that is still a draft the new amount, as the claim form would edit it (CLAIM_EDITED); claims in any
++ * other status, or ones the form would refuse, keep theirs.
++ */
++public class EditPlanDrafts {
++    public void edit(@Val ValidPlanAmount request, PlanRepository plans, ClaimRepository claims,
++            PeriodRepository periods, Audit audit, Rollup rollup) {
++        Set<String> sheets = new LinkedHashSet<>();
++        for (var made : plans.madeClaims(request.plan().id())) {
++            if (DraftAmounts.edit(made.getKey(), made.getValue(), request.user(), request.amount(), claims, periods, audit)) {
++                sheets.add(made.getKey());
++            }
++        }
++        for (String sheet : sheets) rollup.record(sheet, request.user());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index 776afd9e..00cc79f2 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -138,6 +138,13 @@ public class PlanRepository {
+                 sheetId, name.strip()).stream().findFirst().orElse(null);
+     }
+ 
++    /** The claims the plan has made, as (sheet id, claim id), in the order they were made. */
++    public List<Map.Entry<String, Long>> madeClaims(long planId) {
++        return jdbc.query("SELECT c.sheet_id, c.id FROM plan_claim pc JOIN claim c ON c.id = pc.claim_id"
++                + " WHERE pc.plan_id = ? ORDER BY pc.plan_date, c.id",
++                (rs, n) -> Map.entry(rs.getString(1), rs.getLong(2)), planId);
++    }
++
+     /** The plan dates the plan has made a claim for. */
+     public Set<LocalDate> madeDates(long planId) {
+         return new HashSet<>(jdbc.query("SELECT plan_date FROM plan_claim WHERE plan_id = ?",
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+index 241e5994..5b2b6ca0 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+@@ -1,5 +1,5 @@
+ # POST /api/sheets/{sheetId}/plans/{planId}/amount — changes the plan's amount from the sheet's today on;
+-# claims already generated keep theirs. A bad amount is refused.
++# claims it already generated that are still drafts take it too (as the claim form edits them); others keep theirs. A bad amount is refused.
+ validate:
+   class: net.officefloor.hq.app.plan.ValidatePlanAmount
+   govern: [ transaction ]
+@@ -12,6 +12,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.plan.RecordPlanAmount
+   govern: [ transaction ]
++  next: drafts
++drafts:
++  class: net.officefloor.hq.app.plan.EditPlanDrafts
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.plan.RespondWithPlan
