@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9041a0398ed50dc8897a5eba69e32d7a59f9a7c2",
+  "reset_sha": "",
+  "preagent_sha": "92d2d1c235ad01d60bb658694c40f828f7fa2b18",
+  "prev_sha": "92d2d1c235ad01d60bb658694c40f828f7fa2b18",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5803104000000001,
+    "input_tokens": 36,
+    "output_tokens": 5177,
+    "cache_read_tokens": 628972,
+    "cache_creation_tokens": 43854,
+    "num_turns": 17,
+    "duration_ms": 323738,
+    "duration_api_ms": 55524,
+    "model": "claude-opus-5-5",
+    "session_id": "1f1b5e92-adc1-4f70-b954-174ba3558d79",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a **Statement CSV** button that downloads their statement, and all 4 tests in the spec pass with `bin/e2e`.\n\nThe change is all in the front end, in `src/main/frontend/src/app/features/people/people.ts`. There are no server or stored-data changes, because the page already has everything the file needs:\n\n- **Button:** `data-testid=\"person-export-statement\"`, next to the existing Statement / Cancel statement buttons, with an accessible label.\n- **`exportStatement()`:**\n  - It starts with the header `number,date,amount,figure,status`.\n  - It then writes one line per claim of that person bound by their last statement, oldest first. Claims on the same date go in the order they were added.\n  - The figure is the one the claim shows: the settled figure if the claim has been settled, otherwise the figure the statement bound it to, otherwise `n/a`.\n  - It writes the file with the page's existing CSV download helper.\n\nBecause the file is built from what's on screen, someone else's changes only show up after the sheet is reloaded. Everything else on the screen works the same way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5803104000000001,
+        "num_turns": 17,
+        "duration_ms": 323738,
+        "duration_api_ms": 55524,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
