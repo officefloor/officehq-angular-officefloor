@@ -1,0 +1,123 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 448e63f7..324eaba2 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -384,16 +384,32 @@ export class Claims {
+     return people.reduce((s, p) => s + this.personOverdue(p.id, p.grades).count, 0);
+   }
+ 
+-  /** The due of the sheet's overdue claims that count. */
++  /**
++   * The sheet's overdue-total: everyone's overdue-total added up, trimmed (the single highest and
++   * lowest left out when three or more people have one).
++   */
+   sheetOverdueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+-    return formatCents(people.reduce((s, p) => s + this.personOverdue(p.id, p.grades).cents, 0));
++    return formatCents(trimmedSum(people.map((p) => this.personOverdue(p.id, p.grades).cents)));
+   }
+ 
+-  /** Everyone's due-total added up, skipping the people whose due-total is n/a. */
++  /** Everyone's due-total added up, skipping the people whose due-total is n/a (untrimmed: backing). */
+   sheetDueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+     return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grades) ?? 0), 0));
+   }
+ 
++  /**
++   * The sheet's due-total: everyone's due-total added up, skipping n/a, trimmed (the single highest
++   * and lowest left out when three or more people have a figure).
++   */
++  sheetTrimmedDueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
++    const figures: number[] = [];
++    for (const p of people) {
++      const d = this.personDueCents(p.id, p.grades);
++      if (d !== null && d !== undefined) figures.push(d);
++    }
++    return formatCents(trimmedSum(figures));
++  }
++
+   claimed(personId: number): string {
+     return formatCents(this.claimedCents().get(personId) ?? 0);
+   }
+@@ -571,3 +587,9 @@ export class Claims {
+     return { user, sheetId: sheet.id };
+   }
+ }
++
++/** The figures added up, leaving out the single highest and lowest when there are three or more. */
++function trimmedSum(figures: readonly number[]): number {
++  const sum = figures.reduce((s, f) => s + f, 0);
++  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
++}
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index e444c438..50211199 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -16,7 +16,7 @@ import { STATUSES } from '../summary/summary';
+           {{ s.status }} <strong [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</strong>
+         }
+       </p>
+-      <p>Due total <strong data-testid="header-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
++      <p>Due total <strong data-testid="header-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
+       <p>Overdue total <strong data-testid="header-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong></p>
+     </header>
+   `,
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 73e7d934..fc6cbc05 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -14,7 +14,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
+-      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
++      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
+       <p>
+         Overdue <strong data-testid="rollup-overdue-count">{{ claims.sheetOverdueCount(people.list()) }}</strong>
+         totalling <strong data-testid="rollup-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong>
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 23356b7d..eee20bdf 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -59,8 +59,8 @@ public class Rollup {
+         List<ClaimResponse> all = claims.list(sheetId);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
++        List<BigDecimal> dueFigures = new ArrayList<>();
++        List<BigDecimal> overdueFigures = new ArrayList<>();
+         for (PersonResponse p : people.list(sheetId)) {
+             List<ClaimResponse> mine = new ArrayList<>();
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+@@ -79,15 +79,27 @@ public class Rollup {
+             }
+             BigDecimal due = today == null ? null : Dues.capped(dues.dueTotal(mine, p.grades(), today), cap);
+             claimedTotal = claimedTotal.add(claimed);
+-            overdueTotal = overdueTotal.add(overdue);
++            overdueFigures.add(overdue);
+             if (due != null) {
+-                dueTotal = dueTotal.add(due);
++                dueFigures.add(due);
+             }
+             figures.put(p.id(), new Figures(p.name(), claimed.toPlainString(),
+                     due == null ? "n/a" : due.toPlainString(), overdue.toPlainString()));
+         }
+-        return new Snapshot(figures, claimedTotal.toPlainString(), dueTotal.toPlainString(),
+-                overdueTotal.toPlainString());
++        return new Snapshot(figures, claimedTotal.toPlainString(), trimmedSum(dueFigures).toPlainString(),
++                trimmedSum(overdueFigures).toPlainString());
++    }
++
++    /** The figures added up, leaving out the single highest and lowest when there are three or more. */
++    static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        BigDecimal sum = BigDecimal.ZERO.setScale(2);
++        for (BigDecimal f : figures) {
++            sum = sum.add(f);
++        }
++        if (figures.size() >= 3) {
++            sum = sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
++        }
++        return sum.setScale(2);
+     }
+ 
+     /** Record the figures that moved since {@code before}, by the given user. */
