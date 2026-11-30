@@ -1,0 +1,111 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 76dffed5..bb18df1e 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -343,6 +343,25 @@ export class Claims {
+    * open is left as it is. Answers how many were opened and how many refused; clears the ticks.
+    */
+   async bulkOpen(personOrder: readonly number[]): Promise<{ opened: number; refused: number }> {
++    const r = await this.bulkStatus(personOrder, 'open');
++    return { opened: r.done, refused: r.refused };
++  }
++
++  /**
++   * Settle every ticked claim, one at a time in list order, by the rules of settling one claim: a
++   * claim that goes to PENDING counts as settled, one the store refuses is left as it is. Answers how
++   * many were settled and how many refused; clears the ticks.
++   */
++  async bulkSettle(personOrder: readonly number[]): Promise<{ settled: number; refused: number }> {
++    const r = await this.bulkStatus(personOrder, 'settle');
++    return { settled: r.done, refused: r.refused };
++  }
++
++  /** Apply one status action to every ticked claim in list order; counts those done and refused. */
++  private async bulkStatus(
++    personOrder: readonly number[],
++    action: ClaimAction,
++  ): Promise<{ done: number; refused: number }> {
+     const chosen = this.selected();
+     const byPerson = this.byPerson();
+     const ordered: number[] = [];
+@@ -351,18 +370,18 @@ export class Claims {
+     }
+     // a ticked claim whose person is not in the order (should not happen) goes last
+     for (const id of chosen) if (!ordered.includes(id)) ordered.push(id);
+-    let opened = 0;
++    let done = 0;
+     let refused = 0;
+     for (const id of ordered) {
+       try {
+-        await this.changeStatus(id, 'open');
+-        opened++;
++        await this.changeStatus(id, action);
++        done++;
+       } catch {
+         refused++;
+       }
+     }
+     this.selected.set(new Set());
+-    return { opened, refused };
++    return { done, refused };
+   }
+ 
+   async add(personId: number, f: ClaimFields): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e1c47f7f..1e2ff6a9 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -96,6 +96,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+           </span>
+         }
+       </p>
++      <p>
++        <button type="button" data-testid="bulk-settle" [disabled]="bulkBusy()" (click)="bulkSettle()">
++          Settle selected claims
++        </button>
++        @if (bulkSettleResult(); as r) {
++          <span role="status">
++            Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
++            refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
++          </span>
++        }
++      </p>
+       <ul aria-label="People on the sheet">
+         @for (p of people.visible(); track p.id) {
+           <li [attr.data-testid]="'person-row-' + p.id">
+@@ -236,6 +247,8 @@ export class PeopleSection {
+ 
+   /** How many claims the last bulk open opened and refused; cleared while one runs. */
+   protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
++  /** How many claims the last bulk settle settled and refused; cleared while one runs. */
++  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+   protected readonly bulkBusy = signal(false);
+ 
+   constructor() {
+@@ -245,6 +258,7 @@ export class PeopleSection {
+       untracked(() => {
+         this.reset();
+         this.bulkResult.set(null);
++        this.bulkSettleResult.set(null);
+         this.quickError.set(null);
+         this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
+       });
+@@ -263,6 +277,18 @@ export class PeopleSection {
+     }
+   }
+ 
++  /** Settle the ticked claims in list order: the people as listed, each person's claims newest first. */
++  protected async bulkSettle(): Promise<void> {
++    if (this.bulkBusy()) return;
++    this.bulkBusy.set(true);
++    this.bulkSettleResult.set(null);
++    try {
++      this.bulkSettleResult.set(await this.claims.bulkSettle(this.people.list().map((p) => p.id)));
++    } finally {
++      this.bulkBusy.set(false);
++    }
++  }
++
+   protected onName(e: Event): void {
+     this.name.set((e.target as HTMLInputElement).value);
+     this.error.set(null);
