@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'cap' | 'proofThreshold' | 'noteThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'cap' | 'proofThreshold' | 'noteThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -178,6 +178,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
             (focus)="onGraceFocus(g)"
           />
         }
+        <label for="setting-pot">Pot (shared out among the members of each balanced pool by their shares; blank: none)</label>
+        <input
+          id="setting-pot"
+          data-testid="setting-pot"
+          inputmode="decimal"
+          [value]="pot()"
+          (input)="onPot($event)"
+          (focus)="onFocus('pot')"
+        />
         <label for="setting-cap">Cap (a person's due-total is at most this; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -332,6 +341,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         </p>
       }
       <p>
+        Pot:
+        <span data-testid="setting-pot-current">{{ settings.pot() ?? '' }}</span>
+        @if (settings.pot() === null) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Cap in force:
         <span data-testid="setting-cap-current">{{ settings.cap() ?? '' }}</span>
         @if (settings.cap() === null) {
@@ -454,6 +470,7 @@ export class SettingsSection {
   protected readonly periodNumberingFrom = signal('');
   protected readonly entryDate = signal('');
   protected readonly graceDays = signal('');
+  protected readonly pot = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
@@ -484,6 +501,7 @@ export class SettingsSection {
         this.periodNumberingFrom.set('');
         this.entryDate.set('');
         this.graceDays.set('');
+        this.pot.set('');
         this.cap.set('');
         this.proofThreshold.set('');
         this.noteThreshold.set('');
@@ -658,6 +676,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onPot(e: Event): void {
+    this.pot.set((e.target as HTMLInputElement).value);
+    this.touched.add('pot');
+    this.settingsError.set(null);
+  }
+
   protected onCap(e: Event): void {
     this.cap.set((e.target as HTMLInputElement).value);
     this.touched.add('cap');
@@ -736,7 +760,9 @@ export class SettingsSection {
     if (!typed && graceDiffers) this.touched.add('graceDays');
     const entryDiffers = this.entryDate().trim() !== (this.settings.entryDate() ?? '');
     if (!typed && entryDiffers) this.touched.add('entryDate');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers)))) {
+    const potDiffers = this.pot().trim() !== (this.settings.pot() ?? '');
+    if (!typed && potDiffers) this.touched.add('pot');
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers && !potDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -817,6 +843,14 @@ export class SettingsSection {
         return;
       }
       change.graceDays = days;
+    }
+    if (this.touched.has('pot')) {
+      const pot = this.pot().trim();
+      if (pot && !AMOUNT_PATTERN.test(pot)) {
+        this.settingsError.set('The pot must be 0.00 or more with up to two decimals, or blank for none.');
+        return;
+      }
+      change.pot = pot;
     }
     if (this.touched.has('cap')) {
       const cap = this.cap().trim();

@@ -80,6 +80,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=entry-date",
                     "value=" + (request.entryDate() == null ? "" : request.entryDate().toString()));
         }
+        if (request.potChanged()) {
+            settings.setPot(id, request.pot());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=pot",
+                    "value=" + (request.pot() == null ? "" : request.pot().toPlainString()));
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

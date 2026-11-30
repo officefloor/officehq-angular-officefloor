@@ -400,6 +400,18 @@ public class SettingsRepository {
         return money(dated(sheetId, NOTE_THRESHOLD).on(date));
     }
 
+    /** The sheet's pot (two decimals), not dated; empty when there is none. */
+    public Optional<BigDecimal> pot(String sheetId) {
+        List<BigDecimal> found = jdbc.query("SELECT pot FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getBigDecimal("pot"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).setScale(2));
+    }
+
+    /** Set the sheet's pot; null: none. */
+    public void setPot(String sheetId, BigDecimal pot) {
+        jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, sheetId);
+    }
+
     /** The sheet's settings as the screen shows them. */
     public SettingsResponse settings(String sheetId) {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
@@ -411,7 +423,7 @@ public class SettingsRepository {
                 noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
                 entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId),
-                templates.all(sheetId));
+                templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null));
     }
 
     /** The sheet's void reasons, in the order added. */

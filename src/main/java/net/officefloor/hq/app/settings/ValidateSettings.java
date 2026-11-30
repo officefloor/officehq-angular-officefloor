@@ -254,9 +254,22 @@ public class ValidateSettings {
                 }
             }
         }
+        boolean potChanged = request.pot() != null;
+        BigDecimal pot = null;
+        if (potChanged) {
+            String text = request.pot().trim();
+            if (!text.isEmpty()) {
+                if (!AMOUNT.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The pot must be 0.00 or more with up to two decimals, or blank for none.");
+                }
+                pot = new BigDecimal(text).setScale(2);
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
-                permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold));
+                permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
+                potChanged, pot));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { People } from '../people/people.service';
+import { Settings } from '../settings/settings.service';
 import { Pool, Pools } from './pools.service';
 
 const SHARE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
@@ -11,6 +12,27 @@ function refusal(err: unknown, fallback: string): string {
     && typeof err.error === 'string' && err.error
     ? err.error
     : fallback;
+}
+
+/** A non-negative figure with up to two decimals, in hundredths. */
+function toHundredths(text: string): bigint {
+  const [whole, frac = ''] = text.trim().split('.');
+  return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+}
+
+/** Hundredths written with two decimals. */
+function fromHundredths(v: bigint): string {
+  const sign = v < 0n ? '-' : '';
+  const a = v < 0n ? -v : v;
+  return `${sign}${a / 100n}.${(a % 100n).toString().padStart(2, '0')}`;
+}
+
+/** n / d (both non-negative, d > 0) rounded half to even. */
+function roundHalfEven(n: bigint, d: bigint): bigint {
+  const q = n / d;
+  const r = (n % d) * 2n;
+  if (r > d || (r === d && q % 2n === 1n)) return q + 1n;
+  return q;
 }
 
 /** One pool: its total share, whether it is balanced, its members with their shares, and adding a member. */
@@ -28,6 +50,7 @@ function refusal(err: unknown, fallback: string): string {
         <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
           <span data-testid="pool-member-name">{{ nameOf(m.personId, m.name) }}</span>:
           <span data-testid="pool-share">{{ m.share }}</span>%
+          — cut <span data-testid="pool-cut">{{ cuts().get(m.personId) ?? '' }}</span>
           @if (retired(m.personId, m.retired)) {
             <span>(retired, counts as 0.00)</span>
           }
@@ -71,6 +94,8 @@ export class PoolRow {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
+  private readonly settings = inject(Settings);
+
   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
 
   /** The total of the members' shares, a retired member's counting as 0.00 (two decimals). */
@@ -81,6 +106,32 @@ export class PoolRow {
       cents += Math.round(Number(m.share) * 100);
     }
     return (cents / 100).toFixed(2);
+  });
+
+  /**
+   * Each member's cut of the sheet's pot, by person id (two decimals), while the pool is balanced and the sheet
+   * has a pot: the pot times their share over 100, rounded half to even to the cent; a retired member cuts 0.00.
+   * The remainder (the pot less the cuts) goes to the member with the largest share, the earliest added on a tie,
+   * so the cuts total exactly the pot. Empty when the pool is unbalanced or there is no pot.
+   */
+  protected readonly cuts = computed(() => {
+    const out = new Map<number, string>();
+    const pot = this.settings.pot();
+    if (pot === null || this.total() !== '100.00') return out;
+    const potCents = toHundredths(pot);
+    const cents = new Map<number, bigint>();
+    let sum = 0n;
+    let largest: { id: number; share: bigint } | null = null;
+    for (const m of this.pool().members) {
+      const share = this.retired(m.personId, m.retired) ? 0n : toHundredths(m.share);
+      const cut = share === 0n ? 0n : roundHalfEven(potCents * share, 10000n);
+      cents.set(m.personId, cut);
+      sum += cut;
+      if (share > 0n && (largest === null || share > largest.share)) largest = { id: m.personId, share };
+    }
+    if (largest !== null) cents.set(largest.id, (cents.get(largest.id) ?? 0n) + potCents - sum);
+    for (const [id, c] of cents) out.set(id, fromHundredths(c));
+    return out;
   });
 
   protected nameOf(id: number, fallback: string): string {
