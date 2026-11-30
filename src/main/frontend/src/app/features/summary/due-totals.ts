@@ -397,6 +397,17 @@ export class DueTotals {
     return fixed2(led.reduce((sum, c) => sum + this.crewDueCents(c), 0n));
   });
 
+  /**
+   * The signed-in user's watched total: the due-totals of the people they watch on the sheet, added up,
+   * skipping those that are n/a (0.00 when watching no one).
+   */
+  readonly watchedDue = computed(() => {
+    const due = this.dueCents();
+    let sum = 0n;
+    for (const id of this.people.watched()) sum += due.get(id) ?? 0n;
+    return fixed2(sum);
+  });
+
   /** Per status: how many claims on the sheet have it. */
   /**
    * Whether a claim is late in review: it is in REVIEW and the sheet's today it went there, plus the
