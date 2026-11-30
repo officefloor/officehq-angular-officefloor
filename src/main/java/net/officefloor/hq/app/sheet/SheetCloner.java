@@ -179,6 +179,12 @@ public class SheetCloner {
                 insert(table, row, to, Map.of("CLAIM_ID", copy), Set.of());
             }
         }
+        for (Map<String, Object> row : rows("SELECT * FROM claim_share WHERE sheet_id = ? ORDER BY id", from)) {
+            Long claim = claimIds.get(((Number) row.get("CLAIM_ID")).longValue());
+            Long person = people.get(((Number) row.get("PERSON_ID")).longValue());
+            if (claim == null || person == null) continue;
+            insert("claim_share", row, to, Map.of("CLAIM_ID", claim, "PERSON_ID", person), Set.of());
+        }
         copy("sheet_tag", from, to, Map.of());
         // the clone's claims stand in its history as they are now
         List<Long> copies = new ArrayList<>(claimIds.values());

@@ -59,6 +59,36 @@ export interface Claim {
   waived?: boolean;
   /** Whether the claim is held: while open or pending it counts in no live total unless a statement binds it. */
   held?: boolean;
+  /** The people holding a share of the claim, in the order shared: each holder's id and share percent (two decimals). */
+  shares?: ClaimShare[];
+}
+
+/** A person holding a share of a claim: their part of its due is the due times the share divided by 100. */
+export interface ClaimShare {
+  personId: number;
+  /** The share percent with two decimals. */
+  share: string;
+}
+
+/** A holder's part in cents of a claim's due in cents: the due times the share divided by 100, rounded half to even. */
+export function sharePartCents(due: bigint, share: string): bigint {
+  const [whole, frac = ''] = share.split('.');
+  const hundredths = BigInt(whole + frac.padEnd(2, '0').slice(0, 2));
+  // part = due * hundredths / 10000, rounded half to even
+  const num = due * hundredths;
+  const neg = num < 0n;
+  const abs = neg ? -num : num;
+  let q = abs / 10000n;
+  const r = abs % 10000n;
+  if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) q += 1n;
+  return neg ? -q : q;
+}
+
+/** The parts in cents of a claim's due held by those it is shared with, added up. */
+export function sharedPartsCents(claim: Claim, due: bigint): bigint {
+  let sum = 0n;
+  for (const s of claim.shares ?? []) sum += sharePartCents(due, s.share);
+  return sum;
 }
 
 /** A claim's tags, sorted; none for a claim without. */
@@ -575,6 +605,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/waive`, { user }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Shares a claim with another person on the sheet, for a share percent; the store refuses what it does not allow. */
+  async share(id: number, personId: number, share: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/shares`, { user, personId, share }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

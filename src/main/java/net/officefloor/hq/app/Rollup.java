@@ -258,13 +258,15 @@ public class Rollup {
         BigDecimal due = ZERO;
         BigDecimal overdue = ZERO;
         boolean fixed = false;
+        Map<Long, List<net.officefloor.hq.app.claim.ClaimShare>> shares = claims.sharesOf(sheetId, (java.time.LocalDate) null);
         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
             // a held claim (by the person's hold or its own) counts in every total; only a reached retirement takes it out
             if (claim.countsClaimed(Person.liveHolds(java.util.List.of(), person.retiredFrom(), today), today)
                     && claim.corrects() == null) claimed = claimed.add(claim.amount());
             if (!claim.countsLive(person.liveHolds(today), today)) continue;
             BigDecimal figure = claims.due(claim);
-            if (figure != null) due = due.add(figure);
+            // the claim's own person counts its due less the parts of those holding a share of it
+            if (figure != null) due = due.add(figure.subtract(heldParts(figure, shares.get(claim.id()))));
             // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today
             if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) {
                 overdue = overdue.add(figure);
@@ -275,10 +277,31 @@ public class Rollup {
             // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
             if (figure != null && !claim.date().isAfter(today)) fixed = true;
         }
+        // a holder's part of each claim shared with them that counts
+        for (var entry : shares.entrySet()) {
+            for (var share : entry.getValue()) {
+                if (share.personId() != person.id()) continue;
+                Claim claim = claims.find(sheetId, entry.getKey()).orElse(null);
+                if (claim == null) continue;
+                Person owner = people.find(sheetId, claim.personId()).orElse(null);
+                if (owner == null || !claim.countsLive(owner.liveHolds(today), today)) continue;
+                BigDecimal figure = claims.due(claim);
+                if (figure == null) continue;
+                due = due.add(ClaimRepository.part(figure, new BigDecimal(share.share())));
+                fixed = true;
+            }
+        }
         return new Figures(claimed.setScale(2),
                 fixed || people.hasRateOn(sheetId, person.grade(), today)
                         ? SettingRepository.capped(due.setScale(2), cap) : null,
                 overdue.setScale(2));
+    }
+
+    /** The parts of a claim's due held by those it is shared with, added up. */
+    private static BigDecimal heldParts(BigDecimal figure, List<net.officefloor.hq.app.claim.ClaimShare> shares) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (shares != null) for (var share : shares) sum = sum.add(ClaimRepository.part(figure, new BigDecimal(share.share())));
+        return sum;
     }
 
     /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */

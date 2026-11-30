@@ -1075,6 +1075,10 @@ public class ClaimRepository {
      * were added). Their history begins anew on the other sheet.
      */
     public void transferAll(String fromSheetId, long personId, String toSheetId) {
+        // shares stay on the sheet they were made on: those of the person's claims, and those the person holds, end
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND (person_id = ?"
+                + " OR claim_id IN (SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?))", fromSheetId, personId,
+                fromSheetId, personId);
         List<Long> ids = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 Long.class, fromSheetId, personId);
         if (ids.isEmpty()) return;
@@ -1099,5 +1103,40 @@ public class ClaimRepository {
             snapshot(toSheetId, id);
             recordTags(toSheetId, jdbc.queryForObject("SELECT tags FROM claim WHERE id = ?", String.class, id));
         }
+    }
+
+    /** The people holding a share of the claim, in the order shared. */
+    public List<ClaimShare> sharesOf(String sheetId, long claimId) {
+        return jdbc.query("SELECT person_id, share FROM claim_share WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                (rs, n) -> new ClaimShare(rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString()), sheetId, claimId);
+    }
+
+    /** Every claim's shares on the sheet, by claim id, in the order shared (those shared by the date, when given). */
+    public java.util.Map<Long, List<ClaimShare>> sharesOf(String sheetId, LocalDate by) {
+        java.util.Map<Long, List<ClaimShare>> out = new java.util.HashMap<>();
+        org.springframework.jdbc.core.RowCallbackHandler row = rs -> out
+                .computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                .add(new ClaimShare(rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString()));
+        if (by == null) {
+            jdbc.query("SELECT claim_id, person_id, share FROM claim_share WHERE sheet_id = ? ORDER BY id", row, sheetId);
+        } else {
+            jdbc.query("SELECT claim_id, person_id, share FROM claim_share WHERE sheet_id = ? AND shared_on <= ? ORDER BY id",
+                    row, sheetId, Date.valueOf(by));
+        }
+        return out;
+    }
+
+    /** Shares the claim with the person, for the share percent, on the sheet's today. */
+    public void share(Claim claim, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share, shared_on) VALUES (?, ?, ?, ?, ?)",
+                claim.sheetId(), claim.id(), personId, share, Date.valueOf(today(claim.sheetId())));
+    }
+
+    /**
+     * A holder's part of a claim's due: the due times their share divided by 100, rounded half to even to
+     * two decimals.
+     */
+    public static BigDecimal part(BigDecimal due, BigDecimal share) {
+        return due.multiply(share).divide(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
     }
 }

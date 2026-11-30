@@ -23,9 +23,10 @@ public class ListClaims {
             var waived = repository.waivedOf(id, date);
             // a proof is never removed: as many of the proofs held then are photos as are now, at most
             var photos = repository.proofPhotosOf(id);
+            var shares = repository.sharesOf(id, date);
             response.send(repository.listAsOf(id, date).stream()
                     .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withSeq(seqs.get(c.id())).withWaived(waived.contains(c.id()))
-                            .withProofPhotos(Math.min(c.proofs(), photos.getOrDefault(c.id(), 0)))).toList());
+                            .withProofPhotos(Math.min(c.proofs(), photos.getOrDefault(c.id(), 0))).withShares(shares.get(c.id()))).toList());
             return;
         }
         var logs = repository.logsOf(id);
@@ -37,9 +38,10 @@ public class ListClaims {
         var seqs = repository.addedSeqsOf(id);
         var waived = repository.waivedOf(id, null);
         var photos = repository.proofPhotosOf(id);
+        var shares = repository.sharesOf(id, (java.time.LocalDate) null);
         response.send(repository.list(id).stream()
                 .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())).withSeq(seqs.get(c.id())).withWaived(waived.contains(c.id()))
-                        .withProofPhotos(photos.getOrDefault(c.id(), 0)))
+                        .withProofPhotos(photos.getOrDefault(c.id(), 0)).withShares(shares.get(c.id())))
                 .toList());
     }
 }

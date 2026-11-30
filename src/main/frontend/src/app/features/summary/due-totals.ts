@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claim, ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
+import { Claim, ClaimsStore, LateTerms, claimDueCents, sharePartCents, sharedPartsCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
 import { GRADES, Grade, PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
@@ -133,18 +133,40 @@ export class DueTotals {
     const held = this.claims.held();
     const floor = (date: string) => this.settings.floorCentsOn(date);
     const late = this.late();
+    // each holder's parts of the claims shared with them that count, by the claim's status
+    const persons = new Map(this.people.people().map((p) => [p.id, p]));
+    const parts = new Map<number, { settled: bigint; scored: bigint; open: bigint }>();
+    for (const c of this.claims.claims()) {
+      if (!c.shares?.length || !countsLive(c, held, this.session.today())) continue;
+      const owner = persons.get(c.personId);
+      if (!owner) continue;
+      const due = claimDueCents(c, this.rates.rateOn(gradeOn(owner, c.date), c.date, c), floor(c.date), late);
+      if (due === null) continue;
+      for (const s of c.shares) {
+        const part = sharePartCents(due, s.share);
+        let b = parts.get(s.personId);
+        if (!b) parts.set(s.personId, (b = { settled: 0n, scored: 0n, open: 0n }));
+        if (c.status === 'SETTLED') {
+          b.settled += part;
+          if (!c.corrects) b.scored += part;
+        } else b.open += part;
+      }
+    }
     for (const p of this.people.people()) {
       const sheetToday = this.session.today() ?? '';
       const today = gradeOn(p, sheetToday);
-      let settled = 0n;
-      let scored = 0n;
-      let open = 0n;
-      let frozen = false;
+      const holderParts = parts.get(p.id);
+      let settled = holderParts?.settled ?? 0n;
+      let scored = holderParts?.scored ?? 0n;
+      let open = holderParts?.open ?? 0n;
+      let frozen = holderParts !== undefined;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held, this.session.today())) continue;
         if (c.settledDue !== null || (isBound(c) && c.statedDue !== null)) frozen = true;
         const grade = gradeOn(p, c.date);
-        const due = claimDueCents(c, this.rates.rateOn(grade, c.date, c), floor(c.date), late);
+        const full = claimDueCents(c, this.rates.rateOn(grade, c.date, c), floor(c.date), late);
+        // the claim's own person counts its due less the parts of those holding a share of it
+        const due = full === null ? null : full - sharedPartsCents(c, full);
         if (due !== null) {
           if (c.status === 'SETTLED') {
             settled += due;

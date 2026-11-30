@@ -734,6 +734,11 @@ public class PersonRepository {
                 + " AND person_id NOT IN (SELECT person_id FROM person_patron WHERE patron_id = ?)", t, sheetId, f, t, t);
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheetId, f);
         moveCrews(f, t);
+        // the merged person's shares of claims go to the other, unless the other already holds one or the claim is theirs
+        jdbc.update("UPDATE claim_share s SET person_id = ? WHERE s.sheet_id = ? AND s.person_id = ?"
+                + " AND NOT EXISTS (SELECT 1 FROM claim_share o WHERE o.claim_id = s.claim_id AND o.person_id = ?)"
+                + " AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.id = s.claim_id AND c.person_id = ?)", t, sheetId, f, t, t);
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         combineStatements(sheetId, f, sheetId, t);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms",

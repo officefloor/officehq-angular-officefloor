@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Held</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Receipts</th><th scope="col">Photos</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Held</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Receipts</th><th scope="col">Photos</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Shared with</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -132,6 +132,7 @@ import { FigurePipe } from '../../core/figure';
               <td data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</td>
               <td data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</td>
               <td data-testid="claim-reminded">{{ c.reminded ?? '' }}</td>
+              <td data-testid="claim-shares">{{ sharesText(c) }}</td>
               <td>
                 @if (c.comments?.length) {
                   <ol class="claim-log" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
@@ -251,6 +252,18 @@ import { FigurePipe } from '../../core/figure';
                   [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
                 <button type="button" data-testid="claim-remind" (click)="remind(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
+                <select data-testid="claim-share-select" (change)="setShareWith(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Person to share claim of ' + c.amount + ' on ' + c.date + ' with'">
+                  <option value="" [selected]="!shareWith().get(c.id)">Share with…</option>
+                  @for (p of people.people(); track p.id) {
+                    <option [value]="p.id" [selected]="shareWith().get(c.id) === '' + p.id">{{ p.name }}</option>
+                  }
+                </select>
+                <input data-testid="claim-share-pct" inputmode="decimal" size="6" [value]="sharePcts().get(c.id) ?? ''"
+                  (input)="setSharePct(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Share percent of claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-share-add" (click)="share(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Share claim of ' + c.amount + ' on ' + c.date">Share</button>
                 <button type="button" data-testid="claim-waive" (click)="waive(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
                 <button type="button" data-testid="claim-hold" (click)="hold(c)" [disabled]="changing() === c.id"
@@ -336,7 +349,7 @@ export class PersonClaims {
   /** The claim whose status change is in flight. */
   protected readonly changing = signal<number | null>(null);
 
-  private readonly people = inject(PeopleStore);
+  protected readonly people = inject(PeopleStore);
   /** The other people on the sheet a claim can move to. */
   protected readonly others = computed(() => this.people.people().filter((p) => p.id !== this.personId()));
   /** The person chosen to move each claim to (their id), until the claim is moved. */
@@ -572,6 +585,56 @@ export class PersonClaims {
     this.changing.set(claim.id);
     try {
       await this.store.remind(claim.id);
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The person (id) chosen to share each claim with, until it is shared. */
+  protected readonly shareWith = signal<ReadonlyMap<number, string>>(new Map());
+  /** The share percent typed on each claim, until it is shared. */
+  protected readonly sharePcts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setShareWith(id: number, personId: string): void {
+    this.setRowError(id, null);
+    this.shareWith.update((m) => {
+      const next = new Map(m);
+      if (personId) next.set(id, personId);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  protected setSharePct(id: number, pct: string): void {
+    this.setRowError(id, null);
+    this.sharePcts.update((m) => {
+      const next = new Map(m);
+      if (pct) next.set(id, pct);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** The claim's holders as `<name> <share>`, comma and space separated. */
+  protected sharesText(claim: Claim): string {
+    const names = new Map(this.people.people().map((p) => [p.id, p.name]));
+    return (claim.shares ?? []).map((s) => `${names.get(s.personId) ?? ''} ${s.share}`).join(', ');
+  }
+
+  protected async share(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const personId = this.shareWith().get(claim.id) ?? '';
+      if (!personId) throw new Error('Choose the person to share the claim with.');
+      const pct = (this.sharePcts().get(claim.id) ?? '').trim();
+      if (!pct) throw new Error('Enter the share percent.');
+      await this.store.share(claim.id, Number(personId), pct);
+      this.setShareWith(claim.id, '');
+      this.setSharePct(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
