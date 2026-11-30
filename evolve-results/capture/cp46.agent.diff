@@ -1,0 +1,189 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index bb18df1e..f1592dd2 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -414,6 +414,18 @@ export class Claims {
+     }
+   }
+ 
++  /**
++   * Re-settle a SETTLED claim (a steward only): it is frozen again at today's live figure. The store refuses
++   * any other user, any other status, and a claim in a closed period.
++   */
++  async resettle(id: number): Promise<void> {
++    const { user, sheetId } = this.context();
++    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/resettle`, { user }));
++    if (this.session.sheet()?.id === sheetId) {
++      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
++    }
++  }
++
+   /**
+    * Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses any other.
+    * The claim keeps its number and date and loses any figure a statement bound it to.
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 4efdc7f3..460be489 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -84,6 +84,9 @@ import { People } from '../people/people.service';
+               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+             </button>
+           }
++          <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
++            Re-settle<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
++          </button>
+           <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+           <input
+             [id]="'claim-reject-reason-' + c.id"
+@@ -223,6 +226,23 @@ export class PersonClaims {
+     }
+   }
+ 
++  protected async resettle(c: Claim): Promise<void> {
++    if (this.acting.has(c.id)) return; // a second press before the first has answered
++    this.acting.add(c.id);
++    this.actionError.set(null);
++    try {
++      await this.claims.resettle(c.id);
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
++          ? err.error
++          : null;
++      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be re-settled.' });
++    } finally {
++      this.acting.delete(c.id);
++    }
++  }
++
+   protected async act(c: Claim, action: ClaimAction): Promise<void> {
+     if (this.acting.has(c.id)) return; // a second press before the first has answered
+     this.acting.add(c.id);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimResettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimResettle.java
+new file mode 100644
+index 00000000..7ab95d74
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimResettle.java
+@@ -0,0 +1,61 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetNotFoundException;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Re-settles a SETTLED claim: freezes its due again at its live figure (bound by no statement) with
++ * today's late charge, logs a SETTLED line and writes CLAIM_RESETTLED with the old and new figures.
++ */
++public class ApplyClaimResettle {
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @Val ClaimResettle change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
++            Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings,
++            Out<ClaimResponse> claim) throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
++        String id = sheetId.trim();
++        sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
++        long cid;
++        try {
++            cid = Long.parseLong(claimId.trim());
++        } catch (NumberFormatException e) {
++            throw new ClaimNotFoundException(id, claimId);
++        }
++        ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
++        if (!SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()))) {
++            throw new InvalidClaimException("Only a steward can re-settle a claim.");
++        }
++        ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
++        Rollup.Snapshot before = rollup.take(id);
++        // locks the claim row, and only while it is still SETTLED
++        if (!claims.changeStatus(id, cid, List.of("SETTLED"), "SETTLED")) {
++            String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
++            throw new InvalidClaimException("Only a SETTLED claim can be re-settled; this one is " + now + ".");
++        }
++        String old = claims.find(id, cid).map(ClaimResponse::settledDue).orElse(null);
++        claims.freezeDue(id, cid, true);
++        claims.log(id, cid, change.user());
++        ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
++        String name = people.name(id, changed.personId()).orElse("");
++        List<String> fields = new ArrayList<>(
++                List.of("person=" + name, "amount=" + changed.amount(), "date=" + changed.date()));
++        if (changed.number() != null) {
++            fields.add("number=" + changed.number());
++        }
++        fields.add("old=" + (old == null ? "n/a" : old));
++        fields.add("new=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
++        audit.change("CLAIM_RESETTLED", id, change.user(), fields.toArray(String[]::new));
++        rollup.record(id, change.user(), before);
++        claim.set(changed);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResettle.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResettle.java
+new file mode 100644
+index 00000000..5683ce01
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResettle.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** A validated re-settle: the user asking for it. */
++public record ClaimResettle(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResettleRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResettleRequest.java
+new file mode 100644
+index 00000000..b3603f4c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResettleRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.validation.constraints.NotBlank;
++
++/** Body of a re-settle: the signed-in user. */
++public record ClaimResettleRequest(@NotBlank String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
+new file mode 100644
+index 00000000..557c79cc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.validation.Valid;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++public class ValidateClaimResettle {
++    public void validate(@RequestBody @Valid ClaimResettleRequest request, Out<ClaimResettle> body) {
++        body.set(new ClaimResettle(request.user().trim()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml
+new file mode 100644
+index 00000000..9702bdf2
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml
+@@ -0,0 +1,14 @@
++# Re-settle a SETTLED claim (PUT /api/sheets/{sheetId}/claims/{claimId}/resettle): a steward only. The
++# claim is frozen again at the figure it would have today as an open claim bound by no statement (today's
++# rates, grades, floor and late charge). Any other user, any other status, or a claim in a closed period
++# is refused with 400 and writes nothing.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateClaimResettle
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ApplyClaimResettle
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
++  govern: [ transaction ]

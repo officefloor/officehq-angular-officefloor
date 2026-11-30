@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "83ad9038cda64726ef4d3b56301b6dedb54ff59b",
+  "reset_sha": "",
+  "preagent_sha": "a72bbdc1c8b66ac9bc5f84e098a365436507be54",
+  "prev_sha": "a72bbdc1c8b66ac9bc5f84e098a365436507be54",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6576799999999999,
+    "input_tokens": 26,
+    "output_tokens": 6283,
+    "cache_read_tokens": 519340,
+    "cache_creation_tokens": 53506,
+    "num_turns": 14,
+    "duration_ms": 215604,
+    "duration_api_ms": 58902,
+    "model": "claude-opus-5-5",
+    "session_id": "471fef4d-2bc2-4b90-806d-de54740a28d3",
+    "stop_reason": "success",
+    "result_text": "I added re-settle, and all 4 tests pass when I run `bin/e2e`.\n\nA steward can now press a **Re-settle** button (`claim-resettle`) on a claim. It recalculates the claim's figure as if it were an open claim bound by no statement, using today's rates, grades, floor and late charge. It then adds a SETTLED line to the status log and writes the `CLAIM_RESETTLED` audit record ending `old=\u2026 new=\u2026`. Refusals appear in the claim's error element (`claim-error`) and change nothing: when the user isn't a steward, the claim isn't SETTLED, or the claim falls in a closed period.\n\n**How it's built:**\n- **Server:** a new endpoint, `PUT /api/sheets/{sheetId}/claims/{claimId}/resettle`, in `resettle.PUT.yml`. The step that does the work is `ApplyClaimResettle.java`, with small validate and request classes alongside it. No stored data or schema changes were needed: the recalculation reuses the code that already fixes the figure when a PENDING claim is approved.\n- **Two users at once:** if another user changes the claim's status first, the re-settle is refused rather than writing over their change.\n- **Audit:** like settling, a re-settle also writes the usual `ROLLUP` and `TOTALS` lines. If a figure can't be worked out because no rate applies, `old=` or `new=` shows `n/a`.\n- **Front end:** the button and its call are in `person-claims.ts` and `claims.service.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6576799999999999,
+        "num_turns": 14,
+        "duration_ms": 215604,
+        "duration_api_ms": 58902,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
