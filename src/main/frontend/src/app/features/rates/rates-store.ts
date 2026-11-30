@@ -217,6 +217,23 @@ export class RatesStore {
   }
 
   /**
+   * Withdraws the newest version of the grade's rate from a from-date (null for the beginning of time):
+   * the version before it applies again; with none the rate is gone. A steward only.
+   */
+  async withdraw(grade: string, from: string | null): Promise<void> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    const rates = await this.send(
+      this.http.post<Rate[]>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/rates/${encodeURIComponent(grade)}/withdraw`,
+        { user, from },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) this.rates.set(rates);
+  }
+
+  /**
    * Imports lines of grade,rate,from,to, each set as the rate form would; all or nothing. Re-reads the
    * sheet's rates afterwards. Resolves to how many were set.
    */

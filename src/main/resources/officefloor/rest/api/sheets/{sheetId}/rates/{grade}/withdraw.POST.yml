@@ -1,0 +1,18 @@
+# POST /api/sheets/{sheetId}/rates/{grade}/withdraw — withdraw the newest version of a grade's rate from
+# a from-date (a steward only): the version before it applies again; with none, the rate is gone.
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRateWithdraw
+  govern: [ transaction ]
+  next: withdraw
+withdraw:
+  class: net.officefloor.hq.app.rate.WithdrawRate
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.rate.RecordRateWithdrawn
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithRatesAfterWithdraw
+  govern: [ transaction ]

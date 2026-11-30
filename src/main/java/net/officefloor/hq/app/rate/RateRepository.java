@@ -233,4 +233,36 @@ public class RateRepository {
                 sheetId, grade, pct, from, to, version, from == null ? null : java.sql.Date.valueOf(from), sheetId);
         return new Rate(sheetId, grade, pct, from, to, version);
     }
+
+    /** The rate set for the grade from the from-date (null for the beginning of time); null when there is none. */
+    public Rate find(String sheetId, String grade, java.time.LocalDate from) {
+        List<Rate> found = jdbc.query("SELECT sheet_id, grade, pct, from_date, to_date, version FROM rate"
+                + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?", ROW, sheetId, grade, from);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * Withdraws the newest version of the grade's rate from the from-date (null for the beginning of time):
+     * the version before it, when there is one, becomes the newest (the one in force) again; with none the
+     * rate is gone. The set it came from leaves the rate log, so the set before it applies again.
+     */
+    public void withdraw(String sheetId, String grade, java.time.LocalDate from) {
+        List<Long> older = jdbc.queryForList("SELECT id FROM rate_version WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ? ORDER BY version DESC, id DESC", Long.class, sheetId, grade, from);
+        if (older.isEmpty()) {
+            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                    sheetId, grade, from);
+        } else {
+            long id = older.get(0);
+            java.util.Map<String, Object> v = jdbc.queryForMap(
+                    "SELECT pct, to_date, set_by, set_at, version FROM rate_version WHERE id = ?", id);
+            jdbc.update("UPDATE rate SET pct = ?, to_date = ?, set_by = ?, set_at = ?, version = ?"
+                    + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                    v.get("PCT"), v.get("TO_DATE"), v.get("SET_BY"), v.get("SET_AT"), v.get("VERSION"), sheetId, grade, from);
+            jdbc.update("DELETE FROM rate_version WHERE id = ?", id);
+        }
+        List<Long> sets = jdbc.queryForList("SELECT id FROM rate_log WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ? ORDER BY id DESC", Long.class, sheetId, grade, from);
+        if (!sets.isEmpty()) jdbc.update("DELETE FROM rate_log WHERE id = ?", sets.get(0));
+    }
 }

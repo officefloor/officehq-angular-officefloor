@@ -129,7 +129,7 @@ import { GradesStore } from '../grades/grades-store';
       </table>
       <table aria-label="All rates">
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (r of store.rates(); track r.grade + '-' + (r.from ?? 'start')) {
@@ -139,6 +139,15 @@ import { GradesStore } from '../grades/grades-store';
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td class="num" data-testid="rate-pct">{{ (r.pct) | figure: figLocale() }}</td>
               <td class="num" data-testid="rate-version">{{ r.version }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="rate-withdraw"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from ?? 'always')"
+                  (click)="withdraw(r.grade, r.from)"
+                >Withdraw</button>
+              </td>
             </tr>
           }
         </tbody>
@@ -151,6 +160,7 @@ import { GradesStore } from '../grades/grades-store';
     table { border-collapse: collapse; margin-top: 0.5rem; }
     th, td { text-align: left; padding: 0.15rem 0.75rem; border-bottom: 1px solid #ccc; }
     td.num { text-align: right; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `,
 })
 export class Rates {
@@ -223,6 +233,20 @@ export class Rates {
       diff += (next ?? 0n) - (now ?? 0n);
     }
     this.previewResult.set({ count, diff: fixed2(diff) });
+  }
+
+  /** Withdraws the newest version of a rate; a refusal shows in the rate form's error. */
+  protected async withdraw(grade: string, from: string | null): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    this.busy.set(true);
+    try {
+      await this.store.withdraw(grade, from);
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(event: Event): Promise<void> {
