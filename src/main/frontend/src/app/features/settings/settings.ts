@@ -19,6 +19,8 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom';
+
 @Component({
   selector: 'app-settings',
   template: `
@@ -32,6 +34,7 @@ function validDate(text: string): boolean {
           inputmode="decimal"
           [value]="limit()"
           (input)="onLimit($event)"
+          (focus)="onFocus('clerkLimit')"
         />
         <label for="setting-floor">Floor (a claim's live due is at least this)</label>
         <input
@@ -40,6 +43,7 @@ function validDate(text: string): boolean {
           inputmode="decimal"
           [value]="floor()"
           (input)="onFloor($event)"
+          (focus)="onFocus('floor')"
         />
         <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
         <input
@@ -48,6 +52,7 @@ function validDate(text: string): boolean {
           inputmode="numeric"
           [value]="terms()"
           (input)="onTerms($event)"
+          (focus)="onFocus('terms')"
         />
         <label for="setting-late-pct">Late percent (added to an overdue claim's due for every full 30 days)</label>
         <input
@@ -56,6 +61,7 @@ function validDate(text: string): boolean {
           inputmode="decimal"
           [value]="latePct()"
           (input)="onLatePct($event)"
+          (focus)="onFocus('latePct')"
         />
         <label for="setting-policy-date">Policy date (yyyy-mm-dd; a claim dated before it rounds half up, on or after it half to even; blank: the sheet's today)</label>
         <input
@@ -63,6 +69,7 @@ function validDate(text: string): boolean {
           data-testid="setting-policy-date"
           [value]="policyDate()"
           (input)="onPolicyDate($event)"
+          (focus)="onFocus('policyDate')"
         />
         <label for="setting-period-numbering-from">Period numbering from (yyyy-mm-dd; from this day a claim opened is numbered within its period; blank: off)</label>
         <input
@@ -70,6 +77,7 @@ function validDate(text: string): boolean {
           data-testid="setting-period-numbering-from"
           [value]="periodNumberingFrom()"
           (input)="onPeriodNumberingFrom($event)"
+          (focus)="onFocus('periodNumberingFrom')"
         />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
@@ -152,7 +160,9 @@ export class SettingsSection {
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   /** The settings typed in since the last save. */
-  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom'>();
+  private readonly touched = new Set<SettingKey>();
+  /** The setting field last focused since the last save: filling a field with what it already shows reports no typing. */
+  private focused: SettingKey | null = null;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -171,12 +181,17 @@ export class SettingsSection {
         this.policyDate.set('');
         this.periodNumberingFrom.set('');
         this.touched.clear();
+        this.focused = null;
         this.roleUser.set('');
         this.role.set('');
         this.settingsError.set(null);
         this.roleError.set(null);
       });
     });
+  }
+
+  protected onFocus(key: SettingKey): void {
+    this.focused = key;
   }
 
   protected onLimit(e: Event): void {
@@ -234,6 +249,7 @@ export class SettingsSection {
     // clerk limit and the policy date are saved when what is shown differs from what is in force (a field cleared
     // by filling it with nothing may report no typing); when neither does, the clerk limit is saved as shown
     // (blank: no limit).
+    if (this.touched.size === 0 && this.focused !== null) this.touched.add(this.focused);
     const typed = this.touched.size > 0;
     const limitDiffers = this.limit().trim() !== (this.settings.clerkLimit() ?? '');
     const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
@@ -292,6 +308,7 @@ export class SettingsSection {
     try {
       await this.settings.save(change);
       this.touched.clear();
+      this.focused = null;
     } catch (err: unknown) {
       this.settingsError.set(refusal(err) ?? 'The settings could not be saved.');
     } finally {

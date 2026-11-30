@@ -29,17 +29,22 @@ public class ApplyClaimStatus {
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         ClosedPeriods.refuse(periods, id, java.time.LocalDate.parse(current.date()));
-        if ("SETTLED".equals(change.to()) && "OPEN".equals(current.status())
-                && change.user().equals(current.openedBy())) {
-            throw new InvalidClaimException("The user who opened a claim cannot settle it.");
+        boolean steward = SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()));
+        boolean settle = "CLAIM_SETTLED".equals(change.event()) && "OPEN".equals(current.status());
+        boolean approve = "CLAIM_APPROVED".equals(change.event()) && "PENDING".equals(current.status());
+        if ((settle || approve) && change.user().equals(current.openedBy())) {
+            throw new InvalidClaimException("The user who opened a claim cannot "
+                    + (approve ? "approve" : "settle") + " it.");
         }
-        if ("SETTLED".equals(change.to()) && "OPEN".equals(current.status())
-                && !SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()))) {
+        if (approve && !steward) {
+            throw new InvalidClaimException("Only a steward can approve a PENDING claim.");
+        }
+        if (settle && !steward) {
             BigDecimal limit = settings.clerkLimit(id).orElse(null);
             BigDecimal due = claims.due(id, cid);
             if (limit != null && due != null && due.compareTo(limit) > 0) {
-                throw new InvalidClaimException("A clerk can settle a claim only when its due is at or below the clerk limit ("
-                        + limit.toPlainString() + ").");
+                // above the clerk limit: the claim waits for a steward's approval
+                change = new ClaimStatusChange(change.user(), "PENDING", List.of("OPEN"), "CLAIM_PENDING");
             }
         }
         Rollup.Snapshot before = rollup.take(id);
@@ -49,7 +54,7 @@ public class ApplyClaimStatus {
         }
         // the claim row is now locked by this transaction, so its number can be read and changed safely
         String number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
-        if ("OPEN".equals(change.to())) {
+        if ("CLAIM_OPENED".equals(change.event())) {
             java.time.LocalDate today = sheets.today(id).orElse(null);
             java.time.LocalDate from = settings.periodNumberingFrom(id).orElse(null);
             if (from != null && today != null && !today.isBefore(from)) {
@@ -61,7 +66,8 @@ public class ApplyClaimStatus {
             }
             claims.setOpenedBy(id, cid, change.user());
         } else if ("SETTLED".equals(change.to())) {
-            claims.freezeDue(id, cid);
+            // an approved PENDING claim is bound by no statement: it is frozen at its live figure
+            claims.freezeDue(id, cid, "CLAIM_APPROVED".equals(change.event()));
         }
         ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         String name = people.name(id, changed.personId()).orElse("");
@@ -72,6 +78,9 @@ public class ApplyClaimStatus {
         }
         if ("SETTLED".equals(changed.status())) {
             fields.add("due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
+        }
+        if (change.reason() != null) {
+            fields.add("reason=" + change.reason());
         }
         audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
         rollup.record(id, change.user(), before);

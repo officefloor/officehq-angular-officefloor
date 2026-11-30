@@ -91,9 +91,19 @@ public final class Dues {
         return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
-    /** Only open and settled claims count toward claimed, due-total and the totals. */
+    /** Only open (OPEN or PENDING) and settled claims count toward claimed, due-total and the totals. */
     public static boolean counts(ClaimResponse c) {
-        return "OPEN".equals(c.status()) || "SETTLED".equals(c.status());
+        return open(c) || "SETTLED".equals(c.status());
+    }
+
+    /** An open claim: OPEN, or PENDING a steward's approval (which is handled like an OPEN one). */
+    public static boolean open(ClaimResponse c) {
+        return "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+    }
+
+    /** Whether a statement's bound figure holds the claim: it is bound, and not PENDING (which shows its live figure). */
+    public static boolean bound(ClaimResponse c) {
+        return c.stated() && !"PENDING".equals(c.status());
     }
 
     /**
@@ -101,12 +111,12 @@ public final class Dues {
      * counts, and it is not an open claim of a person on hold.
      */
     public static boolean live(ClaimResponse c, boolean held) {
-        return counts(c) && !(held && "OPEN".equals(c.status()));
+        return counts(c) && !(held && open(c));
     }
 
     /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */
     static boolean kept(ClaimResponse c) {
-        return ("SETTLED".equals(c.status()) && c.settledDue() != null) || (c.stated() && c.statedDue() != null);
+        return ("SETTLED".equals(c.status()) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
     }
 
     /** The grade's rate in force on a date (yyyy-mm-dd); null when none applies. */
@@ -129,7 +139,7 @@ public final class Dues {
             return new BigDecimal(c.settledDue());
         }
         BigDecimal figure = figure(c, grades);
-        if (figure == null || !"OPEN".equals(c.status()) || c.corrects() != null) {
+        if (figure == null || !open(c) || c.corrects() != null) {
             return figure; // a correction carries no late charge
         }
         return figure.add(lateCharge(figure, c.date(), late));
@@ -144,7 +154,7 @@ public final class Dues {
         if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
-        if (c.stated()) {
+        if (bound(c)) {
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
         BigDecimal rate = rateOn(GradeFrom.on(grades, c.date()), c.date());

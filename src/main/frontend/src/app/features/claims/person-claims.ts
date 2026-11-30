@@ -77,6 +77,13 @@ import { GradeHistory } from '../people/grades';
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
             </button>
           }
+          <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+          <input
+            [id]="'claim-reject-reason-' + c.id"
+            data-testid="claim-reject-reason"
+            [value]="rejectReasons()[c.id] ?? ''"
+            (input)="onReason($event, c)"
+          />
           @if (actionError()?.id === c.id) {
             <span role="alert" data-testid="claim-error">{{ actionError()?.message }}</span>
           }
@@ -124,7 +131,11 @@ export class PersonClaims {
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
     { action: 'void', label: 'Void' },
+    { action: 'approve', label: 'Approve' },
+    { action: 'reject', label: 'Reject' },
   ];
+  /** The reason typed for rejecting each PENDING claim, by claim id. */
+  protected readonly rejectReasons = signal<Readonly<Record<number, string>>>({});
   protected readonly formLabel = computed(
     () => (this.editingId() === null ? 'Add a claim for ' : 'Edit a claim of ') + this.personName(),
   );
@@ -142,12 +153,28 @@ export class PersonClaims {
     this.claims.select(c.id, (e.target as HTMLInputElement).checked);
   }
 
+  protected onReason(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.rejectReasons.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     if (this.acting.has(c.id)) return; // a second press before the first has answered
     this.acting.add(c.id);
     this.actionError.set(null);
     try {
-      await this.claims.changeStatus(c.id, action);
+      if (action === 'reject') {
+        const reason = (this.rejectReasons()[c.id] ?? '').trim();
+        if (!reason) {
+          this.actionError.set({ id: c.id, message: 'Type a reason for rejecting the claim.' });
+          return;
+        }
+        await this.claims.changeStatus(c.id, action, reason);
+        this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
+      } else {
+        await this.claims.changeStatus(c.id, action);
+      }
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error

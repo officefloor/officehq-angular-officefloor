@@ -30,14 +30,24 @@ export interface Claim {
   corrects: string | null;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A status change a claim's buttons ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
-/** Only open and settled claims count toward claimed, due-total and the totals. */
+/** Only open (OPEN or PENDING) and settled claims count toward claimed, due-total and the totals. */
 export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+  return isOpen(c) || c.status === 'SETTLED';
+}
+
+/** An open claim: OPEN, or PENDING a steward's approval (handled like an OPEN one). */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Whether a statement's bound figure holds the claim: it is bound, and not PENDING (which shows its live figure). */
+function bound(c: Claim): boolean {
+  return c.stated && c.status !== 'PENDING';
 }
 
 /** A date (yyyy-mm-dd) moved on by a number of days, worked on the calendar alone (no time zone). */
@@ -86,7 +96,7 @@ export class Claims {
 
   /** Whether a claim counts toward the live totals: it counts, and is not an open claim of a person on hold. */
   private live(c: Claim): boolean {
-    return counts(c) && !(c.status === 'OPEN' && this.held().has(c.personId));
+    return counts(c) && !(isOpen(c) && this.held().has(c.personId));
   }
 
   /** Each person's claims, newest first. */
@@ -107,7 +117,7 @@ export class Claims {
 
   /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */
   private static kept(c: Claim): boolean {
-    return Claims.frozen(c) || (c.stated && c.statedDue !== null);
+    return Claims.frozen(c) || (bound(c) && c.statedDue !== null);
   }
 
   /**
@@ -153,7 +163,7 @@ export class Claims {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
     const figure = this.figureCents(c, grades);
     if (figure === null) return 'n/a';
-    return formatCents(figure + (c.status === 'OPEN' ? this.lateCents(c, figure) : 0));
+    return formatCents(figure + (isOpen(c) ? this.lateCents(c, figure) : 0));
   }
 
   /**
@@ -161,7 +171,7 @@ export class Claims {
    * statement bound it to, else its live figure raised to the floor; null (n/a) when there is none.
    */
   private figureCents(c: Claim, grades: GradeHistory): number | null {
-    if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
+    if (bound(c)) return c.statedDue === null ? null : toCents(c.statedDue);
     const grade = gradeOn(grades, c.date);
     const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date);
     if (rate === undefined) return null;
@@ -235,7 +245,7 @@ export class Claims {
   /** Whether a claim is overdue: it is open and its due-by is before the sheet's today. */
   overdue(c: Claim): boolean {
     const today = this.session.sheet()?.today;
-    return c.status === 'OPEN' && !!today && this.dueBy(c) < today;
+    return isOpen(c) && !!today && this.dueBy(c) < today;
   }
 
   /** A person's overdue claims that count live, and their due added up (skipping n/a). */
@@ -342,11 +352,14 @@ export class Claims {
     }
   }
 
-  /** Open, settle or void a claim; the store refuses a change its status does not allow. */
-  async changeStatus(id: number, action: ClaimAction): Promise<void> {
+  /**
+   * Open, settle, void, approve or reject (with a reason) a claim; the store refuses a change its status
+   * does not allow.
+   */
+  async changeStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(
-      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action }),
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action, reason }),
     );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));

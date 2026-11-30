@@ -144,11 +144,19 @@ public class ClaimRepository {
      * empty when the figure is n/a. Called once the claim's row is locked by the settling transaction.
      */
     public void freezeDue(String sheetId, long id) {
+        freezeDue(sheetId, id, false);
+    }
+
+    /**
+     * Fix a claim's due as {@link #freezeDue(String, long)}, but when {@code live} (an approved PENDING claim,
+     * which was bound by no statement) from its live figure, whatever its last statement bound it to.
+     */
+    public void freezeDue(String sheetId, long id, boolean live) {
         ClaimResponse c = find(sheetId, id).orElse(null);
         if (c == null) {
             return;
         }
-        BigDecimal figure = figure(sheetId, c);
+        BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
         // a correction carries no late charge
         BigDecimal due = figure == null || c.corrects() != null ? figure
                 : figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
@@ -157,9 +165,14 @@ public class ClaimRepository {
 
     /** The figure under a claim's due: the one its last statement bound it to, else its live figure. */
     private BigDecimal figure(String sheetId, ClaimResponse c) {
-        if (c.stated()) {
+        if (Dues.bound(c)) {
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
+        return liveFigure(sheetId, c);
+    }
+
+    /** A claim's live figure: its amount at its rate, raised to the floor (a correction's is not); null when n/a. */
+    private BigDecimal liveFigure(String sheetId, ClaimResponse c) {
         return rateDue(sheetId, c.id(), c.corrects() == null, Dues.rounding(roundingDate(sheetId, c), late(sheetId)));
     }
 
@@ -207,7 +220,7 @@ public class ClaimRepository {
             return new BigDecimal(c.settledDue());
         }
         BigDecimal figure = figure(sheetId, c);
-        if (figure == null || !"OPEN".equals(c.status()) || c.corrects() != null) {
+        if (figure == null || !Dues.open(c) || c.corrects() != null) {
             return figure; // a correction carries no late charge
         }
         return figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
