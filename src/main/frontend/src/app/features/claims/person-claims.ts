@@ -29,6 +29,12 @@ import { People } from '../people/people.service';
       Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>
       totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) }}</strong>
     </p>
+    @let ages = claims.aged(personId(), personGrades());
+    <p>
+      Open due by age: 0–30 days <strong data-testid="person-aged-0-30">{{ ages.d0to30 }}</strong>,
+      31–60 days <strong data-testid="person-aged-31-60">{{ ages.d31to60 }}</strong>,
+      61+ days <strong data-testid="person-aged-61">{{ ages.d61 }}</strong>
+    </p>
     <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
       <label [for]="fid('amount')">Amount</label>
       <input

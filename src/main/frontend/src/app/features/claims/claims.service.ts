@@ -386,6 +386,23 @@ export class Claims {
     return { count, cents };
   }
 
+  /**
+   * The due of a person's open (OPEN or PENDING) claims that count, split by the claim's age on the sheet's
+   * today (days from its date): 0 to 30, 31 to 60, 61 or more. A claim dated after today is 0 to 30; n/a is skipped.
+   */
+  aged(personId: number, grades: GradeHistory): { d0to30: string; d31to60: string; d61: string } {
+    const today = this.session.sheet()?.today;
+    const cents = [0, 0, 0];
+    for (const c of this.byPerson().get(personId) ?? []) {
+      if (!isOpen(c) || !this.live(c)) continue;
+      const d = this.due(c, grades);
+      if (d === 'n/a') continue;
+      const age = today ? daysBetween(c.date, today) : 0;
+      cents[age <= 30 ? 0 : age <= 60 ? 1 : 2] += toCents(d);
+    }
+    return { d0to30: formatCents(cents[0]), d31to60: formatCents(cents[1]), d61: formatCents(cents[2]) };
+  }
+
   /** How many of a person's claims that count are overdue. */
   overdueCount(personId: number, grades: GradeHistory): number {
     return this.personOverdue(personId, grades).count;
