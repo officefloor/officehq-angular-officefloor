@@ -1,0 +1,38 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6308686c..bb8f98a2 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -133,6 +133,7 @@ function csvField(v: string): string {
+       </label>
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+       <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
++      <button type="button" data-testid="export-periods" (click)="exportPeriodsCsv()">Export period figures (CSV)</button>
+       <div class="inline bulk">
+         <button type="button" data-testid="bulk-open" (click)="bulkOpen()" [disabled]="bulkOpening()">
+           Open selected claims ({{ claims.selected().size }})
+@@ -845,6 +846,25 @@ export class People {
+     this.download(lines, `claims-${this.session.sheetId() ?? 'sheet'}.csv`);
+   }
+ 
++  /**
++   * Downloads the period figures as CSV: one line per person and period, people in list order and
++   * periods in the order added, with the figure (due-total) and carried as the person's row shows them.
++   */
++  protected exportPeriodsCsv(): void {
++    const lines = ['person,period,figure,carried'];
++    const periods = [...this.periods.periods()].sort((a, b) => a.id - b.id);
++    for (const p of this.store.people()) {
++      for (const per of periods) {
++        lines.push(
++          [p.name, per.name, this.totals.personPeriodTotal(per, p.id), this.totals.personPeriodCarried(per, p.id)]
++            .map(csvField)
++            .join(','),
++        );
++      }
++    }
++    this.download(lines, `periods-${this.session.sheetId() ?? 'sheet'}.csv`);
++  }
++
+   /**
+    * Downloads the person's statement as CSV: a header line, then one line per claim of theirs bound by
+    * their last statement, oldest first (by date, then as added), with the bound figure as the claim shows it.
