@@ -649,6 +649,17 @@ export class ClaimsStore {
     }
   }
 
+  /** Sets a DRAFT, OPEN or PENDING claim's due-by directly; only a steward may, and the store refuses anything else. */
+  async setDueBy(id: number, dueBy: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/due-by`, { user, dueBy }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
   /** Holds an open or pending claim, or releases it when held; the store refuses a claim in any other status. */
   async hold(id: number): Promise<void> {
     const { sheetId, user } = this.context();

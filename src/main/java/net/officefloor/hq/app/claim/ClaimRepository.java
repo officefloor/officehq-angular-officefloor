@@ -365,14 +365,14 @@ public class ClaimRepository {
 
     /**
      * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is on or
-     * after the holiday: the terms it was fixed with, counted in business days from its date over the
+     * after the holiday, other than one whose due-by a steward set directly: the terms it was fixed with, counted in business days from its date over the
      * holidays on the sheet now. A claim whose due-by moves is kept in its history.
      */
     public void refixDueBys(String sheetId, LocalDate holiday) {
         record Fix(long id, long personId, LocalDate date, LocalDate dueBy, Integer terms, LocalDate createdOn) {
         }
         List<Fix> fixes = jdbc.query("SELECT id, person_id, claim_date, due_by, fixed_terms, created_on FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND due_by >= ? ORDER BY id",
+                + " AND status NOT IN ('SETTLED', 'VOID', 'DELETED') AND NOT due_by_set AND due_by >= ? ORDER BY id",
                 (rs, n) -> new Fix(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
                         (Integer) rs.getObject(5), rs.getDate(6) == null ? rs.getDate(3).toLocalDate() : rs.getDate(6).toLocalDate()),
                 sheetId, Date.valueOf(holiday));
@@ -638,6 +638,16 @@ public class ClaimRepository {
     }
 
     /** The last day the claim was reminded, or null when never reminded. */
+    /**
+     * Sets the claim's due-by directly, while the claim is still in the status and due-by it was loaded with; a
+     * due-by set this way stays as set (see {@link #refixDueBys}). Kept in the claim's history.
+     */
+    public boolean setDueBy(Claim claim, LocalDate dueBy) {
+        return kept(jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE sheet_id = ? AND id = ? AND status = ? AND due_by = ?",
+                Date.valueOf(dueBy), claim.sheetId(), claim.id(), claim.status().name(), Date.valueOf(claim.dueBy())) == 1,
+                claim.sheetId(), claim.id());
+    }
+
     /** Assigns the review of the claim to the user, while the claim is still in the status it was loaded in. */
     public boolean setReviewAssigned(Claim claim, String assignee) {
         return jdbc.update("UPDATE claim SET review_assigned = ? WHERE sheet_id = ? AND id = ? AND status = ?",

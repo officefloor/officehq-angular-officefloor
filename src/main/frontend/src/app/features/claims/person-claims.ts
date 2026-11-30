@@ -208,6 +208,11 @@ import { FigurePipe } from '../../core/figure';
                   [attr.aria-label]="'User to assign the review of claim of ' + c.amount + ' on ' + c.date + ' to'" />
                 <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Assign the review of claim of ' + c.amount + ' on ' + c.date">Assign review</button>
+                <input type="date" data-testid="claim-due-by-new" [value]="dueByDates().get(c.id) ?? ''"
+                  (input)="setDueByDate(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'New due-by of claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-set-due-by" (click)="setDueBy(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Set the due-by of claim of ' + c.amount + ' on ' + c.date">Set due-by</button>
                 <button type="button" data-testid="claim-resettle" (click)="change(c, 'resettle')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
                 <button type="button" data-testid="claim-delete" (click)="change(c, 'delete')" [disabled]="changing() === c.id"
@@ -471,6 +476,36 @@ export class PersonClaims {
       if (!user) throw new Error('Enter the user to assign the review to.');
       await this.store.assignReview(claim.id, user);
       this.setReviewUser(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The due-by typed for each claim, until it is set. */
+  protected readonly dueByDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setDueByDate(id: number, date: string): void {
+    this.setRowError(id, null);
+    this.dueByDates.update((dates) => {
+      const next = new Map(dates);
+      if (date) next.set(id, date);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Sets a claim's due-by directly; only a steward may, and the store refuses anything else. */
+  protected async setDueBy(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const date = (this.dueByDates().get(claim.id) ?? '').trim();
+      if (!date) throw new Error('Enter the due-by date.');
+      await this.store.setDueBy(claim.id, date);
+      this.setDueByDate(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
