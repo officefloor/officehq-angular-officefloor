@@ -96,7 +96,7 @@ public final class Dues {
     /**
      * The late charge on a figure of an OPEN claim of the given date: for each full 30 days the claim is past its
      * due-by (fixed when it was created), the late percent in force on that boundary date (the due-by plus 30, 60,
-     * 90 ... days) of the figure, each rounded by the claim's date against the policy date (see {@link #rounding}),
+     * 90 ... days) of the figure plus the charges of the boundaries before it (compounding), each rounded by the claim's date against the policy date (see {@link #rounding}),
      * two decimals, and the charges added up; a boundary whose percent is 0.00 adds nothing. Zero when it is not
      * overdue by a full 30 days, and null when the figure is n/a.
      */
@@ -117,7 +117,7 @@ public final class Dues {
             if (pct == null || pct.signum() == 0) {
                 continue;
             }
-            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+            total = total.add(figure.add(total).multiply(pct).movePointLeft(2).setScale(2, mode));
         }
         return total;
     }

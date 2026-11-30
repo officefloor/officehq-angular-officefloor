@@ -269,8 +269,8 @@ export class Claims {
 
   /**
    * The late charge on a claim's figure: for each full 30 days the sheet's today is past the claim's due-by,
-   * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure,
-   * each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
+   * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure
+   * plus the charges of the boundaries before it (compounding), each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
    * Never bound by a statement: it follows today.
    */
   private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
@@ -284,7 +284,7 @@ export class Claims {
     for (let k = 1; k <= periods; k++) {
       const pct = this.settings.latePctOn(addDays(dueBy, 30 * k));
       if (toCents(pct) === 0) continue;
-      total += dueCents(figure, pct, halfUp);
+      total += dueCents(figure + total, pct, halfUp);
     }
     return total;
   }
