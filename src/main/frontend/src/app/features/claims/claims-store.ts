@@ -339,7 +339,7 @@ export const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 export const NUMBER = /^(\d+|\S.*-\d+)$/;
 
 /** An amount in whole cents, so sums never pick up floating-point error. */
-function cents(amount: string): number {
+export function cents(amount: string): number {
   const negative = amount.startsWith('-');
   const [whole, frac = ''] = (negative ? amount.slice(1) : amount).split('.');
   const abs = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
