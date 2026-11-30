@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index ccb97adc..99f3b168 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -813,7 +813,7 @@ export class Claims {
+ 
+   /**
+    * Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses any other.
+-   * The claim keeps its number and date and loses any figure a statement bound it to.
++   * The claim keeps its date, takes the next number of its sequence when numbered, and loses any figure a statement bound it to.
+    */
+   async reassign(id: number, personId: number, bulk = false): Promise<void> {
+     const { user, sheetId } = this.context();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+index d3e303c6..20c0f2b2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+@@ -14,8 +14,8 @@ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (by the roles the permission matrix allows; a steward unless set). It keeps its number
+- * and date, loses any figure a statement bound it to, and is listed as its new person's newest claim;
++ * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (by the roles the permission matrix allows; a steward unless set). It keeps its
++ * date and, when numbered, takes the next number of the sequence it is numbered in (its old one is never used again), loses any figure a statement bound it to, and is listed as its new person's newest claim;
+  * CLAIM_REASSIGNED is written, then the rollup of the figures that moved.
+  */
+ public class ApplyClaimReassign {
+@@ -50,6 +50,11 @@ public class ApplyClaimReassign {
+             throw new InvalidClaimException("A " + now + " claim cannot be moved to another person.");
+         }
+         ClaimResponse moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
++        if (moved.number() != null && moved.personId() != current.personId()) {
++            // moved to another person: the next number of its sequence; the old one is never used again
++            ClaimNumbering.assignNext(id, cid, moved.dueBy(), sheets, claims, periods, settings);
++            moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
++        }
+         List<String> fields = new ArrayList<>(
+                 List.of("person=" + to, "amount=" + moved.amount(), "date=" + moved.date()));
+         if (moved.number() != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index 0f7eef55..f206a9ff 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -125,15 +125,7 @@ public class ApplyClaimStatus {
+         // the claim row is now locked by this transaction, so its number can be read and changed safely
+         String number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
+         if ("CLAIM_OPENED".equals(change.event())) {
+-            java.time.LocalDate today = sheets.today(id).orElse(null);
+-            java.time.LocalDate from = settings.periodNumberingFrom(id).orElse(null);
+-            if (from != null && today != null && !today.isBefore(from)) {
+-                String period = periods.containing(id, java.time.LocalDate.parse(current.dueBy()));
+-                number = period == null ? claims.assignPeriodNumber(id, cid, "x", "X")
+-                        : claims.assignPeriodNumber(id, cid, "p:" + period.toLowerCase(java.util.Locale.ROOT), period);
+-            } else {
+-                number = claims.assignNumber(id, cid);
+-            }
++            number = ClaimNumbering.assignNext(id, cid, current.dueBy(), sheets, claims, periods, settings);
+             claims.setOpenedBy(id, cid, change.user());
+         } else if ("SETTLED".equals(change.to())) {
+             // an approved PENDING claim is bound by no statement: it is frozen at its live figure
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+new file mode 100644
+index 00000000..e5419cbf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import java.util.Locale;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++
++/**
++ * Gives a claim the next number of the sequence it is numbered in: the sheet's, or, once per-period numbering is on
++ * (the sheet's today on or after its from-date), the sequence of the period its due-by falls in ("X" when none).
++ * Counters only go up, so a number given out is never given out again.
++ */
++final class ClaimNumbering {
++    private ClaimNumbering() {
++    }
++
++    static String assignNext(String sheetId, long claimId, String dueBy, SheetRepository sheets,
++            ClaimRepository claims, PeriodRepository periods, SettingsRepository settings) {
++        LocalDate today = sheets.today(sheetId).orElse(null);
++        LocalDate from = settings.periodNumberingFrom(sheetId).orElse(null);
++        if (from != null && today != null && !today.isBefore(from)) {
++            String period = periods.containing(sheetId, LocalDate.parse(dueBy));
++            return period == null ? claims.assignPeriodNumber(sheetId, claimId, "x", "X")
++                    : claims.assignPeriodNumber(sheetId, claimId, "p:" + period.toLowerCase(Locale.ROOT), period);
++        }
++        return claims.assignNumber(sheetId, claimId);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 6b6230ca..66c7562c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -539,7 +539,7 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its number and date, loses any figure a
++     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its date (the caller renumbers it), loses any figure a
+      * statement bound it to, and is listed as its new person's newest claim. False when it is in no such status.
+      */
+     public boolean reassign(String sheetId, long id, long personId) {
