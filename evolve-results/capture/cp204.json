@@ -1,0 +1,70 @@
+{
+  "checkpoint": 204,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    110,
+    201
+  ],
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "request": {
+    "spec": "The trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2a63f45493f7c0cca42728c6b4483ecd59c422d6",
+  "reset_sha": "",
+  "preagent_sha": "be606c61ba65ece4867320228b62c366d11d0bad",
+  "prev_sha": "be606c61ba65ece4867320228b62c366d11d0bad",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4966775999999999,
+    "input_tokens": 32,
+    "output_tokens": 4842,
+    "cache_read_tokens": 553988,
+    "cache_creation_tokens": 36114,
+    "num_turns": 16,
+    "duration_ms": 248253,
+    "duration_api_ms": 53205,
+    "model": "claude-opus-5-5",
+    "session_id": "64267341-77dc-404b-89fc-f7e3d219e831",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now trim once over the whole tree and count each person only once, and all 4 Playwright tests pass with `bin/e2e`.\n\nThe change is all in one front-end file, `src/main/frontend/src/app/features/consolidated/consolidated.ts`. The server and stored data didn't need to change, because these figures are already worked out in the browser.\n\n- **Due-total and overdue-total:** the panel collects every person's figure from every sheet in the tree. When three or more people have a figure, it drops the single highest and the single lowest, then adds up the rest. It no longer adds up each sheet's already-trimmed total.\n- **People count:** people whose names or aliases match, ignoring case and surrounding spaces, count as one person.\n\nTwo choices the request didn't spell out:\n- **Same person on two sheets:** their figures stay separate when trimming. They are joined only for the people count. The first test needs this: with Ada's two figures merged, the due-total would be 7.00 rather than the expected 9.00.\n- **Chains of matches:** if A matches B and B matches C, all three count as one person.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4966775999999999,
+        "num_turns": 16,
+        "duration_ms": 248253,
+        "duration_api_ms": 53205,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp204.agent.jsonl",
+  "agent_diff_file": "cp204.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

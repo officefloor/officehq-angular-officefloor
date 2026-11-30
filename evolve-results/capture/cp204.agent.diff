@@ -1,0 +1,120 @@
+diff --git a/src/main/frontend/src/app/features/consolidated/consolidated.ts b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+index 773776af..a0574b4f 100644
+--- a/src/main/frontend/src/app/features/consolidated/consolidated.ts
++++ b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+@@ -9,7 +9,7 @@ import { PeriodsStore } from '../periods/periods-store';
+ import { PoolsStore } from '../pools/pools-store';
+ import { RatesStore, fixed2 } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+-import { DueTotals, STATUSES } from '../summary/due-totals';
++import { DueTotals, STATUSES, trimmedSum } from '../summary/due-totals';
+ import { FigurePipe } from '../../core/figure';
+ 
+ /** A sheet below the active one, as the store holds it. */
+@@ -18,11 +18,14 @@ interface DescendantSheet {
+   today: string;
+ }
+ 
+-/** A sheet's figures as that sheet shows them: its people, its due-total and overdue-total in cents. */
++/** A sheet's figures as that sheet shows them: its people (each by its names), and each person's due and overdue figure in cents. */
+ interface SheetFigures {
+-  people: number;
+-  due: bigint;
+-  overdue: bigint;
++  /** Per person: the name and aliases, as names are compared (trimmed, without regard to case). */
++  people: string[][];
++  /** Each person's due-total in cents (n/a left out), untrimmed. */
++  due: bigint[];
++  /** Each person's overdue-total in cents, untrimmed. */
++  overdue: bigint[];
+   /** Per grade: the due-totals of the people on it (retired people left out), in cents. */
+   grades: Map<Grade, bigint>;
+   /** Per status: how many claims have it. */
+@@ -32,7 +35,7 @@ interface SheetFigures {
+ /** No figures: the start of a sum. */
+ function emptyFigures(): SheetFigures {
+   return {
+-    people: 0, due: 0n, overdue: 0n,
++    people: [], due: [], overdue: [],
+     grades: new Map(GRADES.map((g) => [g, 0n])),
+     statuses: new Map(STATUSES.map((s) => [s, 0])),
+   };
+@@ -40,9 +43,9 @@ function emptyFigures(): SheetFigures {
+ 
+ /** Adds one sheet's figures into a sum. */
+ function addInto(sum: SheetFigures, f: SheetFigures): void {
+-  sum.people += f.people;
+-  sum.due += f.due;
+-  sum.overdue += f.overdue;
++  sum.people.push(...f.people);
++  sum.due.push(...f.due);
++  sum.overdue.push(...f.overdue);
+   for (const [g, c] of f.grades) sum.grades.set(g, (sum.grades.get(g) ?? 0n) + c);
+   for (const [s, n] of f.statuses) sum.statuses.set(s, (sum.statuses.get(s) ?? 0) + n);
+ }
+@@ -50,25 +53,41 @@ function addInto(sum: SheetFigures, f: SheetFigures): void {
+ /** A sheet's figures as its stores work them out. */
+ function figuresFrom(people: PeopleStore, totals: DueTotals): SheetFigures {
+   return {
+-    people: people.people().length,
+-    due: cents(totals.dueTotal()),
+-    overdue: cents(totals.overdueTotals().total),
++    people: people.people().map((p) => [p.name, ...(people.aliases().get(p.id) ?? [])].map(sameName)),
++    due: [...totals.dueCents().values()],
++    overdue: [...totals.overdue().values()].map((o) => o.cents),
+     grades: new Map(totals.gradeDueCents()),
+     statuses: new Map(totals.byStatus().map((s) => [s.status, s.count] as const)),
+   };
+ }
+ 
+-/** Cents from a figure with two decimals. */
+-function cents(figure: string): bigint {
+-  const negative = figure.startsWith('-');
+-  const [whole, frac = ''] = figure.replace('-', '').split('.');
+-  const value = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+-  return negative ? -value : value;
++/** A name as names are compared: trimmed, without regard to case. */
++function sameName(name: string): string {
++  return name.trim().toLowerCase();
++}
++
++/** How many people there are across the tree, counting as one those whose names or aliases match (transitively). */
++function distinctPeople(people: readonly string[][]): number {
++  const parent = people.map((_, i) => i);
++  const find = (i: number): number => {
++    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
++    return i;
++  };
++  const byName = new Map<string, number>();
++  people.forEach((names, i) => {
++    for (const n of names) {
++      const j = byName.get(n);
++      if (j === undefined) byName.set(n, i);
++      else parent[find(i)] = find(j);
++    }
++  });
++  return people.filter((_, i) => find(i) === i).length;
+ }
+ 
+ // The consolidated figures over the active sheet and all its descendants (its children — the sheets
+-// naming it as their parent — theirs, and so on): each sheet's people, due-total and overdue-total, as
+-// that sheet shows them, added up. A sheet with no children shows its own figures. While the screen shows
++// naming it as their parent — theirs, and so on). The due-total and overdue-total take every person's figure
++// over the whole tree, as each sheet shows it, and leave out the single highest and single lowest when three or
++// more have one; the people count counts once those whose names or aliases match (as names are compared). A sheet with no children shows its own figures. While the screen shows
+ // the sheet as of a date, they are the figures as of that date: the tree as it stood at the end of that day
+ // and every sheet of it (the active one too, read afresh) as it stood then, with that date as its today.
+ @Component({
+@@ -120,9 +139,9 @@ export class Consolidated {
+     addInto(sum, self ?? figuresFrom(this.people, this.totals));
+     addInto(sum, below);
+     return {
+-      people: sum.people,
+-      due: fixed2(sum.due),
+-      overdue: fixed2(sum.overdue),
++      people: distinctPeople(sum.people),
++      due: fixed2(trimmedSum(sum.due)),
++      overdue: fixed2(trimmedSum(sum.overdue)),
+       grades: new Map([...sum.grades].map(([g, c]) => [g, fixed2(c)] as const)),
+       statuses: sum.statuses,
+     };
