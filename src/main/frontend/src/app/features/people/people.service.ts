@@ -215,6 +215,18 @@ export class People {
     }
   }
 
+  /** Cancel the person's last statement (a steward only): the claims it bound are live again. */
+  async unstate(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ person: Person; claims: Claim[] }>(`${this.base(sheetId)}/${id}/unstate`, { user }),
+    );
+    if (this.session.sheet()?.id === sheetId) {
+      this.claims.replaceOf(id, res.claims);
+      this.replace(sheetId, res.person);
+    }
+  }
+
   /** Retire the person from a date (yyyy-mm-dd); a blank date takes the sheet's today. */
   async retire(id: number, date: string): Promise<void> {
     const { user, sheetId } = this.context();

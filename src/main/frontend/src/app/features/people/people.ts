@@ -143,6 +143,9 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-statement" (click)="statement(p)">
               Take statement<span class="visually-hidden"> of {{ p.name }}</span>
             </button>
+            <button type="button" data-testid="person-unstate" (click)="unstate(p)">
+              Cancel last statement<span class="visually-hidden"> of {{ p.name }}</span>
+            </button>
             <span>
               Retired <span data-testid="person-retired">{{ p.retiredFrom === null ? 'no' : 'yes' }}</span>
               from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
@@ -466,7 +469,25 @@ export class PeopleSection {
     }
   }
 
-  protected onShowRetired(e: Event): void {
+  protected async unstate(p: Person): Promise<void> {
+    if (this.stating.has(p.id)) return; // a press before a statement change of the person has answered
+    this.stating.add(p.id);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    try {
+      await this.people.unstate(p.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The statement could not be cancelled.' });
+    } finally {
+      this.stating.delete(p.id);
+    }
+  }
+
+    protected onShowRetired(e: Event): void {
     this.people.showRetired.set((e.target as HTMLInputElement).checked);
   }
 

@@ -12,7 +12,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 
 /**
  * Once the sheet's today has changed: while grace days are set, every open period whose to-date plus
- * the grace days is before the new today is closed, in order of their to-dates, exactly as a close by
+ * the grace days is before the new today is closed (a soft-closed one, its figures already fixed, is left as it is), in order of their to-dates, exactly as a close by
  * hand would, each audited with auto=yes.
  */
 public final class AutoClosePeriods {
@@ -27,11 +27,11 @@ public final class AutoClosePeriods {
             return;
         }
         List<PeriodResponse> due = periods.list(id).stream()
-                .filter(p -> !p.closed() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today))
+                .filter(p -> !p.fixed() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today))
                 .sorted(Comparator.comparing(PeriodResponse::to)).toList();
         for (PeriodResponse p : due) {
             PeriodResponse current = periods.lockByName(id, p.name()).orElse(null);
-            if (current == null || current.closed()) {
+            if (current == null || current.fixed()) {
                 continue;
             }
             PeriodClosing.fix(id, current, user, true, sheets, periods, people, claims, rates, settings, audit);

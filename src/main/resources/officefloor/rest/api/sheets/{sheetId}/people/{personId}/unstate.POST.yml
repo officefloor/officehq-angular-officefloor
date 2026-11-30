@@ -1,0 +1,13 @@
+# Cancel a person's last statement (POST /api/sheets/{sheetId}/people/{personId}/unstate), a steward only: the
+# claims it bound are live again, the statement count goes down by one and the person shows the statement before
+# it, or none. Responds with the person and their claims as stored now.
+validate:
+  class: net.officefloor.hq.app.statement.ValidateStatement
+  next: cancel
+cancel:
+  class: net.officefloor.hq.app.statement.CancelStatement
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.statement.RespondWithStatement
+  govern: [ transaction ]

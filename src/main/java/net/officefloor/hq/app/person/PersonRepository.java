@@ -165,6 +165,29 @@ public class PersonRepository {
     public void recordStatement(String sheetId, long id, String dueTotal, java.time.LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                 + " WHERE sheet_id = ? AND id = ?", dueTotal, java.sql.Date.valueOf(date), sheetId, id);
+        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, due_total, statement_date) VALUES (?, ?, ?, ?)",
+                sheetId, id, dueTotal, java.sql.Date.valueOf(date));
+    }
+
+    /**
+     * Cancel the person's last statement: one statement fewer, and the person shows the statement before it
+     * (its due-total and date), or none. False when no statement has been taken of the person.
+     */
+    public boolean cancelStatement(String sheetId, long id) {
+        Integer count = jdbc.queryForList("SELECT statement_count FROM person WHERE sheet_id = ? AND id = ?",
+                Integer.class, sheetId, id).stream().findFirst().orElse(0);
+        if (count == null || count <= 0) {
+            return false;
+        }
+        jdbc.update("DELETE FROM person_statement WHERE id = (SELECT MAX(id) FROM person_statement"
+                + " WHERE sheet_id = ? AND person_id = ?)", sheetId, id);
+        List<Map<String, Object>> before = jdbc.queryForList("SELECT due_total, statement_date FROM person_statement"
+                + " WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY", sheetId, id);
+        boolean shown = count > 1 && !before.isEmpty();
+        jdbc.update("UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ?"
+                + " WHERE sheet_id = ? AND id = ?", shown ? before.get(0).get("due_total") : null,
+                shown ? before.get(0).get("statement_date") : null, sheetId, id);
+        return true;
     }
 
     /** The date the person is retired from, when they are retired; empty when not (or no such person). */
