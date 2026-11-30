@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 9fac158c..728f9f28 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -9,6 +9,7 @@ import { PeriodsStore } from '../periods/periods-store';
+ import { Rates } from '../rates/rates';
+ import { RatesStore } from '../rates/rates-store';
+ import { Settings } from '../settings/settings';
++import { PolicyVersions } from '../settings/policy-versions';
+ import { SettingsStore } from '../settings/settings-store';
+ import { Summary } from '../summary/summary';
+ import { HeaderCounters } from '../header/header-counters';
+@@ -49,7 +50,7 @@ function errorText(e: unknown, fallback: string): string {
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [Dups, SnapshotCompare, SheetCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Grades, Notes],
++  imports: [Dups, SnapshotCompare, SheetCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, PolicyVersions, Summary, Templates, VoidReasons, Grades, Notes],
+   template: `
+     <app-header-counters />
+     <app-consolidated />
+@@ -151,6 +152,7 @@ function errorText(e: unknown, fallback: string): string {
+           </form>
+         </section>
+         <app-settings />
++        <app-policy-versions />
+         <app-rates />
+         <app-grades />
+         <app-holidays />
+diff --git a/src/main/frontend/src/app/features/settings/policy-versions.ts b/src/main/frontend/src/app/features/settings/policy-versions.ts
+new file mode 100644
+index 00000000..ee1c0c4d
+--- /dev/null
++++ b/src/main/frontend/src/app/features/settings/policy-versions.ts
+@@ -0,0 +1,56 @@
++import { Component, computed, inject, signal } from '@angular/core';
++import { ClaimsStore } from '../claims/claims-store';
++import { SettingsStore } from './settings-store';
++
++/** One policy version as shown: its number, from-date (or start), the setting it changed and its claims. */
++export interface PolicyLine {
++  version: number;
++  from: string;
++  key: string;
++  value: string;
++  claims: number;
++}
++
++// The sheet's policy versions, oldest first: each with its from-date (start when it counts always),
++// the policy setting it changed and how many claims have it as their policy version.
++@Component({
++  selector: 'app-policy-versions',
++  template: `
++    <section aria-labelledby="policy-versions-heading">
++      <h2 id="policy-versions-heading">Policy versions</h2>
++      <button type="button" data-testid="policy-show" (click)="shown.set(true)">Show policy versions</button>
++      @if (shown()) {
++        <ol aria-label="Policy versions, oldest first">
++          @for (l of lines(); track l.version) {
++            <li data-testid="policy-line">{{ l.version }} {{ l.from }} {{ l.key }}={{ l.value }} {{ l.claims }}</li>
++          } @empty {
++            <li>No policy versions.</li>
++          }
++        </ol>
++      }
++    </section>
++  `,
++})
++export class PolicyVersions {
++  private readonly settings = inject(SettingsStore);
++  private readonly claims = inject(ClaimsStore);
++
++  /** Whether the list is shown. */
++  readonly shown = signal(false);
++
++  /** A line per policy version, oldest first, with the count of claims whose policy version it is. */
++  readonly lines = computed<PolicyLine[]>(() => {
++    const counts = new Map<number, number>();
++    for (const c of this.claims.claims()) {
++      const v = this.settings.policyVersionOn(c.date);
++      counts.set(v, (counts.get(v) ?? 0) + 1);
++    }
++    return this.settings.policyVersions().map((p) => ({
++      version: p.version,
++      from: p.from ?? 'start',
++      key: p.key,
++      value: p.value ?? '',
++      claims: counts.get(p.version) ?? 0,
++    }));
++  });
++}
+diff --git a/src/main/frontend/src/app/features/settings/settings-store.ts b/src/main/frontend/src/app/features/settings/settings-store.ts
+index f7dd8502..46408f6d 100644
+--- a/src/main/frontend/src/app/features/settings/settings-store.ts
++++ b/src/main/frontend/src/app/features/settings/settings-store.ts
+@@ -73,6 +73,16 @@ interface SettingsResponse {
+   delegations?: Delegation[];
+   /** Each policy version's from-date, version 1 first; null for one with no from-date (it counts always). */
+   policyFroms?: (string | null)[];
++  /** Each policy version, oldest first. */
++  policyVersions?: PolicyVersion[];
++}
++
++/** A policy version: the policy setting it changed, its value, and its from-date (null: counts on every date). */
++export interface PolicyVersion {
++  version: number;
++  key: string;
++  value: string | null;
++  from: string | null;
+ }
+ 
+ /** A dated setting's value from its from-date (yyyy-mm-dd); null or blank for none / the default. */
+@@ -217,6 +227,8 @@ export class SettingsStore {
+ 
+   /** Each policy version's from-date, version 1 first; null for one with no from-date (it counts always). */
+   readonly policyFroms = signal<(string | null)[]>([]);
++  /** Each policy version, oldest first. */
++  readonly policyVersions = signal<PolicyVersion[]>([]);
+   /** The current policy version: how many policy versions there are (0 for none). */
+   readonly policyVersion = computed(() => this.policyFroms().length);
+   /** The policy version in force on the date: how many versions have a from-date on or before it (or none). */
+@@ -340,6 +352,7 @@ export class SettingsStore {
+     const load = ++this.loads;
+     this.history.set({});
+     this.policyFroms.set([]);
++    this.policyVersions.set([]);
+     this.policyDate.set('');
+     this.entryDate.set('');
+     this.pot.set('');
+@@ -492,6 +505,7 @@ export class SettingsStore {
+   private apply(s: SettingsResponse): void {
+     this.history.set(s.history ?? {});
+     this.policyFroms.set(s.policyFroms ?? []);
++    this.policyVersions.set(s.policyVersions ?? []);
+     this.policyDate.set(s.policyDate ?? '');
+     this.entryDate.set(s.entryDate ?? '');
+     this.pot.set(s.pot ?? '');
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 83e35f8b..7744e2ed 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -460,6 +460,19 @@ public class SettingRepository {
+                 asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(asOf) });
+     }
+ 
++    /** A policy version: the policy setting it changed, its value, and its from-date (null: counts on every date). */
++    public record PolicyVersion(int version, String key, String value, String from) {
++    }
++
++    /** Each policy version of the sheet, oldest first. With an as-of date, only the versions made by then. */
++    public List<PolicyVersion> policyVersions(String sheetId, LocalDate asOf) {
++        return jdbc.query("SELECT version_no, setting_key, setting_value, from_date FROM policy_version WHERE sheet_id = ?"
++                + (asOf == null ? "" : " AND made_on <= ?") + " ORDER BY version_no",
++                (rs, n) -> new PolicyVersion(rs.getInt(1), rs.getString(2), rs.getString(3),
++                        rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString()),
++                asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(asOf) });
++    }
++
+     /** The policy version in force on the date: how many versions have a from-date on or before it (or none). */
+     public int policyVersionOn(String sheetId, LocalDate date) {
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM policy_version WHERE sheet_id = ?"
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 6be81334..20297c6b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.setting;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings: its clerk limit (null for no limit), its floor (two decimals), its terms (days), its late percent (two decimals) the roles set on it, and each grade's own terms (blank for the sheet's terms); policyFroms is each policy version's from-date in version order (null: counts always). */
++/** A sheet's settings: its clerk limit (null for no limit), its floor (two decimals), its terms (days), its late percent (two decimals) the roles set on it, and each grade's own terms (blank for the sheet's terms); policyFroms is each policy version's from-date in version order (null: counts always); policyVersions is each policy version, oldest first. */
+ public record SettingsResponse(String clerkLimit, String floor, int terms, List<RoleResponse> roles, String latePct, String policyDate,
+         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+         java.util.Map<String, List<SettingRepository.DatedValue>> history, String proofThreshold,
+@@ -10,7 +10,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+         String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth,
+         String alertThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+         String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla,
+-        List<String> policyFroms) {
++        List<String> policyFroms, List<SettingRepository.PolicyVersion> policyVersions) {
+     static SettingsResponse of(String sheetId, SettingRepository repository) {
+         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
+                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
+@@ -28,7 +28,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_HIGH)),
+                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_LOG)),
+                 nonNull(repository.setting(sheetId, SettingRepository.MAX_OPEN)), repository.pendingSla(sheetId),
+-                repository.policyFroms(sheetId, null));
++                repository.policyFroms(sheetId, null), repository.policyVersions(sheetId, null));
+     }
+ 
+     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
+@@ -57,7 +57,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+                 or.apply(SettingRepository.DEFAULT_GRADE, ""), or.apply(SettingRepository.SCORE_MID, ""),
+                 or.apply(SettingRepository.SCORE_HIGH, ""), or.apply(SettingRepository.SCORE_LOG, ""),
+                 or.apply(SettingRepository.MAX_OPEN, ""), or.apply(SettingRepository.PENDING_SLA, ""),
+-                repository.policyFroms(sheetId, date));
++                repository.policyFroms(sheetId, date), repository.policyVersions(sheetId, date));
+     }
+ 
+     private static String nonNull(String v) {
