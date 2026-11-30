@@ -165,7 +165,7 @@ export class Claims {
     const grade = gradeOn(grades, c.date);
     const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date);
     if (rate === undefined) return null;
-    const due = dueCents(toCents(c.amount), rate);
+    const due = dueCents(toCents(c.amount), rate, this.halfUp(c));
     if (c.corrects !== null) return due; // a correction has no floor
     const floor = toCents(this.settings.floor() ?? DEFAULT_FLOOR);
     return Math.max(due, floor);
@@ -181,7 +181,22 @@ export class Claims {
     const days = daysBetween(this.dueBy(c), today);
     const periods = days > 0 ? Math.floor(days / 30) : 0;
     if (periods === 0) return 0;
-    return dueCents(figure * periods, this.settings.latePct() ?? DEFAULT_LATE_PCT);
+    return dueCents(figure * periods, this.settings.latePct() ?? DEFAULT_LATE_PCT, this.halfUp(c));
+  }
+
+  /**
+   * Whether a claim's live figures round half up: it (or, for a correction, the claim it corrects) is dated
+   * before the policy date — the sheet's setting, else its today. On or after it they round half to even.
+   */
+  private halfUp(c: Claim): boolean {
+    const policy = this.settings.policyDate() || this.session.sheet()?.today;
+    if (!policy) return false;
+    let date = c.date;
+    if (c.corrects !== null) {
+      const corrected = this.list().find((o) => o.number === c.corrects);
+      if (corrected) date = corrected.date;
+    }
+    return date < policy;
   }
 
   /**

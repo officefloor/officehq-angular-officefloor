@@ -51,6 +51,22 @@ public class ValidateSettings {
             }
             latePct = new BigDecimal(text).setScale(2);
         }
-        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct));
+        boolean policyChanged = request.policyDate() != null;
+        java.time.LocalDate policy = null;
+        if (policyChanged) {
+            String text = request.policyDate().trim();
+            if (!text.isEmpty()) {
+                try {
+                    policy = text.matches("\\d{4}-\\d{2}-\\d{2}") ? java.time.LocalDate.parse(text) : null;
+                } catch (java.time.format.DateTimeParseException e) {
+                    policy = null;
+                }
+                if (policy == null) {
+                    throw new InvalidSettingException("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
+                }
+            }
+        }
+        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
+                policy));
     }
 }

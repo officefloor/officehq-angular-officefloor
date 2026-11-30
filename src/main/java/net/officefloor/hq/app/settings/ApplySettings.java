@@ -37,6 +37,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=late-pct",
                     "value=" + request.latePct().toPlainString());
         }
+        if (request.policyDateChanged()) {
+            settings.setPolicyDate(id, request.policyDate());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=policy-date",
+                    "value=" + (request.policyDate() == null ? "" : request.policyDate().toString()));
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

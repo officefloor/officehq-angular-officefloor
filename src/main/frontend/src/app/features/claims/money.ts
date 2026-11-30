@@ -25,15 +25,16 @@ export const RATE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
 
 /**
  * What is due on an amount (whole cents) at a rate (a percent with two decimals): the amount times
- * the rate divided by 100, in whole cents, rounded half to even (a half rounds to the even cent: 1.025 to 1.02, 1.035 to 1.04). Worked
+ * the rate divided by 100, in whole cents, rounded half to even (a half rounds to the even cent: 1.025 to 1.02, 1.035 to 1.04),
+ * or half up (away from zero: 1.025 to 1.03) when `halfUp` is set. Worked
  * in integers, so it is exact: cents × hundredths-of-a-percent gives ten-thousandths of a cent.
  */
-export function dueCents(cents: number, rate: string): number {
+export function dueCents(cents: number, rate: string, halfUp = false): number {
   const n = BigInt(cents) * BigInt(toCents(rate));
   const neg = n < 0n;
   const abs = neg ? -n : n;
   let q = abs / 10000n;
   const r = abs % 10000n;
-  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
+  if (r > 5000n || (r === 5000n && (halfUp || q % 2n === 1n))) q += 1n;
   return Number(neg ? -q : q);
 }

@@ -21,6 +21,8 @@ export interface SheetSettings {
   terms: number;
   /** The late percent with two decimals: an overdue claim gains it for every full 30 days past its due-by. */
   latePct: string;
+  /** The rounding policy date (yyyy-mm-dd); null when blank: the sheet's today stands in. */
+  policyDate: string | null;
 }
 
 /** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
@@ -29,6 +31,8 @@ export interface SettingsChange {
   floor?: string;
   terms?: string;
   latePct?: string;
+  /** Blank: the sheet's today. */
+  policyDate?: string;
 }
 
 /** The floor a sheet starts with. */
@@ -55,6 +59,8 @@ export class Settings {
   readonly terms = signal<number | null>(null);
   /** The late percent in force; null while the sheet's settings are being read. */
   readonly latePct = signal<string | null>(null);
+  /** The policy date as set; null when blank (the sheet's today stands in) or while being read. */
+  readonly policyDate = signal<string | null>(null);
 
   constructor() {
     effect(() => {
@@ -82,6 +88,7 @@ export class Settings {
     this.floor.set(s?.floor ?? null);
     this.terms.set(s?.terms ?? null);
     this.latePct.set(s?.latePct ?? null);
+    this.policyDate.set(s?.policyDate ?? null);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */

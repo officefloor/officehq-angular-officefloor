@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.person.GradeFrom;
 import net.officefloor.hq.app.rate.RateResponse;
@@ -12,30 +13,59 @@ import net.officefloor.hq.app.rate.RateResponse;
 /**
  * The figures the screen shows for a person's claims, worked the same way: a settled claim's fixed
  * due, else the figure its last statement bound it to, else its amount at the rate in force
- * on its date of the grade its person held on that date (half to even, two decimals) but never below the sheet's floor; null (n/a) when there is none.
+ * on its date of the grade its person held on that date (rounded by its date against the policy date, two decimals) but never below the sheet's floor; null (n/a) when there is none.
  */
 public final class Dues {
 
     /**
      * What the late charge is worked from: the sheet's today (yyyy-mm-dd; null: no charge), its terms in
-     * days and its late percent.
+     * days and its late percent; and the policy date in force (its setting, else today) that decides how a
+     * claim's live figures round.
      */
-    public record Late(String today, int terms, BigDecimal pct) {
+    public record Late(String today, int terms, BigDecimal pct, String policy) {
+        public Late(String today, int terms, BigDecimal pct) {
+            this(today, terms, pct, today);
+        }
+    }
+
+    /**
+     * How a claim of the given rounding date (yyyy-mm-dd) rounds its live figures: half up when it is
+     * dated before the sheet's policy date, half to even on or after it (or when there is no policy date).
+     */
+    public static RoundingMode rounding(String date, Late late) {
+        String policy = late == null ? null : late.policy();
+        return policy != null && date != null && date.compareTo(policy) < 0 ? RoundingMode.HALF_UP
+                : RoundingMode.HALF_EVEN;
     }
 
     private final List<RateResponse> rates;
     private final BigDecimal floor;
     private final Late late;
+    /** The date of each opened claim on the sheet, by number: a correction rounds by its corrected claim's. */
+    private final Map<Integer, String> numbered;
 
-    public Dues(List<RateResponse> rates, BigDecimal floor, Late late) {
+    public Dues(List<RateResponse> rates, BigDecimal floor, Late late, Map<Integer, String> numbered) {
         this.rates = rates;
         this.floor = floor;
         this.late = late;
+        this.numbered = numbered;
+    }
+
+    /** The date a claim rounds by: its own, or for a correction that of the claim it corrects. */
+    String roundingDate(ClaimResponse c) {
+        if (c.corrects() != null && numbered != null) {
+            String d = numbered.get(c.corrects());
+            if (d != null) {
+                return d;
+            }
+        }
+        return c.date();
     }
 
     /**
      * The late charge on a figure of an OPEN claim of the given date: the late percent of the figure for
-     * every full 30 days the claim is past its due-by (date plus terms), half to even, two decimals;
+     * every full 30 days the claim is past its due-by (date plus terms), rounded by the claim's date against the
+     * policy date (see {@link #rounding}), two decimals;
      * zero when it is not overdue by a full 30 days, and null when the figure is n/a.
      */
     public static BigDecimal lateCharge(BigDecimal figure, String date, Late late) {
@@ -53,7 +83,7 @@ public final class Dues {
             return zero;
         }
         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, RoundingMode.HALF_EVEN);
+                .setScale(2, rounding(date, late));
     }
 
     /** A live figure raised to the floor; null (n/a) stays null. */
@@ -121,7 +151,8 @@ public final class Dues {
         if (rate == null) {
             return null;
         }
-        BigDecimal rounded = new BigDecimal(c.amount()).multiply(rate).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal rounded = new BigDecimal(c.amount()).multiply(rate).movePointLeft(2)
+                .setScale(2, rounding(roundingDate(c), late));
         return c.corrects() != null ? rounded : floored(rounded, floor); // a correction has no floor
     }
 

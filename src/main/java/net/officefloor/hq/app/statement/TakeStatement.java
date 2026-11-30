@@ -38,7 +38,7 @@ public class TakeStatement {
         PersonResponse person = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         Rollup.Snapshot before = rollup.take(id);
         List<ClaimResponse> mine = claims.listOf(id, pid);
-        Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, today));
+        Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, today), claims.numberDates(id));
         // a person on hold has their open claims left out: they count in no live figure
         List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.held())).toList();
         BigDecimal total = dues.dueTotal(live, person.grades(), today.toString());

@@ -2,6 +2,6 @@ package net.officefloor.hq.app.settings;
 
 import java.util.List;
 
-/** A sheet's settings: the roles assigned, by user name, the clerk limit (two decimals; null: no limit) and the floor (two decimals) and the terms in days. */
-public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct) {
+/** A sheet's settings: the roles assigned, by user name, the clerk limit (two decimals; null: no limit) and the floor (two decimals) and the terms in days, the late percent and the policy date (yyyy-mm-dd; null: blank, the sheet's today). */
+public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate) {
 }

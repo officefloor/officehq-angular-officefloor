@@ -10,6 +10,14 @@ function refusal(err: unknown): string | null {
     : null;
 }
 
+/** Whether a text is a real calendar date written yyyy-mm-dd. */
+function validDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const [y, m, d] = text.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
 @Component({
   selector: 'app-settings',
@@ -49,6 +57,13 @@ function refusal(err: unknown): string | null {
           [value]="latePct()"
           (input)="onLatePct($event)"
         />
+        <label for="setting-policy-date">Policy date (yyyy-mm-dd; a claim dated before it rounds half up, on or after it half to even; blank: the sheet's today)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          [value]="policyDate()"
+          (input)="onPolicyDate($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -72,6 +87,13 @@ function refusal(err: unknown): string | null {
       <p>
         Late percent in force:
         <span data-testid="setting-late-pct-current">{{ settings.latePct() ?? '' }}</span>
+      </p>
+      <p>
+        Policy date in force:
+        <span data-testid="setting-policy-date-current">{{ settings.policyDate() ?? '' }}</span>
+        @if (settings.policyDate() === null) {
+          <span>(the sheet's today)</span>
+        }
       </p>
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
@@ -113,8 +135,9 @@ export class SettingsSection {
   protected readonly floor = signal('');
   protected readonly terms = signal('');
   protected readonly latePct = signal('');
+  protected readonly policyDate = signal('');
   /** The settings typed in since the last save. */
-  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms' | 'latePct'>();
+  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate'>();
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -130,6 +153,7 @@ export class SettingsSection {
         this.floor.set('');
         this.terms.set('');
         this.latePct.set('');
+        this.policyDate.set('');
         this.touched.clear();
         this.roleUser.set('');
         this.role.set('');
@@ -163,6 +187,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onPolicyDate(e: Event): void {
+    this.policyDate.set((e.target as HTMLInputElement).value);
+    this.touched.add('policyDate');
+    this.settingsError.set(null);
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set(null);
@@ -178,9 +208,15 @@ export class SettingsSection {
     if (this.busy()) return;
     this.settingsError.set(null);
     const change: SettingsChange = {};
-    // The floor and the terms are saved only when typed in (they cannot be blank); the clerk limit is saved
-    // when typed in, or when nothing else is — a save with nothing typed saves the clerk limit as shown (blank: no limit).
-    if (this.touched.has('clerkLimit') || (!this.touched.has('floor') && !this.touched.has('terms') && !this.touched.has('latePct'))) {
+    // The floor and the terms are saved only when typed in (they cannot be blank). With nothing typed in, the
+    // clerk limit and the policy date are saved when what is shown differs from what is in force (a field cleared
+    // by filling it with nothing may report no typing); when neither does, the clerk limit is saved as shown
+    // (blank: no limit).
+    const typed = this.touched.size > 0;
+    const limitDiffers = this.limit().trim() !== (this.settings.clerkLimit() ?? '');
+    const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
+    if (!typed && policyDiffers) this.touched.add('policyDate');
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || !policyDiffers))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -211,6 +247,14 @@ export class SettingsSection {
         return;
       }
       change.latePct = pct;
+    }
+    if (this.touched.has('policyDate')) {
+      const date = this.policyDate().trim();
+      if (date && !validDate(date)) {
+        this.settingsError.set("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
+        return;
+      }
+      change.policyDate = date;
     }
     this.busy.set(true);
     try {

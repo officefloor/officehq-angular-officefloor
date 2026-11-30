@@ -141,14 +141,36 @@ public class ClaimRepository {
         if (c.stated()) {
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
-        return rateDue(sheetId, c.id(), c.corrects() == null);
+        return rateDue(sheetId, c.id(), c.corrects() == null, Dues.rounding(roundingDate(sheetId, c), late(sheetId)));
+    }
+
+    /** The date a claim rounds by: its own, or for a correction that of the claim it corrects. */
+    private String roundingDate(String sheetId, ClaimResponse c) {
+        if (c.corrects() != null) {
+            String d = numberDates(sheetId).get(c.corrects());
+            if (d != null) {
+                return d;
+            }
+        }
+        return c.date();
+    }
+
+    /** The date of each numbered (opened) claim on the sheet, by its number. */
+    public java.util.Map<Integer, String> numberDates(String sheetId) {
+        java.util.Map<Integer, String> out = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_number, claim_date FROM claim WHERE sheet_id = ? AND claim_number IS NOT NULL",
+                rs -> {
+                    out.put(rs.getInt("claim_number"), rs.getDate("claim_date").toLocalDate().toString());
+                }, sheetId);
+        return out;
     }
 
     /** What the late charge is worked from on the sheet now. */
     private Dues.Late late(String sheetId) {
-        return jdbc.query("SELECT today, terms, late_pct FROM sheet WHERE id = ?",
+        return jdbc.query("SELECT today, terms, late_pct, policy_date FROM sheet WHERE id = ?",
                 (rs, n) -> new Dues.Late(rs.getDate("today").toLocalDate().toString(), rs.getInt("terms"),
-                        rs.getBigDecimal("late_pct")),
+                        rs.getBigDecimal("late_pct"), (rs.getDate("policy_date") == null ? rs.getDate("today")
+                                : rs.getDate("policy_date")).toLocalDate().toString()),
                 sheetId).stream().findFirst().orElse(null);
     }
 
@@ -173,10 +195,10 @@ public class ClaimRepository {
     }
 
     /**
-     * A claim's amount at the rate in force on its date of the grade its person held then (half to even, two decimals), raised to the sheet's
+     * A claim's amount at the rate in force on its date of the grade its person held then (rounded by its date against the policy date, two decimals), raised to the sheet's
      * floor (unless {@code floored} is false: a correction has no floor); null when no rate applies.
      */
-    private BigDecimal rateDue(String sheetId, long id, boolean floored) {
+    private BigDecimal rateDue(String sheetId, long id, boolean floored, RoundingMode mode) {
         List<BigDecimal> products = jdbc.query("SELECT (SELECT c.amount * r.rate FROM person p "
                 + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g "
                 + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
@@ -188,7 +210,7 @@ public class ClaimRepository {
         if (product == null) {
             return null;
         }
-        BigDecimal rounded = product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal rounded = product.movePointLeft(2).setScale(2, mode);
         if (!floored) {
             return rounded;
         }
