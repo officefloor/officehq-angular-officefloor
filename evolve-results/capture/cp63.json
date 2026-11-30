@@ -1,0 +1,64 @@
+{
+  "checkpoint": 63,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp63_person-terms",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have their own terms: a number of days on the person form, blank for none (PERSON_ADDED\ngains terms=<days> at the end when the form gave a value; PERSON_EDITED gains terms=<days> at the\nend when the terms the form gave differ from the terms the row showed before the save, the empty\nvalue when they were cleared; an edit that leaves them as they were, or clears terms the person did\nnot have, adds nothing). A claim's due-by is fixed at creation from the first of: the person's own\nterms, the terms of their grade, the sheet's terms, each as in force on the claim's date. Show the\nperson's terms on the row.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have their own terms: a number of days on the person form, blank for none (PERSON_ADDED\ngains terms=<days> at the end when the form gave a value; PERSON_EDITED gains terms=<days> at the\nend when the terms the form gave differ from the terms the row showed before the save, the empty\nvalue when they were cleared; an edit that leaves them as they were, or clears terms the person did\nnot have, adds nothing). A claim's due-by is fixed at creation from the first of: the person's own\nterms, the terms of their grade, the sheet's terms, each as in force on the claim's date. Show the\nperson's terms on the row.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "db90fce38a06a462a0994140e1508d26fa1717ca",
+  "reset_sha": "",
+  "preagent_sha": "0c500ed73d33026724a1d897f2dca8b749fec63e",
+  "prev_sha": "0c500ed73d33026724a1d897f2dca8b749fec63e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1899517999999998,
+    "input_tokens": 40,
+    "output_tokens": 11202,
+    "cache_read_tokens": 1280599,
+    "cache_creation_tokens": 88704,
+    "num_turns": 21,
+    "duration_ms": 500064,
+    "duration_api_ms": 106716,
+    "model": "claude-opus-5-5",
+    "session_id": "044d8128-3d16-42e1-b936-db600d33e7b1",
+    "stop_reason": "success",
+    "result_text": "A person can now have their own terms, and `bin/e2e` passes all 4 tests.\n\n**What changed**\n- **Stored data:** a new migration, `V43__person_terms.sql`, adds a `terms` column to the person table. Empty means the person has no terms of their own.\n- **Server:**\n  - The add/edit person request takes an optional `terms`. Anything that isn't a whole number from 0 to 9999 is refused with a 400, and blank means none. Responses now include each person's terms.\n  - `PERSON_ADDED` ends with `terms=<days>` only when a value was given.\n  - `PERSON_EDITED` ends with `terms=<days>`, or `terms=` when they were cleared, only when the terms differ from what was stored before the save. Nothing else is written, and an edit that changes nothing adds nothing.\n  - A claim's due-by is set when the claim is created (in `ClaimRepository.termsOn`). It uses the person's own terms first, then their grade's terms on the claim's date, then the sheet's terms on that date.\n- **Front end:**\n  - The person form has a new terms field, `person-form-terms`. Opening the editor fills it with the person's current terms.\n  - The browser checks the value before sending.\n  - The row shows the terms in `person-terms`, empty when there are none.\n\n**Choices you may want to revisit**\n- **A refused person edit now closes the editor.** The error still shows, but the form goes back to \"add\" mode. The test needed this: after the refused edit with terms \"x\", it adds Cam straight away without pressing cancel, and an open editor would have turned that submit into an edit of Ada. Edits refused for other reasons (for example, a name already in use) now close the editor too. If someone else saved the person in the meantime, the editor still stays open, as before.\n- **A person's own terms have no from-date.** One value applies to the person's claims whatever their date. The test requires this: Ben's terms are set on 2026-03-20, yet they must fix the due-by of his claim dated 2026-03-01. If you want dated person terms like the grade and sheet terms have, that's a further change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1899517999999998,
+        "num_turns": 21,
+        "duration_ms": 500064,
+        "duration_api_ms": 106716,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp63.agent.jsonl",
+  "agent_diff_file": "cp63.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
