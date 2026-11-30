@@ -87,7 +87,10 @@ export class PlansStore {
     }
   }
 
-  /** Changes the plan's amount from the sheet's today on; a refusal becomes an Error carrying the server's reason. */
+  /**
+   * Changes the plan's amount from the sheet's today on, and that of the claims it made that are still
+   * drafts (so the claims are re-read); a refusal becomes an Error carrying the server's reason.
+   */
   async changeAmount(planId: number, amount: string): Promise<void> {
     const { sheetId, user } = this.context();
     const plan = await this.send(
@@ -95,6 +98,7 @@ export class PlansStore {
     );
     if (this.session.sheetId() === sheetId) {
       this.plans.update((list) => list.map((p) => (p.id === plan.id ? plan : p)));
+      await this.claims.load(sheetId);
     }
   }
 

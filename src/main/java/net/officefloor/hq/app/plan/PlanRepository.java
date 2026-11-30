@@ -138,6 +138,13 @@ public class PlanRepository {
                 sheetId, name.strip()).stream().findFirst().orElse(null);
     }
 
+    /** The claims the plan has made, as (sheet id, claim id), in the order they were made. */
+    public List<Map.Entry<String, Long>> madeClaims(long planId) {
+        return jdbc.query("SELECT c.sheet_id, c.id FROM plan_claim pc JOIN claim c ON c.id = pc.claim_id"
+                + " WHERE pc.plan_id = ? ORDER BY pc.plan_date, c.id",
+                (rs, n) -> Map.entry(rs.getString(1), rs.getLong(2)), planId);
+    }
+
     /** The plan dates the plan has made a claim for. */
     public Set<LocalDate> madeDates(long planId) {
         return new HashSet<>(jdbc.query("SELECT plan_date FROM plan_claim WHERE plan_id = ?",

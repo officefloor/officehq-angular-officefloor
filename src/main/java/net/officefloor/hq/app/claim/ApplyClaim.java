@@ -10,6 +10,11 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyClaim {
     public void apply(@Val ValidClaim request, @Val Claim claim, ClaimRepository repository,
             Out<ClaimResponse> response) throws InvalidClaimException {
+        response.set(edit(request, claim, repository));
+    }
+
+    /** The claim form's edit of the loaded claim: its rules, then the save; the edited claim. */
+    static ClaimResponse edit(ValidClaim request, Claim claim, ClaimRepository repository) throws InvalidClaimException {
         if (claim.status() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException(refusal(claim.status()));
         }
@@ -37,7 +42,7 @@ public class ApplyClaim {
         repository.markEdited(claim.sheetId(), claim.id(), request.user());
         // The save closes the editor: its lock is released.
         repository.unlock(edited, request.user());
-        response.set(ClaimResponse.from(edited, repository));
+        return ClaimResponse.from(edited, repository);
     }
 
     static String refusal(ClaimStatus status) {

@@ -1,5 +1,5 @@
 # POST /api/sheets/{sheetId}/plans/{planId}/amount — changes the plan's amount from the sheet's today on;
-# claims already generated keep theirs. A bad amount is refused.
+# claims it already generated that are still drafts take it too (as the claim form edits them); others keep theirs. A bad amount is refused.
 validate:
   class: net.officefloor.hq.app.plan.ValidatePlanAmount
   govern: [ transaction ]
@@ -11,6 +11,10 @@ apply:
 # Last before responding: every rule has passed, so only a change that went through is recorded.
 audit:
   class: net.officefloor.hq.app.plan.RecordPlanAmount
+  govern: [ transaction ]
+  next: drafts
+drafts:
+  class: net.officefloor.hq.app.plan.EditPlanDrafts
   govern: [ transaction ]
   next: respond
 respond:
