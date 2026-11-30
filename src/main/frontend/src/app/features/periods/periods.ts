@@ -135,7 +135,7 @@ import { PasteOpenings } from './paste-openings';
       @if (store.periods().length) {
         <table aria-label="Periods">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Actions</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Claims</th><th scope="col">Actions</th></tr>
           </thead>
           <tbody>
             @for (p of store.periods(); track p.id) {
@@ -148,6 +148,7 @@ import { PasteOpenings } from './paste-openings';
                 <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
                 <td class="num" data-testid="period-cap">{{ (p.cap ?? '') | figure: figLocale() }}</td>
                 <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
+                <td class="num" data-testid="period-claims-count">{{ p.claimsCount ?? 0 }}</td>
                 <td>
                   @if (!p.closed || p.soft) {
                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"

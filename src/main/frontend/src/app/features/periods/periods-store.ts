@@ -26,6 +26,8 @@ export interface Period {
   cap: number | null;
   /** Whether a steward has locked it: a locked period cannot be reopened. */
   locked: boolean;
+  /** How many claims belong to it (their due-by falls inside it), VOID and DELETED claims left out. */
+  claimsCount: number;
 }
 
 /** A date as yyyy-mm-dd. */

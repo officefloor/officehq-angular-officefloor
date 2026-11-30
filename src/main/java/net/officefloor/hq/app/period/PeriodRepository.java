@@ -237,6 +237,26 @@ public class PeriodRepository {
         return reopened;
     }
 
+    /**
+     * How many claims belong to each period on the sheet (those whose due-by falls inside it), VOID and
+     * DELETED claims left out, by period id (a period with none is absent).
+     */
+    public java.util.Map<Long, Integer> claimCountsOf(String sheetId) {
+        java.util.Map<Long, Integer> counts = new java.util.HashMap<>();
+        jdbc.query("SELECT p.id, COUNT(c.id) FROM period p JOIN claim c ON c.sheet_id = p.sheet_id"
+                + " AND c.due_by >= p.from_date AND c.due_by <= p.to_date"
+                + " WHERE p.sheet_id = ? AND c.status NOT IN ('VOID', 'DELETED') GROUP BY p.id",
+                rs -> { counts.put(rs.getLong(1), rs.getInt(2)); }, sheetId);
+        return counts;
+    }
+
+    /** How many claims belong to the period (their due-by falls inside it), VOID and DELETED claims left out. */
+    public int claimsCount(Period period) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND due_by >= ? AND due_by <= ?"
+                + " AND status NOT IN ('VOID', 'DELETED')", Integer.class, period.sheetId(), period.from(), period.to());
+        return n == null ? 0 : n;
+    }
+
     /** The ids of the locked periods on the sheet. */
     public java.util.Set<Long> lockedIds(String sheetId) {
         return new java.util.HashSet<>(jdbc.queryForList("SELECT id FROM period WHERE sheet_id = ? AND locked",
