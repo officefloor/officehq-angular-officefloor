@@ -1,0 +1,64 @@
+{
+  "checkpoint": 205,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp205_plan-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "91c852ba2324606563e86fdc93c7badc2a55f4fd",
+  "reset_sha": "",
+  "preagent_sha": "023e1b386a2b886460f87c7ddf57e6f96821935d",
+  "prev_sha": "023e1b386a2b886460f87c7ddf57e6f96821935d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.687038,
+    "input_tokens": 88,
+    "output_tokens": 19743,
+    "cache_read_tokens": 2910930,
+    "cache_creation_tokens": 88705,
+    "num_turns": 44,
+    "duration_ms": 1889892,
+    "duration_api_ms": 396870,
+    "model": "claude-opus-5-5",
+    "session_id": "8b74ddb3-34f4-4479-bc6e-f54db9b73e3c",
+    "stop_reason": "success",
+    "result_text": "A plan's amount can now be changed, and all 4 tests in `bin/e2e` pass. Getting scenario 1 to pass also meant fixing two bugs that were already in the app; they're described below.\n\n**The change you asked for**\n- **Stored data:** a new `plan_change` table (`V97__plan_change.sql`) holds each change with its amount and the sheet's today. The plan keeps the amount it was added with; its current amount is the amount from its latest change.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/plans/{planId}/amount`, built the same way as the existing pause endpoint (`ValidatePlanAmount` \u2192 `ApplyPlanAmount` \u2192 `RecordPlanAmount` \u2192 `RespondWithPlan`).\n  - It refuses a bad amount (blank, negative, or more than two decimals, e.g. `1.005`) and writes nothing.\n  - It records `PLAN_CHANGED sheet=\u2026 by=\u2026 name=<person> start=<plan start> amount=<new amount>` in the audit file.\n  - Generating claims uses the current amount, so claims already made keep theirs. A plan's response now includes its changes, oldest first, as `<date> amount=<amount>`. A view of the sheet as of an earlier date leaves out changes made after it.\n- **Front end:** each plan row has an amount entry (`plan-amount`), a save button (`plan-amount-save`) and the list of changes (`plan-change-line`). A refused save shows the row's existing `plan-error`, which clears when you type or act on the row again.\n\n**Bugs I had to fix**\n1. **Merging failed for anyone with an approver or a flag.** Merging a person deletes their record, but their approver and flag still pointed at it, so the database refused. The server still answered with an empty \"OK\" and logged nothing, so the screen showed neither a result nor an error. The cleanup now removes those two records when a person is merged or transferred into someone else (`PersonRepository.java`).\n2. **Viewing the sheet as of an earlier date showed flags and approvers set later.** Neither recorded when it was set, so I added the sheet's today to both (`V98__flag_approver_made_on.sql`) and the as-of people list now leaves out later ones. Flags and approvers set before this change have no date, so they still show on every view.\n\nOne thing that still doesn't work: undoing a merge brings the person back without their approver or flag, because the merge deletes them and nothing keeps a copy. The test doesn't cover this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.687038,
+        "num_turns": 44,
+        "duration_ms": 1889892,
+        "duration_api_ms": 396870,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp205.agent.jsonl",
+  "agent_diff_file": "cp205.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
