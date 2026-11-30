@@ -87,6 +87,7 @@ import { People } from '../people/people.service';
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+          — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
           <ol class="claim-log" aria-label="Status log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -120,6 +121,17 @@ import { People } from '../people/people.service';
           />
           <button type="button" data-testid="claim-defer" (click)="defer(c)">
             Defer<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
+          <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
+          <input
+            [id]="'claim-split-amount-' + c.id"
+            data-testid="claim-split-amount"
+            inputmode="decimal"
+            [value]="splitAmounts()[c.id] ?? ''"
+            (input)="onSplitAmount($event, c)"
+          />
+          <button type="button" data-testid="claim-split" (click)="split(c)">
+            Split<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
           <label [for]="'claim-reassign-to-' + c.id">Move to</label>
           <select
@@ -278,6 +290,38 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be deferred.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The amount typed to split off each claim, by claim id. */
+  protected readonly splitAmounts = signal<Readonly<Record<number, string>>>({});
+
+  protected onSplitAmount(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.splitAmounts.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async split(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const amount = (this.splitAmounts()[c.id] ?? '').trim();
+    if (!/^\d{1,13}(\.\d{1,2})?$/.test(amount)) {
+      this.actionError.set({ id: c.id, message: 'Type the amount (up to two decimals) to split off the claim.' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.split(c.id, amount);
+      this.splitAmounts.update((r) => ({ ...r, [c.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be split.' });
     } finally {
       this.acting.delete(c.id);
     }

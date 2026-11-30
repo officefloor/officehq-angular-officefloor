@@ -38,6 +38,8 @@ export interface Claim {
   deferUntil: string | null;
   /** The number of proofs added to the claim. */
   proofs: number;
+  /** The number of the claim this one was split from; null for a claim not split off another. */
+  splitFrom: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -535,6 +537,21 @@ export class Claims {
     );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
+   * Split an amount off an OPEN claim: it keeps the rest, and a new OPEN claim with the amount is listed
+   * under its person. The store refuses any other status, a claim in a closed period, an amount not above
+   * 0.00 and below the claim's, and a user whose role may not open a claim.
+   */
+  async split(id: number, amount: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const r = await firstValueFrom(
+      this.http.put<{ original: Claim; created: Claim }>(`${this.base(sheetId)}/claims/${id}/split`, { user, amount }),
+    );
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => [r.created, ...l.map((c) => (c.id === r.original.id ? r.original : c))]);
     }
   }
 

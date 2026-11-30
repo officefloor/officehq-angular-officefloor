@@ -10,21 +10,22 @@ package net.officefloor.hq.app.claim;
  * status log, oldest first: "<STATUS> by <user> on <date> due=<due>", and deferUntil the date an OPEN claim was
  * deferred until (null when never deferred), and deferred whether it is deferred now: OPEN with that date after the
  * sheet's today (a deferred claim counts in no total, is not overdue, cannot be settled and is left unbound by a
- * statement), and proofs the number of proofs added to it. */
+ * statement), and proofs the number of proofs added to it, and splitFrom the number of the claim it was split from (null for
+ * a claim that was not split off another). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
-        boolean deferred, int proofs) {
+        boolean deferred, int proofs, String splitFrom) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom);
     }
 
     /** This claim taken at another status (to judge whether it counted then). */
     public ClaimResponse withStatus(String status) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom);
     }
 }
