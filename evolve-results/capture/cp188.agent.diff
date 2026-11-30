@@ -1,0 +1,286 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates-store.ts b/src/main/frontend/src/app/features/rates/rates-store.ts
+index ca38536b..fbec1848 100644
+--- a/src/main/frontend/src/app/features/rates/rates-store.ts
++++ b/src/main/frontend/src/app/features/rates/rates-store.ts
+@@ -108,8 +108,9 @@ export class RatesStore {
+   /** Every rate on the sheet, by grade and then from-date (no from-date first). */
+   readonly rates = signal<Rate[]>([]);
+   /**
+-   * The rates set on each of the sheet's ancestors, parent first (up to three levels): a grade with no
+-   * rate in force on the sheet on a date falls back on them in turn.
++   * The rates set on each of the sheet's ancestors, parent first (up to three levels), then, for a cloned
++   * sheet, on the sheet it was cloned from and its own fallbacks: a grade with no rate in force on the
++   * sheet on a date falls back on them in turn.
+    */
+   readonly inherited = signal<Rate[][]>([]);
+   /** Each grade's rate in force on the sheet's today, in hundredths of a percent; absent when none is. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7d9a6ba6..7829be27 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -81,6 +81,27 @@ public class Rollup {
+         record(sheetId, user, List.of(), true);
+     }
+ 
++    /**
++     * After a change to the sheet's rates, brings the figures last reported on each clone that falls back on
++     * them through its source (see {@link net.officefloor.hq.app.rate.RateRepository#fallbacksOf}) up to where
++     * they now stand, writing no lines: the change is the source's, not the clone's, so the clone's next
++     * change reports only what that change moves. A sheet that reaches it through its own parents is left as is.
++     */
++    public void followSource(String sheetId) {
++        for (String clone : jdbc.queryForList("SELECT id FROM sheet WHERE cloned_from IS NOT NULL AND id <> ? ORDER BY id",
++                String.class, sheetId)) {
++            if (SettingRepository.ancestorsOf(jdbc, clone, SettingRepository.PARENT_LEVELS).contains(sheetId)) continue;
++            if (!net.officefloor.hq.app.rate.RateRepository.fallbacksOf(jdbc, clone).contains(sheetId)) continue;
++            var today = people.today(clone);
++            BigDecimal cap = settings.cap(clone);
++            for (Person person : people.list(clone)) {
++                Figures now = figures(clone, person, today, cap);
++                jdbc.update("UPDATE rollup SET claimed = ?, due_total = ?, overdue_total = ? WHERE sheet_id = ? AND person_id = ?",
++                        now.claimed(), now.due(), now.overdue(), clone, person.id());
++            }
++        }
++    }
++
+     private void record(String sheetId, String user, List<Figures> departed, boolean always) {
+         // Lock the sheet so concurrent changes report their figures one after the other.
+         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+index 71c81c5e..1163d1a2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+@@ -9,15 +9,36 @@ import net.officefloor.plugin.variable.Val;
+  * Part-settles an open claim: splits the amount off exactly as a split does, then settles the new claim at
+  * once by the user exactly as a settle does (PENDING when a clerk's settle is above the clerk limit). A split
+  * or a settle that would be refused refuses the whole action, writing nothing. The four-eyes rules and the
+- * proof rule are judged on the original claim (the new claim's opener is the user, who may still settle it).
++ * proof rule are judged on the original claim (the new claim's opener is the user, who may still settle it). The
++ * split's lines (CLAIM_SPLIT, CLAIM_OPENED and the figures it moved) are recorded here, before the settle.
+  */
+ public class ApplyPartSettle {
+     public void apply(@Val ValidSplit request, @Val Claim claim, ClaimRepository repository, SettingRepository settings,
+-            Out<PartSettled> response) throws InvalidClaimException {
++            net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.Rollup rollup, Out<PartSettled> response)
++            throws InvalidClaimException {
+         ApplySplit.refuse(request, claim, repository, settings);
+         ApplyStatusChange.refuse(new ValidStatusChange(request.sheetId(), request.user(), ClaimStatus.Action.SETTLE, null),
+                 claim, repository, settings);
++        // The split's lines and the figures it moved come before the settle; held back until the settle goes through.
++        audit.hold();
++        try {
++            PartSettled done = settle(request, claim, repository, settings, audit, rollup);
++            audit.release();
++            response.set(done);
++        } catch (InvalidClaimException | RuntimeException e) {
++            audit.discard();
++            throw e;
++        }
++    }
++
++    private static PartSettled settle(ValidSplit request, Claim claim, ClaimRepository repository, SettingRepository settings,
++            net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.Rollup rollup) throws InvalidClaimException {
+         SplitResponse split = ApplySplit.split(request, claim, repository);
++        audit.record(ClaimAudit.line("CLAIM_SPLIT", request.sheetId(), request.user(), split.original(),
++                split.original().number(), repository) + " into=" + split.created().number());
++        audit.record(ClaimAudit.line("CLAIM_OPENED", request.sheetId(), request.user(), split.created(),
++                split.created().number(), repository));
++        rollup.record(request.sheetId(), request.user());
+         Claim created = repository.find(request.sheetId(), split.created().id())
+                 .orElseThrow(() -> new InvalidClaimException("This claim was changed by someone else. Load the sheet again."));
+         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(created.sheetId(), request.user()));
+@@ -37,6 +58,6 @@ public class ApplyPartSettle {
+             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+         }
+         repository.log(changed, request.user());
+-        response.set(new PartSettled(split, ClaimResponse.from(changed, repository)));
++        return new PartSettled(split, ClaimResponse.from(changed, repository));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordPartSettle.java b/src/main/java/net/officefloor/hq/app/claim/RecordPartSettle.java
+index 3206fe6a..e632b305 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordPartSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordPartSettle.java
+@@ -4,19 +4,13 @@ import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Records a part-settle once every rule has let it through: the split's lines (CLAIM_SPLIT, CLAIM_OPENED and
+- * the figures it moved), then the settle's (CLAIM_SETTLED with its due, or CLAIM_PENDING; the watchers told;
++ * Records a part-settle once every rule has let it through: after the split's lines (written as it was
++ * made, see {@link ApplyPartSettle}), the settle's (CLAIM_SETTLED with its due, or CLAIM_PENDING; the watchers told;
+  * the figures it moved).
+  */
+ public class RecordPartSettle {
+     public void record(@Val ValidSplit request, @Val PartSettled result, ClaimRepository repository, Audit audit,
+             net.officefloor.hq.app.Rollup rollup) {
+-        SplitResponse split = result.split();
+-        audit.record(ClaimAudit.line("CLAIM_SPLIT", request.sheetId(), request.user(), split.original(),
+-                split.original().number(), repository) + " into=" + split.created().number());
+-        audit.record(ClaimAudit.line("CLAIM_OPENED", request.sheetId(), request.user(), split.created(),
+-                split.created().number(), repository));
+-        rollup.record(request.sheetId(), request.user());
+         ClaimResponse settled = result.settled();
+         boolean pending = ClaimStatus.PENDING.name().equals(settled.status());
+         String event = pending ? "CLAIM_PENDING" : ClaimStatus.Action.SETTLE.event;
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+index 58cda91c..da6bcd14 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+@@ -9,8 +9,9 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /**
+- * Responds with the rates set on each of the sheet's ancestors, nearest first (up to three levels): a
+- * grade with no rate in force on the sheet falls back on them. An as-of view follows the parent the
++ * Responds with the rates set on each of the sheet's ancestors, nearest first (up to three levels), then,
++ * for a cloned sheet, on the sheet it was cloned from and that sheet's own fallbacks: a grade with no rate
++ * in force on the sheet falls back on them in turn. An as-of view follows the parent the
+  * sheet had on the as-of date (none when it had none then), and gets the ancestors' rates as they stand
+  * now (an ancestor's rates are not part of this sheet's history).
+  */
+@@ -25,14 +26,15 @@ public class ListInheritedRates {
+         } else {
+             String parent = settings.settingAsOf(id, SettingRepository.PARENT, date);
+             parent = parent == null ? "" : parent.trim();
+-            levels = new ArrayList<>();
++            List<String> parents = new ArrayList<>();
+             if (!parent.isEmpty() && !parent.equals(id)) {
+-                levels.add(repository.list(parent));
+-                for (List<Rate> level : repository.inherited(parent)) {
+-                    if (levels.size() >= SettingRepository.PARENT_LEVELS) break;
+-                    levels.add(level);
++                parents.add(parent);
++                for (String a : SettingRepository.ancestorsOf(repository.jdbc(), parent, SettingRepository.PARENT_LEVELS - 1)) {
++                    if (a.equals(id)) break;
++                    parents.add(a);
+                 }
+             }
++            levels = repository.inherited(id, parents);
+         }
+         response.send(levels.stream()
+                 .map(level -> level.stream().map(r -> RateResponse.from(r, repository.logOf(r.sheetId(), null))).toList()).toList());
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index a6274dc0..abdf0fa5 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -20,6 +20,11 @@ public class RateRepository {
+         this.jdbc = jdbc;
+     }
+ 
++    /** The JDBC template the rates are read with. */
++    public JdbcTemplate jdbc() {
++        return jdbc;
++    }
++
+     /** Whether the sheet has been loaded (and so exists). */
+     public boolean sheetExists(String sheetId) {
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
+@@ -112,7 +117,8 @@ public class RateRepository {
+ 
+     /**
+      * The grade's rate in force on the date for the sheet: its own, else its parent's for that grade and
+-     * date, then the parent's parent, up to {@link SettingRepository#PARENT_LEVELS} levels up.
++     * date, then the parent's parent, up to {@link SettingRepository#PARENT_LEVELS} levels up; then, for a
++     * cloned sheet, the sheet it was cloned from and so on (see {@link #fallbacksOf}).
+      */
+     public static java.util.Optional<java.math.BigDecimal> inForce(JdbcTemplate jdbc, String sheetId, String grade,
+             java.time.LocalDate date) {
+@@ -127,17 +133,54 @@ public class RateRepository {
+             java.time.LocalDate date, Long claimSeq) {
+         var own = ownInForce(jdbc, sheetId, grade, date, claimSeq);
+         if (own.isPresent()) return own;
+-        for (String ancestor : SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS)) {
++        for (String ancestor : fallbacksOf(jdbc, sheetId)) {
+             var found = ownInForce(jdbc, ancestor, grade, date, claimSeq);
+             if (found.isPresent()) return found;
+         }
+         return java.util.Optional.empty();
+     }
+ 
+-    /** The rates set on each of the sheet's ancestors, nearest first, up to the levels its rates fall back through. */
++    /** The sheet the sheet was cloned from; null when it was not cloned. */
++    public static String sourceOf(JdbcTemplate jdbc, String sheetId) {
++        List<String> found = jdbc.queryForList("SELECT cloned_from FROM sheet WHERE id = ?", String.class, sheetId);
++        return found.isEmpty() || found.get(0) == null || found.get(0).isBlank() ? null : found.get(0);
++    }
++
++    /**
++     * The sheets a grade with no rate in force on the sheet falls back on, in turn: its parent, the parent's
++     * parent, up to {@link SettingRepository#PARENT_LEVELS} levels up; then, for a cloned sheet, the sheet it
++     * was cloned from and that sheet's own fallbacks (its parents, then its source, and so on). Each once,
++     * the sheet itself never.
++     */
++    public static List<String> fallbacksOf(JdbcTemplate jdbc, String sheetId) {
++        return fallbacksOf(jdbc, sheetId, SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS));
++    }
++
++    /** As {@link #fallbacksOf(JdbcTemplate, String)}, with the sheet's parents given. */
++    public static List<String> fallbacksOf(JdbcTemplate jdbc, String sheetId, List<String> parents) {
++        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>(parents);
++        java.util.Set<String> visited = new java.util.HashSet<>();
++        visited.add(sheetId);
++        String source = sourceOf(jdbc, sheetId);
++        while (source != null && visited.add(source)) {
++            out.add(source);
++            out.addAll(SettingRepository.ancestorsOf(jdbc, source, SettingRepository.PARENT_LEVELS));
++            source = sourceOf(jdbc, source);
++        }
++        out.remove(sheetId);
++        return new java.util.ArrayList<>(out);
++    }
++
++    /**
++     * The rates set on each sheet the sheet's rates fall back on, in turn (see {@link #fallbacksOf}).
++     */
+     public List<List<Rate>> inherited(String sheetId) {
+-        return SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS).stream()
+-                .map(this::list).toList();
++        return fallbacksOf(jdbc, sheetId).stream().map(this::list).toList();
++    }
++
++    /** The rates set on each sheet a sheet with the given parents falls back on, in turn. */
++    public List<List<Rate>> inherited(String sheetId, List<String> parents) {
++        return fallbacksOf(jdbc, sheetId, parents).stream().map(this::list).toList();
+     }
+ 
+     /** The rates set on the sheet, by grade and then from-date (no from-date first). */
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java b/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java
+index ad81811d..26748f26 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RecordRateSet.java
+@@ -9,11 +9,12 @@ public class RecordRateSet {
+         write(request.user(), rate, audit, rollup);
+     }
+ 
+-    /** Writes the RATE_SET record for a rate set by the user, then the rollup it moved. */
++    /** Writes the RATE_SET record for a rate set by the user, then the rollup it moved (and the figures of the clones that follow it). */
+     static void write(String user, Rate rate, Audit audit, net.officefloor.hq.app.Rollup rollup) {
+         audit.record("RATE_SET sheet=" + rate.sheetId() + " by=" + user + " grade=" + rate.grade()
+                 + " rate=" + rate.pct().toPlainString() + (rate.from() == null ? "" : " from=" + rate.from())
+                 + (rate.to() == null ? "" : " to=" + rate.to()));
+         rollup.record(rate.sheetId(), user);
++        rollup.followSource(rate.sheetId());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 2377aebd..41b3043e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -47,6 +47,7 @@ public class SheetCloner {
+                         + " WHEN NOT MATCHED THEN INSERT (id, created_by, today) VALUES (v.id, v.created_by, v.today)",
+                 to, by, Date.valueOf(today));
+         if (created == 0) return false;
++        jdbc.update("UPDATE sheet SET cloned_from = ? WHERE id = ?", from, to);
+ 
+         // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates, notes (and their history)
+         for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_setting_log", "sheet_setting_dated_log",
+diff --git a/src/main/resources/db/migration/V94__sheet_cloned_from.sql b/src/main/resources/db/migration/V94__sheet_cloned_from.sql
+new file mode 100644
+index 00000000..e8299a5d
+--- /dev/null
++++ b/src/main/resources/db/migration/V94__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet a sheet was cloned from (null for a sheet that was not cloned): a grade with no rate in
++-- force on the clone nor on its parents falls back on that sheet's rates.
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);
