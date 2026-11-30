@@ -115,6 +115,9 @@ public class RecordSettingChanged {
         settings.gradeProof().forEach((grade, amount) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()
                 + " by=" + settings.by() + " key=" + SettingRepository.gradeProofKey(grade) + " value=" + amount
                 + settings.fromText(SettingRepository.gradeProofKey(grade))));
+        settings.gradeClerkLimit().forEach((grade, amount) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()
+                + " by=" + settings.by() + " key=" + SettingRepository.gradeClerkLimitKey(grade) + " value=" + amount
+                + settings.fromText(SettingRepository.gradeClerkLimitKey(grade))));
         rollup.record(settings.sheetId(), settings.by());
     }
 }

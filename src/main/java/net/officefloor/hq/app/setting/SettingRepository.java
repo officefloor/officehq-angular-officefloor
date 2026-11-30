@@ -82,6 +82,11 @@ public class SettingRepository {
         return PROOF_THRESHOLD + "-" + grade;
     }
 
+    /** The setting key of a grade's clerk limit (dated like the floor; blank for none). */
+    public static String gradeClerkLimitKey(String grade) {
+        return CLERK_LIMIT + "-" + grade;
+    }
+
     /** The terms (days from a claim's date to its due-by) a sheet starts with. */
     public static final String DEFAULT_TERMS = "14";
     /** The floor a sheet starts with. */
@@ -225,7 +230,8 @@ public class SettingRepository {
     /** The keys whose values are dated: each recorded from a from-date. */
     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
             gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, gradeGraceKey("A"), gradeGraceKey("B"),
-            gradeGraceKey("C"), gradeProofKey("A"), gradeProofKey("B"), gradeProofKey("C"), ROUNDING, REVIEW_THRESHOLD);
+            gradeGraceKey("C"), gradeProofKey("A"), gradeProofKey("B"), gradeProofKey("C"), ROUNDING, REVIEW_THRESHOLD,
+            gradeClerkLimitKey("A"), gradeClerkLimitKey("B"), gradeClerkLimitKey("C"));
 
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
@@ -421,6 +427,15 @@ public class SettingRepository {
     public BigDecimal clerkLimit(String sheetId) {
         String v = setting(sheetId, CLERK_LIMIT);
         return v == null || v.isEmpty() ? null : new BigDecimal(v);
+    }
+
+    /**
+     * The clerk limit in force on the sheet's today for a claim of a person of the grade: the grade's own
+     * when one is set then, else the sheet's; null for no limit.
+     */
+    public BigDecimal clerkLimit(String sheetId, String grade) {
+        String own = grade == null || grade.isBlank() ? null : setting(sheetId, gradeClerkLimitKey(grade.trim()));
+        return own != null && !own.isEmpty() ? new BigDecimal(own) : clerkLimit(sheetId);
     }
 
     /** The sheet's cap in force on its today: the most a person's due-total may be, or null for none. */

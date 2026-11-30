@@ -34,6 +34,28 @@ import { FigurePipe } from '../../core/figure';
           (input)="setFrom('clerk-limit', $any($event.target).value); limitTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-clerk-limit-current">{{ (store.clerkLimit() ?? '') | figure: figLocale() }}</strong></span>
+        @for (g of grades; track g) {
+          <label [for]="'setting-clerk-limit-' + g">Clerk limit for grade {{ g }} (blank for the sheet's)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g"
+            [attr.data-testid]="'setting-clerk-limit-' + g"
+            inputmode="decimal"
+            size="10"
+            [value]="gradeClerkLimit()[g] ?? ''"
+            (input)="setGradeClerkLimit(g, $any($event.target).value)"
+            (focus)="touchGradeClerkLimit(g)"
+          />
+          <label [for]="'setting-clerk-limit-' + g + '-from'">Clerk limit for grade {{ g }} from (blank for today)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g + '-from'"
+            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            size="12"
+            [value]="froms()['clerk-limit-' + g] ?? ''"
+            (input)="setFrom('clerk-limit-' + g, $any($event.target).value); touchGradeClerkLimit(g)"
+          />
+          <span>In force: <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ (store.gradeClerkLimit()[g] ?? '') | figure: figLocale() }}</strong></span>
+        }
         <label for="setting-floor">Floor (least live due; blank for 1.00)</label>
         <input
           id="setting-floor"
@@ -509,6 +531,8 @@ export class Settings {
   protected readonly gradeGrace = signal<Record<string, string>>({});
   /** Each grade's proof threshold as typed, by grade; only the grades worked in since the last save are saved. */
   protected readonly gradeProof = signal<Record<string, string>>({});
+  /** Each grade's clerk limit as typed, by grade; only the grades worked in since the last save are saved. */
+  protected readonly gradeClerkLimit = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly lateTouched = signal(false);
   /**
@@ -640,6 +664,18 @@ export class Settings {
           return;
         }
         change.gradeProof[grade] = amount || null;
+      }
+    }
+    const gradeClerkLimit = this.gradeClerkLimit();
+    if (Object.keys(gradeClerkLimit).length > 0) {
+      change.gradeClerkLimit = {};
+      for (const [grade, value] of Object.entries(gradeClerkLimit)) {
+        const amount = value.trim();
+        if (amount && !LIMIT.test(amount)) {
+          this.settingsError.set(`Enter a clerk limit for grade ${grade} of 0.00 or more, with at most two decimals, or leave it blank for none.`);
+          return;
+        }
+        change.gradeClerkLimit[grade] = amount || null;
       }
     }
     if (this.lateTouched()) {
@@ -809,7 +845,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -823,6 +859,7 @@ export class Settings {
       this.gradeTerms.set({});
       this.gradeGrace.set({});
       this.gradeProof.set({});
+      this.gradeClerkLimit.set({});
       this.lateTouched.set(false);
       this.policyTouched.set(false);
       this.entryTouched.set(false);
@@ -901,6 +938,16 @@ export class Settings {
 
   protected setGradeProof(grade: string, value: string): void {
     this.gradeProof.update((all) => ({ ...all, [grade]: value }));
+    this.settingsError.set(null);
+  }
+
+  /** Marks a grade's clerk limit for the save, keeping what was typed for it. */
+  protected touchGradeClerkLimit(grade: string): void {
+    this.gradeClerkLimit.update((all) => ({ ...all, [grade]: all[grade] ?? '' }));
+  }
+
+  protected setGradeClerkLimit(grade: string, value: string): void {
+    this.gradeClerkLimit.update((all) => ({ ...all, [grade]: value }));
     this.settingsError.set(null);
   }
 

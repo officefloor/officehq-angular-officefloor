@@ -197,6 +197,17 @@ public class ValidateSettings {
             }
             gradeProof.put(g, v.isEmpty() ? "" : new BigDecimal(v).setScale(2, RoundingMode.UNNECESSARY).toPlainString());
         }
+        java.util.Map<String, String> gradeClerkLimit = new java.util.LinkedHashMap<>();
+        for (String g : SettingRepository.GRADES) {
+            if (!keys.contains(SettingRepository.gradeClerkLimitKey(g))) continue;
+            String v = request.gradeClerkLimit() == null || request.gradeClerkLimit().get(g) == null ? ""
+                    : request.gradeClerkLimit().get(g).trim();
+            if (!v.isEmpty() && !MONEY.matcher(v).matches()) {
+                throw new InvalidSettingException("Enter a clerk limit for grade " + g
+                        + " of 0.00 or more, with at most two decimals, or leave it blank for none.");
+            }
+            gradeClerkLimit.put(g, v.isEmpty() ? "" : new BigDecimal(v).setScale(2, RoundingMode.UNNECESSARY).toPlainString());
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         for (String action : SettingRepository.PERM_ACTIONS) {
             String key = SettingRepository.permKey(action);
@@ -231,7 +242,7 @@ public class ValidateSettings {
                 setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null,
                 setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                setEntry, setEntry ? entry : null, gradeGrace, gradeProof,
+                setEntry, setEntry ? entry : null, gradeGrace, gradeProof, gradeClerkLimit,
                 setPot, setPot ? (pot.isEmpty() ? "" : new BigDecimal(pot).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null,
                 setParent, setParent ? parent : null,
                 setFiscal, setFiscal ? (fiscal.isEmpty() ? String.valueOf(SettingRepository.DEFAULT_FISCAL_START_MONTH)

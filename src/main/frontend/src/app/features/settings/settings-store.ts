@@ -70,7 +70,7 @@ export interface DatedValue {
 }
 
 /** The keys whose values are dated: each is recorded from a from-date. */
-export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding', 'review-threshold'] as const;
+export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding', 'review-threshold', 'clerk-limit-A', 'clerk-limit-B', 'clerk-limit-C'] as const;
 
 /** The rounding modes a sheet may set (blank for none: the policy date decides). */
 export const ROUNDING_MODES = ['half-up', 'half-even'] as const;
@@ -152,6 +152,8 @@ export interface SettingsChange {
   gradeGrace?: Record<string, string | null>;
   /** Each grade's proof threshold to save, by grade (two decimals); null or blank for none (the sheet's applies). */
   gradeProof?: Record<string, string | null>;
+  /** Each grade's clerk limit to save, by grade (two decimals); null or blank for none (the sheet's applies). */
+  gradeClerkLimit?: Record<string, string | null>;
   /** By dated key, the from-date its value is recorded from; absent or blank for the sheet's today. */
   froms?: Record<string, string>;
 }
@@ -241,6 +243,12 @@ export class SettingsStore {
   readonly gradeProof = computed(() => {
     const out: Record<string, string> = {};
     for (const g of GRADES) out[g] = this.onToday(`proof-threshold-${g}`) ?? '';
+    return out;
+  });
+  /** Each grade's clerk limit in force on the sheet's today, by grade; blank for none (the sheet's applies). */
+  readonly gradeClerkLimit = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) out[g] = this.onToday(`clerk-limit-${g}`) ?? '';
     return out;
   });
   /** The grace days of the grade in force on the date (0 when it has none then). */
@@ -369,6 +377,11 @@ export class SettingsStore {
       keys.push(`proof-threshold-${grade}`);
       gradeProof[grade] = amount ?? null;
     }
+    const gradeClerkLimit: Record<string, string | null> = {};
+    for (const [grade, amount] of Object.entries(change.gradeClerkLimit ?? {})) {
+      keys.push(`clerk-limit-${grade}`);
+      gradeClerkLimit[grade] = amount ?? null;
+    }
     for (const key of Object.keys(change.perms ?? {})) keys.push(key);
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
@@ -397,6 +410,7 @@ export class SettingsStore {
         gradeTerms,
         gradeGrace,
         gradeProof,
+        gradeClerkLimit,
         keys,
         froms: change.froms ?? {},
         perms: change.perms ?? {},

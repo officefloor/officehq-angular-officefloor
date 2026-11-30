@@ -77,6 +77,8 @@ public class SaveSettings {
                 SettingRepository.gradeGraceKey(grade), days, settings.by()));
         settings.gradeProof().forEach((grade, amount) -> saveDated(settings, repository,
                 SettingRepository.gradeProofKey(grade), amount, settings.by()));
+        settings.gradeClerkLimit().forEach((grade, amount) -> saveDated(settings, repository,
+                SettingRepository.gradeClerkLimitKey(grade), amount, settings.by()));
     }
 
     /** Records a dated setting's value from its from-date, the sheet's today when none was given. */

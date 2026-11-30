@@ -14,7 +14,7 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         java.util.Map<String, String> perms, boolean setGraceDays, String graceDays,
         boolean setNoteThreshold, String noteThreshold,
         boolean setEntryDate, String entryDate,
-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof,
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, java.util.Map<String, String> gradeClerkLimit,
         boolean setPot, String pot, boolean setParent, String parent,
         boolean setFiscalStartMonth, String fiscalStartMonth, boolean setAlertThreshold, String alertThreshold,
         boolean setRounding, String rounding, boolean setReviewThreshold, String reviewThreshold,

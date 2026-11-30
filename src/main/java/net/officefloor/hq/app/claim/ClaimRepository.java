@@ -260,6 +260,15 @@ public class ClaimRepository {
     }
 
     /** The grade of the claim's person in force on the claim's date; null when it has none. */
+    /** The claim's person's grade on the date; null when none is recorded then. */
+    public String gradeAt(Claim claim, java.time.LocalDate date) {
+        List<String> grade = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+                + " AND (g.from_date IS NULL OR g.from_date <= ?)"
+                + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class, claim.sheetId(),
+                claim.personId(), Date.valueOf(date));
+        return grade.isEmpty() ? null : grade.get(0);
+    }
+
     public String gradeOn(Claim claim) {
         List<String> grade = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
                 + " AND (g.from_date IS NULL OR g.from_date <= ?)"
