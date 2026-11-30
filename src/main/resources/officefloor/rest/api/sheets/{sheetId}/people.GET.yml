@@ -1,4 +1,5 @@
-# The people on a sheet, in the order they were added (GET /api/sheets/{sheetId}/people).
+# The people on a sheet, in the order they were added, with all their claims, newest first
+# (GET /api/sheets/{sheetId}/people).
 respond:
   class: net.officefloor.hq.app.person.RespondWithPeople
   govern: [ readonly-transaction ]

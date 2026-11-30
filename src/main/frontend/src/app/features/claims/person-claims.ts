@@ -1,0 +1,140 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, WritableSignal, computed, inject, input, signal } from '@angular/core';
+import { Claim, Claims } from './claims.service';
+import { AMOUNT_PATTERN } from './money';
+
+// A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
+// the claims, newest first.
+@Component({
+  selector: 'app-person-claims',
+  template: `
+    <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
+    <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
+      <label [for]="fid('amount')">Amount</label>
+      <input
+        [id]="fid('amount')"
+        data-testid="claim-form-amount"
+        inputmode="decimal"
+        [value]="amount()"
+        (input)="onField($event, amount)"
+      />
+      <label [for]="fid('date')">Date</label>
+      <input
+        [id]="fid('date')"
+        type="date"
+        data-testid="claim-form-date"
+        [value]="date()"
+        (input)="onField($event, date)"
+      />
+      <label [for]="fid('note')">Note</label>
+      <input [id]="fid('note')" data-testid="claim-form-note" [value]="note()" (input)="onField($event, note)" />
+      <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
+        {{ editingId() === null ? 'Add claim' : 'Save claim' }}
+      </button>
+      @if (error(); as err) {
+        <p role="alert" data-testid="claim-form-error">{{ err }}</p>
+      }
+    </form>
+    <ul [attr.aria-label]="'Claims of ' + personName()">
+      @for (c of list(); track c.id) {
+        <li [attr.data-testid]="'claim-row-' + c.id">
+          <span data-testid="claim-amount">{{ c.amount }}</span>
+          on <span data-testid="claim-date">{{ c.date }}</span>
+          <span data-testid="claim-note">{{ c.note }}</span>
+          <button type="button" data-testid="claim-edit" (click)="open(c)">
+            Edit claim<span class="visually-hidden"> {{ c.amount }} on {{ c.date }}</span>
+          </button>
+          @if (editingId() === c.id) {
+            <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+          }
+        </li>
+      }
+    </ul>
+  `,
+  styles: `
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+  `,
+})
+export class PersonClaims {
+  protected readonly claims = inject(Claims);
+  readonly personId = input.required<number>();
+  readonly personName = input.required<string>();
+
+  protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
+  protected readonly amount = signal('');
+  protected readonly date = signal('');
+  protected readonly note = signal('');
+  protected readonly editingId = signal<number | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly formLabel = computed(
+    () => (this.editingId() === null ? 'Add a claim for ' : 'Edit a claim of ') + this.personName(),
+  );
+
+  protected fid(field: string): string {
+    return `claim-form-${field}-${this.personId()}`;
+  }
+
+  protected onField(e: Event, field: WritableSignal<string>): void {
+    field.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  protected open(c: Claim): void {
+    this.editingId.set(c.id);
+    this.amount.set(c.amount);
+    this.date.set(c.date);
+    this.note.set(c.note);
+    this.error.set(null);
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    this.error.set(null);
+    const amount = this.amount().trim();
+    const date = this.date().trim();
+    const note = this.note();
+    if (!amount) {
+      this.error.set('Type an amount for the claim.');
+      return;
+    }
+    if (!AMOUNT_PATTERN.test(amount)) {
+      this.error.set('The amount must be a number of 0.00 or more with up to two decimals.');
+      return;
+    }
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.error.set('Pick a date (yyyy-mm-dd) for the claim.');
+      return;
+    }
+    const id = this.editingId();
+    this.busy.set(true);
+    try {
+      if (id === null) await this.claims.add(this.personId(), { amount, date, note });
+      else await this.claims.edit(id, { amount, date, note });
+      this.reset();
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.error.set(refusal ?? (id === null ? 'The claim could not be added.' : 'The claim could not be saved.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected reset(): void {
+    this.editingId.set(null);
+    this.amount.set('');
+    this.date.set('');
+    this.note.set('');
+    this.error.set(null);
+  }
+}

@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Claim, Claims } from '../claims/claims.service';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
@@ -17,6 +18,7 @@ export interface Person {
 export class People {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly claims = inject(Claims);
   private request = 0;
 
   readonly list = signal<Person[]>([]);
@@ -25,14 +27,18 @@ export class People {
     return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
   }
 
-  /** Re-read the active sheet's people from the store; empties the list until they arrive. */
+  /** Re-read the active sheet's people and their claims from the store; empties both until they arrive. */
   async reload(): Promise<void> {
     const token = ++this.request;
     this.list.set([]);
+    this.claims.set([]);
     const sheet = this.session.sheet();
     if (!sheet) return;
-    const res = await firstValueFrom(this.http.get<{ people: Person[] }>(this.base(sheet.id)));
-    if (token === this.request && this.session.sheet()?.id === sheet.id) this.list.set(res.people);
+    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[] }>(this.base(sheet.id)));
+    if (token === this.request && this.session.sheet()?.id === sheet.id) {
+      this.claims.set(res.claims);
+      this.list.set(res.people);
+    }
   }
 
   async add(name: string, grade: Grade): Promise<void> {

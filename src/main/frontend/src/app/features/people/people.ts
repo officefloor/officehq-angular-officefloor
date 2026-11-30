@@ -1,14 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { Claims } from '../claims/claims.service';
+import { PersonClaims } from '../claims/person-claims';
 import { GRADES, Grade, People, Person } from './people.service';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people',
+  imports: [PersonClaims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
+      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add a person' : 'Edit a person'">
         <label for="person-form-name">Name</label>
         <input
@@ -46,6 +50,7 @@ import { GRADES, Grade, People, Person } from './people.service';
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
+            <app-person-claims [personId]="p.id" [personName]="p.name" />
           </li>
         }
       </ul>
@@ -64,6 +69,7 @@ import { GRADES, Grade, People, Person } from './people.service';
 })
 export class PeopleSection {
   protected readonly people = inject(People);
+  protected readonly claims = inject(Claims);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly name = signal('');

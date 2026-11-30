@@ -1,0 +1,12 @@
+# Edit a claim's amount, date and note (PUT /api/sheets/{sheetId}/claims/{claimId}). Validated as
+# an add; a blank date takes the sheet's today.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaim
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

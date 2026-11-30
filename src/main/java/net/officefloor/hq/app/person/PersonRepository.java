@@ -38,6 +38,13 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
+    /** Whether the sheet has a person with this id. */
+    public boolean exists(String sheetId, long id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id = ?",
+                Integer.class, sheetId, id);
+        return n != null && n > 0;
+    }
+
     public PersonResponse add(String sheetId, String name, String grade) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
