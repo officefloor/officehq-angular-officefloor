@@ -30,7 +30,7 @@ public class ClaimRepository {
             rs.getBoolean("deferred"), rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
             rs.getBoolean("late_entry"),
             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
-            rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"));
+            rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"), List.of());
 
     /**
      * Whether a claim is deferred now: OPEN, with a deferred-until date after its sheet's today. Worked in
@@ -483,7 +483,13 @@ public class ClaimRepository {
                 due == null ? "n/a" : due.setScale(2).toPlainString(), sheetId);
     }
 
-    /** The claims with their status logs, oldest line first. */
+    /** Keep a comment on a claim: its user, the day (the sheet's today) and its text. */
+    public void comment(String sheetId, long id, String user, LocalDate day, String text) {
+        jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, user, java.sql.Date.valueOf(day), text);
+    }
+
+    /** The claims with their status logs and comments, oldest line first. */
     private List<ClaimResponse> withLogs(String sheetId, List<ClaimResponse> found) {
         if (found.isEmpty()) {
             return found;
@@ -497,7 +503,16 @@ public class ClaimRepository {
                             .add(rs.getString("status") + " by " + rs.getString("by_user") + " on "
                                     + rs.getDate("log_date").toLocalDate() + " due=" + rs.getString("due"));
                 }, args);
-        return found.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of()))))
+        java.util.Map<Long, List<String>> comments = new java.util.HashMap<>();
+        String csql = "SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ?"
+                + (found.size() == 1 ? " AND claim_id = ?" : "") + " ORDER BY id";
+        jdbc.query(csql, rs -> {
+                    comments.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(rs.getString("by_user") + " on " + rs.getDate("comment_date").toLocalDate() + ": "
+                                    + rs.getString("text"));
+                }, args);
+        return found.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))
+                        .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of()))))
                 .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     }
 }

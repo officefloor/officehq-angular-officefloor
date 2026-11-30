@@ -113,6 +113,21 @@ import { Settings } from '../settings/settings.service';
               <li data-testid="claim-log-line">{{ line }}</li>
             }
           </ol>
+          <ol class="claim-comments" aria-label="Comments">
+            @for (line of c.comments ?? []; track $index) {
+              <li data-testid="claim-comments-line">{{ line }}</li>
+            }
+          </ol>
+          <label [for]="'claim-comment-text-' + c.id">Comment</label>
+          <input
+            [id]="'claim-comment-text-' + c.id"
+            data-testid="claim-comment-text"
+            [value]="commentTexts()[c.id] ?? ''"
+            (input)="onCommentText($event, c)"
+          />
+          <button type="button" data-testid="claim-comment-add" (click)="addComment(c)">
+            Add comment<span class="visually-hidden"> to claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           @for (a of actions; track a.action) {
             <button type="button" [attr.data-testid]="'claim-' + a.action" (click)="act(c, a.action)">
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
@@ -490,6 +505,33 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be split.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The comment typed for each claim, by claim id. */
+  protected readonly commentTexts = signal<Readonly<Record<number, string>>>({});
+
+  protected onCommentText(event: Event, c: Claim): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.commentTexts.update((m) => ({ ...m, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async addComment(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.acting.add(c.id);
+    this.actionError.set(null);
+    try {
+      await this.claims.addComment(c.id, this.commentTexts()[c.id] ?? '');
+      this.commentTexts.update((m) => ({ ...m, [c.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be commented.' });
     } finally {
       this.acting.delete(c.id);
     }

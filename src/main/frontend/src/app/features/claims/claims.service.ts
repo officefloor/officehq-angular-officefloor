@@ -52,6 +52,8 @@ export interface Claim {
   tags?: string | null;
   /** The reason the claim was voided with, chosen from the sheet's list; null when none was given. */
   voidReason?: string | null;
+  /** The claim's comments, oldest first: "<user> on <date>: <text>". */
+  comments?: string[];
 }
 
 /** A claim's tags as a list, sorted. */
@@ -709,6 +711,17 @@ export class Claims {
   async remind(id: number): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/remind`, { user }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Comment a claim; the store refuses an empty comment. */
+  async addComment(id: number, text: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${id}/comments`, { user, text }),
+    );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }
