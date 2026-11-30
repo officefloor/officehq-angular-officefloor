@@ -1,0 +1,33 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index 3733e357..17bda832 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -27,6 +27,10 @@ public class ApplySheetToday {
+         java.util.Optional<LocalDate> was = repository.today(id);
+         if (!was.map(today::equals).orElse(false)) {
+             claims.unlockAll(id);
++            // each person's due-total as it stood on the day being left, before any period closes
++            if (was.isPresent()) {
++                rollup.snapshot(id, user, before);
++            }
+             // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it
+             was.ifPresent(end -> history.keep(id, end));
+             // and every row it holds is kept the same way: the screen can be shown as of a date from it
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index a2713cc6..54997632 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -102,6 +102,13 @@ public class Rollup {
+         return sum.setScale(2);
+     }
+ 
++    /** Record each person's due-total as it stands in {@code snapshot}, one SNAPSHOT line per person in list order. */
++    public void snapshot(String sheetId, String user, Snapshot snapshot) {
++        for (Figures f : snapshot.people().values()) {
++            audit.change("SNAPSHOT", sheetId, user, "name=" + f.name(), "due-total=" + f.dueTotal());
++        }
++    }
++
+     /** Record the figures that moved since {@code before}, by the given user. */
+     public void record(String sheetId, String user, Snapshot before) {
+         Snapshot after = take(sheetId);
