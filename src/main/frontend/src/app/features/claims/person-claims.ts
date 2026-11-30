@@ -9,6 +9,7 @@ import { AMOUNT_PATTERN } from './money';
   selector: 'app-person-claims',
   template: `
     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
+    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrade()) }}</strong></p>
     <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
       <label [for]="fid('amount')">Amount</label>
       <input
@@ -41,6 +42,7 @@ import { AMOUNT_PATTERN } from './money';
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
           <button type="button" data-testid="claim-edit" (click)="open(c)">
             Edit claim<span class="visually-hidden"> {{ c.amount }} on {{ c.date }}</span>
           </button>
@@ -66,6 +68,7 @@ export class PersonClaims {
   protected readonly claims = inject(Claims);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
+  readonly personGrade = input.required<string>();
 
   protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
   protected readonly amount = signal('');

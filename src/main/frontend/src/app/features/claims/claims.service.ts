@@ -2,7 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { formatCents, toCents } from './money';
+import { Rates } from '../rates/rates.service';
+import { dueCents, formatCents, toCents } from './money';
 
 export interface Claim {
   id: number;
@@ -26,6 +27,7 @@ export interface ClaimFields {
 export class Claims {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly rates = inject(Rates);
 
   readonly list = signal<Claim[]>([]);
 
@@ -49,6 +51,29 @@ export class Claims {
 
   /** Everyone's claimed added up, with two decimals. */
   readonly total = computed(() => formatCents(this.list().reduce((s, c) => s + toCents(c.amount), 0)));
+
+  /** What is due on a claim at its person's grade's rate, or n/a when the grade has no rate. */
+  due(c: Claim, grade: string): string {
+    const rate = this.rates.byGrade().get(grade);
+    return rate === undefined ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
+  }
+
+  /** A person's claimed times their grade's rate, in cents, or null when the grade has no rate. */
+  private personDueCents(personId: number, grade: string): number | null {
+    const rate = this.rates.byGrade().get(grade);
+    return rate === undefined ? null : dueCents(this.claimedCents().get(personId) ?? 0, rate);
+  }
+
+  /** A person's due-total, or n/a when their grade has no rate. */
+  dueTotal(personId: number, grade: string): string {
+    const cents = this.personDueCents(personId, grade);
+    return cents === null ? 'n/a' : formatCents(cents);
+  }
+
+  /** Everyone's due-total added up, skipping the people whose grade has no rate. */
+  sheetDueTotal(people: readonly { id: number; grade: string }[]): string {
+    return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grade) ?? 0), 0));
+  }
 
   claimed(personId: number): string {
     return formatCents(this.claimedCents().get(personId) ?? 0);

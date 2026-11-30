@@ -13,6 +13,7 @@ import { GRADES, Grade, People, Person } from './people.service';
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
+      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add a person' : 'Edit a person'">
         <label for="person-form-name">Name</label>
         <input
@@ -50,7 +51,7 @@ import { GRADES, Grade, People, Person } from './people.service';
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
-            <app-person-claims [personId]="p.id" [personName]="p.name" />
+            <app-person-claims [personId]="p.id" [personName]="p.name" [personGrade]="p.grade" />
           </li>
         }
       </ul>
