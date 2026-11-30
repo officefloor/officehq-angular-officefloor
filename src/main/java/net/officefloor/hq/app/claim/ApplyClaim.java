@@ -45,6 +45,8 @@ public class ApplyClaim {
                 .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
         // saving the editor releases its lock
         claims.unlock(id, cid, request.user());
+        // the last editor, like the opener, may not settle or approve the claim
+        claims.setEditedBy(id, cid, request.user());
         edited = claims.find(id, cid).orElse(edited);
         String name = people.name(id, edited.personId()).orElse("");
         // only a draft is edited, and a draft has no number

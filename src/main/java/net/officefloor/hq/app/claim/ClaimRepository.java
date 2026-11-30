@@ -284,6 +284,17 @@ public class ClaimRepository {
     }
 
     /** Record who opened a claim. */
+    public void setEditedBy(String sheetId, long id, String user) {
+        jdbc.update("UPDATE claim SET edited_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
+    }
+
+    /** The user who last edited the claim, if any. */
+    public java.util.Optional<String> editedBy(String sheetId, long id) {
+        return jdbc.query("SELECT edited_by FROM claim WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> rs.getString("edited_by"), sheetId, id).stream()
+                .filter(java.util.Objects::nonNull).findFirst();
+    }
+
     public void setOpenedBy(String sheetId, long id, String user) {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
     }

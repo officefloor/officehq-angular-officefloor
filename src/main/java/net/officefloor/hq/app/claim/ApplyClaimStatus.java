@@ -47,6 +47,10 @@ public class ApplyClaimStatus {
             throw new InvalidClaimException("The user who opened a claim cannot "
                     + (approve ? "approve" : "settle") + " it.");
         }
+        if ((settle || approve) && claims.editedBy(id, cid).filter(change.user()::equals).isPresent()) {
+            throw new InvalidClaimException("The user who last edited a claim cannot "
+                    + (approve ? "approve" : "settle") + " it.");
+        }
         if (settle && current.deferred()) {
             throw new InvalidClaimException("A claim deferred until " + current.deferUntil()
                     + " cannot be settled before then.");
