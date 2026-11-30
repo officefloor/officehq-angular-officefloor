@@ -34,6 +34,8 @@ export interface Claim {
   dueBy: string;
   /** The status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
   log: string[];
+  /** The date (yyyy-mm-dd) an OPEN claim was deferred until; null when never deferred. */
+  deferUntil: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -103,7 +105,7 @@ export class Claims {
   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
    *  statement, dated within a hold of its person. */
   private live(c: Claim): boolean {
-    return counts(c) && !(isOpen(c) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
+    return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
   }
 
   /** Each person's claims, newest first (a claim moved to a person is listed as their newest). */
@@ -296,10 +298,24 @@ export class Claims {
     return c.dueBy;
   }
 
-  /** Whether a claim is overdue: it is open and its due-by is before the sheet's today. */
+  /** Whether a claim is overdue: it is open, not deferred, and its due-by is before the sheet's today. */
   overdue(c: Claim): boolean {
     const today = this.session.sheet()?.today;
-    return isOpen(c) && !!today && this.dueBy(c) < today;
+    return isOpen(c) && !this.deferred(c) && !!today && this.dueBy(c) < today;
+  }
+
+  /**
+   * Whether a claim is deferred now: OPEN with a deferred-until date after the sheet's today. Until then it
+   * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+   */
+  deferred(c: Claim): boolean {
+    const today = this.session.sheet()?.today;
+    return c.status === 'OPEN' && !!c.deferUntil && !!today && c.deferUntil > today;
+  }
+
+  /** The date a claim is deferred until while it is deferred; blank otherwise. */
+  deferredUntil(c: Claim): string {
+    return this.deferred(c) ? (c.deferUntil ?? '') : '';
   }
 
   /** A person's overdue claims that count live, and their due added up (skipping n/a). */
@@ -446,6 +462,18 @@ export class Claims {
   async resettle(id: number): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/resettle`, { user }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
+   * Defer an OPEN claim until a date after the sheet's today; the store refuses any other status, a date
+   * not after today, and a claim in a closed period.
+   */
+  async defer(id: number, until: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/defer`, { user, until }));
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }

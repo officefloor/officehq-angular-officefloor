@@ -36,6 +36,10 @@ public class ApplyClaimStatus {
             throw new InvalidClaimException("The user who opened a claim cannot "
                     + (approve ? "approve" : "settle") + " it.");
         }
+        if (settle && current.deferred()) {
+            throw new InvalidClaimException("A claim deferred until " + current.deferUntil()
+                    + " cannot be settled before then.");
+        }
         if (approve && !steward) {
             throw new InvalidClaimException("Only a steward can approve a PENDING claim.");
         }

@@ -81,6 +81,8 @@ import { People } from '../people/people.service';
           — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>
           — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
           — overdue <span data-testid="claim-overdue">{{ claims.overdue(c) ? 'yes' : 'no' }}</span>
+          — deferred <span data-testid="claim-deferred">{{ claims.deferred(c) ? 'yes' : 'no' }}</span>
+          until <span data-testid="claim-deferred-until">{{ claims.deferredUntil(c) }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
@@ -104,6 +106,17 @@ import { People } from '../people/people.service';
             [value]="rejectReasons()[c.id] ?? ''"
             (input)="onReason($event, c)"
           />
+          <label [for]="'claim-defer-date-' + c.id">Defer until</label>
+          <input
+            [id]="'claim-defer-date-' + c.id"
+            type="date"
+            data-testid="claim-defer-date"
+            [value]="deferDates()[c.id] ?? ''"
+            (input)="onDeferDate($event, c)"
+          />
+          <button type="button" data-testid="claim-defer" (click)="defer(c)">
+            Defer<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <label [for]="'claim-reassign-to-' + c.id">Move to</label>
           <select
             [id]="'claim-reassign-to-' + c.id"
@@ -173,6 +186,8 @@ export class PersonClaims {
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
   ];
+  /** The date typed to defer each claim until, by claim id. */
+  protected readonly deferDates = signal<Readonly<Record<number, string>>>({});
   /** The reason typed for rejecting each PENDING claim, by claim id. */
   protected readonly rejectReasons = signal<Readonly<Record<number, string>>>({});
   protected readonly formLabel = computed(
@@ -231,6 +246,34 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be moved.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  protected onDeferDate(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.deferDates.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async defer(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const until = (this.deferDates()[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      this.actionError.set({ id: c.id, message: 'Pick the date (yyyy-mm-dd) to defer the claim until.' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.defer(c.id, until);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be deferred.' });
     } finally {
       this.acting.delete(c.id);
     }
