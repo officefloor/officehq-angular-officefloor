@@ -1,0 +1,182 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+index 2136ce71..557a167c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddPastedClaims.java
+@@ -156,8 +156,8 @@ public class AddPastedClaims {
+         if (!claims.updateStatus(claim.withStatus(to, claim.number()), claim.status())) {
+             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+         }
+-        Claim changed = (review ? claim.withStatus(to, claim.number())
+-                : claim.withStatus(to, claims.nextNumber(claim.sheetId(), claim.dueBy()))).withOpenedBy(user);
++        // Unnumbered until it is settled.
++        Claim changed = claim.withStatus(to, claim.number()).withOpenedBy(user);
+         claims.updateNumber(changed);
+         claims.log(changed, user);
+         ClaimResponse response = ClaimResponse.from(changed, claims);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+index 3db3d183..dce06dca 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+@@ -35,7 +35,7 @@ public class ApplyPartSettle {
+             net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.Rollup rollup) throws InvalidClaimException {
+         SplitResponse split = ApplySplit.split(request, claim, repository);
+         audit.record(ClaimAudit.line("CLAIM_SPLIT", request.sheetId(), request.user(), split.original(),
+-                split.original().number(), repository) + " into=" + split.created().number());
++                split.original().number(), repository) + " into=" + (split.created().number() == null ? "" : split.created().number()));
+         audit.record(ClaimAudit.line("CLAIM_OPENED", request.sheetId(), request.user(), split.created(),
+                 split.created().number(), repository));
+         rollup.record(request.sheetId(), request.user());
+@@ -58,6 +58,11 @@ public class ApplyPartSettle {
+         if (!repository.updateStatus(changed, created.status())) {
+             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+         }
++        if (to == ClaimStatus.SETTLED && changed.number() == null) {
++            // Numbered at settlement.
++            changed = changed.withStatus(to, repository.nextNumber(created.sheetId(), created.dueBy()));
++            repository.updateNumber(changed);
++        }
+         repository.log(changed, request.user());
+         return new PartSettled(split, ClaimResponse.from(changed, repository));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+index ab305339..6764c2a5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+@@ -7,7 +7,7 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Splits an amount off an open claim that is not deferred: the claim keeps the rest of its amount and
+  * loses any figure a statement bound it to; a new open claim with the amount split off, the same date and
+- * note, the sheet's next number, opened by the user and with its due-by fixed now from the terms in force
++ * note, no number (it is numbered when settled), opened by the user and with its due-by fixed now from the terms in force
+  * on the date, names the original's number as the claim it was split from and carries the original's tags. Only a user whose role may
+  * open a claim may split one (the new claim is theirs to open).
+  */
+@@ -45,8 +45,8 @@ public class ApplySplit {
+         }
+         Claim inserted = repository.insertSplit(claim.sheetId(), claim.personId(), request.amount(), claim.date(),
+                 claim.note(), request.user(), claim.number(), claim.tags());
+-        Claim created = inserted.withStatus(ClaimStatus.OPEN, repository.nextNumber(claim.sheetId(), inserted.dueBy()))
+-                .withOpenedBy(request.user());
++        // Unnumbered until it is settled.
++        Claim created = inserted.withStatus(ClaimStatus.OPEN, null).withOpenedBy(request.user());
+         repository.updateStatus(created, ClaimStatus.DRAFT);
+         repository.updateNumber(created);
+         repository.log(created, request.user());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index 3ea434b9..de82d0ab 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -7,9 +7,10 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Moves the claim to its new status, refusing a change its stored status does not allow. Opening a
+- * claim gives it the sheet's next number and records who opened it, who then (like the claim's last
+- * editor) may not settle or approve
+- * it; voiding keeps it (a number is never given again); settling keeps it and fixes its due. A clerk
++ * claim records who opened it, who then (like the claim's last editor) may not settle or approve it; an
++ * OPEN, PENDING or REVIEW claim has no number. Settling or approving a claim gives it the next number in
++ * its sequence (a claim numbered before keeps its number) and fixes its due; voiding keeps a settled
++ * claim's number (a number is never given again). A clerk
+  * settling a claim whose due is above the clerk limit leaves it PENDING instead: a steward then approves
+  * it (SETTLED, its due fixed then) or rejects it (back to OPEN, still bound by the last statement that
+  * included it).
+@@ -63,18 +64,14 @@ public class ApplyStatusChange {
+         if (!repository.updateStatus(changed, claim.status())) {
+             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+         }
+-        if (action == ClaimStatus.Action.OPEN && to == ClaimStatus.REVIEW) {
+-            // Held for a steward's review: who opened it is recorded, the number waits for the review.
++        if (action == ClaimStatus.Action.OPEN) {
++            // Opened (or held for a steward's review): who opened it is recorded; the number waits for settlement.
+             changed = changed.withOpenedBy(request.user());
+             repository.updateNumber(changed);
+-        } else if (action == ClaimStatus.Action.REVIEW) {
+-            // Reviewed: open now, and numbered; who opened it stays as recorded.
+-            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()));
+-            repository.updateNumber(changed);
+-        } else if (action == ClaimStatus.Action.OPEN) {
+-            // Numbered only once the claim is ours to open, so a refused opening never takes a number.
+-            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
+-                    .withOpenedBy(request.user());
++        } else if (to == ClaimStatus.SETTLED && changed.number() == null) {
++            // Settled or approved: numbered now, the next number in its sequence by the date that places it
++            // (taken only once the change went through, so a refused settle never takes a number).
++            changed = changed.withStatus(to, repository.nextNumber(claim.sheetId(), claim.dueBy()));
+             repository.updateNumber(changed);
+         }
+         if (action == ClaimStatus.Action.VOID && request.reason() != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index 42a1f793..347aac8d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -14,8 +14,8 @@ import net.officefloor.plugin.variable.Val;
+  * (by id), newest claim first within a person. A claim that cannot be opened (not on the sheet, not a
+  * draft, dated in a closed period, of a flagged person
+  * opened by anyone but a steward, or
+- * over its period's cap on open claims per person) is left as it is and counted as refused. Each opening takes the
+- * sheet's next number and is recorded as a single opening would be: its CLAIM_OPENED line, then the
++ * over its period's cap on open claims per person) is left as it is and counted as refused. Each opening (unnumbered until
++ * the claim is settled) is recorded as a single opening would be: its CLAIM_OPENED line, then the
+  * figures it moved.
+  */
+ public class BulkOpenClaims {
+@@ -46,10 +46,9 @@ public class BulkOpenClaims {
+                 refused++;
+                 continue;
+             }
+-            Claim changed = review
+-                    ? claim.withStatus(ClaimStatus.REVIEW, claim.number()).withOpenedBy(request.user())
+-                    : claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.dueBy()))
+-                            .withOpenedBy(request.user());
++            // Unnumbered until it is settled.
++            Claim changed = claim.withStatus(review ? ClaimStatus.REVIEW : ClaimStatus.OPEN, claim.number())
++                    .withOpenedBy(request.user());
+             repository.updateNumber(changed);
+             repository.log(changed, request.user());
+             ClaimResponse response = ClaimResponse.from(changed, repository);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index f9dbaf02..6d417239 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -8,7 +8,7 @@ package net.officefloor.hq.app.claim;
+  */
+ public enum ClaimStatus {
+     DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED,
+-    /** Opened with a due above the review threshold: unnumbered, counts nowhere, until a steward reviews it (OPEN). */
++    /** Opened with a due above the review threshold: unnumbered (a claim is numbered when settled), counts nowhere, until a steward reviews it (OPEN). */
+     REVIEW;
+ 
+     /** Whether the claim is open or waiting on a steward: both are live, go overdue and are held. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimSplit.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSplit.java
+index 7de4862c..957e26c4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimSplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimSplit.java
+@@ -5,13 +5,13 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * Records the split in the audit file, once every rule has let it through: CLAIM_SPLIT naming the original
+- * with its remaining amount and the new claim's number, CLAIM_OPENED for the new claim, then the figures it moved.
++ * with its remaining amount and the new claim's number (blank: it is numbered when settled), CLAIM_OPENED for the new claim, then the figures it moved.
+  */
+ public class RecordClaimSplit {
+     public void record(@Val ValidSplit request, @Val SplitResponse split, ClaimRepository repository, Audit audit,
+             net.officefloor.hq.app.Rollup rollup) {
+         audit.record(ClaimAudit.line("CLAIM_SPLIT", request.sheetId(), request.user(), split.original(),
+-                split.original().number(), repository) + " into=" + split.created().number());
++                split.original().number(), repository) + " into=" + (split.created().number() == null ? "" : split.created().number()));
+         audit.record(ClaimAudit.line("CLAIM_OPENED", request.sheetId(), request.user(), split.created(),
+                 split.created().number(), repository));
+         rollup.record(request.sheetId(), request.user());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+index 115f6c95..05a3644a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+@@ -14,7 +14,7 @@ public class RecordStatusChanged {
+         boolean review = ClaimStatus.REVIEW.name().equals(changed.status());
+         String event = pending ? "CLAIM_PENDING" : review ? "CLAIM_REVIEW" : action.event;
+         if (action == ClaimStatus.Action.REVIEW) {
+-            // The review, then the opening it makes (numbered then).
++            // The review, then the opening it makes (still unnumbered until settled).
+             audit.record(ClaimAudit.line(action.event, request.sheetId(), request.user(), changed, null, repository));
+             event = ClaimStatus.Action.OPEN.event;
+         }
