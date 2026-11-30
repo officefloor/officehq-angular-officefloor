@@ -104,6 +104,15 @@ export class PeriodsStore {
     return this.generateAt('generate-quarters', { year });
   }
 
+  /**
+   * Rolls fiscal year FY<year> over (a steward only): makes the next fiscal year's twelve periods as the
+   * fiscal year generator does and carries each person's open figure into the new year's first period.
+   * Resolves to how many periods were made.
+   */
+  async rollover(year: string): Promise<number> {
+    return this.generateAt('rollover', { year });
+  }
+
   private async generateAt(path: string, body: Record<string, unknown>): Promise<number> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();

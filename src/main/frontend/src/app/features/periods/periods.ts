@@ -106,6 +106,25 @@ import { PasteOpenings } from './paste-openings';
         />
         <button type="submit" data-testid="period-generate-quarters" [disabled]="generating()">Generate quarters</button>
       </form>
+      <form (submit)="rollover($event)" class="inline" aria-label="Roll a fiscal year over">
+        <label for="rollover-year">Roll over fiscal year (yyyy)</label>
+        <input
+          id="rollover-year"
+          data-testid="rollover-year"
+          size="6"
+          inputmode="numeric"
+          placeholder="yyyy"
+          [value]="rolloverYear()"
+          (input)="rolloverYear.set($any($event.target).value); rolloverError.set(null)"
+        />
+        <button type="submit" data-testid="rollover" [disabled]="rollingOver()">Roll over</button>
+        @if (rolloverMade() !== null) {
+          Made <span data-testid="rollover-made">{{ rolloverMade() }}</span>
+        }
+      </form>
+      @if (rolloverError(); as err) {
+        <p role="alert" class="error" data-testid="rollover-error">{{ err }}</p>
+      }
       @if (genError(); as err) {
         <p role="alert" class="error" data-testid="period-generate-error">{{ err }}</p>
       }
@@ -220,6 +239,33 @@ export class Periods {
     const year = Number(date.slice(0, 4));
     const month = Number(date.slice(5, 7));
     return 'FY' + String(month >= this.settings.fiscalStartMonth() ? year : year - 1).padStart(4, '0');
+  }
+
+  /** The fiscal year typed for a year end rollover (yyyy). */
+  protected readonly rolloverYear = signal('');
+  protected readonly rolloverError = signal<string | null>(null);
+  protected readonly rollingOver = signal(false);
+  /** How many periods the last rollover made; null while one runs or before the first. */
+  protected readonly rolloverMade = signal<number | null>(null);
+
+  protected async rollover(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.rollingOver()) return;
+    this.rolloverError.set(null);
+    this.rolloverMade.set(null);
+    const year = this.rolloverYear().trim();
+    if (!/^\d{4}$/.test(year) || Number(year) < 1) {
+      this.rolloverError.set('Enter a fiscal year as yyyy.');
+      return;
+    }
+    this.rollingOver.set(true);
+    try {
+      this.rolloverMade.set(await this.store.rollover(year));
+    } catch (e) {
+      this.rolloverError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.rollingOver.set(false);
+    }
   }
 
   protected async generateFy(event: Event): Promise<void> {
