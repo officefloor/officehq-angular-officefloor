@@ -96,6 +96,7 @@ import { People } from '../people/people.service';
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
+          — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           <ol class="claim-log" aria-label="Status log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -106,6 +107,9 @@ import { People } from '../people/people.service';
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
             </button>
           }
+          <button type="button" data-testid="claim-remind" (click)="remind(c)">
+            Remind<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <button type="button" data-testid="claim-proof" (click)="addProof(c)">
             Add proof<span class="visually-hidden"> to claim {{ c.amount }} on {{ c.date }}</span>
           </button>
@@ -397,6 +401,23 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be split.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  protected async remind(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.acting.add(c.id);
+    this.actionError.set(null);
+    try {
+      await this.claims.remind(c.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be reminded.' });
     } finally {
       this.acting.delete(c.id);
     }

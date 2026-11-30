@@ -44,6 +44,8 @@ export interface Claim {
   lockedBy: string | null;
   /** Whether it was added while its period was soft-closed. */
   lateEntry?: boolean;
+  /** The last day (yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
+  reminded?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -615,6 +617,15 @@ export class Claims {
   async redate(id: number, date: string): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/redate`, { user, date }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Remind an OPEN or PENDING claim; the store refuses any other status, or a second reminder on the same day. */
+  async remind(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/remind`, { user }));
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }
