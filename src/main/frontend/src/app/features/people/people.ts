@@ -258,7 +258,7 @@ function csvField(v: string): string {
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">Statement lines</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Flagged</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Score</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">Statement lines</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Flagged</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of sorted(); track p.id) {
@@ -277,6 +277,7 @@ function csvField(v: string): string {
                 @if (shows('claimed')) { <td data-testid="person-claimed" class="num">{{ (claims.claimed(p.id)) | figure: figLocale() }}</td> }
                 @if (shows('due-total')) { <td data-testid="person-due-total" class="num">{{ (dueOf(p)) | figure: figLocale() }}</td> }
                 <td data-testid="person-settled-total" class="num">{{ (settledOf(p)) | figure: figLocale() }}</td>
+                <td data-testid="person-score" class="num">{{ scoreOf(p) }}</td>
                 <td data-testid="person-open-total" class="num">{{ (openOf(p)) | figure: figLocale() }}</td>
                 <td data-testid="person-cut-total" class="num">{{ (pools.cutTotalOf(p.id)) | figure: figLocale() }}</td>
                 @if (shows('statement-count')) { <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td> }
@@ -678,7 +679,7 @@ export class People {
     if (!this.settings.rolesLoaded()) return new Set();
     if (!this.settings.roles().some((r) => r.user === me && r.role === 'restricted')) return null;
     const mine = new Set(this.store.people().filter((p) => p.name === me).map((p) => p.id));
-    const ids = new Set(mine);
+    const ids = new Set([...mine, ...this.store.addedHere()]);
     for (const c of this.crews.crews()) {
       const crewIds = [...(c.leadId === null ? [] : [c.leadId]), ...c.members.map((m) => m.personId)];
       if (crewIds.some((id) => mine.has(id))) for (const id of crewIds) ids.add(id);
@@ -755,6 +756,26 @@ export class People {
   /** The due of the person's settled claims that count, at their frozen figures. */
   protected settledOf(person: Person): string {
     return fixed2(this.totals.splitCents().get(person.id)?.settled ?? 0n);
+  }
+
+  /**
+   * The person's score: their settled figures divided by 100, minus 5 for every overdue claim of theirs
+   * that counts, rounded half to even to a whole number.
+   */
+  protected scoreOf(person: Person): string {
+    const settled = this.totals.splitCents().get(person.id)?.settled ?? 0n;
+    const count = BigInt(this.overdue().get(person.id)?.count ?? 0);
+    // settled is in cents, so the score is (settled - 5 * 100 * 100 per overdue claim) / 10000
+    const num = settled - 50000n * count;
+    const den = 10000n;
+    let q = num / den;
+    let r = num % den;
+    if (r < 0n) {
+      q -= 1n;
+      r += den;
+    }
+    if (r * 2n > den || (r * 2n === den && q % 2n !== 0n)) q += 1n;
+    return q.toString();
   }
 
   /** The due of the person's open and pending claims that count. */

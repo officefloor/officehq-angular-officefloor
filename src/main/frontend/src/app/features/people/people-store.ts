@@ -131,6 +131,8 @@ export class PeopleStore {
   private readonly crews = inject(CrewsStore);
 
   readonly people = signal<Person[]>([]);
+  /** The people added from this screen since the sheet was loaded: listed even to a restricted user until the next load. */
+  readonly addedHere = signal<ReadonlySet<number>>(new Set());
   /** Each person's patrons' ids, by the person's id. */
   readonly patrons = signal<ReadonlyMap<number, readonly number[]>>(new Map());
   /** Each person's aliases, sorted as names are compared, by the person's id. */
@@ -157,6 +159,7 @@ export class PeopleStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.people.set([]);
+    this.addedHere.set(new Set());
     this.selected.set(new Set());
     this.patrons.set(new Map());
     this.aliases.set(new Map());
@@ -205,7 +208,14 @@ export class PeopleStore {
     const person = await this.send(
       this.http.post<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people`, { user, ...values }),
     );
-    if (this.session.sheetId() === sheetId) this.people.update((list) => [...list, person]);
+    if (this.session.sheetId() === sheetId) {
+      this.people.update((list) => [...list, person]);
+      this.markAdded([person.id]);
+    }
+  }
+
+  private markAdded(ids: number[]): void {
+    this.addedHere.update((set) => new Set([...set, ...ids]));
   }
 
   /**
@@ -230,6 +240,7 @@ export class PeopleStore {
         }),
         ...result.people,
       ]);
+      this.markAdded(result.people.map((p) => p.id));
     }
     return { added: result.added, updated: result.updated };
   }
@@ -249,6 +260,7 @@ export class PeopleStore {
     if (this.session.sheetId() !== sheetId) return;
     if (!this.people().some((p) => p.id === added.person.id)) {
       this.people.update((list) => [...list, added.person]);
+      if (added.personAdded) this.markAdded([added.person.id]);
     }
     this.claims.added(added.claim);
   }
