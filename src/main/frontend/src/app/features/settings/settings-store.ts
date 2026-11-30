@@ -55,6 +55,8 @@ interface SettingsResponse {
   maxOpen?: string;
   /** Whole days a claim may stay in REVIEW before it is late; blank for none. */
   reviewSla?: string;
+  /** Whole days a claim may stay PENDING before it is late; blank for none. */
+  pendingSla?: string;
   /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. */
   proofKinds?: string;
   /** The grade a new person gets from the quick-add or a blank import grade, as set; blank for A. */
@@ -153,6 +155,8 @@ export interface SettingsChange {
   maxOpen?: string | null;
   /** Whole days; null or blank for none. */
   reviewSla?: string | null;
+  /** Whole days; null or blank for none. */
+  pendingSla?: string | null;
   proofKinds?: string | null;
   /** One of the grades; null or blank for A. */
   defaultGrade?: string | null;
@@ -253,6 +257,8 @@ export class SettingsStore {
   readonly maxOpen = signal<string>('');
   /** The review SLA as set (whole days); blank for none. */
   readonly reviewSla = signal<string>('');
+  /** The pending SLA as set (whole days); blank for none. */
+  readonly pendingSla = signal<string>('');
   readonly proofKinds = signal<string>('');
   /** The default grade as set (one of the grades); blank for A. */
   readonly defaultGrade = signal<string>('');
@@ -331,6 +337,7 @@ export class SettingsStore {
     this.scoreLog.set('');
     this.maxOpen.set('');
     this.reviewSla.set('');
+    this.pendingSla.set('');
     this.proofKinds.set('');
     this.defaultGrade.set('');
     this.roles.set([]);
@@ -395,6 +402,7 @@ export class SettingsStore {
     if ('scoreLog' in change) keys.push('score-log');
     if ('maxOpen' in change) keys.push('max-open');
     if ('reviewSla' in change) keys.push('review-sla');
+    if ('pendingSla' in change) keys.push('pending-sla');
     if ('proofKinds' in change) keys.push('proof-kinds');
     if ('defaultGrade' in change) keys.push('default-grade');
     if ('cap' in change) keys.push('cap');
@@ -444,6 +452,7 @@ export class SettingsStore {
         scoreLog: change.scoreLog ?? null,
         maxOpen: change.maxOpen ?? null,
         reviewSla: change.reviewSla ?? null,
+        pendingSla: change.pendingSla ?? null,
         proofKinds: change.proofKinds ?? null,
         defaultGrade: change.defaultGrade ?? null,
         cap: change.cap ?? null,
@@ -479,6 +488,7 @@ export class SettingsStore {
     this.scoreLog.set(s.scoreLog ?? '');
     this.maxOpen.set(s.maxOpen ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
+    this.pendingSla.set(s.pendingSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
     this.defaultGrade.set(s.defaultGrade ?? '');
     this.roles.set(s.roles);

@@ -55,6 +55,8 @@ public class ValidateSettings {
         boolean setEscalate = keys.contains(SettingRepository.ESCALATE_AFTER);
         String reviewSla = request == null || request.reviewSla() == null ? "" : request.reviewSla().trim();
         boolean setReviewSla = keys.contains(SettingRepository.REVIEW_SLA);
+        String pendingSla = request == null || request.pendingSla() == null ? "" : request.pendingSla().trim();
+        boolean setPendingSla = keys.contains(SettingRepository.PENDING_SLA);
         String kindsText = request == null || request.proofKinds() == null ? "" : request.proofKinds().trim();
         boolean setKinds = keys.contains(SettingRepository.PROOF_KINDS);
         String defaultGrade = request == null || request.defaultGrade() == null ? "" : request.defaultGrade().trim();
@@ -150,6 +152,9 @@ public class ValidateSettings {
         }
         if (setReviewSla && !reviewSla.isEmpty() && !DAYS.matcher(reviewSla).matches()) {
             throw new InvalidSettingException("Enter a review SLA of 0 or more whole days, or leave it blank for none.");
+        }
+        if (setPendingSla && !pendingSla.isEmpty() && !DAYS.matcher(pendingSla).matches()) {
+            throw new InvalidSettingException("Enter a pending SLA of 0 or more whole days, or leave it blank for none.");
         }
         if (setEscalate && !escalate.isEmpty() && !DAYS.matcher(escalate).matches()) {
             throw new InvalidSettingException("Enter an escalation gap of 0 or more whole days, or leave it blank for off.");
@@ -279,7 +284,8 @@ public class ValidateSettings {
                 setScoreMid, setScoreMid ? (scoreMid.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreMid))) : null,
                 setScoreHigh, setScoreHigh ? (scoreHigh.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreHigh))) : null,
                 setScoreLog, setScoreLog ? scoreLog : null,
-                setMaxOpen, setMaxOpen ? (maxOpen.isEmpty() ? "" : String.valueOf(Integer.parseInt(maxOpen))) : null));
+                setMaxOpen, setMaxOpen ? (maxOpen.isEmpty() ? "" : String.valueOf(Integer.parseInt(maxOpen))) : null,
+                setPendingSla, setPendingSla ? (pendingSla.isEmpty() ? "" : String.valueOf(Integer.parseInt(pendingSla))) : null));
     }
 
     private static boolean isDate(String value) {

@@ -51,6 +51,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.REVIEW_SLA + " value=" + settings.reviewSla());
         }
+        if (settings.setPendingSla()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.PENDING_SLA + " value=" + settings.pendingSla());
+        }
         if (settings.setCap()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.CAP + " value=" + (settings.cap() == null ? "" : settings.cap())

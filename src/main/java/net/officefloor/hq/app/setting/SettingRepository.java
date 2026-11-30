@@ -47,6 +47,8 @@ public class SettingRepository {
     /** The escalation gap (whole days, not dated): a reminder this many days or more after the previous one escalates the claim; blank for off. */
     public static final String ESCALATE_AFTER = "escalate-after";
     public static final String REVIEW_SLA = "review-sla";
+    /** The pending SLA (whole days, not dated): a PENDING claim this many days past the day it went PENDING is late; blank for none. */
+    public static final String PENDING_SLA = "pending-sla";
 
     /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. Not dated. */
     public static final String PROOF_KINDS = "proof-kinds";
@@ -578,6 +580,12 @@ public class SettingRepository {
     /** The sheet's review SLA as set (whole days), or blank for none. */
     public String reviewSla(String sheetId) {
         String v = setting(sheetId, REVIEW_SLA);
+        return v == null ? "" : v;
+    }
+
+    /** The sheet's pending SLA as set (whole days), or blank for none. */
+    public String pendingSla(String sheetId) {
+        String v = setting(sheetId, PENDING_SLA);
         return v == null ? "" : v;
     }
 

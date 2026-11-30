@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claim, ClaimsStore, LateTerms, claimDueCents, sharePartCents, sharedPartsCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
+import { Claim, ClaimsStore, LateTerms, claimDueCents, sharePartCents, sharedPartsCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, pendingDayOf, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
 import { GradesStore } from '../grades/grades-store';
 import { Grade, PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
@@ -435,6 +435,27 @@ export class DueTotals {
   /** How many claims on the sheet are late in review. */
   readonly reviewLateCount = computed(() => {
     const late = this.reviewLate();
+    return this.claims.claims().filter((c) => late(c)).length;
+  });
+
+  /**
+   * Whether a claim is late pending: it is PENDING and the sheet's today it last went there, plus the
+   * sheet's pending SLA days, is before the sheet's today (never late when no SLA is set).
+   */
+  readonly pendingLate = computed(() => {
+    const today = this.session.today();
+    const sla = this.settings.pendingSla().trim();
+    const days = /^\d+$/.test(sla) ? Number(sla) : null;
+    return (claim: Claim): boolean => {
+      if (today === null || days === null) return false;
+      const day = pendingDayOf(claim);
+      return day !== null && addDays(day, days) < today;
+    };
+  });
+
+  /** How many claims on the sheet are late pending. */
+  readonly pendingLateCount = computed(() => {
+    const late = this.pendingLate();
     return this.claims.claims().filter((c) => late(c)).length;
   });
 

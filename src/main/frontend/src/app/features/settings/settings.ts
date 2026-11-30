@@ -286,6 +286,17 @@ import { FigurePipe } from '../../core/figure';
           (focus)="reviewSlaTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-review-sla-current">{{ (store.reviewSla()) | figure: figLocale() }}</strong></span>
+        <label for="setting-pending-sla">Pending SLA: days a claim may stay pending before it is late (blank for none)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          inputmode="numeric"
+          size="6"
+          [value]="pendingSla()"
+          (input)="pendingSla.set($any($event.target).value); pendingSlaTouched.set(true); settingsError.set(null)"
+          (focus)="pendingSlaTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-pending-sla-current">{{ (store.pendingSla()) | figure: figLocale() }}</strong></span>
         <label for="setting-proof-kinds">Proof kinds a claim above the proof threshold needs one of each of: comma separated, of receipt and photo (blank for none)</label>
         <input
           id="setting-proof-kinds"
@@ -617,6 +628,8 @@ export class Settings {
   protected readonly maxOpenTouched = signal(false);
   protected readonly reviewSla = linkedSignal(() => this.store.reviewSla());
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly pendingSla = linkedSignal(() => this.store.pendingSla());
+  protected readonly pendingSlaTouched = signal(false);
   protected readonly proofKinds = linkedSignal(() => this.store.proofKinds());
   protected readonly proofKindsTouched = signal(false);
   /** Shows the default grade in force until edited; focusing the field marks it for the save. */
@@ -844,6 +857,14 @@ export class Settings {
       }
       change.reviewSla = sla || null;
     }
+    if (this.pendingSlaTouched()) {
+      const sla = this.pendingSla().trim();
+      if (sla && !DAYS.test(sla)) {
+        this.settingsError.set('Enter a pending SLA of 0 or more whole days, or leave it blank for none.');
+        return;
+      }
+      change.pendingSla = sla || null;
+    }
     if (this.proofKindsTouched()) {
       const text = this.proofKinds().trim();
       const kinds: string[] = [];
@@ -928,7 +949,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.reviewSlaTouched() && !this.maxOpenTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.reviewSlaTouched() && !this.pendingSlaTouched() && !this.maxOpenTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -961,6 +982,7 @@ export class Settings {
       this.scoreHighTouched.set(false);
       this.scoreLogTouched.set(false);
       this.reviewSlaTouched.set(false);
+      this.pendingSlaTouched.set(false);
       this.maxOpenTouched.set(false);
       this.proofKindsTouched.set(false);
       this.defaultGradeTouched.set(false);

@@ -9,7 +9,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
         java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations,
         String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth,
         String alertThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-        String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
     static SettingsResponse of(String sheetId, SettingRepository repository) {
         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
@@ -26,7 +26,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_MID)),
                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_HIGH)),
                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_LOG)),
-                nonNull(repository.setting(sheetId, SettingRepository.MAX_OPEN)));
+                nonNull(repository.setting(sheetId, SettingRepository.MAX_OPEN)), repository.pendingSla(sheetId));
     }
 
     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
@@ -54,7 +54,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 or.apply(SettingRepository.REVIEW_SLA, ""), or.apply(SettingRepository.PROOF_KINDS, ""),
                 or.apply(SettingRepository.DEFAULT_GRADE, ""), or.apply(SettingRepository.SCORE_MID, ""),
                 or.apply(SettingRepository.SCORE_HIGH, ""), or.apply(SettingRepository.SCORE_LOG, ""),
-                or.apply(SettingRepository.MAX_OPEN, ""));
+                or.apply(SettingRepository.MAX_OPEN, ""), or.apply(SettingRepository.PENDING_SLA, ""));
     }
 
     private static String nonNull(String v) {
