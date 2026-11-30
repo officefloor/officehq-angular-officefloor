@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index c76de803..6b52bfe8 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -344,6 +344,44 @@ export class Claims {
+     return sum;
+   }
+ 
++  /**
++   * A person's settled and open due in cents: the figures of their claims that count toward the
++   * due-total (before the cap), split into SETTLED ones (at their frozen figures) and open (OPEN or
++   * PENDING) ones; n/a figures are skipped.
++   */
++  private personSplitCents(personId: number, grades: GradeHistory): { settled: number; open: number } {
++    let settled = 0;
++    let open = 0;
++    for (const c of this.byPerson().get(personId) ?? []) {
++      if (!this.live(c)) continue;
++      const d = this.due(c, grades);
++      if (d === 'n/a') continue;
++      if (c.status === 'SETTLED') settled += toCents(d);
++      else if (isOpen(c)) open += toCents(d);
++    }
++    return { settled, open };
++  }
++
++  /** A person's settled-total: the due of their SETTLED claims that count. */
++  settledTotal(personId: number, grades: GradeHistory): string {
++    return formatCents(this.personSplitCents(personId, grades).settled);
++  }
++
++  /** A person's open-total: the due of their OPEN and PENDING claims that count. */
++  openTotal(personId: number, grades: GradeHistory): string {
++    return formatCents(this.personSplitCents(personId, grades).open);
++  }
++
++  /** The sheet's settled-total: everyone's settled-total added up (not trimmed). */
++  sheetSettledTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
++    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).settled, 0));
++  }
++
++  /** The sheet's open-total: everyone's open-total added up (not trimmed). */
++  sheetOpenTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
++    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).open, 0));
++  }
++
+   /** A person's due-total, or n/a when their grade has no rate in force today and no settled claim keeps a figure. */
+   dueTotal(personId: number, grades: GradeHistory): string {
+     const cents = this.personDueCents(personId, grades);
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 4a89db9e..654532b8 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -14,6 +14,10 @@ import { People } from '../people/people.service';
+   template: `
+     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
+     <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) }}</strong></p>
++    <p>
++      Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) }}</strong>,
++      open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) }}</strong>
++    </p>
+     <ul aria-label="Due total by period">
+       @for (period of periods.list(); track period.name) {
+         <li>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 02d9fd85..7e7659ef 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -15,6 +15,10 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+       <h2 id="people-heading">People</h2>
+       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
+       <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
++      <p>
++        Settled total <strong data-testid="rollup-settled-total">{{ claims.sheetSettledTotal(people.list()) }}</strong>,
++        open total <strong data-testid="rollup-open-total">{{ claims.sheetOpenTotal(people.list()) }}</strong>
++      </p>
+       <p>
+         Overdue <strong data-testid="rollup-overdue-count">{{ claims.sheetOverdueCount(people.list()) }}</strong>
+         totalling <strong data-testid="rollup-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong>
