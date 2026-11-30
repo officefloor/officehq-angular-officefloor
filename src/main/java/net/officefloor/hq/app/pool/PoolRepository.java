@@ -1,0 +1,82 @@
+package net.officefloor.hq.app.pool;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Stores each sheet's pools and their members. */
+@Repository
+public class PoolRepository {
+    private final JdbcTemplate jdbc;
+
+    public PoolRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** The id of the pool of that name on the sheet (compared as names are: case ignored); empty when none. */
+    public Optional<Long> find(String sheetId, String name) {
+        return jdbc.queryForList("SELECT id FROM pool WHERE sheet_id = ? AND LOWER(name) = ?", Long.class, sheetId,
+                name.toLowerCase(Locale.ROOT)).stream().findFirst();
+    }
+
+    /** Add a pool; false when the sheet already has a pool of that name. */
+    public boolean add(String sheetId, String name) {
+        if (find(sheetId, name).isPresent()) {
+            return false;
+        }
+        jdbc.update("INSERT INTO pool (sheet_id, name) VALUES (?, ?)", sheetId, name);
+        return true;
+    }
+
+    /** Whether the person is already a member of the pool. */
+    public boolean isMember(String sheetId, long poolId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE sheet_id = ? AND pool_id = ? AND person_id = ?",
+                Integer.class, sheetId, poolId, personId);
+        return n != null && n > 0;
+    }
+
+    /** Add a member to the pool with a share percent. */
+    public void addMember(String sheetId, long poolId, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId,
+                poolId, personId, share);
+    }
+
+    /**
+     * The sheet's pools, in the order they were added, each with its members in the order they joined, its
+     * total share (a retired member's share counts as 0.00) and whether it is balanced (the total is 100.00).
+     */
+    public List<PoolResponse> list(String sheetId) {
+        Map<Long, String> names = new LinkedHashMap<>();
+        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    names.put(rs.getLong("id"), rs.getString("name"));
+                }, sheetId);
+        Map<Long, List<PoolMemberResponse>> members = new LinkedHashMap<>();
+        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from FROM pool_member m "
+                + "JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                    members.computeIfAbsent(rs.getLong("pool_id"), k -> new ArrayList<>())
+                            .add(new PoolMemberResponse(rs.getLong("person_id"), rs.getString("name"),
+                                    rs.getBigDecimal("share").setScale(2).toPlainString(),
+                                    rs.getDate("retired_from") != null));
+                }, sheetId);
+        List<PoolResponse> out = new ArrayList<>();
+        for (Map.Entry<Long, String> pool : names.entrySet()) {
+            List<PoolMemberResponse> mine = members.getOrDefault(pool.getKey(), List.of());
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (PoolMemberResponse m : mine) {
+                if (!m.retired()) {
+                    total = total.add(new BigDecimal(m.share()));
+                }
+            }
+            out.add(new PoolResponse(pool.getValue(), mine, total.setScale(2).toPlainString(),
+                    total.compareTo(new BigDecimal("100.00")) == 0));
+        }
+        return out;
+    }
+}

@@ -1,0 +1,9 @@
+# The sheet's pools (GET /api/sheets/{sheetId}/pools), in the order added, with their members, total share
+# and whether each is balanced.
+load:
+  class: net.officefloor.hq.app.pool.LoadPools
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPools
+  govern: [ readonly-transaction ]

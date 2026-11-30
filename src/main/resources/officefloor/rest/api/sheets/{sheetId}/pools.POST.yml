@@ -1,0 +1,12 @@
+# Add a pool (POST /api/sheets/{sheetId}/pools): a blank name, or one the sheet already has, is refused
+# with 400 and writes nothing. Responds with the pools.
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePool
+  next: apply
+apply:
+  class: net.officefloor.hq.app.pool.ApplyPool
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPools
+  govern: [ transaction ]

@@ -1,0 +1,13 @@
+# Add a member to a pool (POST /api/sheets/{sheetId}/pools/members): a person already in the pool, or a
+# share not more than 0.00 and at most 100.00 with up to two decimals, is refused with 400 and writes nothing.
+# Responds with the pools.
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePoolMember
+  next: apply
+apply:
+  class: net.officefloor.hq.app.pool.ApplyPoolMember
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPools
+  govern: [ transaction ]

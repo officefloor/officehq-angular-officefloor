@@ -10,11 +10,12 @@ import { VoidReasonsSection } from '../settings/void-reasons';
 import { TemplatesSection } from '../settings/templates';
 import { SummarySection } from '../summary/summary';
 import { AuditViewerSection } from '../audit/audit-viewer';
+import { PoolsSection } from '../pools/pools';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, AuditViewerSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, AuditViewerSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -79,6 +80,7 @@ import { AuditViewerSection } from '../audit/audit-viewer';
           <app-periods />
           <app-summary />
           <app-people />
+          <app-pools />
           <app-audit-viewer />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
