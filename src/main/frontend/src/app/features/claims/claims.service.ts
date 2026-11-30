@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
-import { DEFAULT_FLOOR, Settings } from '../settings/settings.service';
+import { DEFAULT_FLOOR, DEFAULT_TERMS, Settings } from '../settings/settings.service';
 import { dueCents, formatCents, toCents } from './money';
 
 export interface Claim {
@@ -35,6 +35,20 @@ export type ClaimAction = 'open' | 'settle' | 'void';
 /** Only open and settled claims count toward claimed, due-total and the totals. */
 export function counts(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'SETTLED';
+}
+
+/** A date (yyyy-mm-dd) moved on by a number of days, worked on the calendar alone (no time zone). */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  const pad = (n: number, w: number) => String(n).padStart(w, '0');
+  return `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1, 2)}-${pad(t.getUTCDate(), 2)}`;
+}
+
+/** An overdue count and the due of those claims, in cents. */
+interface Overdue {
+  count: number;
+  cents: number;
 }
 
 export interface ClaimFields {
@@ -142,6 +156,50 @@ export class Claims {
   dueTotal(personId: number, grade: string): string {
     const cents = this.personDueCents(personId, grade);
     return cents === null ? 'n/a' : formatCents(cents);
+  }
+
+  /** A claim's due-by: its date plus the sheet's terms in force. */
+  dueBy(c: Claim): string {
+    return addDays(c.date, this.settings.terms() ?? DEFAULT_TERMS);
+  }
+
+  /** Whether a claim is overdue: it is open and its due-by is before the sheet's today. */
+  overdue(c: Claim): boolean {
+    const today = this.session.sheet()?.today;
+    return c.status === 'OPEN' && !!today && this.dueBy(c) < today;
+  }
+
+  /** A person's overdue claims that count live, and their due added up (skipping n/a). */
+  private personOverdue(personId: number, grade: string): Overdue {
+    let count = 0;
+    let cents = 0;
+    for (const c of this.byPerson().get(personId) ?? []) {
+      if (!this.live(c) || !this.overdue(c)) continue;
+      count++;
+      const d = this.due(c, grade);
+      if (d !== 'n/a') cents += toCents(d);
+    }
+    return { count, cents };
+  }
+
+  /** How many of a person's claims that count are overdue. */
+  overdueCount(personId: number, grade: string): number {
+    return this.personOverdue(personId, grade).count;
+  }
+
+  /** The due of a person's overdue claims that count. */
+  overdueTotal(personId: number, grade: string): string {
+    return formatCents(this.personOverdue(personId, grade).cents);
+  }
+
+  /** How many claims that count are overdue across the sheet. */
+  sheetOverdueCount(people: readonly { id: number; grade: string }[]): number {
+    return people.reduce((s, p) => s + this.personOverdue(p.id, p.grade).count, 0);
+  }
+
+  /** The due of the sheet's overdue claims that count. */
+  sheetOverdueTotal(people: readonly { id: number; grade: string }[]): string {
+    return formatCents(people.reduce((s, p) => s + this.personOverdue(p.id, p.grade).cents, 0));
   }
 
   /** Everyone's due-total added up, skipping the people whose due-total is n/a. */

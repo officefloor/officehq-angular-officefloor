@@ -33,6 +33,14 @@ function refusal(err: unknown): string | null {
           [value]="floor()"
           (input)="onFloor($event)"
         />
+        <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          [value]="terms()"
+          (input)="onTerms($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -48,6 +56,10 @@ function refusal(err: unknown): string | null {
       <p>
         Floor in force:
         <span data-testid="setting-floor-current">{{ settings.floor() ?? '' }}</span>
+      </p>
+      <p>
+        Terms in force:
+        <span data-testid="setting-terms-current">{{ settings.terms() ?? '' }}</span>
       </p>
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
@@ -87,8 +99,9 @@ export class SettingsSection {
   protected readonly roles = ROLES;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
+  protected readonly terms = signal('');
   /** The settings typed in since the last save. */
-  private readonly touched = new Set<'clerkLimit' | 'floor'>();
+  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms'>();
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -102,6 +115,7 @@ export class SettingsSection {
       untracked(() => {
         this.limit.set('');
         this.floor.set('');
+        this.terms.set('');
         this.touched.clear();
         this.roleUser.set('');
         this.role.set('');
@@ -123,6 +137,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onTerms(e: Event): void {
+    this.terms.set((e.target as HTMLInputElement).value);
+    this.touched.add('terms');
+    this.settingsError.set(null);
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set(null);
@@ -138,9 +158,9 @@ export class SettingsSection {
     if (this.busy()) return;
     this.settingsError.set(null);
     const change: SettingsChange = {};
-    // The floor is saved only when typed in (it cannot be blank); the clerk limit is saved when typed
-    // in, or when the floor is not — a save with nothing typed saves the clerk limit as shown (blank: no limit).
-    if (this.touched.has('clerkLimit') || !this.touched.has('floor')) {
+    // The floor and the terms are saved only when typed in (they cannot be blank); the clerk limit is saved
+    // when typed in, or when nothing else is — a save with nothing typed saves the clerk limit as shown (blank: no limit).
+    if (this.touched.has('clerkLimit') || (!this.touched.has('floor') && !this.touched.has('terms'))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -155,6 +175,14 @@ export class SettingsSection {
         return;
       }
       change.floor = floor;
+    }
+    if (this.touched.has('terms')) {
+      const terms = this.terms().trim();
+      if (!/^\d{1,4}$/.test(terms)) {
+        this.settingsError.set('The terms must be a whole number of days from 0 to 9999.');
+        return;
+      }
+      change.terms = terms;
     }
     this.busy.set(true);
     try {

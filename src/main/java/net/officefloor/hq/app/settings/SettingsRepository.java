@@ -15,6 +15,9 @@ public class SettingsRepository {
     /** The floor a sheet starts with. */
     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 
+    /** The terms a sheet starts with, in days. */
+    public static final int DEFAULT_TERMS = 14;
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -67,9 +70,21 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET floor = ? WHERE id = ?", floor, sheetId);
     }
 
+    /** The sheet's terms: a claim's due-by is its date plus this many days. */
+    public int terms(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT terms FROM sheet WHERE id = ?", (rs, n) -> rs.getInt("terms"),
+                sheetId);
+        return found.isEmpty() ? DEFAULT_TERMS : found.get(0);
+    }
+
+    /** Set the sheet's terms (days). */
+    public void setTerms(String sheetId, int terms) {
+        jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
+    }
+
     /** The sheet's settings as the screen shows them. */
     public SettingsResponse settings(String sheetId) {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
-                floor(sheetId).toPlainString());
+                floor(sheetId).toPlainString(), terms(sheetId));
     }
 }

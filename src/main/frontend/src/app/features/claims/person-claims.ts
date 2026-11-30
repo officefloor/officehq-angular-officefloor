@@ -11,6 +11,10 @@ import { AMOUNT_PATTERN } from './money';
   template: `
     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
     <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrade()) }}</strong></p>
+    <p>
+      Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrade()) }}</strong>
+      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrade()) }}</strong>
+    </p>
     <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
       <label [for]="fid('amount')">Amount</label>
       <input
@@ -46,6 +50,8 @@ import { AMOUNT_PATTERN } from './money';
           — period <span data-testid="claim-period">{{ periods.of(c.date)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
+          — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
+          — overdue <span data-testid="claim-overdue">{{ claims.overdue(c) ? 'yes' : 'no' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>

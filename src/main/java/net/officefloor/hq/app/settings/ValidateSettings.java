@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateSettings {
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
 
+    private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+
     public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException {
         boolean limitChanged = request.clerkLimit() != null;
@@ -31,6 +33,14 @@ public class ValidateSettings {
             }
             floor = new BigDecimal(text).setScale(2);
         }
-        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor));
+        Integer terms = null;
+        if (request.terms() != null) {
+            String text = request.terms().trim();
+            if (!TERMS.matcher(text).matches()) {
+                throw new InvalidSettingException("The terms must be a whole number of days from 0 to 9999.");
+            }
+            terms = Integer.valueOf(text);
+        }
+        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms));
     }
 }

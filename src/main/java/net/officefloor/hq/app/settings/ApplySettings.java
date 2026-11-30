@@ -28,6 +28,10 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=floor",
                     "value=" + request.floor().toPlainString());
         }
+        if (request.terms() != null) {
+            settings.setTerms(id, request.terms());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=terms", "value=" + request.terms());
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }
