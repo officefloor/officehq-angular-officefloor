@@ -329,6 +329,8 @@ function csvField(v: string): string {
                     [disabled]="stating() === p.id" [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
                   <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)"
                     [disabled]="stating() === p.id" [attr.aria-label]="'Cancel last statement of ' + p.name">Cancel statement</button>
+                  <button type="button" data-testid="person-export-statement" (click)="exportStatement(p)"
+                    [attr.aria-label]="'Download statement of ' + p.name + ' as CSV'">Statement CSV</button>
                   <button type="button" data-testid="person-watch" (click)="watch(p)"
                     [disabled]="watching() === p.id" [attr.aria-pressed]="store.watched().has(p.id)"
                     [attr.aria-label]="(store.watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name">
@@ -769,6 +771,23 @@ export class People {
       }
     }
     this.download(lines, `claims-${this.session.sheetId() ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Downloads the person's statement as CSV: a header line, then one line per claim of theirs bound by
+   * their last statement, oldest first (by date, then as added), with the bound figure as the claim shows it.
+   */
+  protected exportStatement(person: Person): void {
+    const bound = (this.claims.byPerson().get(person.id) ?? [])
+      .filter((c) => c.stated)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+    const lines = ['number,date,amount,figure,status'];
+    for (const c of bound) {
+      lines.push(
+        [c.number ?? '', c.date, c.amount, c.settledDue ?? c.statedDue ?? NA, c.status].map(csvField).join(','),
+      );
+    }
+    this.download(lines, `statement-${this.session.sheetId() ?? 'sheet'}-${person.id}.csv`);
   }
 
   /** Saves the lines, each ended by a line feed, as a CSV file of the given name. */
