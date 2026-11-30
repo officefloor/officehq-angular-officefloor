@@ -55,6 +55,29 @@ public class Rollup {
         record(sheetId, user, List.of());
     }
 
+    /** The figures last reported on the sheet, by person: to report a change made of several others as one (see {@link #recordSince}). */
+    public Map<Long, Figures> reported(String sheetId) {
+        Map<Long, Figures> found = new HashMap<>();
+        jdbc.query("SELECT person_id, claimed, due_total, overdue_total FROM rollup WHERE sheet_id = ?",
+                rs -> {
+                    found.put(rs.getLong(1), new Figures(rs.getBigDecimal(2).setScale(2), money(rs.getBigDecimal(3)),
+                            rs.getBigDecimal(4).setScale(2)));
+                }, sheetId);
+        return found;
+    }
+
+    /**
+     * Records the figures a change made of several others (each already followed by its own lines) moved
+     * as a whole: against the figures reported before it began (taken with {@link #reported}).
+     */
+    public void recordSince(String sheetId, String user, Map<Long, Figures> before) {
+        jdbc.update("DELETE FROM rollup WHERE sheet_id = ?", sheetId);
+        before.forEach((personId, f) -> jdbc.update(
+                "INSERT INTO rollup (sheet_id, person_id, claimed, due_total, overdue_total) VALUES (?, ?, ?, ?, ?)",
+                sheetId, personId, f.claimed(), f.due(), f.overdue()));
+        record(sheetId, user);
+    }
+
     /**
      * Drops the figures last reported for a person who is leaving the sheet, so their row can go: the
      * figures dropped (null when none were reported), to be counted in the next record as they stood.

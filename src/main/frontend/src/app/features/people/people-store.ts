@@ -317,6 +317,24 @@ export class PeopleStore {
   }
 
   /**
+   * Merges a grade into another (a steward only): everyone whose grade in force today is the merged
+   * grade is given the other from the sheet's today, in list order; the number changed.
+   */
+  async mergeGrade(from: string, into: string): Promise<number> {
+    const { sheetId, user } = this.context();
+    const result = await this.send(
+      this.http.post<{ changed: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/grade-merges`,
+        { user, from, into },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      for (const person of result.people) this.replace(sheetId, person);
+    }
+    return result.changed;
+  }
+
+  /**
    * Retires the selected people from the date (blank for the sheet's today), each in list order
    * exactly as the row's retire would; the number retired.
    */
