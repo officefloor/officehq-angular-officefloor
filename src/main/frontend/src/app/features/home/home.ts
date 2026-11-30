@@ -31,6 +31,7 @@ import { Crews } from '../crews/crews';
 import { CrewsStore } from '../crews/crews-store';
 import { TemplatesStore } from '../templates/templates-store';
 import { Dups } from '../dups/dups';
+import { SnapshotCompare } from '../snapshots/snapshot-compare';
 
 /** The server's reason for a refusal when it gave one, else the fallback. */
 function errorText(e: unknown, fallback: string): string {
@@ -45,7 +46,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Dups, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
+  imports: [Dups, SnapshotCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
   template: `
     <app-header-counters />
     <app-consolidated />
@@ -141,6 +142,7 @@ function errorText(e: unknown, fallback: string): string {
         <app-tree-search />
         <app-people />
         <app-dups />
+        <app-snapshot-compare />
         <app-pools />
         <app-crews />
         <app-summary />

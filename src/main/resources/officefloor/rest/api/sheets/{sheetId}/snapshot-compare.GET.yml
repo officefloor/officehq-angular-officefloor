@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/snapshot-compare?from=&to= — each person's due-total in the snapshot left on the from-date and on the to-date (or now).
+compare:
+  class: net.officefloor.hq.app.sheet.CompareSnapshots
+  govern: [ readonly-transaction ]

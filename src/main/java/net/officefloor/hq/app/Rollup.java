@@ -192,6 +192,35 @@ public class Rollup {
         return lines;
     }
 
+    /**
+     * Compares two snapshot dates: one line per person, in list order, "<name> <then> <now>", where then is
+     * the due-total of the latest snapshot written when the sheet's today was changed away from the from-date
+     * (empty when none) and now likewise for the to-date, or the person's due-total now when no to-date is
+     * given. Each line is trimmed.
+     */
+    public List<String> compareSnapshots(String sheetId, java.time.LocalDate from, java.time.LocalDate to) {
+        Map<Long, String> then = from == null ? Map.of() : snapshotsOn(sheetId, from);
+        Map<Long, String> later = to == null ? null : snapshotsOn(sheetId, to);
+        var today = people.today(sheetId);
+        BigDecimal cap = settings.cap(sheetId);
+        List<String> out = new ArrayList<>();
+        for (Person person : people.list(sheetId)) {
+            String now = later != null ? later.getOrDefault(person.id(), "")
+                    : text(figures(sheetId, person, today, cap).due());
+            out.add((person.name() + " " + then.getOrDefault(person.id(), "") + " " + now).stripTrailing());
+        }
+        return out;
+    }
+
+    /** Each person's due-total in the latest snapshot written when the sheet's today left the date. */
+    private Map<Long, String> snapshotsOn(String sheetId, java.time.LocalDate date) {
+        Map<Long, String> out = new HashMap<>();
+        jdbc.query("SELECT person_id, due_total FROM person_snapshot WHERE sheet_id = ? AND left_on = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getLong(1), text(money(rs.getBigDecimal(2)))),
+                sheetId, date);
+        return out;
+    }
+
     /** The person's claimed, due-total and overdue-total figures on the date. */
     private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap) {
         BigDecimal claimed = ZERO;
