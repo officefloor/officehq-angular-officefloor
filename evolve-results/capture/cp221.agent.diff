@@ -1,0 +1,43 @@
+diff --git a/src/main/frontend/src/app/features/header/header-counters.ts b/src/main/frontend/src/app/features/header/header-counters.ts
+index edfa7336..d5e3a286 100644
+--- a/src/main/frontend/src/app/features/header/header-counters.ts
++++ b/src/main/frontend/src/app/features/header/header-counters.ts
+@@ -7,7 +7,7 @@ import { ClaimsStore } from '../claims/claims-store';
+ import { SettingsStore } from '../settings/settings-store';
+ 
+ // The sheet's counters, shown at all times: people (retired included), claims per status, and the
+-// sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) and their crew total (blank when no one with their name leads a crew) — each read from the same figures the summary and rollup show.
++// sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) and their crew total (blank when no one with their name leads a crew) and the due-totals of the people they watch, added up — each read from the same figures the summary and rollup show.
+ @Component({
+   selector: 'app-header-counters',
+   imports: [FigurePipe],
+@@ -23,6 +23,7 @@ import { SettingsStore } from '../settings/settings-store';
+       <span>My overdue total <strong data-testid="my-overdue-total">{{ (totals.mine()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+       <span>My reviews <strong data-testid="my-reviews-count">{{ myReviews() }}</strong></span>
+       <span>My crew due total <strong data-testid="my-crew-due-total">{{ (totals.myCrewDue() ?? '') | figure: figLocale() }}</strong></span>
++      <span>Watched due total <strong data-testid="watched-due-total">{{ totals.watchedDue() | figure: figLocale() }}</strong></span>
+     </header>
+     <section aria-label="Steward dashboard" class="counters" data-testid="dash">
+       <span>Pending <strong data-testid="dash-pending-count">{{ dash()?.pending ?? '' }}</strong></span>
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index b01f2b0f..d97cd3e9 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -397,6 +397,17 @@ export class DueTotals {
+     return fixed2(led.reduce((sum, c) => sum + this.crewDueCents(c), 0n));
+   });
+ 
++  /**
++   * The signed-in user's watched total: the due-totals of the people they watch on the sheet, added up,
++   * skipping those that are n/a (0.00 when watching no one).
++   */
++  readonly watchedDue = computed(() => {
++    const due = this.dueCents();
++    let sum = 0n;
++    for (const id of this.people.watched()) sum += due.get(id) ?? 0n;
++    return fixed2(sum);
++  });
++
+   /** Per status: how many claims on the sheet have it. */
+   /**
+    * Whether a claim is late in review: it is in REVIEW and the sheet's today it went there, plus the
