@@ -243,6 +243,18 @@ function csvField(v: string): string {
         </button>
         <span role="status">@if (bulkRetired() !== null) {Retired }<strong data-testid="bulk-retired">{{ bulkRetired() ?? '' }}</strong></span>
       </div>
+      <div class="inline bulk" role="group" aria-label="Hold selected people">
+        <label for="bulk-hold-from">Hold selected ({{ store.selected().size }}) from</label>
+        <input id="bulk-hold-from" type="date" data-testid="bulk-hold-from" [value]="bulkHoldFrom()"
+          (input)="bulkHoldFrom.set($any($event.target).value); bulkGradeError.set(null)" />
+        <label for="bulk-hold-to">to</label>
+        <input id="bulk-hold-to" type="date" data-testid="bulk-hold-to" [value]="bulkHoldTo()"
+          (input)="bulkHoldTo.set($any($event.target).value); bulkGradeError.set(null)" />
+        <button type="button" data-testid="bulk-hold" (click)="bulkHold()" [disabled]="bulkHolding()">
+          Hold
+        </button>
+        <span role="status">@if (bulkHeld() !== null) {Held }<strong data-testid="bulk-held">{{ bulkHeld() ?? '' }}</strong></span>
+      </div>
       @if (bulkGradeError(); as err) {
         <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
       }
@@ -609,6 +621,13 @@ export class People {
   protected readonly bulkRetiring = signal(false);
   /** How many the last bulk retire retired; cleared while the next one runs. */
   protected readonly bulkRetired = signal<number | null>(null);
+  /** The from-date (blank for the sheet's today) and to-date (blank for none) of the bulk hold. */
+  protected readonly bulkHoldFrom = signal('');
+  protected readonly bulkHoldTo = signal('');
+  /** Whether a bulk hold is in flight. */
+  protected readonly bulkHolding = signal(false);
+  /** How many the last bulk hold held; cleared while the next one runs. */
+  protected readonly bulkHeld = signal<number | null>(null);
   /** Unretires the person on the sheet's today; a refusal (anyone not retired) shows on their row. */
   protected async unretire(person: Person): Promise<void> {
     if (this.retiring() === person.id) return;
@@ -1080,6 +1099,22 @@ export class People {
       this.bulkGradeError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.bulkGrading.set(false);
+    }
+  }
+
+  /** Holds the selected people from the from-date to the to-date and shows how many were held. */
+  protected async bulkHold(): Promise<void> {
+    if (this.bulkHolding()) return;
+    this.bulkHeld.set(null);
+    this.bulkGradeError.set(null);
+    for (const id of this.store.selected()) this.setRowError(id, null);
+    this.bulkHolding.set(true);
+    try {
+      this.bulkHeld.set(await this.store.bulkHold(this.bulkHoldFrom().trim(), this.bulkHoldTo().trim()));
+    } catch (e) {
+      this.bulkGradeError.set(e instanceof Error ? e.message : 'The people could not be held.');
+    } finally {
+      this.bulkHolding.set(false);
     }
   }
 

@@ -1,0 +1,14 @@
+# POST /api/sheets/{sheetId}/bulk-hold — gives the selected people a hold together: from its from-date
+# (default the sheet's today) to its optional to-date. Each person, in list order (the order they were
+# added), is held exactly as the row's hold would.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkHold
+  govern: [ transaction ]
+  next: hold
+# Holds each person in turn, recording its PERSON_HELD line (and the figures it moved) as it goes.
+hold:
+  class: net.officefloor.hq.app.person.BulkHoldPeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkHeld

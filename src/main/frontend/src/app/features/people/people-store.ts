@@ -337,6 +337,26 @@ export class PeopleStore {
   }
 
   /**
+   * Holds the selected people from the from-date (blank for the sheet's today) to the to-date (blank
+   * for none), each in list order exactly as the row's hold would; the number held.
+   */
+  async bulkHold(from: string, to: string): Promise<number> {
+    const { sheetId, user } = this.context();
+    const personIds = [...this.selected()];
+    const result = await this.send(
+      this.http.post<{ held: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-hold`,
+        { user, personIds, from, to },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      for (const person of result.people) this.replace(sheetId, person);
+      this.selected.set(new Set());
+    }
+    return result.held;
+  }
+
+  /**
    * Retires the selected people from the date (blank for the sheet's today), each in list order
    * exactly as the row's retire would; the number retired.
    */
