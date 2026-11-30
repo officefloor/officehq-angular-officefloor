@@ -1,0 +1,422 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 3e46c867..aa2b5df4 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -40,6 +40,12 @@ export interface PatronLink {
+   patronId: number;
+ }
+ 
++/** A signed-in user watches a person on the sheet. */
++export interface WatchLink {
++  personId: number;
++  user: string;
++}
++
+ /** A save refused because someone else saved the person since the editor loaded it. */
+ export class PersonConflict extends Error {
+   constructor(
+@@ -77,6 +83,13 @@ export class People {
+     for (const mine of out.values()) mine.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+     return out;
+   });
++  /** Every watch on the sheet, in the order it was started. */
++  readonly watchLinks = signal<WatchLink[]>([]);
++  /** The ids of the people the signed-in user watches. */
++  readonly watched = computed(() => {
++    const user = this.session.user();
++    return new Set(this.watchLinks().filter((w) => w.user === user).map((w) => w.personId));
++  });
+   /** Whether the list shows retired people: off when the screen opens, kept as it is across sheet loads. */
+   readonly showRetired = signal(false);
+   /** The people the list shows: everyone when retired people are shown, else those not retired. */
+@@ -98,18 +111,20 @@ export class People {
+     const token = ++this.request;
+     this.list.set([]);
+     this.patronLinks.set([]);
++    this.watchLinks.set([]);
+     this.claims.set([]);
+     this.rates.set([]);
+     this.periods.set([]);
+     const sheet = this.session.sheet();
+     if (!sheet) return;
+-    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[] }>(this.base(sheet.id)));
++    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[] }>(this.base(sheet.id)));
+     if (token === this.request && this.session.sheet()?.id === sheet.id) {
+       this.claims.set(res.claims);
+       this.rates.set(res.rates);
+       this.periods.set(res.periods);
+       this.list.set(res.people);
+       this.patronLinks.set(res.patrons ?? []);
++      this.watchLinks.set(res.watches ?? []);
+     }
+   }
+ 
+@@ -218,6 +233,19 @@ export class People {
+     if (this.session.sheet()?.id === sheetId) this.patronLinks.update((l) => [...l, link]);
+   }
+ 
++  /** Start (true) or stop (false) watching the person as the signed-in user; rejects when the store refuses it. */
++  async watch(id: number, watch: boolean): Promise<void> {
++    const { user, sheetId } = this.context();
++    const res = await firstValueFrom(
++      this.http.put<{ personId: number; user: string; watched: boolean }>(`${this.base(sheetId)}/${id}/watch`, { user, watch }),
++    );
++    if (this.session.sheet()?.id !== sheetId) return;
++    this.watchLinks.update((l) => {
++      const rest = l.filter((w) => !(w.personId === res.personId && w.user === res.user));
++      return res.watched ? [...rest, { personId: res.personId, user: res.user }] : rest;
++    });
++  }
++
+   private replace(sheetId: string, person: Person): void {
+     if (this.session.sheet()?.id === sheetId) {
+       this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index cf07aa5a..73e7d934 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -152,6 +152,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+             <span>
+               On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+             </span>
++            <span>
++              Watched <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
++            </span>
++            <button
++              type="button"
++              data-testid="person-watch"
++              [attr.aria-pressed]="people.watched().has(p.id)"
++              (click)="watch(p)"
++            >
++              {{ people.watched().has(p.id) ? 'Unwatch' : 'Watch' }}<span class="visually-hidden"> {{ p.name }}</span>
++            </button>
+             <ul aria-label="Holds">
+               @for (h of p.holds; track $index) {
+                 <li data-testid="person-hold-line">Held from {{ h.from ?? 'the start' }} to {{ h.to ?? 'no end' }}</li>
+@@ -258,6 +269,8 @@ export class PeopleSection {
+   protected readonly holdDates = signal<Record<number, { from: string; to: string }>>({});
+   /** The people whose hold has been sent and not yet answered. */
+   private readonly holding = new Set<number>();
++  /** The people whose watch has been sent and not yet answered. */
++  private readonly watching = new Set<number>();
+   /** The people whose statement has been sent and not yet answered. */
+   private readonly stating = new Set<number>();
+ 
+@@ -491,6 +504,24 @@ export class PeopleSection {
+     }
+   }
+ 
++  protected async watch(p: Person): Promise<void> {
++    if (this.watching.has(p.id)) return; // a second press before the first has answered
++    this.watching.add(p.id);
++    this.rowError.set(null);
++    this.patronError.set(null);
++    try {
++      await this.people.watch(p.id, !this.people.watched().has(p.id));
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
++          ? err.error
++          : null;
++      this.rowError.set({ id: p.id, message: refusal ?? 'The watch could not be changed.' });
++    } finally {
++      this.watching.delete(p.id);
++    }
++  }
++
+   protected patronNames(id: number): string {
+     return (this.people.patrons().get(id) ?? []).map((o) => o.name).join(', ');
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimResettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimResettle.java
+index 7ab95d74..261ef7a0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimResettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimResettle.java
+@@ -6,6 +6,7 @@ import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.Watchers;
+ import net.officefloor.hq.app.settings.SettingsRepository;
+ import net.officefloor.hq.app.sheet.SheetNotFoundException;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+@@ -55,6 +56,7 @@ public class ApplyClaimResettle {
+         fields.add("old=" + (old == null ? "n/a" : old));
+         fields.add("new=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
+         audit.change("CLAIM_RESETTLED", id, change.user(), fields.toArray(String[]::new));
++        Watchers.notify(people, audit, id, change.user(), changed.personId(), name, changed.number());
+         rollup.record(id, change.user(), before);
+         claim.set(changed);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index c1f1f89f..fd6e9c96 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -6,6 +6,7 @@ import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.Watchers;
+ import net.officefloor.hq.app.settings.SettingsRepository;
+ import net.officefloor.hq.app.sheet.SheetNotFoundException;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+@@ -107,6 +108,9 @@ public class ApplyClaimStatus {
+             fields.add("reason=" + change.reason());
+         }
+         audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
++        if ("SETTLED".equals(changed.status())) {
++            Watchers.notify(people, audit, id, change.user(), changed.personId(), name, number);
++        }
+         rollup.record(id, change.user(), before);
+         claim.set(changed);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java b/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java
+index 591a3788..defbb471 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java
+@@ -8,8 +8,8 @@ import net.officefloor.hq.app.rate.RateResponse;
+ /**
+  * The people on a sheet, in the order they were added, all their claims, newest first, and the
+  * sheet's rate for each grade that has one, its periods by from-date, and
+- * every patron each person has named.
++ * every patron each person has named, and every watch on a person, in the order it was started.
+  */
+ public record PeopleResponse(List<PersonResponse> people, List<ClaimResponse> claims, List<RateResponse> rates,
+-        List<PeriodResponse> periods, List<PatronResponse> patrons) {
++        List<PeriodResponse> periods, List<PatronResponse> patrons, List<WatchResponse> watches) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 71fd5f3b..2d485e15 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -189,4 +189,35 @@ public class PersonRepository {
+         return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
+                 (rs, n) -> new PatronResponse(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
+     }
++
++    /** Whether the user watches the person. */
++    public boolean watches(String sheetId, long personId, String user) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person_watch WHERE sheet_id = ? AND person_id = ? AND watcher = ?",
++                Integer.class, sheetId, personId, user);
++        return n != null && n > 0;
++    }
++
++    /** Record that the user watches the person, after everyone already watching. */
++    public void addWatch(String sheetId, long personId, String user) {
++        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, watcher) VALUES (?, ?, ?)", sheetId, personId, user);
++    }
++
++    /** Record that the user no longer watches the person. */
++    public void removeWatch(String sheetId, long personId, String user) {
++        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND watcher = ?", sheetId, personId,
++                user);
++    }
++
++    /** The users watching the person, in the order they started watching. */
++    public List<String> watchers(String sheetId, long personId) {
++        return jdbc.queryForList("SELECT watcher FROM person_watch WHERE sheet_id = ? AND person_id = ? ORDER BY id",
++                String.class, sheetId, personId);
++    }
++
++    /** Every watch on the sheet, in the order they were started. */
++    public List<WatchResponse> watches(String sheetId) {
++        return jdbc.query("SELECT person_id, watcher FROM person_watch WHERE sheet_id = ? ORDER BY id",
++                (rs, n) -> new WatchResponse(rs.getLong("person_id"), rs.getString("watcher")), sheetId);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+index dc9525f7..d7b0f6e6 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+@@ -10,6 +10,6 @@ public class RespondWithPeople {
+     public void respond(@PathVariable("sheetId") String sheetId, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, PeriodRepository periods, ObjectResponse<PeopleResponse> response) {
+         String id = sheetId.trim();
+-        response.send(new PeopleResponse(people.list(id), claims.list(id), rates.list(id), periods.list(id), people.patrons(id)));
++        response.send(new PeopleResponse(people.list(id), claims.list(id), rates.list(id), periods.list(id), people.patrons(id), people.watches(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithWatched.java b/src/main/java/net/officefloor/hq/app/person/RespondWithWatched.java
+new file mode 100644
+index 00000000..5e68468b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithWatched.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithWatched {
++    public void respond(@Val WatchedResponse watched, ObjectResponse<WatchedResponse> response) {
++        response.send(watched);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateWatch.java b/src/main/java/net/officefloor/hq/app/person/ValidateWatch.java
+new file mode 100644
+index 00000000..947cda9a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateWatch.java
+@@ -0,0 +1,21 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.Valid;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++public class ValidateWatch {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
++            @RequestBody @Valid WatchRequest request, Out<WatchRequest> body)
++            throws InvalidPersonException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
++        if (request.watch() == null) {
++            throw new InvalidPersonException("Say whether to watch the person or stop watching.");
++        }
++        body.set(new WatchRequest(request.user().trim(), request.watch()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/WatchPerson.java b/src/main/java/net/officefloor/hq/app/person/WatchPerson.java
+new file mode 100644
+index 00000000..0331703a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/WatchPerson.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Start or stop watching a person as the signed-in user. Asking for the state already held changes
++ * nothing and writes no audit line.
++ */
++public class WatchPerson {
++    public void watch(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @Val WatchRequest request, PersonRepository people, Audit audit, Out<WatchedResponse> watched)
++            throws PersonNotFoundException {
++        String id = sheetId.trim();
++        long pid;
++        try {
++            pid = Long.parseLong(personId.trim());
++        } catch (NumberFormatException e) {
++            throw new PersonNotFoundException(id, personId);
++        }
++        if (!people.lock(id, pid)) {
++            throw new PersonNotFoundException(id, personId);
++        }
++        String name = people.name(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
++        boolean on = request.watch();
++        if (on != people.watches(id, pid, request.user())) {
++            if (on) {
++                people.addWatch(id, pid, request.user());
++            } else {
++                people.removeWatch(id, pid, request.user());
++            }
++            audit.change(on ? "PERSON_WATCHED" : "PERSON_UNWATCHED", id, request.user(), "name=" + name);
++        }
++        watched.set(new WatchedResponse(pid, request.user(), on));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/WatchRequest.java b/src/main/java/net/officefloor/hq/app/person/WatchRequest.java
+new file mode 100644
+index 00000000..350578d3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/WatchRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.constraints.NotBlank;
++
++/** Body of watching a person: the signed-in user and whether they are to watch (true) or stop (false). */
++public record WatchRequest(@NotBlank String user, Boolean watch) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/WatchResponse.java b/src/main/java/net/officefloor/hq/app/person/WatchResponse.java
+new file mode 100644
+index 00000000..37743af3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/WatchResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** A user watches a person on the sheet. */
++public record WatchResponse(long personId, String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/WatchedResponse.java b/src/main/java/net/officefloor/hq/app/person/WatchedResponse.java
+new file mode 100644
+index 00000000..eea179b0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/WatchedResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Whether the user now watches the person. */
++public record WatchedResponse(long personId, String user, boolean watched) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Watchers.java b/src/main/java/net/officefloor/hq/app/person/Watchers.java
+new file mode 100644
+index 00000000..dc334e47
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/Watchers.java
+@@ -0,0 +1,21 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++
++/** Tells the users watching a person that one of their claims was settled, approved or re-settled. */
++public final class Watchers {
++    private Watchers() {
++    }
++
++    /**
++     * Write one NOTIFY line per user watching the person, in the order they started watching. Called
++     * after the claim's own audit line and before the rollup lines.
++     */
++    public static void notify(PersonRepository people, Audit audit, String sheetId, String user, long personId,
++            String name, String number) {
++        for (String watcher : people.watchers(sheetId, personId)) {
++            audit.change("NOTIFY", sheetId, user, "user=" + watcher, "person=" + name,
++                    "number=" + (number == null ? "n/a" : number));
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V40__person_watch.sql b/src/main/resources/db/migration/V40__person_watch.sql
+new file mode 100644
+index 00000000..73d20dbb
+--- /dev/null
++++ b/src/main/resources/db/migration/V40__person_watch.sql
+@@ -0,0 +1,10 @@
++-- A signed-in user may watch a person on a sheet; each watch is kept once per user, its id giving the
++-- order the watchers started watching (an unwatch deletes the row, a later watch starts again).
++CREATE TABLE person_watch (
++    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    watcher VARCHAR(200) NOT NULL,
++    CONSTRAINT person_watch_once UNIQUE (person_id, watcher)
++);
++CREATE INDEX person_watch_sheet ON person_watch (sheet_id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml
+new file mode 100644
+index 00000000..fe4ee83e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml
+@@ -0,0 +1,13 @@
++# Start (watch: true) or stop (watch: false) watching a person as the signed-in user
++# (PUT /api/sheets/{sheetId}/people/{personId}/watch). Asking for the state already held writes
++# nothing. Responds with whether the user now watches the person.
++validate:
++  class: net.officefloor.hq.app.person.ValidateWatch
++  next: watch
++watch:
++  class: net.officefloor.hq.app.person.WatchPerson
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithWatched
++  govern: [ transaction ]
