@@ -293,6 +293,8 @@ export class PersonClaims {
     { action: 'void', label: 'Void' },
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
+    { action: 'delete', label: 'Delete' },
+    { action: 'restore', label: 'Restore' },
   ];
   /** The amount typed into each claim's own amount entry, by claim id. */
   protected readonly inlineAmounts = signal<Readonly<Record<number, string>>>({});

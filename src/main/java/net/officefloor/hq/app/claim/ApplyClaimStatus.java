@@ -93,6 +93,14 @@ public class ApplyClaimStatus {
                 throw new InvalidClaimException("The void reason " + change.reason() + " is not on the sheet's list.");
             }
         }
+        if ("CLAIM_RESTORED".equals(change.event()) && "DELETED".equals(current.status())) {
+            // a deleted claim may be restored only on the same sheet-today it was deleted
+            java.time.LocalDate today = sheets.today(id).orElse(null);
+            java.time.LocalDate deletedOn = lastOn(current, "DELETED");
+            if (today == null || !today.equals(deletedOn)) {
+                throw new InvalidClaimException("A DELETED claim can be restored only on the day it was deleted.");
+            }
+        }
         boolean voidSettled = "CLAIM_VOIDED".equals(change.event()) && "SETTLED".equals(current.status());
         if (voidSettled) {
             // a SETTLED claim may be voided only by a steward, within 7 days of its settlement by the sheet's today
@@ -165,9 +173,14 @@ public class ApplyClaimStatus {
 
     /** The date a SETTLED claim was settled: that of the last SETTLED line of its status log; null when none. */
     private static java.time.LocalDate settledOn(ClaimResponse c) {
+        return lastOn(c, "SETTLED");
+    }
+
+    /** The date of the last line of a claim's status log with the status; null when none. */
+    private static java.time.LocalDate lastOn(ClaimResponse c, String status) {
         java.time.LocalDate on = null;
         for (String line : c.log() == null ? List.<String>of() : c.log()) {
-            if (line.startsWith("SETTLED by ")) {
+            if (line.startsWith(status + " by ")) {
                 int at = line.lastIndexOf(" on ");
                 if (at >= 0 && line.length() >= at + 14) {
                     on = java.time.LocalDate.parse(line.substring(at + 4, at + 14));

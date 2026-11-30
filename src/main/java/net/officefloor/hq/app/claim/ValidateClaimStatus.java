@@ -37,6 +37,8 @@ public class ValidateClaimStatus {
             }
             yield new ClaimStatusChange(user, "OPEN", List.of("PENDING"), "CLAIM_REJECTED", reason);
         }
+        case "delete" -> new ClaimStatusChange(user, "DELETED", List.of("DRAFT"), "CLAIM_DELETED");
+        case "restore" -> new ClaimStatusChange(user, "DRAFT", List.of("DELETED"), "CLAIM_RESTORED");
         default -> throw new InvalidClaimException("Unknown claim action: " + action + ".");
         });
     }
