@@ -1,0 +1,321 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 63b7e8f3..fc95bc3b 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -58,13 +58,6 @@ export interface Claim {
+   batch?: number | null;
+ }
+ 
+-/** A fresh key for one bulk settle: every claim it settles joins the same batch. */
+-function batchKey(): string {
+-  const bytes = new Uint8Array(16);
+-  crypto.getRandomValues(bytes);
+-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+-}
+-
+ /** A claim's tags as a list, sorted. */
+ export function tagsOf(c: Claim): string[] {
+   return c.tags ? c.tags.split(',') : [];
+@@ -612,13 +605,30 @@ export class Claims {
+   }
+ 
+   /**
+-   * Settle every ticked claim, one at a time in list order, by the rules of settling one claim: a
+-   * claim that goes to PENDING counts as settled, one the store refuses is left as it is. Answers how
+-   * many were settled and how many refused; clears the ticks.
++   * Settle every ticked claim in list order, all or nothing, by the rules of settling one claim: a
++   * claim that goes to PENDING counts as settled. When the store refuses any of them it settles none,
++   * and every one counts as refused. Answers how many were settled and how many refused; clears the ticks.
+    */
+   async bulkSettle(personOrder: readonly number[]): Promise<{ settled: number; refused: number }> {
+-    const r = await this.bulkStatus(personOrder, 'settle', batchKey());
+-    return { settled: r.done, refused: r.refused };
++    const ordered = this.selectedInOrder(personOrder);
++    this.selected.set(new Set());
++    if (ordered.length === 0) return { settled: 0, refused: 0 };
++    const { user, sheetId } = this.context();
++    try {
++      const r = await firstValueFrom(
++        this.http.post<{ batch: number | null; settled: number; claims: Claim[] }>(
++          `${this.base(sheetId)}/bulk-settle`,
++          { user, claimIds: ordered },
++        ),
++      );
++      if (this.session.sheet()?.id === sheetId) {
++        const byId = new Map(r.claims.map((c) => [c.id, c]));
++        this.list.update((l) => l.map((c) => byId.get(c.id) ?? c));
++      }
++      return { settled: r.settled, refused: 0 };
++    } catch {
++      return { settled: 0, refused: ordered.length };
++    }
+   }
+ 
+   /**
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 8538e103..2699532e 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -34,8 +34,39 @@ public class Audit {
+         this.delegations = delegations;
+     }
+ 
++    /** The lines held back on this thread while an all-or-nothing change runs (null: none held). */
++    private final ThreadLocal<java.util.List<String>> held = new ThreadLocal<>();
++
++    /** Hold back every line this thread records until {@link #release()} (written) or {@link #drop()} (discarded). */
++    public void hold() {
++        held.set(new java.util.ArrayList<>());
++    }
++
++    /** Write, in order, the lines held back on this thread, and stop holding. */
++    public void release() {
++        java.util.List<String> lines = held.get();
++        held.remove();
++        if (lines != null) {
++            lines.forEach(this::record);
++        }
++    }
++
++    /** Discard the lines held back on this thread (the change was refused), and stop holding. */
++    public void drop() {
++        held.remove();
++    }
++
+     /** Append one audit record. Tests assert the exact line(s) in the file. */
+-    public synchronized void record(String entry) {
++    public void record(String entry) {
++        java.util.List<String> lines = held.get();
++        if (lines != null) {
++            lines.add(entry);
++            return;
++        }
++        write(entry);
++    }
++
++    private synchronized void write(String entry) {
+         try {
+             Path parent = file.toAbsolutePath().getParent();
+             if (parent != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkSettle.java
+new file mode 100644
+index 00000000..cc2110a5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkSettle.java
+@@ -0,0 +1,93 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetNotFoundException;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.transaction.PlatformTransactionManager;
++import org.springframework.transaction.TransactionDefinition;
++import org.springframework.transaction.support.TransactionTemplate;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Settles every selected claim in list order, each by the rules of settling one claim (one going to PENDING is
++ * not refused), all in one batch. All or nothing: the first claim refused escalates, which rolls back every
++ * claim settled before it (the batch runs in a savepoint), and the audit lines held back until then are dropped. When all go through, the
++ * claims' own lines are written, then BATCH_SETTLED with the batch number, its claim count and the frozen
++ * figures of those SETTLED added up.
++ */
++public class ApplyBulkSettle {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val BulkSettleRequest request, SheetRepository sheets,
++            ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
++            SettingsRepository settings, PlatformTransactionManager transactions, Out<BulkSettleResponse> result)
++            throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
++        String id = sheetId.trim();
++        String key = UUID.randomUUID().toString();
++        ClaimStatusChange settle = new ClaimStatusChange(request.user(), "SETTLED", List.of("OPEN"), "CLAIM_SETTLED",
++                null, key);
++        // the batch runs in a savepoint of its own: a refused claim rolls back every claim settled before it
++        TransactionTemplate batchTx = new TransactionTemplate(transactions);
++        batchTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
++        audit.hold();
++        try {
++            BulkSettleResponse settled = batchTx.execute(status -> {
++                try {
++                    return settle(id, request, settle, sheets, claims, people, audit, rollup, periods, settings);
++                } catch (SheetNotFoundException | ClaimNotFoundException | InvalidClaimException refused) {
++                    throw new Refused(refused);
++                }
++            });
++            audit.release();
++            result.set(settled);
++        } catch (Refused refused) {
++            Exception cause = (Exception) refused.getCause();
++            if (cause instanceof SheetNotFoundException e) {
++                throw e;
++            } else if (cause instanceof ClaimNotFoundException e) {
++                throw e;
++            }
++            throw (InvalidClaimException) cause;
++        } finally {
++            audit.drop();
++        }
++    }
++
++    private static BulkSettleResponse settle(String id, BulkSettleRequest request, ClaimStatusChange settle,
++            SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup,
++            PeriodRepository periods, SettingsRepository settings)
++            throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
++        List<ClaimResponse> done = new ArrayList<>();
++        for (Long cid : request.claimIds()) {
++            done.add(ApplyClaimStatus.change(id, String.valueOf(cid), settle, sheets, claims, people, audit, rollup,
++                    periods, settings));
++        }
++        Integer batch = done.stream().map(ClaimResponse::batch).filter(java.util.Objects::nonNull).findFirst()
++                .orElse(null);
++        BigDecimal total = BigDecimal.ZERO;
++        for (ClaimResponse c : done) {
++            if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
++                total = total.add(new BigDecimal(c.settledDue()));
++            }
++        }
++        audit.change("BATCH_SETTLED", id, request.user(), "batch=" + batch, "count=" + done.size(),
++                "total=" + total.setScale(2, RoundingMode.HALF_UP).toPlainString());
++        return new BulkSettleResponse(batch, done.size(), done);
++    }
++
++    /** A claim refused inside the batch's savepoint: unchecked, so the savepoint rolls back. */
++    private static final class Refused extends RuntimeException {
++        Refused(Exception cause) {
++            super(cause);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index 97be65d1..0f7eef55 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -20,6 +20,13 @@ public class ApplyClaimStatus {
+             @Val ClaimStatusChange change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
+             Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings, Out<ClaimResponse> claim)
+             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
++        claim.set(change(sheetId, claimId, change, sheets, claims, people, audit, rollup, periods, settings));
++    }
++
++    /** Make one status change to one claim, as the status endpoint does; answers the changed claim. */
++    static ClaimResponse change(String sheetId, String claimId, ClaimStatusChange change, SheetRepository sheets,
++            ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
++            SettingsRepository settings) throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
+         String id = sheetId.trim();
+         String batchKey = change.batch();
+         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+@@ -161,7 +168,7 @@ public class ApplyClaimStatus {
+             Watchers.notify(people, audit, id, change.user(), changed.personId(), name, number);
+         }
+         rollup.record(id, change.user(), before);
+-        claim.set(changed);
++        return changed;
+     }
+ 
+     /** The date a SETTLED claim was settled: that of the last SETTLED line of its status log; null when none. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleRequest.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleRequest.java
+new file mode 100644
+index 00000000..3a56fb3e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleRequest.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.validation.constraints.NotBlank;
++import java.util.List;
++
++/** Body of a bulk settle: the signed-in user and the selected claims' ids, in list order. */
++public record BulkSettleRequest(@NotBlank String user, List<Long> claimIds) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java
+new file mode 100644
+index 00000000..810a46e6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++
++/** A bulk settle that went through: the batch number, how many claims it settled (or sent to PENDING), and those claims. */
++public record BulkSettleResponse(Integer batch, int settled, List<ClaimResponse> claims) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettled.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettled.java
+new file mode 100644
+index 00000000..8a1b3bbc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettled.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithBulkSettled {
++    public void respond(@Val BulkSettleResponse result, ObjectResponse<BulkSettleResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkSettle.java
+new file mode 100644
+index 00000000..dbd4add4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkSettle.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.validation.Valid;
++import java.util.ArrayList;
++import java.util.LinkedHashSet;
++import java.util.List;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a bulk settle before anything is written: a viewer is refused, and at least one claim is selected. */
++public class ValidateBulkSettle {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
++            @RequestBody @Valid BulkSettleRequest request, Out<BulkSettleRequest> body)
++            throws InvalidClaimException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
++        List<Long> ids = request.claimIds() == null ? List.of()
++                : new ArrayList<>(new LinkedHashSet<>(request.claimIds().stream().filter(java.util.Objects::nonNull).toList()));
++        if (ids.isEmpty()) {
++            throw new InvalidClaimException("Select at least one claim to settle.");
++        }
++        body.set(new BulkSettleRequest(request.user().trim(), ids));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-settle.POST.yml
+new file mode 100644
+index 00000000..0ab6ceec
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-settle.POST.yml
+@@ -0,0 +1,14 @@
++# Bulk settle (POST /api/sheets/{sheetId}/bulk-settle): settle each selected claim, in list order, as the
++# single settle would (a clerk's claim above the clerk limit goes to PENDING, which is not a refusal), all in
++# one new batch. All or nothing: when any claim is refused (400/404), none is settled and nothing is written.
++# Otherwise each claim's own lines are written, then BATCH_SETTLED batch=<n> count=<claims> total=<settled dues>.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateBulkSettle
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ApplyBulkSettle
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithBulkSettled
++  govern: [ transaction ]
