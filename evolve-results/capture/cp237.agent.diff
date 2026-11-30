@@ -1,0 +1,59 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-store.ts b/src/main/frontend/src/app/features/settings/settings-store.ts
+index e0804758..cae18bfb 100644
+--- a/src/main/frontend/src/app/features/settings/settings-store.ts
++++ b/src/main/frontend/src/app/features/settings/settings-store.ts
+@@ -95,12 +95,12 @@ export const GRADES = ['A', 'B', 'C'] as const;
+ export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
+ 
+ /** The actions the permission matrix sets the roles of (setting perm-<action>; not dated). */
+-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ 
+ /** The roles an action is open to when its permission entry is blank. */
+ export const DEFAULT_PERMS: Record<string, string> = {
+   open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+-  reassign: 'steward', reopen: 'steward',
++  reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
+ };
+ 
+ /** A comma separated list of roles, each clerk or steward. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 2946c835..9db3994f 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -462,7 +462,7 @@ import { FigurePipe } from '../../core/figure';
+         <fieldset class="inline">
+           <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
+           @for (a of permActions; track a) {
+-            <label [for]="'setting-perm-' + a">Roles that may {{ a }} (blank for {{ defaultPerms[a] }})</label>
++            <label [for]="'setting-perm-' + a">Roles that may {{ a === 'today' ? "change the sheet's today" : a }} (blank for {{ defaultPerms[a] }})</label>
+             <input
+               [id]="'setting-perm-' + a"
+               [attr.data-testid]="'setting-perm-' + a"
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index ead71cb2..5d5e8638 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -198,7 +198,7 @@ public class SettingRepository {
+     }
+ 
+     /** The actions whose roles the permission matrix sets (setting perm-<action>; not dated). */
+-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+ 
+     /** The setting key of an action's permitted roles. */
+     public static String permKey(String action) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 01d56c15..fa20e977 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -24,6 +24,9 @@ public class SetSheetToday {
+         if (by.isEmpty() || by.length() > 200) {
+             throw new InvalidSheetException("Sign in first");
+         }
++        if (!viewerRoles.allows(id, by, "today")) {
++            throw new InvalidSheetException(viewerRoles.refusal(id, "today", "change the sheet's today"));
++        }
+         LocalDate today;
+         try {
+             today = LocalDate.parse(date);
