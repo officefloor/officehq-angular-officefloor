@@ -100,6 +100,7 @@ export class RatesSection {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return; // a second submit before the first has answered
     this.error.set(null);
     const grade = this.grade();
     const pct = this.pct().trim();

@@ -16,6 +16,6 @@ public class ValidatePerson {
         if (request.grade() == null || !GRADES.contains(request.grade())) {
             throw new InvalidPersonException("The grade must be A, B or C.");
         }
-        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade()));
+        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version()));
     }
 }

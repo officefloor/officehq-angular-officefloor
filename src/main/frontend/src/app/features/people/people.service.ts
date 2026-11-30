@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
@@ -12,6 +12,18 @@ export interface Person {
   id: number;
   name: string;
   grade: Grade;
+  /** The stored version; an edit names the one its editor loaded. */
+  version: number;
+}
+
+/** A save refused because someone else saved the person since the editor loaded it. */
+export class PersonConflict extends Error {
+  constructor(
+    message: string,
+    readonly current: Person,
+  ) {
+    super(message);
+  }
 }
 
 /** The people on the active sheet, in the order they were added. */
@@ -51,11 +63,27 @@ export class People {
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, person]);
   }
 
-  async edit(id: number, name: string, grade: Grade): Promise<void> {
+  /** Save an edit of the person at the version its editor loaded; throws PersonConflict when it moved on. */
+  async edit(id: number, name: string, grade: Grade, version: number): Promise<void> {
     const { user, sheetId } = this.context();
-    const person = await firstValueFrom(
-      this.http.put<Person>(`${this.base(sheetId)}/${id}`, { user, name, grade }),
-    );
+    let person: Person;
+    try {
+      person = await firstValueFrom(
+        this.http.put<Person>(`${this.base(sheetId)}/${id}`, { user, name, grade, version }),
+      );
+    } catch (err: unknown) {
+      const body = err instanceof HttpErrorResponse && err.status === 409 ? err.error : null;
+      if (body && typeof body === 'object' && 'person' in body && 'message' in body) {
+        const current = (body as { person: Person }).person;
+        this.replace(sheetId, current);
+        throw new PersonConflict(String((body as { message: unknown }).message), current);
+      }
+      throw err;
+    }
+    this.replace(sheetId, person);
+  }
+
+  private replace(sheetId: string, person: Person): void {
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
     }

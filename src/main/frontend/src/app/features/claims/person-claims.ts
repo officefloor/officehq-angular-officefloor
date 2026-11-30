@@ -88,6 +88,8 @@ export class PersonClaims {
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** The claims whose status change has been sent and not yet answered. */
+  private readonly acting = new Set<number>();
   protected readonly actionError = signal<{ id: number; message: string } | null>(null);
   protected readonly actions: readonly { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
@@ -108,6 +110,8 @@ export class PersonClaims {
   }
 
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.acting.add(c.id);
     this.actionError.set(null);
     try {
       await this.claims.changeStatus(c.id, action);
@@ -117,6 +121,8 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim status could not be changed.' });
+    } finally {
+      this.acting.delete(c.id);
     }
   }
 
@@ -131,6 +137,7 @@ export class PersonClaims {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return; // a second submit before the first has answered
     this.error.set(null);
     const amount = this.amount().trim();
     const date = this.date().trim();

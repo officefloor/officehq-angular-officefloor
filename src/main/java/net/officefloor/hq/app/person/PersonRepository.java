@@ -14,7 +14,8 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final RowMapper<PersonResponse> ROW =
-            (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"));
+            (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
+                    rs.getLong("version"));
 
     private final JdbcTemplate jdbc;
 
@@ -24,7 +25,7 @@ public class PersonRepository {
 
     /** The sheet's people in the order they were added. */
     public List<PersonResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
+        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
     }
 
     /**
@@ -61,13 +62,26 @@ public class PersonRepository {
             ps.setString(3, grade);
             return ps;
         }, keys);
-        return new PersonResponse(keys.getKey().longValue(), name, grade);
+        return new PersonResponse(keys.getKey().longValue(), name, grade, 0L);
     }
 
-    /** Change a person's name and grade; empty when the sheet has no such person. */
-    public Optional<PersonResponse> update(String sheetId, long id, String name, String grade) {
-        int n = jdbc.update("UPDATE person SET name = ?, grade = ? WHERE sheet_id = ? AND id = ?",
-                name, grade, sheetId, id);
-        return n > 0 ? Optional.of(new PersonResponse(id, name, grade)) : Optional.empty();
+    /** The person on the sheet with this id, as stored now, when there is one. */
+    public Optional<PersonResponse> find(String sheetId, long id) {
+        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?", ROW, sheetId, id)
+                .stream().findFirst();
+    }
+
+    /**
+     * Change a person's name and grade and raise their version, only while the stored version is
+     * still {@code version} (any version when null). Empty when the sheet has no such person or
+     * the version has moved on; the caller tells the two apart with {@link #find}.
+     */
+    public Optional<PersonResponse> update(String sheetId, long id, String name, String grade, Long version) {
+        int n = version == null
+                ? jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1 WHERE sheet_id = ? AND id = ?",
+                        name, grade, sheetId, id)
+                : jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+                        + " WHERE sheet_id = ? AND id = ? AND version = ?", name, grade, sheetId, id, version);
+        return n > 0 ? find(sheetId, id) : Optional.empty();
     }
 }

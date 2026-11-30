@@ -87,6 +87,7 @@ export class Home {
 
   protected async saveToday(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.loading()) return; // a second submit before the first has answered
     this.sheetError.set(null);
     const today = this.todayInput().trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) {
@@ -116,6 +117,7 @@ export class Home {
 
   protected async load(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.loading()) return; // a second submit before the first has answered
     this.sheetError.set(null);
     const id = this.sheetInput().trim();
     if (!id) {

@@ -3,7 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claims } from '../claims/claims.service';
 import { PersonClaims } from '../claims/person-claims';
-import { GRADES, Grade, People, Person } from './people.service';
+import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
@@ -76,6 +76,8 @@ export class PeopleSection {
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<number | null>(null);
+  /** The version of the person the editor loaded. */
+  private readonly editingVersion = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -102,6 +104,7 @@ export class PeopleSection {
 
   protected open(p: Person): void {
     this.editingId.set(p.id);
+    this.editingVersion.set(p.version);
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.error.set(null);
@@ -113,6 +116,7 @@ export class PeopleSection {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return; // a second submit before the first has answered
     this.error.set(null);
     const name = this.name();
     const grade = this.grade();
@@ -128,9 +132,17 @@ export class PeopleSection {
     this.busy.set(true);
     try {
       if (id === null) await this.people.add(name, grade);
-      else await this.people.edit(id, name, grade);
+      else await this.people.edit(id, name, grade, this.editingVersion());
       this.reset();
     } catch (err: unknown) {
+      if (err instanceof PersonConflict) {
+        // show what is stored now; the editor stays open on that version
+        this.editingVersion.set(err.current.version);
+        this.name.set(err.current.name);
+        this.grade.set(err.current.grade);
+        this.error.set(err.message);
+        return;
+      }
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
           ? err.error
