@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { GRADES, Grade, People, Person } from './people.service';
@@ -122,8 +123,14 @@ export class PeopleSection {
       if (id === null) await this.people.add(name, grade);
       else await this.people.edit(id, name, grade);
       this.reset();
-    } catch {
-      this.error.set(id === null ? 'The person could not be added.' : 'The person could not be saved.');
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.error.set(
+        refusal ?? (id === null ? 'The person could not be added.' : 'The person could not be saved.'),
+      );
     } finally {
       this.busy.set(false);
     }

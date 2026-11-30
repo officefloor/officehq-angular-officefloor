@@ -27,6 +27,17 @@ public class PersonRepository {
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
     }
 
+    /**
+     * Whether another person on the sheet (other than {@code exceptId}, when given) has this name,
+     * compared without regard to case and ignoring surrounding spaces.
+     */
+    public boolean nameInUse(String sheetId, String name, Long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?)) AND id <> ?",
+                Integer.class, sheetId, name, exceptId == null ? -1L : exceptId);
+        return n != null && n > 0;
+    }
+
     public PersonResponse add(String sheetId, String name, String grade) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {

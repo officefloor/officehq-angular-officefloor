@@ -1,5 +1,6 @@
 # Add a person to a sheet (POST /api/sheets/{sheetId}/people). An empty name or a grade other than
-# A, B or C is refused with 400.
+# A, B or C, or a name already used on the sheet (ignoring case and surrounding spaces), is
+# refused with 400. The name is stored trimmed.
 validate:
   class: net.officefloor.hq.app.person.ValidatePerson
   next: build

@@ -1,4 +1,5 @@
-# Edit a person on a sheet (PUT /api/sheets/{sheetId}/people/{personId}). Validated as an add.
+# Edit a person on a sheet (PUT /api/sheets/{sheetId}/people/{personId}). Validated as an add;
+# a name used by another person on the sheet is refused with 400.
 validate:
   class: net.officefloor.hq.app.person.ValidatePerson
   next: apply
