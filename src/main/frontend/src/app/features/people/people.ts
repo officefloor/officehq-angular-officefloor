@@ -51,6 +51,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           <p role="alert" data-testid="paste-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="importPeople($event)" aria-label="Import people">
+        <label for="import-people">People to import (name,grade,terms,contact per line)</label>
+        <textarea id="import-people" data-testid="import-people" rows="3" [value]="importText()" (input)="onImportText($event)"></textarea>
+        <button type="submit" data-testid="import-submit" [disabled]="importBusy()">Import people</button>
+        @if (importAdded() !== null) {
+          <p>Added <strong data-testid="import-added">{{ importAdded() }}</strong></p>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-error">{{ err }}</p>
+        }
+      </form>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add a person' : 'Edit a person'">
         <label for="person-form-name">Name</label>
         <input
@@ -376,6 +387,11 @@ export class PeopleSection {
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
   protected readonly quickBusy = signal(false);
+  protected readonly importText = signal('');
+  protected readonly importError = signal<string | null>(null);
+  protected readonly importBusy = signal(false);
+  /** How many people the last import added; null while an import runs or before any. */
+  protected readonly importAdded = signal<number | null>(null);
   protected readonly pasteText = signal('');
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasteBusy = signal(false);
@@ -449,6 +465,8 @@ export class PeopleSection {
         this.bulkGradeError.set(null);
         this.quickError.set(null);
         this.pasteError.set(null);
+        this.importError.set(null);
+        this.importAdded.set(null);
         this.pasteAdded.set(null);
         this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
       });
@@ -636,6 +654,36 @@ export class PeopleSection {
       this.quickError.set(refusal ?? 'The claim could not be quick-added.');
     } finally {
       this.quickBusy.set(false);
+    }
+  }
+
+  protected onImportText(e: Event): void {
+    this.importText.set((e.target as HTMLTextAreaElement).value);
+    this.importError.set(null);
+  }
+
+  protected async importPeople(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.importBusy()) return; // a second submit before the first has answered
+    this.importError.set(null);
+    this.importAdded.set(null);
+    const text = this.importText();
+    if (!text.trim()) {
+      this.importError.set('Paste at least one line of name,grade,terms,contact.');
+      return;
+    }
+    this.importBusy.set(true);
+    try {
+      this.importAdded.set(await this.people.importPeople(text));
+      this.importText.set('');
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.importError.set(refusal ?? 'The people could not be imported.');
+    } finally {
+      this.importBusy.set(false);
     }
   }
 

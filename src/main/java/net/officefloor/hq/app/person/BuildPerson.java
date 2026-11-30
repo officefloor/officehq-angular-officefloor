@@ -22,6 +22,11 @@ public class BuildPerson {
         if (people.contactInUse(id, request.contact(), null)) {
             throw InvalidPersonException.contactInUse();
         }
+        person.set(add(id, request, people, audit, rollup));
+    }
+
+    /** Add a checked person to the sheet as the form does: stored, audited PERSON_ADDED and rolled up. */
+    static PersonResponse add(String id, PersonRequest request, PersonRepository people, Audit audit, Rollup rollup) {
         Rollup.Snapshot before = rollup.take(id);
         Integer terms = request.terms() == null ? null : Integer.valueOf(request.terms());
         PersonResponse added = people.add(id, request.name(), request.grade(), terms);
@@ -40,6 +45,6 @@ public class BuildPerson {
         }
         audit.change("PERSON_ADDED", id, request.user().trim(), fields.toArray(String[]::new));
         rollup.record(id, request.user().trim(), before);
-        person.set(added);
+        return added;
     }
 }

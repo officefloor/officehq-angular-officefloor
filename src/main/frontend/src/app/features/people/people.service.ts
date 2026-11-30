@@ -236,6 +236,23 @@ export class People {
   }
 
   /**
+   * Import people, one line each of name,grade,terms,contact (the last two may be absent or blank), each added
+   * as the person form would; every line is checked first and the whole import is refused when any fails.
+   * Returns how many were added.
+   */
+  async importPeople(text: string): Promise<number> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ added: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/import-people`,
+        { user, text },
+      ),
+    );
+    if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, ...res.people]);
+    return res.added;
+  }
+
+  /**
    * Save an edit of the person at the version its editor loaded, recording the grade from a date
    * (blank: the sheet's today) and the person's own terms (blank: none); throws PersonConflict when it moved on.
    */

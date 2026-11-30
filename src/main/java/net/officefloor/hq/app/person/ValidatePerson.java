@@ -18,6 +18,11 @@ public class ValidatePerson {
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PersonRequest request, Out<PersonRequest> body)
             throws InvalidPersonException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
+        body.set(check(request));
+    }
+
+    /** The person form's rules for one person: refuses an invalid one, else gives it trimmed and normalised. */
+    static PersonRequest check(PersonRequest request) throws InvalidPersonException {
         if (request.name() == null || request.name().trim().isEmpty()) {
             throw new InvalidPersonException("A person needs a name.");
         }
@@ -41,7 +46,7 @@ public class ValidatePerson {
         }
         String contact = request.contact() == null || request.contact().isBlank() ? null
                 : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
-        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms,
-                contact));
+        return new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms,
+                contact);
     }
 }
