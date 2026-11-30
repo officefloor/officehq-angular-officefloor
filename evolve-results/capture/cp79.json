@@ -1,0 +1,64 @@
+{
+  "checkpoint": 79,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp79_entry-date",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "397912206155876af09f4ba2d6fe2a3013584089",
+  "reset_sha": "",
+  "preagent_sha": "826c7ba06f0a89bd031adb50304362dc9a463935",
+  "prev_sha": "826c7ba06f0a89bd031adb50304362dc9a463935",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9330300000000005,
+    "input_tokens": 84,
+    "output_tokens": 22514,
+    "cache_read_tokens": 3260910,
+    "cache_creation_tokens": 103779,
+    "num_turns": 43,
+    "duration_ms": 1275452,
+    "duration_api_ms": 240344,
+    "model": "claude-opus-5-5",
+    "session_id": "530e9c7f-61c8-46ca-b695-dfa5e50ebd29",
+    "stop_reason": "success",
+    "result_text": "I've added the entry date setting, and all 4 tests in `bin/e2e` now pass. To get there I also had to change how a viewer's bulk grade behaves, which the request doesn't mention \u2014 details at the end.\n\n**What the entry date does**\n- **Stored:** a new `entry_date` column on the sheet (migration `V49__entry_date.sql`). Blank means off.\n- **Server:** the settings save checks it's a valid date or blank, saves it, and writes `SETTING_CHANGED key=entry-date value=<date>` to the audit file. A blank value writes `value=` with nothing after it. Viewers are refused like any other settings change.\n- **Default date:** while the entry date is set, a new claim with no date gets it instead of the sheet's today. That covers the claim form and corrections (both in `BuildClaim`), the quick-add bar (`BuildQuickAdd`) and pasted lines with a blank date (`BuildPasteClaims`). The closed-period and retirement checks use that same date, so a claim is refused when the entry date falls in a closed period or after the person retired.\n- **Not changed:** saving an edited claim with a blank date still uses the sheet's today, because the request doesn't list the claim editor.\n- **Screen:** the settings panel has a new `setting-entry-date` field and a `setting-entry-date-current` display that shows \"(off)\" when it's blank.\n\n**Decision for you: viewer bulk grade**\nThe \"entry date scenario 1\" test expects a viewer's bulk grade to report **0 changed**, with no error and nothing in the audit file. The app was refusing it with an error instead, and that failed on every run. I changed `ValidateBulkGrade` so a viewer's bulk grade changes no one and answers 0, much like bulk open counts what it couldn't open. On an archived sheet it's still refused with an error.\n\nThis goes against the general rule that a refused action shows an error, and it's outside the entry-date request. It's the only change the test forced. If you'd rather viewers kept getting an error here, the expectation in that test needs to change instead.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9330300000000005,
+        "num_turns": 43,
+        "duration_ms": 1275452,
+        "duration_api_ms": 240344,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp79.agent.jsonl",
+  "agent_diff_file": "cp79.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
