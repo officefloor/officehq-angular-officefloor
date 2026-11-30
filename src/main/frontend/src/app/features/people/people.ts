@@ -3,6 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claims } from '../claims/claims.service';
 import { PersonClaims } from '../claims/person-claims';
+import { gradeOn } from './grades';
 import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
@@ -53,6 +54,14 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from</label>
+        <input
+          id="person-form-grade-from"
+          type="date"
+          data-testid="person-form-grade-from"
+          [value]="gradeFrom()"
+          (input)="onGradeFrom($event)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -77,7 +86,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         @for (p of people.visible(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
-            — grade <span data-testid="person-grade">{{ p.grade }}</span>
+            — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
@@ -136,7 +145,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             @if (rowError()?.id === p.id) {
               <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
             }
-            <app-person-claims [personId]="p.id" [personName]="p.name" [personGrade]="p.grade" />
+            <app-person-claims [personId]="p.id" [personName]="p.name" [personGrades]="p.grades" />
           </li>
         }
       </ul>
@@ -160,6 +169,8 @@ export class PeopleSection {
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
+  /** The date the form's grade applies from; blank takes the sheet's today. */
+  protected readonly gradeFrom = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal(0);
@@ -206,6 +217,16 @@ export class PeopleSection {
   protected onGrade(e: Event): void {
     this.grade.set((e.target as HTMLSelectElement).value as Grade);
     this.error.set(null);
+  }
+
+  protected onGradeFrom(e: Event): void {
+    this.gradeFrom.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  /** The grade in force on the sheet's today, as the row shows it. */
+  protected gradeNow(p: Person): Grade {
+    return (gradeOn(p.grades, this.session.sheet()?.today ?? '') ?? p.grade) as Grade;
   }
 
   protected onQuickName(e: Event): void {
@@ -360,7 +381,8 @@ export class PeopleSection {
     this.editingId.set(p.id);
     this.editingVersion.set(p.version);
     this.name.set(p.name);
-    this.grade.set(p.grade);
+    this.grade.set(this.gradeNow(p));
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -374,6 +396,7 @@ export class PeopleSection {
     this.error.set(null);
     const name = this.name();
     const grade = this.grade();
+    const gradeFrom = this.gradeFrom();
     if (!name.trim()) {
       this.error.set('Type a name for the person.');
       return;
@@ -386,14 +409,14 @@ export class PeopleSection {
     this.busy.set(true);
     try {
       if (id === null) await this.people.add(name, grade);
-      else await this.people.edit(id, name, grade, this.editingVersion());
+      else await this.people.edit(id, name, grade, gradeFrom, this.editingVersion());
       this.reset();
     } catch (err: unknown) {
       if (err instanceof PersonConflict) {
         // show what is stored now; the editor stays open on that version
         this.editingVersion.set(err.current.version);
         this.name.set(err.current.name);
-        this.grade.set(err.current.grade);
+        this.grade.set(this.gradeNow(err.current));
         this.error.set(err.message);
         return;
       }
@@ -417,6 +440,7 @@ export class PeopleSection {
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 }

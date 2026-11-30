@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -8,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 public class ApplyPerson {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @Val PersonRequest request, PersonRepository people, Audit audit, Rollup rollup, Out<PersonResponse> person)
+            @Val PersonRequest request, PersonRepository people, SheetRepository sheets, Audit audit, Rollup rollup, Out<PersonResponse> person)
             throws PersonNotFoundException, InvalidPersonException, PersonConflictException {
         String id = sheetId.trim();
         long pid;
@@ -25,13 +27,18 @@ public class ApplyPerson {
             throw InvalidPersonException.nameInUse();
         }
         Rollup.Snapshot before = rollup.take(id);
-        PersonResponse edited = people.update(id, pid, request.name(), request.grade(), request.version())
-                .orElse(null);
-        if (edited == null) {
+        if (!people.update(id, pid, request.name(), request.version())) {
             // saved by someone else between the check above and this write
             throw new PersonConflictException(people.find(id, pid)
                     .orElseThrow(() -> new PersonNotFoundException(id, personId)));
         }
+        // a save leaving the grade as the row showed it, with no from-date, records no grade
+        if (request.gradeFrom() != null || !request.grade().equals(stored.grade())) {
+            LocalDate from = request.gradeFrom() != null ? LocalDate.parse(request.gradeFrom())
+                    : sheets.today(id).orElseThrow(() -> new PersonNotFoundException(id, personId));
+            people.setGrade(id, pid, request.grade(), from);
+        }
+        PersonResponse edited = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade());
         rollup.record(id, request.user().trim(), before);
         person.set(edited);

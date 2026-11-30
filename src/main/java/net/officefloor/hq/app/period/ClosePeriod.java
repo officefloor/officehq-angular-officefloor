@@ -2,10 +2,12 @@ package net.officefloor.hq.app.period;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.person.GradeFrom;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.RateRepository;
@@ -36,16 +38,16 @@ public class ClosePeriod {
         if (current.closed()) {
             throw new InvalidPeriodException("The period " + current.name() + " is already closed.");
         }
-        Map<Long, String> grades = new HashMap<>();
+        Map<Long, List<GradeFrom>> grades = new HashMap<>();
         Map<Long, Boolean> held = new HashMap<>();
         for (PersonResponse p : people.list(id)) {
-            grades.put(p.id(), p.grade());
+            grades.put(p.id(), p.grades());
             held.put(p.id(), p.held());
         }
         Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, sheets.today(id).orElse(null)));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (ClaimResponse c : claims.list(id)) {
-            String grade = grades.get(c.personId());
+            List<GradeFrom> grade = grades.get(c.personId());
             if (grade == null || !Dues.live(c, held.get(c.personId())) || c.date().compareTo(current.from()) < 0
                     || c.date().compareTo(current.to()) > 0) {
                 continue;

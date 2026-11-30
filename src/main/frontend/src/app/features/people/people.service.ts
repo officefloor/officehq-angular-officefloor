@@ -5,6 +5,7 @@ import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
 import { Period, Periods } from '../periods/periods.service';
 import { Rate, Rates } from '../rates/rates.service';
+import { GradeFrom } from './grades';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
@@ -12,7 +13,10 @@ export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 export interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today when the person was read; the list works it from {@link grades}. */
   grade: Grade;
+  /** Every grade recorded for the person, the one from the start first, then by from-date. */
+  grades: GradeFrom[];
   /** The stored version; an edit names the one its editor loaded. */
   version: number;
   /** How many statements have been taken of the person. */
@@ -129,13 +133,16 @@ export class People {
     this.claims.list.update((l) => [res.claim, ...l]);
   }
 
-  /** Save an edit of the person at the version its editor loaded; throws PersonConflict when it moved on. */
-  async edit(id: number, name: string, grade: Grade, version: number): Promise<void> {
+  /**
+   * Save an edit of the person at the version its editor loaded, recording the grade from a date
+   * (blank: the sheet's today); throws PersonConflict when it moved on.
+   */
+  async edit(id: number, name: string, grade: Grade, gradeFrom: string, version: number): Promise<void> {
     const { user, sheetId } = this.context();
     let person: Person;
     try {
       person = await firstValueFrom(
-        this.http.put<Person>(`${this.base(sheetId)}/${id}`, { user, name, grade, version }),
+        this.http.put<Person>(`${this.base(sheetId)}/${id}`, { user, name, grade, version, gradeFrom: gradeFrom.trim() || null }),
       );
     } catch (err: unknown) {
       const body = err instanceof HttpErrorResponse && err.status === 409 ? err.error : null;

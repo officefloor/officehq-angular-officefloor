@@ -6,12 +6,13 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.person.GradeFrom;
 import net.officefloor.hq.app.rate.RateResponse;
 
 /**
  * The figures the screen shows for a person's claims, worked the same way: a settled claim's fixed
- * due, else the figure its last statement bound it to, else its amount at its grade's rate in force
- * on its date (half to even, two decimals) but never below the sheet's floor; null (n/a) when there is none.
+ * due, else the figure its last statement bound it to, else its amount at the rate in force
+ * on its date of the grade its person held on that date (half to even, two decimals) but never below the sheet's floor; null (n/a) when there is none.
  */
 public final class Dues {
 
@@ -82,7 +83,7 @@ public final class Dues {
     BigDecimal rateOn(String grade, String date) {
         RateResponse found = null;
         for (RateResponse r : rates) { // by grade, then from-date with the one from the start first
-            if (r.grade().equals(grade) && (r.from() == null || r.from().compareTo(date) <= 0)) {
+            if (grade != null && r.grade().equals(grade) && (r.from() == null || r.from().compareTo(date) <= 0)) {
                 found = r;
             }
         }
@@ -93,11 +94,11 @@ public final class Dues {
      * What is due on a claim as the screen shows it: a settled claim's fixed due, else its figure (the
      * bound one, else the live one) with the late charge of an open overdue claim added on top.
      */
-    public BigDecimal due(ClaimResponse c, String grade) {
+    public BigDecimal due(ClaimResponse c, List<GradeFrom> grades) {
         if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
-        BigDecimal figure = figure(c, grade);
+        BigDecimal figure = figure(c, grades);
         if (figure == null || !"OPEN".equals(c.status())) {
             return figure;
         }
@@ -109,28 +110,33 @@ public final class Dues {
      * else its amount at its grade's rate in force on its date raised to the floor; null when n/a. A
      * settled claim's fixed due stands in for it.
      */
-    public BigDecimal figure(ClaimResponse c, String grade) {
+    public BigDecimal figure(ClaimResponse c, List<GradeFrom> grades) {
         if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
         if (c.stated()) {
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
-        BigDecimal rate = rateOn(grade, c.date());
+        BigDecimal rate = rateOn(GradeFrom.on(grades, c.date()), c.date());
         return rate == null ? null
                 : floored(new BigDecimal(c.amount()).multiply(rate).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN),
                         floor);
     }
 
-    /** The due-total of a person's claims; null (n/a) when no rate is in force today and no claim keeps a figure. */
-    BigDecimal dueTotal(List<ClaimResponse> claims, String grade, String today) {
+    /**
+     * The due-total of a person's claims; null (n/a) when the grade in force today has no rate in force
+     * today and no claim keeps a figure or has one at a grade the person held before or after today's.
+     */
+    BigDecimal dueTotal(List<ClaimResponse> claims, List<GradeFrom> grades, String today) {
         List<ClaimResponse> counting = claims.stream().filter(Dues::counts).toList();
-        if (rateOn(grade, today) == null && counting.stream().noneMatch(Dues::kept)) {
+        String gradeToday = GradeFrom.on(grades, today);
+        if (rateOn(gradeToday, today) == null && counting.stream().noneMatch(c -> kept(c)
+                || (!java.util.Objects.equals(GradeFrom.on(grades, c.date()), gradeToday) && figure(c, grades) != null))) {
             return null;
         }
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         for (ClaimResponse c : counting) {
-            BigDecimal d = due(c, grade);
+            BigDecimal d = due(c, grades);
             if (d != null) {
                 sum = sum.add(d);
             }

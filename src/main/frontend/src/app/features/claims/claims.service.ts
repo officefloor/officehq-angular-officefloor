@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
 import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Settings } from '../settings/settings.service';
+import { GradeHistory, gradeOn } from '../people/grades';
 import { dueCents, formatCents, toCents } from './money';
 
 export interface Claim {
@@ -109,13 +110,13 @@ export class Claims {
    * A period's due-total: the figures of the claims that count live whose date falls in it (each already
    * rounded, at its person's grade), skipping the ones that are n/a.
    */
-  periodDueTotal(from: string, to: string, people: readonly { id: number; grade: string }[]): string {
-    const grades = new Map(people.map((p) => [p.id, p.grade]));
+  periodDueTotal(from: string, to: string, people: readonly { id: number; grades: GradeHistory }[]): string {
+    const grades = new Map(people.map((p) => [p.id, p.grades]));
     let sum = 0;
     for (const c of this.list()) {
-      const grade = grades.get(c.personId);
-      if (grade === undefined || !this.live(c) || c.date < from || c.date > to) continue;
-      const d = this.due(c, grade);
+      const history = grades.get(c.personId);
+      if (history === undefined || !this.live(c) || c.date < from || c.date > to) continue;
+      const d = this.due(c, history);
       if (d !== 'n/a') sum += toCents(d);
     }
     return formatCents(sum);
@@ -133,12 +134,12 @@ export class Claims {
 
   /**
    * What is due on a claim: the figure fixed when it was settled, else the figure its person's last
-   * statement bound it to, else its amount at its person's grade's rate in force on the claim's
-   * date raised to the sheet's floor, or n/a when no rate of the grade applies then.
+   * statement bound it to, else its amount at the rate in force on the claim's date of the grade its
+   * person held on that date, raised to the sheet's floor, or n/a when no rate of that grade applies then.
    */
-  due(c: Claim, grade: string): string {
+  due(c: Claim, grades: GradeHistory): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
-    const figure = this.figureCents(c, grade);
+    const figure = this.figureCents(c, grades);
     if (figure === null) return 'n/a';
     return formatCents(figure + (c.status === 'OPEN' ? this.lateCents(c, figure) : 0));
   }
@@ -147,9 +148,10 @@ export class Claims {
    * The figure under a claim's due (the one a statement binds), in cents: the figure its person's last
    * statement bound it to, else its live figure raised to the floor; null (n/a) when there is none.
    */
-  private figureCents(c: Claim, grade: string): number | null {
+  private figureCents(c: Claim, grades: GradeHistory): number | null {
     if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
-    const rate = this.rates.rateOn(grade, c.date);
+    const grade = gradeOn(grades, c.date);
+    const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date);
     if (rate === undefined) return null;
     const floor = toCents(this.settings.floor() ?? DEFAULT_FLOOR);
     return Math.max(dueCents(toCents(c.amount), rate), floor);
@@ -170,23 +172,29 @@ export class Claims {
 
   /**
    * A person's due-total in cents: the sum of the figures of their claims that count (each already
-   * rounded). Null (n/a) when their grade has no rate in force today, unless a settled or stated claim
-   * keeps a figure; then it is the sum of the figures there are.
+   * rounded). Null (n/a) when the grade in force today has no rate in force today, unless a settled or
+   * stated claim keeps a figure, or a claim has one at another grade the person held on its date; then it
+   * is the sum of the figures there are.
    */
-  private personDueCents(personId: number, grade: string): number | null {
+  private personDueCents(personId: number, grades: GradeHistory): number | null {
     const mine = (this.byPerson().get(personId) ?? []).filter((c) => this.live(c));
-    if (!this.rates.current().has(grade) && !mine.some(Claims.kept)) return null;
+    const today = this.session.sheet()?.today ?? '';
+    const grade = gradeOn(grades, today);
+    const rescued = mine.some(
+      (c) => Claims.kept(c) || (gradeOn(grades, c.date) !== grade && this.figureCents(c, grades) !== null),
+    );
+    if ((grade === undefined || !this.rates.current().has(grade)) && !rescued) return null;
     let sum = 0;
     for (const c of mine) {
-      const d = this.due(c, grade);
+      const d = this.due(c, grades);
       if (d !== 'n/a') sum += toCents(d);
     }
     return sum;
   }
 
   /** A person's due-total, or n/a when their grade has no rate in force today and no settled claim keeps a figure. */
-  dueTotal(personId: number, grade: string): string {
-    const cents = this.personDueCents(personId, grade);
+  dueTotal(personId: number, grades: GradeHistory): string {
+    const cents = this.personDueCents(personId, grades);
     return cents === null ? 'n/a' : formatCents(cents);
   }
 
@@ -202,41 +210,41 @@ export class Claims {
   }
 
   /** A person's overdue claims that count live, and their due added up (skipping n/a). */
-  private personOverdue(personId: number, grade: string): Overdue {
+  private personOverdue(personId: number, grades: GradeHistory): Overdue {
     let count = 0;
     let cents = 0;
     for (const c of this.byPerson().get(personId) ?? []) {
       if (!this.live(c) || !this.overdue(c)) continue;
       count++;
-      const d = this.due(c, grade);
+      const d = this.due(c, grades);
       if (d !== 'n/a') cents += toCents(d);
     }
     return { count, cents };
   }
 
   /** How many of a person's claims that count are overdue. */
-  overdueCount(personId: number, grade: string): number {
-    return this.personOverdue(personId, grade).count;
+  overdueCount(personId: number, grades: GradeHistory): number {
+    return this.personOverdue(personId, grades).count;
   }
 
   /** The due of a person's overdue claims that count. */
-  overdueTotal(personId: number, grade: string): string {
-    return formatCents(this.personOverdue(personId, grade).cents);
+  overdueTotal(personId: number, grades: GradeHistory): string {
+    return formatCents(this.personOverdue(personId, grades).cents);
   }
 
   /** How many claims that count are overdue across the sheet. */
-  sheetOverdueCount(people: readonly { id: number; grade: string }[]): number {
-    return people.reduce((s, p) => s + this.personOverdue(p.id, p.grade).count, 0);
+  sheetOverdueCount(people: readonly { id: number; grades: GradeHistory }[]): number {
+    return people.reduce((s, p) => s + this.personOverdue(p.id, p.grades).count, 0);
   }
 
   /** The due of the sheet's overdue claims that count. */
-  sheetOverdueTotal(people: readonly { id: number; grade: string }[]): string {
-    return formatCents(people.reduce((s, p) => s + this.personOverdue(p.id, p.grade).cents, 0));
+  sheetOverdueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+    return formatCents(people.reduce((s, p) => s + this.personOverdue(p.id, p.grades).cents, 0));
   }
 
   /** Everyone's due-total added up, skipping the people whose due-total is n/a. */
-  sheetDueTotal(people: readonly { id: number; grade: string }[]): string {
-    return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grade) ?? 0), 0));
+  sheetDueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+    return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grades) ?? 0), 0));
   }
 
   claimed(personId: number): string {

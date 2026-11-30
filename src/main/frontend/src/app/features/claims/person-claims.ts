@@ -3,6 +3,7 @@ import { Component, WritableSignal, computed, inject, input, signal } from '@ang
 import { Claim, ClaimAction, Claims } from './claims.service';
 import { Periods } from '../periods/periods.service';
 import { AMOUNT_PATTERN } from './money';
+import { GradeHistory } from '../people/grades';
 
 // A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
 // the claims, newest first.
@@ -10,10 +11,10 @@ import { AMOUNT_PATTERN } from './money';
   selector: 'app-person-claims',
   template: `
     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
-    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrade()) }}</strong></p>
+    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) }}</strong></p>
     <p>
-      Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrade()) }}</strong>
-      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrade()) }}</strong>
+      Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>
+      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) }}</strong>
     </p>
     <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
       <label [for]="fid('amount')">Amount</label>
@@ -49,7 +50,7 @@ import { AMOUNT_PATTERN } from './money';
           on <span data-testid="claim-date">{{ c.date }}</span>
           — period <span data-testid="claim-period">{{ periods.of(c.date)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
-          — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
+          — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>
           — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
           — overdue <span data-testid="claim-overdue">{{ claims.overdue(c) ? 'yes' : 'no' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
@@ -89,7 +90,8 @@ export class PersonClaims {
   protected readonly periods = inject(Periods);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
-  readonly personGrade = input.required<string>();
+  /** The person's recorded grades: a claim uses the one in force on its date. */
+  readonly personGrades = input.required<GradeHistory>();
 
   protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
   protected readonly amount = signal('');

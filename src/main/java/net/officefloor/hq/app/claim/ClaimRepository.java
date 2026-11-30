@@ -104,7 +104,7 @@ public class ClaimRepository {
     }
 
     /**
-     * Fix a claim's due: its figure (the one its last statement bound it to, else its amount at its person's grade's rate in
+     * Fix a claim's due: its figure (the one its last statement bound it to, else its amount at the rate of the grade its person held on its date, in
      * force on its date, half to even, two decimals, raised to the floor) with the late charge it has now added on top; left
      * empty when the figure is n/a. Called once the claim's row is locked by the settling transaction.
      */
@@ -136,7 +136,7 @@ public class ClaimRepository {
 
     /**
      * What is due on a claim as the screen shows it: the due fixed when it was settled, else the figure its person's last
-     * statement bound it to, else its amount at its person's grade's rate in force on its date raised to the sheet's floor, with the
+     * statement bound it to, else its amount at the rate of the grade its person held on its date, in force on its date raised to the sheet's floor, with the
      * late charge of an open overdue claim on top; null when that is n/a.
      */
     public BigDecimal due(String sheetId, long id) {
@@ -155,12 +155,14 @@ public class ClaimRepository {
     }
 
     /**
-     * A claim's amount at its person's grade's rate in force on its date (half to even, two decimals), raised to the sheet's
+     * A claim's amount at the rate in force on its date of the grade its person held then (half to even, two decimals), raised to the sheet's
      * floor; null when no rate applies.
      */
     private BigDecimal rateDue(String sheetId, long id) {
         List<BigDecimal> products = jdbc.query("SELECT (SELECT c.amount * r.rate FROM person p "
-                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id "
+                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g "
+                + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
+                + "ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) WHERE p.id = c.person_id "
                 + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
                 + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
                 + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"), sheetId, id);

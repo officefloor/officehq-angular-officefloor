@@ -41,12 +41,12 @@ public class TakeStatement {
         Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, today));
         // a person on hold has their open claims left out: they count in no live figure
         List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.held())).toList();
-        BigDecimal total = dues.dueTotal(live, person.grade(), today.toString());
+        BigDecimal total = dues.dueTotal(live, person.grades(), today.toString());
         String dueTotal = total == null ? "n/a" : total.toPlainString();
         int counted = 0;
         for (ClaimResponse c : mine) {
             boolean counts = Dues.live(c, person.held());
-            claims.bind(id, c.id(), counts, counts ? dues.figure(c, person.grade()) : null);
+            claims.bind(id, c.id(), counts, counts ? dues.figure(c, person.grades()) : null);
             if (counts) {
                 counted++;
             }

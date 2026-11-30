@@ -67,7 +67,7 @@ public class Rollup {
                     claimed = claimed.add(new BigDecimal(c.amount()));
                 }
             }
-            BigDecimal due = today == null ? null : dues.dueTotal(mine, p.grade(), today);
+            BigDecimal due = today == null ? null : dues.dueTotal(mine, p.grades(), today);
             claimedTotal = claimedTotal.add(claimed);
             if (due != null) {
                 dueTotal = dueTotal.add(due);
