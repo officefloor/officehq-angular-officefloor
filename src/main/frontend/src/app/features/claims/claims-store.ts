@@ -446,6 +446,22 @@ export class ClaimsStore {
     return map;
   });
 
+  /** Each person's count of claims in each status, by the person's id. */
+  readonly statusCounts = computed(() => {
+    const map = new Map<number, Map<ClaimStatus, number>>();
+    for (const c of this.claims()) {
+      let counts = map.get(c.personId);
+      if (!counts) map.set(c.personId, (counts = new Map()));
+      counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
+    }
+    return map;
+  });
+
+  /** How many of the person's claims are in the status. */
+  statusCount(personId: number, status: ClaimStatus): number {
+    return this.statusCounts().get(personId)?.get(status) ?? 0;
+  }
+
   /** Each person's holds, by the person's id; the people store keeps it in step with the people it holds. */
   readonly held = signal<ReadonlyMap<number, readonly Hold[]>>(new Map());
 
