@@ -65,16 +65,17 @@ public class PoolRepository {
     }
 
     public void add(String sheetId, String name, String by) {
-        jdbc.update("INSERT INTO pool (sheet_id, name, name_key, added_by) VALUES (?, ?, ?, ?)", sheetId, name,
-                key(name), by);
+        jdbc.update("INSERT INTO pool (sheet_id, name, name_key, added_by, added_on)"
+                + " VALUES (?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))", sheetId, name, key(name), by, sheetId);
     }
 
     public void addMember(long poolId, Long personId, Long memberPoolId, BigDecimal share, LocalDate from,
             LocalDate to, String by) {
-        jdbc.update("INSERT INTO pool_member (pool_id, person_id, member_pool_id, share, from_date, to_date, added_by)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        jdbc.update("INSERT INTO pool_member (pool_id, person_id, member_pool_id, share, from_date, to_date, added_by,"
+                + " added_on) VALUES (?, ?, ?, ?, ?, ?, ?,"
+                + " (SELECT s.today FROM pool o JOIN sheet s ON s.id = o.sheet_id WHERE o.id = ?))",
                 poolId, personId, memberPoolId, share, from == null ? null : Date.valueOf(from),
-                to == null ? null : Date.valueOf(to), by);
+                to == null ? null : Date.valueOf(to), by, poolId);
     }
 
     /** Whether the other pool is a member of this pool already. */
@@ -112,22 +113,76 @@ public class PoolRepository {
      */
     public List<PoolResponse> list(String sheetId, java.time.LocalDate asOf) {
         Date day = asOf == null ? null : Date.valueOf(asOf);
+        List<PoolResponse> now = build(sheetId, day, false);
+        // each period whose to-date is on or before the sheet's today: the cuts as they stood at its end
+        List<String> names = new ArrayList<>();
+        List<Map<Long, Map<String, String>>> past = new ArrayList<>();
+        List<Date> ends = new ArrayList<>();
+        jdbc.query("SELECT p.name, p.to_date FROM period p JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ?"
+                + " AND p.to_date <= COALESCE(CAST(? AS DATE), s.today)"
+                + " AND (CAST(? AS DATE) IS NULL OR p.added_on <= CAST(? AS DATE)) ORDER BY p.from_date, p.id",
+                (RowCallbackHandler) rs -> {
+                    names.add(rs.getString(1));
+                    ends.add(rs.getDate(2));
+                }, sheetId, day, day, day);
+        for (Date end : ends) {
+            Map<Long, Map<String, String>> cuts = new HashMap<>();
+            for (PoolResponse p : build(sheetId, end, true)) {
+                Map<String, String> byMember = new HashMap<>();
+                for (PoolResponse.Member m : p.members()) byMember.put(memberKey(m), m.cut());
+                cuts.put(p.id(), byMember);
+            }
+            past.add(cuts);
+        }
+        List<PoolResponse> out = new ArrayList<>();
+        for (PoolResponse p : now) {
+            List<PoolResponse.Member> members = new ArrayList<>();
+            for (PoolResponse.Member m : p.members()) {
+                List<PoolResponse.PeriodCut> periods = new ArrayList<>();
+                for (int i = 0; i < names.size(); i++) {
+                    String cut = past.get(i).getOrDefault(p.id(), Map.of()).get(memberKey(m));
+                    periods.add(new PoolResponse.PeriodCut(names.get(i), cut == null ? "" : cut));
+                }
+                members.add(m.withPeriods(periods));
+            }
+            out.add(new PoolResponse(p.id(), p.name(), p.totalShare(), p.balanced(), members, p.crew()));
+        }
+        return out;
+    }
+
+    /** A member's key within its pool: the person, or the member pool. */
+    private static String memberKey(PoolResponse.Member m) {
+        return m.memberPoolId() != null ? "pool:" + m.memberPoolId() : "person:" + m.personId();
+    }
+
+    /**
+     * The pools with their cuts on the day (null: the sheet's today). With history set, the sheet as it
+     * stood at the end of that day: only the pools, memberships, crews, retirements and holds made by then,
+     * and the pot as saved by then.
+     */
+    private List<PoolResponse> build(String sheetId, Date day, boolean history) {
+        Date made = history ? day : null;
         Map<Long, String> pools = new LinkedHashMap<>();
-        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
+        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? AND (CAST(? AS DATE) IS NULL OR added_on <= CAST(? AS DATE))"
+                + " ORDER BY id",
                 (RowCallbackHandler) rs -> {
                     pools.put(rs.getLong(1), rs.getString(2));
-                }, sheetId);
+                }, sheetId, made, made);
         Map<Long, List<PoolResponse.Member>> members = new LinkedHashMap<>();
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
         Map<Long, Long> parents = new HashMap<>();
-        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id, c.name,"
+        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share,"
+                + " CASE WHEN CAST(? AS DATE) IS NULL THEN p.retired_from ELSE (SELECT r.retired_from FROM person_retire_log r"
+                + " WHERE r.person_id = p.id AND r.made_on <= CAST(? AS DATE) ORDER BY r.id DESC FETCH FIRST 1 ROW ONLY) END,"
+                + " m.member_pool_id, c.name,"
                 + " m.from_date, m.to_date,"
                 + " CASE WHEN (m.from_date IS NULL OR m.from_date <= COALESCE(CAST(? AS DATE), s.today))"
                 + " AND (m.to_date IS NULL OR m.to_date >= COALESCE(CAST(? AS DATE), s.today))"
                 + " THEN 1 ELSE 0 END"
                 + " FROM pool_member m JOIN pool o ON o.id = m.pool_id JOIN sheet s ON s.id = o.sheet_id"
                 + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool c ON c.id = m.member_pool_id"
-                + " WHERE o.sheet_id = ? ORDER BY m.id",
+                + " WHERE o.sheet_id = ? AND (CAST(? AS DATE) IS NULL OR (m.added_on <= CAST(? AS DATE)"
+                + " AND o.added_on <= CAST(? AS DATE))) ORDER BY m.id",
                 (RowCallbackHandler) rs -> {
                     long poolId = rs.getLong(1);
                     BigDecimal share = rs.getBigDecimal(4).setScale(2, RoundingMode.HALF_UP);
@@ -151,10 +206,10 @@ public class PoolRepository {
                     }
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(member);
                     if (current) totals.merge(poolId, share, BigDecimal::add);
-                }, day, day, sheetId);
-        Set<Long> crewPools = addCrews(sheetId, pools, members, totals);
+                }, made, made, day, day, sheetId, made, made, made);
+        Set<Long> crewPools = addCrews(sheetId, made, pools, members, totals);
         BigDecimal sheetPot = pot(sheetId, day);
-        Set<Long> held = heldToday(sheetId, day);
+        Set<Long> held = heldToday(sheetId, day, made);
         Map<Long, PoolResponse> shown = new HashMap<>();
         for (Long id : pools.keySet()) {
             if (!parents.containsKey(id)) show(id, sheetPot, pools, members, totals, held, shown, 0);
@@ -178,25 +233,30 @@ public class PoolRepository {
      * has one); every membership current.
      * Returns the ids given to the crews.
      */
-    private Set<Long> addCrews(String sheetId, Map<Long, String> pools, Map<Long, List<PoolResponse.Member>> members,
+    private Set<Long> addCrews(String sheetId, Date made, Map<Long, String> pools, Map<Long, List<PoolResponse.Member>> members,
             Map<Long, BigDecimal> totals) {
         record Person(long id, String name, boolean retired) {
         }
         Map<Long, String> crews = new LinkedHashMap<>();
         Map<Long, List<Person>> people = new LinkedHashMap<>();
-        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c LEFT JOIN person p ON p.id = c.lead_id"
-                + " WHERE c.sheet_id = ? ORDER BY c.id", (RowCallbackHandler) rs -> {
+        String retiredFrom = " CASE WHEN CAST(? AS DATE) IS NULL THEN p.retired_from ELSE (SELECT r.retired_from"
+                + " FROM person_retire_log r WHERE r.person_id = p.id AND r.made_on <= CAST(? AS DATE)"
+                + " ORDER BY r.id DESC FETCH FIRST 1 ROW ONLY) END";
+        jdbc.query("SELECT c.id, c.name, p.id, p.name," + retiredFrom + " FROM crew c LEFT JOIN person p ON p.id = c.lead_id"
+                + " WHERE c.sheet_id = ? AND (CAST(? AS DATE) IS NULL OR c.added_on <= CAST(? AS DATE)) ORDER BY c.id",
+                (RowCallbackHandler) rs -> {
                     crews.put(rs.getLong(1), rs.getString(2));
                     List<Person> list = people.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>());
                     long lead = rs.getLong(3);
                     if (!rs.wasNull()) list.add(new Person(lead, rs.getString(4), rs.getDate(5) != null));
-                }, sheetId);
-        jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m JOIN crew c ON c.id = m.crew_id"
-                + " JOIN person p ON p.id = m.person_id WHERE c.sheet_id = ? ORDER BY m.id",
+                }, made, made, sheetId, made, made);
+        jdbc.query("SELECT m.crew_id, p.id, p.name," + retiredFrom + " FROM crew_member m JOIN crew c ON c.id = m.crew_id"
+                + " JOIN person p ON p.id = m.person_id WHERE c.sheet_id = ?"
+                + " AND (CAST(? AS DATE) IS NULL OR m.added_on <= CAST(? AS DATE)) ORDER BY m.id",
                 (RowCallbackHandler) rs -> {
                     List<Person> list = people.get(rs.getLong(1));
                     if (list != null) list.add(new Person(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
-                }, sheetId);
+                }, made, made, sheetId, made, made);
         Set<Long> ids = new HashSet<>();
         for (Map.Entry<Long, String> crew : crews.entrySet()) {
             long id = -crew.getKey();
@@ -263,11 +323,12 @@ public class PoolRepository {
     }
 
     /** The people on the sheet with a hold in force on its today (a hold whose dates include today). */
-    private Set<Long> heldToday(String sheetId, Date asOf) {
+    private Set<Long> heldToday(String sheetId, Date asOf, Date made) {
         return new HashSet<>(jdbc.queryForList("SELECT DISTINCT h.person_id FROM person_hold h JOIN sheet s ON s.id = h.sheet_id"
                 + " WHERE h.sheet_id = ? AND h.from_date <= COALESCE(CAST(? AS DATE), s.today)"
-                + " AND (h.to_date IS NULL OR h.to_date >= COALESCE(CAST(? AS DATE), s.today))",
-                Long.class, sheetId, asOf, asOf));
+                + " AND (h.to_date IS NULL OR h.to_date >= COALESCE(CAST(? AS DATE), s.today))"
+                + " AND (CAST(? AS DATE) IS NULL OR h.made_on <= CAST(? AS DATE))",
+                Long.class, sheetId, asOf, asOf, made, made));
     }
 
     /**

@@ -23,6 +23,17 @@ export interface PoolMember {
   to: string;
   /** Whether the membership's dates include the sheet's today; a member who is not current is left out entirely. */
   current: boolean;
+  /**
+   * For each period whose to-date is on or before the sheet's today, in date order: the member's cut as
+   * it stood at the end of that period; blank when there was none.
+   */
+  periods: PeriodCut[];
+}
+
+/** A member's cut at the end of a past period (two decimals; blank for none). */
+export interface PeriodCut {
+  period: string;
+  cut: string;
 }
 
 /** The optional dates of a membership (yyyy-mm-dd; blank for none). */

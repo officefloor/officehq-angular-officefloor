@@ -67,12 +67,14 @@ public class CrewRepository {
     }
 
     public void add(String sheetId, String name, long leadId, String by) {
-        jdbc.update("INSERT INTO crew (sheet_id, name, name_key, lead_id, added_by) VALUES (?, ?, ?, ?, ?)", sheetId,
-                name, key(name), leadId, by);
+        jdbc.update("INSERT INTO crew (sheet_id, name, name_key, lead_id, added_by, added_on)"
+                + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))", sheetId, name, key(name), leadId, by, sheetId);
     }
 
     public void addMember(long crewId, long personId, String by) {
-        jdbc.update("INSERT INTO crew_member (crew_id, person_id, added_by) VALUES (?, ?, ?)", crewId, personId, by);
+        jdbc.update("INSERT INTO crew_member (crew_id, person_id, added_by, added_on)"
+                + " VALUES (?, ?, ?, (SELECT s.today FROM crew c JOIN sheet s ON s.id = c.sheet_id WHERE c.id = ?))",
+                crewId, personId, by, crewId);
     }
 
     /** The crews on the sheet in the order added, each with its lead and its members in the order added. */

@@ -25,6 +25,9 @@ import { Session } from '../../core/session';
             @if (m.from || m.to) { · {{ m.from || '…' }} to {{ m.to || '…' }} }
             @if (!m.current) { (not current) }
             · Cut <span data-testid="pool-cut">{{ (m.cut) | figure: figLocale() }}</span>
+            @for (pc of m.periods; track pc.period) {
+              · {{ pc.period }} <span [attr.data-testid]="'pool-cut-' + pc.period">{{ (pc.cut) | figure: figLocale() }}</span>
+            }
           </li>
         }
       </ul>

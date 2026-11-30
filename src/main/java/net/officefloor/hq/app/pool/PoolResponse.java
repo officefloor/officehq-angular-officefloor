@@ -27,10 +27,27 @@ public record PoolResponse(long id, String name, String totalShare, boolean bala
      * today.
      */
     public record Member(Long personId, String name, String share, boolean retired, String cut, Long memberPoolId,
-            String from, String to, boolean current) {
+            String from, String to, boolean current, List<PeriodCut> periods) {
+
+        public Member(Long personId, String name, String share, boolean retired, String cut, Long memberPoolId,
+                String from, String to, boolean current) {
+            this(personId, name, share, retired, cut, memberPoolId, from, to, current, List.of());
+        }
 
         Member withCut(String cut) {
-            return new Member(personId, name, share, retired, cut, memberPoolId, from, to, current);
+            return new Member(personId, name, share, retired, cut, memberPoolId, from, to, current, periods);
         }
+
+        Member withPeriods(List<PeriodCut> periods) {
+            return new Member(personId, name, share, retired, cut, memberPoolId, from, to, current, periods);
+        }
+    }
+
+    /**
+     * The member's cut as it stood at the end of a period whose to-date is on or before the sheet's today
+     * (the pool, its members, the pot and the holds as they were then, that day as the sheet's today);
+     * blank when there was none.
+     */
+    public record PeriodCut(String period, String cut) {
     }
 }
