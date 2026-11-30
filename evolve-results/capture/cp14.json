@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "561451fd2ce9196ee938174ec656c004d003855a",
+  "reset_sha": "",
+  "preagent_sha": "88b6920f14b181a93e815dd60960113ebbfe8833",
+  "prev_sha": "88b6920f14b181a93e815dd60960113ebbfe8833",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9550377999999999,
+    "input_tokens": 30,
+    "output_tokens": 9371,
+    "cache_read_tokens": 785329,
+    "cache_creation_tokens": 76304,
+    "num_turns": 15,
+    "duration_ms": 239666,
+    "duration_api_ms": 86620,
+    "model": "claude-opus-5-5",
+    "session_id": "99a55bf5-964f-4046-8f83-e0ee4ff8febc",
+    "stop_reason": "success",
+    "result_text": "I've made the change, and `bin/e2e` passes all 4 tests in the spec, including the two-user conflict and the double-click claim add.\n\n**Edit conflict**\n- **Stored data:** a new migration, `V12__person_version.sql`, adds a `version` number to each person. It goes up by one every time an edit is saved. Existing people start at 0.\n- **Server:** each person now carries its version. Saving an edit sends back the version the form loaded, and the save is only written if the stored version still matches. If someone else saved in between, nothing is written, no audit line is added, and the server answers 409 with a message and the person as stored now. That handling is in `ApplyPerson` and the new `HandlePersonConflict`. A request that sends no version still saves without the check.\n- **Front end:** the editor keeps the version it opened with. On a conflict it shows the error, fills the form with the current name and grade and updates that row, and stays open. Opening the editor again starts from the latest version, so the next save works.\n\n**Double submits**\nThe submit buttons were already greyed out while a request was running, but a quick double-click can land before the button updates. Each submit now also returns straight away if the same form is still waiting for an answer. That covers the person, claim, rate, today and sheet-load forms, plus the open/settle/void buttons on each claim.\n\nThis guard lives only in the browser. The server doesn't reject duplicates, so two separate requests sent another way (from two tabs, say) would still store two records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9550377999999999,
+        "num_turns": 15,
+        "duration_ms": 239666,
+        "duration_api_ms": 86620,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

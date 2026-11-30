@@ -1,0 +1,391 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index bd1c5463..4cb246d4 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -88,6 +88,8 @@ export class PersonClaims {
+   protected readonly editingId = signal<number | null>(null);
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
++  /** The claims whose status change has been sent and not yet answered. */
++  private readonly acting = new Set<number>();
+   protected readonly actionError = signal<{ id: number; message: string } | null>(null);
+   protected readonly actions: readonly { action: ClaimAction; label: string }[] = [
+     { action: 'open', label: 'Open' },
+@@ -108,6 +110,8 @@ export class PersonClaims {
+   }
+ 
+   protected async act(c: Claim, action: ClaimAction): Promise<void> {
++    if (this.acting.has(c.id)) return; // a second press before the first has answered
++    this.acting.add(c.id);
+     this.actionError.set(null);
+     try {
+       await this.claims.changeStatus(c.id, action);
+@@ -117,6 +121,8 @@ export class PersonClaims {
+           ? err.error
+           : null;
+       this.actionError.set({ id: c.id, message: refusal ?? 'The claim status could not be changed.' });
++    } finally {
++      this.acting.delete(c.id);
+     }
+   }
+ 
+@@ -131,6 +137,7 @@ export class PersonClaims {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.busy()) return; // a second submit before the first has answered
+     this.error.set(null);
+     const amount = this.amount().trim();
+     const date = this.date().trim();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index c76090ce..6986451d 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -87,6 +87,7 @@ export class Home {
+ 
+   protected async saveToday(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.loading()) return; // a second submit before the first has answered
+     this.sheetError.set(null);
+     const today = this.todayInput().trim();
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+@@ -116,6 +117,7 @@ export class Home {
+ 
+   protected async load(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.loading()) return; // a second submit before the first has answered
+     this.sheetError.set(null);
+     const id = this.sheetInput().trim();
+     if (!id) {
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index ad74e0dc..3a1f4a8e 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -1,4 +1,4 @@
+-import { HttpClient } from '@angular/common/http';
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+ import { Injectable, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+@@ -12,6 +12,18 @@ export interface Person {
+   id: number;
+   name: string;
+   grade: Grade;
++  /** The stored version; an edit names the one its editor loaded. */
++  version: number;
++}
++
++/** A save refused because someone else saved the person since the editor loaded it. */
++export class PersonConflict extends Error {
++  constructor(
++    message: string,
++    readonly current: Person,
++  ) {
++    super(message);
++  }
+ }
+ 
+ /** The people on the active sheet, in the order they were added. */
+@@ -51,11 +63,27 @@ export class People {
+     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, person]);
+   }
+ 
+-  async edit(id: number, name: string, grade: Grade): Promise<void> {
++  /** Save an edit of the person at the version its editor loaded; throws PersonConflict when it moved on. */
++  async edit(id: number, name: string, grade: Grade, version: number): Promise<void> {
+     const { user, sheetId } = this.context();
+-    const person = await firstValueFrom(
+-      this.http.put<Person>(`${this.base(sheetId)}/${id}`, { user, name, grade }),
+-    );
++    let person: Person;
++    try {
++      person = await firstValueFrom(
++        this.http.put<Person>(`${this.base(sheetId)}/${id}`, { user, name, grade, version }),
++      );
++    } catch (err: unknown) {
++      const body = err instanceof HttpErrorResponse && err.status === 409 ? err.error : null;
++      if (body && typeof body === 'object' && 'person' in body && 'message' in body) {
++        const current = (body as { person: Person }).person;
++        this.replace(sheetId, current);
++        throw new PersonConflict(String((body as { message: unknown }).message), current);
++      }
++      throw err;
++    }
++    this.replace(sheetId, person);
++  }
++
++  private replace(sheetId: string, person: Person): void {
+     if (this.session.sheet()?.id === sheetId) {
+       this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));
+     }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index b5ffb9f4..2ee60341 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,7 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { Claims } from '../claims/claims.service';
+ import { PersonClaims } from '../claims/person-claims';
+-import { GRADES, Grade, People, Person } from './people.service';
++import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
+ 
+ // The people on the sheet: a form that adds a person or edits the one opened, and the list.
+ @Component({
+@@ -76,6 +76,8 @@ export class PeopleSection {
+   protected readonly name = signal('');
+   protected readonly grade = signal<Grade>('A');
+   protected readonly editingId = signal<number | null>(null);
++  /** The version of the person the editor loaded. */
++  private readonly editingVersion = signal(0);
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+ 
+@@ -102,6 +104,7 @@ export class PeopleSection {
+ 
+   protected open(p: Person): void {
+     this.editingId.set(p.id);
++    this.editingVersion.set(p.version);
+     this.name.set(p.name);
+     this.grade.set(p.grade);
+     this.error.set(null);
+@@ -113,6 +116,7 @@ export class PeopleSection {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.busy()) return; // a second submit before the first has answered
+     this.error.set(null);
+     const name = this.name();
+     const grade = this.grade();
+@@ -128,9 +132,17 @@ export class PeopleSection {
+     this.busy.set(true);
+     try {
+       if (id === null) await this.people.add(name, grade);
+-      else await this.people.edit(id, name, grade);
++      else await this.people.edit(id, name, grade, this.editingVersion());
+       this.reset();
+     } catch (err: unknown) {
++      if (err instanceof PersonConflict) {
++        // show what is stored now; the editor stays open on that version
++        this.editingVersion.set(err.current.version);
++        this.name.set(err.current.name);
++        this.grade.set(err.current.grade);
++        this.error.set(err.message);
++        return;
++      }
+       const refusal =
+         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+           ? err.error
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 53d51348..961db901 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -100,6 +100,7 @@ export class RatesSection {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.busy()) return; // a second submit before the first has answered
+     this.error.set(null);
+     const grade = this.grade();
+     const pct = this.pct().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index d5a0cefb..fca63363 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class ApplyPerson {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @Val PersonRequest request, PersonRepository people, Audit audit, Out<PersonResponse> person)
+-            throws PersonNotFoundException, InvalidPersonException {
++            throws PersonNotFoundException, InvalidPersonException, PersonConflictException {
+         String id = sheetId.trim();
+         long pid;
+         try {
+@@ -16,11 +16,20 @@ public class ApplyPerson {
+         } catch (NumberFormatException e) {
+             throw new PersonNotFoundException(id, personId);
+         }
++        PersonResponse stored = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
++        if (request.version() != null && request.version() != stored.version()) {
++            throw new PersonConflictException(stored);
++        }
+         if (people.nameInUse(id, request.name(), pid)) {
+             throw InvalidPersonException.nameInUse();
+         }
+-        PersonResponse edited = people.update(id, pid, request.name(), request.grade())
+-                .orElseThrow(() -> new PersonNotFoundException(id, personId));
++        PersonResponse edited = people.update(id, pid, request.name(), request.grade(), request.version())
++                .orElse(null);
++        if (edited == null) {
++            // saved by someone else between the check above and this write
++            throw new PersonConflictException(people.find(id, pid)
++                    .orElseThrow(() -> new PersonNotFoundException(id, personId)));
++        }
+         audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade());
+         person.set(edited);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java b/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java
+new file mode 100644
+index 00000000..4997bdbf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandlePersonConflict {
++    public void handle(@Parameter PersonConflictException ex,
++            ObjectResponse<ResponseEntity<PersonConflictResponse>> response) {
++        response.send(new ResponseEntity<>(new PersonConflictResponse(ex.getMessage(), ex.current()),
++                HttpStatus.CONFLICT));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java b/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java
+new file mode 100644
+index 00000000..0182b71e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.person;
++
++/** The person was saved by someone else after the editor loaded it; carries the person as stored now. */
++public class PersonConflictException extends Exception {
++    private final PersonResponse current;
++
++    public PersonConflictException(PersonResponse current) {
++        super("Someone else saved this person since you opened it. The form now shows their changes.");
++        this.current = current;
++    }
++
++    public PersonResponse current() {
++        return current;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonConflictResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonConflictResponse.java
+new file mode 100644
+index 00000000..6ba9dfba
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonConflictResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Body of a refused edit: why, and the person as stored now. */
++public record PersonConflictResponse(String message, PersonResponse person) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 2d0441ab..45010f58 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -14,7 +14,8 @@ import org.springframework.stereotype.Repository;
+ public class PersonRepository {
+ 
+     private static final RowMapper<PersonResponse> ROW =
+-            (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"));
++            (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
++                    rs.getLong("version"));
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -24,7 +25,7 @@ public class PersonRepository {
+ 
+     /** The sheet's people in the order they were added. */
+     public List<PersonResponse> list(String sheetId) {
+-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
++        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
+     }
+ 
+     /**
+@@ -61,13 +62,26 @@ public class PersonRepository {
+             ps.setString(3, grade);
+             return ps;
+         }, keys);
+-        return new PersonResponse(keys.getKey().longValue(), name, grade);
++        return new PersonResponse(keys.getKey().longValue(), name, grade, 0L);
+     }
+ 
+-    /** Change a person's name and grade; empty when the sheet has no such person. */
+-    public Optional<PersonResponse> update(String sheetId, long id, String name, String grade) {
+-        int n = jdbc.update("UPDATE person SET name = ?, grade = ? WHERE sheet_id = ? AND id = ?",
+-                name, grade, sheetId, id);
+-        return n > 0 ? Optional.of(new PersonResponse(id, name, grade)) : Optional.empty();
++    /** The person on the sheet with this id, as stored now, when there is one. */
++    public Optional<PersonResponse> find(String sheetId, long id) {
++        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?", ROW, sheetId, id)
++                .stream().findFirst();
++    }
++
++    /**
++     * Change a person's name and grade and raise their version, only while the stored version is
++     * still {@code version} (any version when null). Empty when the sheet has no such person or
++     * the version has moved on; the caller tells the two apart with {@link #find}.
++     */
++    public Optional<PersonResponse> update(String sheetId, long id, String name, String grade, Long version) {
++        int n = version == null
++                ? jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1 WHERE sheet_id = ? AND id = ?",
++                        name, grade, sheetId, id)
++                : jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
++                        + " WHERE sheet_id = ? AND id = ? AND version = ?", name, grade, sheetId, id, version);
++        return n > 0 ? find(sheetId, id) : Optional.empty();
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+index 77ff1396..12ffeb00 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -2,6 +2,10 @@ package net.officefloor.hq.app.person;
+ 
+ import jakarta.validation.constraints.NotBlank;
+ 
+-/** Body of an add or edit of a person: the signed-in user, the name and the grade (A, B or C). */
+-public record PersonRequest(@NotBlank String user, String name, String grade) {
++/**
++ * Body of an add or edit of a person: the signed-in user, the name and the grade (A, B or C). An
++ * edit also gives the version of the person its editor loaded; the save is refused when the
++ * stored person has moved on since.
++ */
++public record PersonRequest(@NotBlank String user, String name, String grade, Long version) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 65b0cd80..9bfc6471 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** A person as the screen shows it. */
+-public record PersonResponse(long id, String name, String grade) {
++/** A person as the screen shows it, with the version an edit of it must name. */
++public record PersonResponse(long id, String name, String grade, long version) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index 60bcc18d..4c590c77 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -16,6 +16,6 @@ public class ValidatePerson {
+         if (request.grade() == null || !GRADES.contains(request.grade())) {
+             throw new InvalidPersonException("The grade must be A, B or C.");
+         }
+-        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade()));
++        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version()));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V12__person_version.sql b/src/main/resources/db/migration/V12__person_version.sql
+new file mode 100644
+index 00000000..7640ea9f
+--- /dev/null
++++ b/src/main/resources/db/migration/V12__person_version.sql
+@@ -0,0 +1,3 @@
++-- A person's version: raised by one on each save of an edit, so an editor that loaded an older
++-- version is refused instead of overwriting a change saved in the meantime.
++ALTER TABLE person ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml
+new file mode 100644
+index 00000000..0fbec973
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.person.HandlePersonConflict
