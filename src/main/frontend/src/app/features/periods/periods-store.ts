@@ -96,6 +96,14 @@ export class PeriodsStore {
     return this.generateAt('generate-fy', { year });
   }
 
+  /**
+   * Generates the four calendar quarters of a year as periods named <year>-Q1 to <year>-Q4, each as the
+   * period form would add it (a quarter that exists or overlaps is left out). Resolves to how many were made.
+   */
+  async generateQuarters(year: string): Promise<number> {
+    return this.generateAt('generate-quarters', { year });
+  }
+
   private async generateAt(path: string, body: Record<string, unknown>): Promise<number> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();

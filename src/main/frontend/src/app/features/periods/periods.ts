@@ -93,6 +93,19 @@ import { PasteOpenings } from './paste-openings';
         />
         <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
       </form>
+      <form (submit)="generateQuarters($event)" class="inline" aria-label="Generate a year's quarterly periods">
+        <label for="period-generate-quarters-year">Generate quarters of year (yyyy)</label>
+        <input
+          id="period-generate-quarters-year"
+          data-testid="period-generate-quarters-year"
+          size="6"
+          inputmode="numeric"
+          placeholder="yyyy"
+          [value]="quarterYear()"
+          (input)="quarterYear.set($any($event.target).value); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-quarters" [disabled]="generating()">Generate quarters</button>
+      </form>
       @if (genError(); as err) {
         <p role="alert" class="error" data-testid="period-generate-error">{{ err }}</p>
       }
@@ -164,6 +177,8 @@ export class Periods {
   protected readonly settings = inject(SettingsStore);
   /** The fiscal year typed for a fiscal-year generate (yyyy). */
   protected readonly fyYear = signal('');
+  /** The calendar year typed for a quarterly generate (yyyy). */
+  protected readonly quarterYear = signal('');
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
   protected readonly genError = signal<string | null>(null);
@@ -220,6 +235,26 @@ export class Periods {
     this.generating.set(true);
     try {
       this.generated.set(await this.store.generateFiscalYear(year));
+    } catch (e) {
+      this.genError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  protected async generateQuarters(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const year = this.quarterYear().trim();
+    if (!/^\d{4}$/.test(year) || Number(year) < 1) {
+      this.genError.set('Enter a year as yyyy.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.store.generateQuarters(year));
     } catch (e) {
       this.genError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
