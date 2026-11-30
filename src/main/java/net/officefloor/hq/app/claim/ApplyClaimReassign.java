@@ -14,8 +14,8 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (by the roles the permission matrix allows; a steward unless set). It keeps its number
- * and date, loses any figure a statement bound it to, and is listed as its new person's newest claim;
+ * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (by the roles the permission matrix allows; a steward unless set). It keeps its
+ * date and, when numbered, takes the next number of the sequence it is numbered in (its old one is never used again), loses any figure a statement bound it to, and is listed as its new person's newest claim;
  * CLAIM_REASSIGNED is written, then the rollup of the figures that moved.
  */
 public class ApplyClaimReassign {
@@ -50,6 +50,11 @@ public class ApplyClaimReassign {
             throw new InvalidClaimException("A " + now + " claim cannot be moved to another person.");
         }
         ClaimResponse moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+        if (moved.number() != null && moved.personId() != current.personId()) {
+            // moved to another person: the next number of its sequence; the old one is never used again
+            ClaimNumbering.assignNext(id, cid, moved.dueBy(), sheets, claims, periods, settings);
+            moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+        }
         List<String> fields = new ArrayList<>(
                 List.of("person=" + to, "amount=" + moved.amount(), "date=" + moved.date()));
         if (moved.number() != null) {

@@ -813,7 +813,7 @@ export class Claims {
 
   /**
    * Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses any other.
-   * The claim keeps its number and date and loses any figure a statement bound it to.
+   * The claim keeps its date, takes the next number of its sequence when numbered, and loses any figure a statement bound it to.
    */
   async reassign(id: number, personId: number, bulk = false): Promise<void> {
     const { user, sheetId } = this.context();

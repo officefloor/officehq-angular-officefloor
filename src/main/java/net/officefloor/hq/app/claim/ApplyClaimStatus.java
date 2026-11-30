@@ -125,15 +125,7 @@ public class ApplyClaimStatus {
         // the claim row is now locked by this transaction, so its number can be read and changed safely
         String number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
         if ("CLAIM_OPENED".equals(change.event())) {
-            java.time.LocalDate today = sheets.today(id).orElse(null);
-            java.time.LocalDate from = settings.periodNumberingFrom(id).orElse(null);
-            if (from != null && today != null && !today.isBefore(from)) {
-                String period = periods.containing(id, java.time.LocalDate.parse(current.dueBy()));
-                number = period == null ? claims.assignPeriodNumber(id, cid, "x", "X")
-                        : claims.assignPeriodNumber(id, cid, "p:" + period.toLowerCase(java.util.Locale.ROOT), period);
-            } else {
-                number = claims.assignNumber(id, cid);
-            }
+            number = ClaimNumbering.assignNext(id, cid, current.dueBy(), sheets, claims, periods, settings);
             claims.setOpenedBy(id, cid, change.user());
         } else if ("SETTLED".equals(change.to())) {
             // an approved PENDING claim is bound by no statement: it is frozen at its live figure

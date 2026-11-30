@@ -539,7 +539,7 @@ public class ClaimRepository {
     }
 
     /**
-     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its number and date, loses any figure a
+     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its date (the caller renumbers it), loses any figure a
      * statement bound it to, and is listed as its new person's newest claim. False when it is in no such status.
      */
     public boolean reassign(String sheetId, long id, long personId) {
