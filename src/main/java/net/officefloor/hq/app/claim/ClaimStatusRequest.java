@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 
 /**
  * Body of a claim status change: the signed-in user, the action (open, settle, void, approve or reject)
- * and, for a reject, its reason.
+ * and, for a reject, its reason (typed) or, for a void, its reason (chosen from the sheet's void reasons).
  */
 public record ClaimStatusRequest(@NotBlank String user, String action, String reason) {
 }

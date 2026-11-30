@@ -5,13 +5,14 @@ import { formatCents, toCents } from '../claims/money';
 import { gradeOn } from '../people/grades';
 import { GRADES, People } from '../people/people.service';
 import { Periods } from '../periods/periods.service';
+import { Settings } from '../settings/settings.service';
 
 /** Every status a claim can have, in the order the summary lists them. */
 export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
 // The sheet at a glance, worked from the same figures the lists show: per grade, the people on it
 // today (retired people left out), their due-totals added up and how many are active; per period, its due-total; per
-// status, how many claims have it; per tag ever used on the sheet, the due of the claims that count which carry it.
+// status, how many claims have it; per void reason on the sheet's list, how many VOID claims were voided with it; per tag ever used on the sheet, the due of the claims that count which carry it.
 @Component({
   selector: 'app-summary',
   template: `
@@ -75,6 +76,20 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
           }
         </tbody>
       </table>
+      <table>
+        <caption>By void reason</caption>
+        <thead>
+          <tr><th scope="col">Void reason</th><th scope="col">Voided claims</th></tr>
+        </thead>
+        <tbody>
+          @for (v of byVoidReason(); track v.reason) {
+            <tr>
+              <th scope="row">{{ v.reason }}</th>
+              <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
     </section>
   `,
 })
@@ -83,6 +98,7 @@ export class SummarySection {
   private readonly people = inject(People);
   private readonly claims = inject(Claims);
   private readonly periods = inject(Periods);
+  private readonly settings = inject(Settings);
 
   protected readonly byGrade = computed(() => {
     const today = this.session.sheet()?.today ?? '';
@@ -110,6 +126,14 @@ export class SummarySection {
     return STATUSES.map((status) => ({
       status,
       count: claims.filter((c) => (c.status as string) === status).length,
+    }));
+  });
+
+  protected readonly byVoidReason = computed(() => {
+    const voided = this.claims.list().filter((c) => (c.status as string) === 'VOID');
+    return this.settings.voidReasons().map((reason) => ({
+      reason,
+      count: voided.filter((c) => c.voidReason === reason).length,
     }));
   });
 }

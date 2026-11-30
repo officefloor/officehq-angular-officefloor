@@ -6,12 +6,13 @@ import { PeriodsSection } from '../periods/periods';
 import { RatesSection } from '../rates/rates';
 import { SettingsSection } from '../settings/settings';
 import { DelegationSection } from '../settings/delegation';
+import { VoidReasonsSection } from '../settings/void-reasons';
 import { SummarySection } from '../summary/summary';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, SummarySection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, SummarySection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -70,6 +71,7 @@ import { SummarySection } from '../summary/summary';
           </form>
           <app-settings />
           <app-delegation />
+          <app-void-reasons />
           <app-rates />
           <app-periods />
           <app-summary />

@@ -18,7 +18,11 @@ public class ValidateClaimStatus {
         body.set(switch (action) {
         case "open" -> new ClaimStatusChange(user, "OPEN", List.of("DRAFT"), "CLAIM_OPENED");
         case "settle" -> new ClaimStatusChange(user, "SETTLED", List.of("OPEN"), "CLAIM_SETTLED");
-        case "void" -> new ClaimStatusChange(user, "VOID", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "CLAIM_VOIDED");
+        case "void" -> {
+            // the reason chosen from the sheet's void reasons (null: none chosen); checked against the list on apply
+            String reason = request.reason() == null || request.reason().trim().isEmpty() ? null : request.reason().trim();
+            yield new ClaimStatusChange(user, "VOID", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "CLAIM_VOIDED", reason);
+        }
         case "approve" -> new ClaimStatusChange(user, "SETTLED", List.of("PENDING"), "CLAIM_APPROVED");
         case "reject" -> {
             String reason = request.reason() == null ? "" : request.reason().trim();

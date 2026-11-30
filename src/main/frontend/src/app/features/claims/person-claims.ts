@@ -6,6 +6,7 @@ import { Periods } from '../periods/periods.service';
 import { CLAIM_AMOUNT_PATTERN } from './money';
 import { GradeHistory } from '../people/grades';
 import { People } from '../people/people.service';
+import { Settings } from '../settings/settings.service';
 
 // A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
 // the claims, newest first.
@@ -126,6 +127,20 @@ import { People } from '../people/people.service';
           <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
             Re-settle<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
+          @if (settings.voidReasons().length > 0) {
+            <label [for]="'claim-void-reason-' + c.id">Void reason</label>
+            <select
+              [id]="'claim-void-reason-' + c.id"
+              data-testid="claim-void-reason"
+              [value]="voidReasons()[c.id] ?? ''"
+              (change)="onVoidReason($event, c)"
+            >
+              <option value="">(choose a reason)</option>
+              @for (r of settings.voidReasons(); track r) {
+                <option [value]="r" [selected]="voidReasons()[c.id] === r">{{ r }}</option>
+              }
+            </select>
+          }
           <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
           <input
             [id]="'claim-reject-reason-' + c.id"
@@ -252,6 +267,9 @@ export class PersonClaims {
   protected readonly inlineAmounts = signal<Readonly<Record<number, string>>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Readonly<Record<number, string>>>({});
+  /** The reason chosen from the sheet's list for voiding each claim, by claim id. */
+  protected readonly voidReasons = signal<Readonly<Record<number, string>>>({});
+  protected readonly settings = inject(Settings);
   /** The reason typed for rejecting each PENDING claim, by claim id. */
   protected readonly rejectReasons = signal<Readonly<Record<number, string>>>({});
   protected readonly formLabel = computed(
@@ -299,6 +317,12 @@ export class PersonClaims {
   protected onReason(e: Event, c: Claim): void {
     const value = (e.target as HTMLInputElement).value;
     this.rejectReasons.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected onVoidReason(e: Event, c: Claim): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.voidReasons.update((r) => ({ ...r, [c.id]: value }));
     if (this.actionError()?.id === c.id) this.actionError.set(null);
   }
 
@@ -535,6 +559,14 @@ export class PersonClaims {
         }
         await this.claims.changeStatus(c.id, action, reason);
         this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
+      } else if (action === 'void' && this.settings.voidReasons().length > 0) {
+        const reason = this.voidReasons()[c.id] ?? '';
+        if (!this.settings.voidReasons().includes(reason)) {
+          this.actionError.set({ id: c.id, message: 'Choose a reason for voiding the claim.' });
+          return;
+        }
+        await this.claims.changeStatus(c.id, action, reason);
+        this.voidReasons.update((r) => ({ ...r, [c.id]: '' }));
       } else {
         await this.claims.changeStatus(c.id, action);
       }

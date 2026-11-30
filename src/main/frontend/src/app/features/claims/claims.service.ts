@@ -50,6 +50,8 @@ export interface Claim {
   ref?: string | null;
   /** The claim's tags, sorted and comma separated ("a,b"); null when it has none. */
   tags?: string | null;
+  /** The reason the claim was voided with, chosen from the sheet's list; null when none was given. */
+  voidReason?: string | null;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -654,7 +656,7 @@ export class Claims {
   }
 
   /**
-   * Open, settle, void, approve or reject (with a reason) a claim; the store refuses a change its status
+   * Open, settle, void (with a reason chosen from the sheet's list, while it has any), approve or reject (with a reason) a claim; the store refuses a change its status
    * does not allow.
    */
   async changeStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {

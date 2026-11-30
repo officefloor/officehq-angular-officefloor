@@ -45,6 +45,8 @@ export interface SheetSettings {
   delegations?: Delegation[];
   /** The sheet's holidays (yyyy-mm-dd), earliest first. */
   holidays?: string[];
+  /** The sheet's void reasons, in the order added. */
+  voidReasons?: string[];
 }
 
 /** A delegation of the steward role to a user, by a steward, for a from-date to a to-date (yyyy-mm-dd, inclusive). */
@@ -138,6 +140,8 @@ export class Settings {
   readonly delegations = signal<Delegation[]>([]);
   /** The sheet's holidays (yyyy-mm-dd), earliest first. */
   readonly holidays = signal<string[]>([]);
+  /** The sheet's void reasons, in the order added: while there are any, a void needs one chosen from them. */
+  readonly voidReasons = signal<string[]>([]);
 
   private readonly today = computed(() => this.session.sheet()?.today ?? null);
 
@@ -236,6 +240,7 @@ export class Settings {
     this.permissions.set(s?.permissions ?? {});
     this.delegations.set(s?.delegations ?? []);
     this.holidays.set(s?.holidays ?? []);
+    this.voidReasons.set(s?.voidReasons ?? []);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */
@@ -249,6 +254,13 @@ export class Settings {
   async addHoliday(date: string): Promise<void> {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(this.http.post<SheetSettings>(`${this.base(sheetId)}/holidays`, { user, date }));
+    if (this.session.sheet()?.id === sheetId) this.apply(res);
+  }
+
+  /** Add a void reason. Rejects when the store refuses it (blank, or already on the list). */
+  async addVoidReason(reason: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(this.http.post<SheetSettings>(`${this.base(sheetId)}/void-reasons`, { user, reason }));
     if (this.session.sheet()?.id === sheetId) this.apply(res);
   }
 

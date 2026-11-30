@@ -18,17 +18,17 @@ package net.officefloor.hq.app.claim;
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
-        boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags) {
+        boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags, String voidReason) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason);
     }
 
     /** This claim taken at another status (to judge whether it counted then). */
     public ClaimResponse withStatus(String status) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason);
     }
 }

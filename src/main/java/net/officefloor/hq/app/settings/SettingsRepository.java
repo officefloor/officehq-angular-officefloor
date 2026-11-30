@@ -379,7 +379,24 @@ public class SettingsRepository {
                 proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
-                entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId));
+                entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId));
+    }
+
+    /** The sheet's void reasons, in the order added. */
+    public List<String> voidReasons(String sheetId) {
+        return jdbc.queryForList("SELECT reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY id", String.class,
+                sheetId);
+    }
+
+    /** Add a void reason to the sheet: false (and nothing written) when it is already on the list. */
+    public boolean addVoidReason(String sheetId, String reason) {
+        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_void_reason WHERE sheet_id = ? AND reason = ?",
+                Integer.class, sheetId, reason);
+        if (found != null && found > 0) {
+            return false;
+        }
+        jdbc.update("INSERT INTO sheet_void_reason (sheet_id, reason) VALUES (?, ?)", sheetId, reason);
+        return true;
     }
 
     /** The sheet's holidays (yyyy-mm-dd), earliest first. */

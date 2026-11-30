@@ -69,6 +69,17 @@ public class ApplyClaimStatus {
                         + " needs a note before it can be opened.");
             }
         }
+        if ("CLAIM_VOIDED".equals(change.event())) {
+            // while the sheet has void reasons, a void needs one chosen from them; with none, no reason is kept
+            List<String> reasons = settings.voidReasons(id);
+            if (reasons.isEmpty()) {
+                change = new ClaimStatusChange(change.user(), change.to(), change.from(), change.event());
+            } else if (change.reason() == null) {
+                throw new InvalidClaimException("Choose a reason for voiding the claim.");
+            } else if (!reasons.contains(change.reason())) {
+                throw new InvalidClaimException("The void reason " + change.reason() + " is not on the sheet's list.");
+            }
+        }
         boolean voidSettled = "CLAIM_VOIDED".equals(change.event()) && "SETTLED".equals(current.status());
         if (voidSettled) {
             // a SETTLED claim may be voided only by a steward, within 7 days of its settlement by the sheet's today
@@ -114,6 +125,9 @@ public class ApplyClaimStatus {
         } else if ("SETTLED".equals(change.to())) {
             // an approved PENDING claim is bound by no statement: it is frozen at its live figure
             claims.freezeDue(id, cid, "CLAIM_APPROVED".equals(change.event()));
+        }
+        if ("CLAIM_VOIDED".equals(change.event())) {
+            claims.setVoidReason(id, cid, change.reason());
         }
         claims.log(id, cid, change.user());
         ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));

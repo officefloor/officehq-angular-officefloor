@@ -1,0 +1,12 @@
+# Add a void reason to the sheet (POST /api/sheets/{sheetId}/settings/void-reasons): a blank reason, or one
+# already on the list, is refused with 400 and writes nothing. Responds with the settings.
+validate:
+  class: net.officefloor.hq.app.settings.ValidateVoidReason
+  next: apply
+apply:
+  class: net.officefloor.hq.app.settings.ApplyVoidReason
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.settings.RespondWithSettings
+  govern: [ transaction ]
