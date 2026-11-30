@@ -1,0 +1,173 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index eaaf0a43..8c4b3a67 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,4 +1,5 @@
+ import { Component, computed, inject, signal } from '@angular/core';
++import { CrewsStore } from '../crews/crews-store';
+ import { ClaimsStore, claimDueCents } from '../claims/claims-store';
+ import { Session } from '../../core/session';
+ import { PersonClaims } from '../claims/person-claims';
+@@ -484,6 +485,7 @@ export class People {
+   protected readonly rates = inject(RatesStore);
+   protected readonly periods = inject(PeriodsStore);
+   private readonly settings = inject(SettingsStore);
++  private readonly crews = inject(CrewsStore);
+   protected readonly session = inject(Session);
+   protected readonly grades = GRADES;
+   /** The people-list columns each user may switch off on their own screen. */
+@@ -660,11 +662,29 @@ export class People {
+   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
+   /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
+   protected readonly statementDates = signal<ReadonlyMap<number, string>>(new Map());
+-  /** The people listed: retired people only when "show retired" is on. */
++  /**
++   * The people listed: retired people only when "show retired" is on. A restricted user lists only
++   * the person with their name and the people of the crews that person leads or belongs to (nobody
++   * until the sheet's roles are read).
++   */
+   protected readonly shown = computed(() => {
+-    const people = this.store.people();
++    const visible = this.visibleIds();
++    const people = this.store.people().filter((p) => visible === null || visible.has(p.id));
+     return this.store.showRetired() ? people : people.filter((p) => !p.retired);
+   });
++  /** The ids a restricted user may see on the list; null when the user sees everyone. */
++  private readonly visibleIds = computed<ReadonlySet<number> | null>(() => {
++    const me = this.session.user();
++    if (!this.settings.rolesLoaded()) return new Set();
++    if (!this.settings.roles().some((r) => r.user === me && r.role === 'restricted')) return null;
++    const mine = new Set(this.store.people().filter((p) => p.name === me).map((p) => p.id));
++    const ids = new Set(mine);
++    for (const c of this.crews.crews()) {
++      const crewIds = [...(c.leadId === null ? [] : [c.leadId]), ...c.members.map((m) => m.personId)];
++      if (crewIds.some((id) => mine.has(id))) for (const id of crewIds) ids.add(id);
++    }
++    return ids;
++  });
+   /** The sort each user chose for this screen (added, name, grade or due-total); added by default. */
+   private readonly sortKeys = signal<ReadonlyMap<string, SortKey>>(new Map());
+   /** The sort of the signed-in user on this screen. */
+diff --git a/src/main/frontend/src/app/features/settings/settings-store.ts b/src/main/frontend/src/app/features/settings/settings-store.ts
+index 202ed06b..bfb86b0c 100644
+--- a/src/main/frontend/src/app/features/settings/settings-store.ts
++++ b/src/main/frontend/src/app/features/settings/settings-store.ts
+@@ -78,8 +78,11 @@ export const ROUNDING_MODES = ['half-up', 'half-even'] as const;
+ /** The grades that may have terms of their own. */
+ export const GRADES = ['A', 'B', 'C'] as const;
+ 
+-/** The roles a user name may have: clerk is the default for any name; a viewer sees everything and changes nothing. */
+-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
++/**
++ * The roles a user name may have: clerk is the default for any name; a viewer sees everything and
++ * changes nothing; a restricted user lists only the people of their own crews and themselves.
++ */
++export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
+ 
+ /** The actions the permission matrix sets the roles of (setting perm-<action>; not dated). */
+ export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+@@ -278,6 +281,8 @@ export class SettingsStore {
+   /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
+   readonly perms = signal<Record<string, string>>({});
+   readonly roles = signal<RoleEntry[]>([]);
++  /** Whether the roles of the active sheet have been read from the store. */
++  readonly rolesLoaded = signal(false);
+   /** Every delegation of the steward role on the sheet, oldest first. */
+   readonly delegations = signal<Delegation[]>([]);
+   private loads = 0;
+@@ -299,6 +304,7 @@ export class SettingsStore {
+     this.proofKinds.set('');
+     this.defaultGrade.set('');
+     this.roles.set([]);
++    this.rolesLoaded.set(false);
+     this.delegations.set([]);
+     this.perms.set({});
+     const s = await firstValueFrom(
+@@ -434,6 +440,7 @@ export class SettingsStore {
+     this.proofKinds.set(s.proofKinds ?? '');
+     this.defaultGrade.set(s.defaultGrade ?? '');
+     this.roles.set(s.roles);
++    this.rolesLoaded.set(true);
+     this.delegations.set(s.delegations ?? []);
+     this.perms.set(s.perms ?? {});
+   }
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 28256f20..bde1a274 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -962,7 +962,7 @@ export class Settings {
+       return;
+     }
+     if (!(ROLES as readonly string[]).includes(role)) {
+-      this.roleError.set('Choose a role of clerk, steward or viewer.');
++      this.roleError.set('Choose a role of clerk, steward, viewer or restricted.');
+       return;
+     }
+     this.busy.set(true);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index acae0d15..d399a3b0 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -17,6 +17,8 @@ public class SettingRepository {
+     public static final String STEWARD = "steward";
+     /** A viewer sees every screen and figure and can change nothing. */
+     public static final String VIEWER = "viewer";
++    /** A restricted user lists only the people of their own crews and themselves; otherwise acts as a clerk. */
++    public static final String RESTRICTED = "restricted";
+     public static final String CLERK_LIMIT = "clerk-limit";
+     public static final String FLOOR = "floor";
+     public static final String TERMS = "terms";
+@@ -209,7 +211,8 @@ public class SettingRepository {
+ 
+     /** Whether the user's role on the sheet may do the action. */
+     public boolean allows(String sheetId, String user, String action) {
+-        return rolesFor(sheetId, action).contains(roleOf(sheetId, user));
++        String role = roleOf(sheetId, user);
++        return rolesFor(sheetId, action).contains(RESTRICTED.equals(role) ? CLERK : role);
+     }
+ 
+     /** The refusal of an action the user's role may not do. */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+index aaf0ac08..bbd3b17c 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+@@ -5,7 +5,7 @@ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Checks a set of a role before anything is written: a signed-in user, a loaded sheet, a name, clerk, steward or viewer. */
++/** Checks a set of a role before anything is written: a signed-in user, a loaded sheet, a name, clerk, steward, viewer or restricted. */
+ public class ValidateRole {
+     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("userName") String userName,
+             @RequestBody RoleRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles, SettingRepository repository, Out<ValidRole> role)
+@@ -25,8 +25,8 @@ public class ValidateRole {
+             throw new InvalidSettingException("Enter a user name without spaces.");
+         }
+         if (!r.equals(SettingRepository.CLERK) && !r.equals(SettingRepository.STEWARD)
+-                && !r.equals(SettingRepository.VIEWER)) {
+-            throw new InvalidSettingException("Choose a role of clerk, steward or viewer.");
++                && !r.equals(SettingRepository.VIEWER) && !r.equals(SettingRepository.RESTRICTED)) {
++            throw new InvalidSettingException("Choose a role of clerk, steward, viewer or restricted.");
+         }
+         role.set(new ValidRole(by, id, name, r));
+     }
+diff --git a/src/main/resources/db/migration/V99__role_restricted.sql b/src/main/resources/db/migration/V99__role_restricted.sql
+new file mode 100644
+index 00000000..a070576c
+--- /dev/null
++++ b/src/main/resources/db/migration/V99__role_restricted.sql
+@@ -0,0 +1,14 @@
++-- A fourth role, restricted: sees on the people list only the people of the crews they lead or
++-- belong to (by a person with the user's name) and that person themselves. The role check is
++-- unnamed, so the table is rebuilt with one that also admits restricted.
++CREATE TABLE sheet_role_r (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role_name VARCHAR(20)  NOT NULL CHECK (role_name IN ('clerk', 'steward', 'viewer', 'restricted')),
++    set_by    VARCHAR(200) NOT NULL,
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_r (sheet_id, user_name, role_name, set_by)
++    SELECT sheet_id, user_name, role_name, set_by FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_r RENAME TO sheet_role;

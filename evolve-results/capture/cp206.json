@@ -1,0 +1,64 @@
+{
+  "checkpoint": 206,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp206_restricted-role",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "415f43cc12f7ba47947c05c6d29e30dacc9bc60b",
+  "reset_sha": "",
+  "preagent_sha": "15b503beaefffb052d695ecf48b25008f410edeb",
+  "prev_sha": "15b503beaefffb052d695ecf48b25008f410edeb",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8419386000000002,
+    "input_tokens": 44,
+    "output_tokens": 8006,
+    "cache_read_tokens": 1066893,
+    "cache_creation_tokens": 58533,
+    "num_turns": 22,
+    "duration_ms": 331648,
+    "duration_api_ms": 82265,
+    "model": "claude-opus-5-5",
+    "session_id": "d256724d-58d3-42a1-b8b9-74573505a899",
+    "stop_reason": "success",
+    "result_text": "The restricted role is in place, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What a restricted user sees:** on the people list they get only the person with their own name and the people in any crew that person leads or belongs to. If no person has their name, they see no rows. The totals row, header, summary, periods and pools still count everyone on the sheet. Until the sheet's roles have loaded, the list shows nobody, so other people's rows never flash up briefly.\n\n**Changes:**\n- **Stored data:** a new migration, `V99__role_restricted.sql`, rebuilds the `sheet_role` table so the database accepts `restricted` as a role.\n- **Server:** setting a role now accepts `restricted`, and the error message lists all four roles. It's written to the audit file as `ROLE_SET \u2026 role=restricted`.\n- **Front end:**\n  - `restricted` is added to the role list in `settings-store.ts`, along with a flag for when the roles have loaded.\n  - The role form accepts it.\n  - The filtering itself is in the people list (`people.ts`).\n\n**Decisions you may want to check:**\n- **Actions:** the request only covers what a restricted user sees, so for permissions I treat them as a clerk. They can do whatever a clerk can, including on people hidden from their list. If they should be blocked from actions on those people too, that needs extra server checks.\n- **Filtering in the browser:** the server still sends the whole sheet, and the browser hides the rows. I did it this way because the totals are worked out in the browser from all the people. It means the hidden people's data still reaches the restricted user's browser, so it isn't real access control. Making it secure would mean moving those totals to the server.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8419386000000002,
+        "num_turns": 22,
+        "duration_ms": 331648,
+        "duration_api_ms": 82265,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp206.agent.jsonl",
+  "agent_diff_file": "cp206.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
