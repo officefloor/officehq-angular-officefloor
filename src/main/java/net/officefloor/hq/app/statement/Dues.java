@@ -24,6 +24,14 @@ public final class Dues {
         return "OPEN".equals(c.status()) || "SETTLED".equals(c.status());
     }
 
+    /**
+     * Whether a claim counts toward the live totals (claimed, due-totals, a period's total): it
+     * counts, and it is not an open claim of a person on hold.
+     */
+    public static boolean live(ClaimResponse c, boolean held) {
+        return counts(c) && !(held && "OPEN".equals(c.status()));
+    }
+
     /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */
     static boolean kept(ClaimResponse c) {
         return ("SETTLED".equals(c.status()) && c.settledDue() != null) || (c.stated() && c.statedDue() != null);

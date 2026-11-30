@@ -17,7 +17,8 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Close a period: its due-total — the figures of the claims that count whose date falls in it, at
+ * Close a period: its due-total — the figures of the claims that count live (not
+ * an open claim of a person on hold) whose date falls in it, at
  * each person's grade, skipping the ones that are n/a — is fixed now.
  */
 public class ClosePeriod {
@@ -35,14 +36,16 @@ public class ClosePeriod {
             throw new InvalidPeriodException("The period " + current.name() + " is already closed.");
         }
         Map<Long, String> grades = new HashMap<>();
+        Map<Long, Boolean> held = new HashMap<>();
         for (PersonResponse p : people.list(id)) {
             grades.put(p.id(), p.grade());
+            held.put(p.id(), p.held());
         }
         Dues dues = new Dues(rates.list(id));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (ClaimResponse c : claims.list(id)) {
             String grade = grades.get(c.personId());
-            if (grade == null || !Dues.counts(c) || c.date().compareTo(current.from()) < 0
+            if (grade == null || !Dues.live(c, held.get(c.personId())) || c.date().compareTo(current.from()) < 0
                     || c.date().compareTo(current.to()) > 0) {
                 continue;
             }

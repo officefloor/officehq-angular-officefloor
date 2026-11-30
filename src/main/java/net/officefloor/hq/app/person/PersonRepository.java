@@ -17,7 +17,8 @@ public class PersonRepository {
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
                     rs.getLong("version"), rs.getInt("statement_count"), rs.getString("stated_total"),
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
-                    rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString());
+                    rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
+                    rs.getBoolean("held"));
 
     private final JdbcTemplate jdbc;
 
@@ -27,7 +28,7 @@ public class PersonRepository {
 
     /** The sheet's people in the order they were added. */
     public List<PersonResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
     }
 
     /**
@@ -43,7 +44,7 @@ public class PersonRepository {
 
     /** The person on the sheet with this name (ignoring case and surrounding spaces), when there is one. */
     public Optional<PersonResponse> findByName(String sheetId, String name) {
-        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person"
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person"
                 + " WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))", ROW, sheetId, name).stream().findFirst();
     }
 
@@ -70,12 +71,12 @@ public class PersonRepository {
             ps.setString(3, grade);
             return ps;
         }, keys);
-        return new PersonResponse(keys.getKey().longValue(), name, grade, 0L, 0, null, null, null);
+        return new PersonResponse(keys.getKey().longValue(), name, grade, 0L, 0, null, null, null, false);
     }
 
     /** The person on the sheet with this id, as stored now, when there is one. */
     public Optional<PersonResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person WHERE sheet_id = ? AND id = ?", ROW, sheetId, id)
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person WHERE sheet_id = ? AND id = ?", ROW, sheetId, id)
                 .stream().findFirst();
     }
 
@@ -115,5 +116,10 @@ public class PersonRepository {
     public boolean retire(String sheetId, long id, java.time.LocalDate from) {
         return jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?",
                 java.sql.Date.valueOf(from), sheetId, id) > 0;
+    }
+
+    /** Put the person on hold, or take them off it; false when the sheet has no such person. */
+    public boolean setHeld(String sheetId, long id, boolean held) {
+        return jdbc.update("UPDATE person SET held = ? WHERE sheet_id = ? AND id = ?", held, sheetId, id) > 0;
     }
 }

@@ -100,6 +100,12 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-retire" (click)="retire(p)">
               Retire<span class="visually-hidden"> {{ p.name }}</span>
             </button>
+            <span>
+              On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+            </span>
+            <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)">
+              {{ p.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> {{ p.name }}</span>
+            </button>
             @if (rowError()?.id === p.id) {
               <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
             }
@@ -142,6 +148,8 @@ export class PeopleSection {
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people whose retirement has been sent and not yet answered. */
   private readonly retiring = new Set<number>();
+  /** The people whose hold toggle has been sent and not yet answered. */
+  private readonly holding = new Set<number>();
   /** The people whose statement has been sent and not yet answered. */
   private readonly stating = new Set<number>();
 
@@ -249,6 +257,23 @@ export class PeopleSection {
       this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be retired.' });
     } finally {
       this.retiring.delete(p.id);
+    }
+  }
+
+  protected async toggleHold(p: Person): Promise<void> {
+    if (this.holding.has(p.id)) return; // a second press before the first has answered
+    this.holding.add(p.id);
+    this.rowError.set(null);
+    try {
+      await this.people.toggleHold(p.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The hold could not be changed.' });
+    } finally {
+      this.holding.delete(p.id);
     }
   }
 

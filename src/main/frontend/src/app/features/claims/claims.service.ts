@@ -51,6 +51,13 @@ export class Claims {
   private readonly rates = inject(Rates);
 
   readonly list = signal<Claim[]>([]);
+  /** The ids of the people on hold: their open claims count in no live total. */
+  readonly held = signal<ReadonlySet<number>>(new Set());
+
+  /** Whether a claim counts toward the live totals: it counts, and is not an open claim of a person on hold. */
+  private live(c: Claim): boolean {
+    return counts(c) && !(c.status === 'OPEN' && this.held().has(c.personId));
+  }
 
   /** Each person's claims, newest first. */
   readonly byPerson = computed(() => {
@@ -74,7 +81,7 @@ export class Claims {
   }
 
   /**
-   * A period's due-total: the figures of the claims that count whose date falls in it (each already
+   * A period's due-total: the figures of the claims that count live whose date falls in it (each already
    * rounded, at its person's grade), skipping the ones that are n/a.
    */
   periodDueTotal(from: string, to: string, people: readonly { id: number; grade: string }[]): string {
@@ -82,7 +89,7 @@ export class Claims {
     let sum = 0;
     for (const c of this.list()) {
       const grade = grades.get(c.personId);
-      if (grade === undefined || !counts(c) || c.date < from || c.date > to) continue;
+      if (grade === undefined || !this.live(c) || c.date < from || c.date > to) continue;
       const d = this.due(c, grade);
       if (d !== 'n/a') sum += toCents(d);
     }
@@ -92,12 +99,12 @@ export class Claims {
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
-    for (const c of this.list().filter(counts)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.list().filter((c) => this.live(c))) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   /** Everyone's claimed added up, with two decimals. */
-  readonly total = computed(() => formatCents(this.list().filter(counts).reduce((s, c) => s + toCents(c.amount), 0)));
+  readonly total = computed(() => formatCents(this.list().filter((c) => this.live(c)).reduce((s, c) => s + toCents(c.amount), 0)));
 
   /**
    * What is due on a claim: the figure fixed when it was settled, else the figure its person's last
@@ -117,7 +124,7 @@ export class Claims {
    * keeps a figure; then it is the sum of the figures there are.
    */
   private personDueCents(personId: number, grade: string): number | null {
-    const mine = (this.byPerson().get(personId) ?? []).filter(counts);
+    const mine = (this.byPerson().get(personId) ?? []).filter((c) => this.live(c));
     if (!this.rates.current().has(grade) && !mine.some(Claims.kept)) return null;
     let sum = 0;
     for (const c of mine) {

@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
@@ -23,6 +23,8 @@ export interface Person {
   statementDate: string | null;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: their open claims count in no live total. */
+  held: boolean;
 }
 
 /** A save refused because someone else saved the person since the editor loaded it. */
@@ -52,6 +54,11 @@ export class People {
   readonly visible = computed(() =>
     this.showRetired() ? this.list() : this.list().filter((p) => p.retiredFrom === null),
   );
+
+  constructor() {
+    // The claims' live totals leave out the open claims of the people on hold.
+    effect(() => this.claims.held.set(new Set(this.list().filter((p) => p.held).map((p) => p.id))));
+  }
 
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
@@ -136,6 +143,13 @@ export class People {
     const person = await firstValueFrom(
       this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { user, date: date.trim() || null }),
     );
+    this.replace(sheetId, person);
+  }
+
+  /** Put the person on hold, or take them off it when held. */
+  async toggleHold(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const person = await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { user }));
     this.replace(sheetId, person);
   }
 
