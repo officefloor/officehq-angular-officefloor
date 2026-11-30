@@ -1,0 +1,64 @@
+{
+  "checkpoint": 53,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp53_permission-matrix",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d60dd5edd921357e7d8f9ad86c8b56433a7d2314",
+  "reset_sha": "",
+  "preagent_sha": "bd6c05313ebe92badcef39f0a30e43a6f4413250",
+  "prev_sha": "bd6c05313ebe92badcef39f0a30e43a6f4413250",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.8459148000000003,
+    "input_tokens": 68,
+    "output_tokens": 21634,
+    "cache_read_tokens": 2679374,
+    "cache_creation_tokens": 109636,
+    "num_turns": 35,
+    "duration_ms": 587647,
+    "duration_api_ms": 216488,
+    "model": "claude-opus-5-5",
+    "session_id": "db330d8f-5a6a-46ff-ba54-7de792df3288",
+    "stop_reason": "success",
+    "result_text": "I've added the permission matrix. Three of the four e2e tests pass. Scenario 3 still fails on one assertion. It is about how a held person's claims count in a period total, not about permissions, so I've left it for you to decide.\n\n**What changed**\n- **Settings screen:** there is a field for each action, `setting-perm-<action>` (open, settle, void, reassign, close, reopen). Next to each, `setting-perm-<action>-current` shows the saved entry, or nothing when blank, with the standing rule printed beside it. Entries are comma-separated `clerk`/`steward`. Anything else is refused with `settings-error`. They are not dated.\n- **Saving an entry** writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=perm-<action> value=<roles>`. Entries are kept in a new table (migration `V37__sheet_permission.sql`). A blank entry removes the row, so the standing rule applies again: open, settle, void and close by clerk and steward; reassign and reopen by steward.\n- **Enforcement** is on the server:\n  - Open, settle and void are checked in `ApplyClaimStatus`. The opener rule, the proof threshold, the clerk limit for non-stewards, and approve-by-steward-only are unchanged.\n  - Reassign is checked in `ApplyClaimReassign`, reopen in `ReopenPeriod`, and close in `ClosePeriod` (close had no role check before).\n  - A refusal shows the usual error element and writes nothing. The wording is now \"Your role (clerk) may not \u2026\" instead of \"Only a steward can \u2026\".\n\n**The scenario 3 failure** (`acceptance.spec.ts:818`)\nAda's claim of 25.00 dated 2026-03-10 is reassigned to Cam. Cam is held from 03-01 to 03-20, and the claim is later voided. The test expects Cam's P1 total, and the P1 total, to be 5.00. The app shows 0.00.\n\nI ran the scenario against the app and checked the stored data. The claim's log shows it was OPEN at the end of P1 (03-15). The app's existing rule leaves out an open claim dated inside a hold, so it isn't counted. The server's period close follows the same rule. The test only expects 5.00 if the hold is checked against the claim's status now (VOID), not its status at the period end. None of these steps involve a permission.\n\n**Decision for you:** to make scenario 3 pass, I'd change that one hold check, in both `Claims.liveAt` (`claims.service.ts`) and `Dues.liveAt`, to use the claim's current status. That would also change what a period close records for held claims, which is beyond what you asked for, so I haven't done it. Should I?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.8459148000000003,
+        "num_turns": 35,
+        "duration_ms": 587647,
+        "duration_api_ms": 216488,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp53.agent.jsonl",
+  "agent_diff_file": "cp53.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
