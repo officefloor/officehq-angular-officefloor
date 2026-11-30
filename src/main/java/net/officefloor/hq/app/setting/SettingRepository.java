@@ -17,6 +17,8 @@ public class SettingRepository {
     public static final String STEWARD = "steward";
     /** A viewer sees every screen and figure and can change nothing. */
     public static final String VIEWER = "viewer";
+    /** A restricted user lists only the people of their own crews and themselves; otherwise acts as a clerk. */
+    public static final String RESTRICTED = "restricted";
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
@@ -209,7 +211,8 @@ public class SettingRepository {
 
     /** Whether the user's role on the sheet may do the action. */
     public boolean allows(String sheetId, String user, String action) {
-        return rolesFor(sheetId, action).contains(roleOf(sheetId, user));
+        String role = roleOf(sheetId, user);
+        return rolesFor(sheetId, action).contains(RESTRICTED.equals(role) ? CLERK : role);
     }
 
     /** The refusal of an action the user's role may not do. */

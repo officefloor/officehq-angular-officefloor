@@ -78,8 +78,11 @@ export const ROUNDING_MODES = ['half-up', 'half-even'] as const;
 /** The grades that may have terms of their own. */
 export const GRADES = ['A', 'B', 'C'] as const;
 
-/** The roles a user name may have: clerk is the default for any name; a viewer sees everything and changes nothing. */
-export const ROLES = ['clerk', 'steward', 'viewer'] as const;
+/**
+ * The roles a user name may have: clerk is the default for any name; a viewer sees everything and
+ * changes nothing; a restricted user lists only the people of their own crews and themselves.
+ */
+export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
 
 /** The actions the permission matrix sets the roles of (setting perm-<action>; not dated). */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
@@ -278,6 +281,8 @@ export class SettingsStore {
   /** Each action's permitted roles as set, by key perm-<action>; blank for the standing rule. */
   readonly perms = signal<Record<string, string>>({});
   readonly roles = signal<RoleEntry[]>([]);
+  /** Whether the roles of the active sheet have been read from the store. */
+  readonly rolesLoaded = signal(false);
   /** Every delegation of the steward role on the sheet, oldest first. */
   readonly delegations = signal<Delegation[]>([]);
   private loads = 0;
@@ -299,6 +304,7 @@ export class SettingsStore {
     this.proofKinds.set('');
     this.defaultGrade.set('');
     this.roles.set([]);
+    this.rolesLoaded.set(false);
     this.delegations.set([]);
     this.perms.set({});
     const s = await firstValueFrom(
@@ -434,6 +440,7 @@ export class SettingsStore {
     this.proofKinds.set(s.proofKinds ?? '');
     this.defaultGrade.set(s.defaultGrade ?? '');
     this.roles.set(s.roles);
+    this.rolesLoaded.set(true);
     this.delegations.set(s.delegations ?? []);
     this.perms.set(s.perms ?? {});
   }

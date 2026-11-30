@@ -962,7 +962,7 @@ export class Settings {
       return;
     }
     if (!(ROLES as readonly string[]).includes(role)) {
-      this.roleError.set('Choose a role of clerk, steward or viewer.');
+      this.roleError.set('Choose a role of clerk, steward, viewer or restricted.');
       return;
     }
     this.busy.set(true);

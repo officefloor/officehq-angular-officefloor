@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { CrewsStore } from '../crews/crews-store';
 import { ClaimsStore, claimDueCents } from '../claims/claims-store';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
@@ -484,6 +485,7 @@ export class People {
   protected readonly rates = inject(RatesStore);
   protected readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
+  private readonly crews = inject(CrewsStore);
   protected readonly session = inject(Session);
   protected readonly grades = GRADES;
   /** The people-list columns each user may switch off on their own screen. */
@@ -660,10 +662,28 @@ export class People {
   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
   /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
   protected readonly statementDates = signal<ReadonlyMap<number, string>>(new Map());
-  /** The people listed: retired people only when "show retired" is on. */
+  /**
+   * The people listed: retired people only when "show retired" is on. A restricted user lists only
+   * the person with their name and the people of the crews that person leads or belongs to (nobody
+   * until the sheet's roles are read).
+   */
   protected readonly shown = computed(() => {
-    const people = this.store.people();
+    const visible = this.visibleIds();
+    const people = this.store.people().filter((p) => visible === null || visible.has(p.id));
     return this.store.showRetired() ? people : people.filter((p) => !p.retired);
+  });
+  /** The ids a restricted user may see on the list; null when the user sees everyone. */
+  private readonly visibleIds = computed<ReadonlySet<number> | null>(() => {
+    const me = this.session.user();
+    if (!this.settings.rolesLoaded()) return new Set();
+    if (!this.settings.roles().some((r) => r.user === me && r.role === 'restricted')) return null;
+    const mine = new Set(this.store.people().filter((p) => p.name === me).map((p) => p.id));
+    const ids = new Set(mine);
+    for (const c of this.crews.crews()) {
+      const crewIds = [...(c.leadId === null ? [] : [c.leadId]), ...c.members.map((m) => m.personId)];
+      if (crewIds.some((id) => mine.has(id))) for (const id of crewIds) ids.add(id);
+    }
+    return ids;
   });
   /** The sort each user chose for this screen (added, name, grade or due-total); added by default. */
   private readonly sortKeys = signal<ReadonlyMap<string, SortKey>>(new Map());

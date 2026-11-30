@@ -5,7 +5,7 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Checks a set of a role before anything is written: a signed-in user, a loaded sheet, a name, clerk, steward or viewer. */
+/** Checks a set of a role before anything is written: a signed-in user, a loaded sheet, a name, clerk, steward, viewer or restricted. */
 public class ValidateRole {
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("userName") String userName,
             @RequestBody RoleRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles, SettingRepository repository, Out<ValidRole> role)
@@ -25,8 +25,8 @@ public class ValidateRole {
             throw new InvalidSettingException("Enter a user name without spaces.");
         }
         if (!r.equals(SettingRepository.CLERK) && !r.equals(SettingRepository.STEWARD)
-                && !r.equals(SettingRepository.VIEWER)) {
-            throw new InvalidSettingException("Choose a role of clerk, steward or viewer.");
+                && !r.equals(SettingRepository.VIEWER) && !r.equals(SettingRepository.RESTRICTED)) {
+            throw new InvalidSettingException("Choose a role of clerk, steward, viewer or restricted.");
         }
         role.set(new ValidRole(by, id, name, r));
     }
