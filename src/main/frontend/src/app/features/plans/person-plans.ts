@@ -43,7 +43,15 @@ import { Session } from '../../core/session';
             }
             <span data-testid="plan-end">{{ p.end }}</span>; made
             <span data-testid="plan-generated">{{ p.generated }}</span>; next
-            <span data-testid="plan-next-dates">{{ p.next.join(', ') }}</span>
+            <span data-testid="plan-next-dates">{{ p.next.join(', ') }}</span>; paused
+            <span data-testid="plan-paused">{{ p.paused ? 'yes' : 'no' }}</span>
+            <button type="button" data-testid="plan-pause" [disabled]="busy()" (click)="pause(p.id, true)"
+              [attr.aria-label]="'Pause plan from ' + p.start">Pause</button>
+            <button type="button" data-testid="plan-resume" [disabled]="busy()" (click)="pause(p.id, false)"
+              [attr.aria-label]="'Resume plan from ' + p.start">Resume</button>
+            @if (rowError()?.id === p.id) {
+              <p role="alert" class="error" data-testid="plan-error">{{ rowError()?.message }}</p>
+            }
           </li>
         }
       </ul>
@@ -70,6 +78,8 @@ export class PersonPlans {
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** A refused pause or resume, shown on its plan's row. */
+  protected readonly rowError = signal<{ id: number; message: string } | null>(null);
 
   private static next = 0;
   protected readonly ids = (() => {
@@ -77,10 +87,25 @@ export class PersonPlans {
     return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, day: `plan-day-${n}`, end: `plan-end-${n}` };
   })();
 
+  protected async pause(planId: number, paused: boolean): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    this.rowError.set(null);
+    this.busy.set(true);
+    try {
+      await this.store.pause(planId, paused);
+    } catch (e) {
+      this.rowError.set({ id: planId, message: e instanceof Error ? e.message : 'The plan could not be changed.' });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
+    this.rowError.set(null);
     this.busy.set(true);
     try {
       await this.store.add(this.personId(), { amount: this.amount(), start: this.start(), every: this.every(), day: this.day(), end: this.end() });

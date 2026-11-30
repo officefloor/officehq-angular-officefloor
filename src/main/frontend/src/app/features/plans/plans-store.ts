@@ -21,6 +21,8 @@ export interface Plan {
   generated: number;
   /** The first five plan dates (yyyy-mm-dd) after the sheet's today and on or before the end. */
   next: string[];
+  /** Whether the plan is paused now (its dates from the pause on are skipped until it is resumed). */
+  paused: boolean;
 }
 
 export interface PlanFields {
@@ -65,6 +67,17 @@ export class PlansStore {
     );
     if (this.session.sheetId() === sheetId) {
       this.plans.update((list) => [...list.filter((p) => p.id !== plan.id), plan].sort((a, b) => a.id - b.id));
+    }
+  }
+
+  /** Pauses (true) or resumes (false) the plan; a refusal becomes an Error carrying the server's reason. */
+  async pause(planId: number, paused: boolean): Promise<void> {
+    const { sheetId, user } = this.context();
+    const plan = await this.send(
+      this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/pause`, { user, paused }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.plans.update((list) => list.map((p) => (p.id === plan.id ? plan : p)));
     }
   }
 
