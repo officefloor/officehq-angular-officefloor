@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 
 export interface Sheet {
   id: string;
+  /** The sheet's today (yyyy-mm-dd): every date-dependent decision and default date uses it. */
+  today: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -27,5 +29,16 @@ export class Session {
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { user }),
     );
     this.sheet.set(sheet);
+  }
+
+  /** Change the active sheet's today. Rejects when the store refuses the date. */
+  async setToday(today: string): Promise<void> {
+    const user = this.user();
+    const current = this.sheet();
+    if (!user || !current) throw new Error('Load a sheet first.');
+    const sheet = await firstValueFrom(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(current.id)}/today`, { user, today }),
+    );
+    if (this.sheet()?.id === sheet.id) this.sheet.set(sheet);
   }
 }

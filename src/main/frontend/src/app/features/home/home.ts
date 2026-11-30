@@ -23,6 +23,18 @@ import { Session } from '../../core/session';
         </form>
         @if (session.sheet(); as sheet) {
           <p>Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
+          <form (submit)="saveToday($event)" aria-label="Sheet today">
+            <p>Today <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+            <label for="sheet-today-input">Change today</label>
+            <input
+              id="sheet-today-input"
+              type="date"
+              data-testid="sheet-today-input"
+              [value]="todayInput()"
+              (input)="onTodayInput($event)"
+            />
+            <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
+          </form>
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }
@@ -51,6 +63,7 @@ export class Home {
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
+  protected readonly todayInput = signal('');
 
   protected onNameInput(e: Event): void {
     this.nameInput.set((e.target as HTMLInputElement).value);
@@ -60,6 +73,29 @@ export class Home {
   protected onSheetInput(e: Event): void {
     this.sheetInput.set((e.target as HTMLInputElement).value);
     this.sheetError.set(null);
+  }
+
+  protected onTodayInput(e: Event): void {
+    this.todayInput.set((e.target as HTMLInputElement).value);
+    this.sheetError.set(null);
+  }
+
+  protected async saveToday(e: Event): Promise<void> {
+    e.preventDefault();
+    this.sheetError.set(null);
+    const today = this.todayInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+      this.sheetError.set('Pick a date (yyyy-mm-dd) for today.');
+      return;
+    }
+    this.loading.set(true);
+    try {
+      await this.session.setToday(today);
+    } catch {
+      this.sheetError.set('Today could not be changed.');
+    } finally {
+      this.loading.set(false);
+    }
   }
 
   protected signIn(e: Event): void {

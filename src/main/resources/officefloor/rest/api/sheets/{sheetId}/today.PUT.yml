@@ -1,0 +1,12 @@
+# Change a sheet's today (PUT /api/sheets/{sheetId}/today). Every date-dependent decision and every
+# default date in the app uses the sheet's today, never the real clock.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateSheetToday
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplySheetToday
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]
