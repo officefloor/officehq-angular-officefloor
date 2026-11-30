@@ -9,8 +9,8 @@ public final class ClaimAmount {
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
     /** As {@link #AMOUNT}, or below zero with a leading minus (a correction's). */
     private static final Pattern SIGNED = Pattern.compile("-?\\d{1,13}(\\.\\d{1,2})?");
-    /** A claim number: a whole number from 1. */
-    private static final Pattern NUMBER = Pattern.compile("\\d{1,9}");
+    /** A claim number: a whole number from 1, or a period number "<period name>-<n>" / "X-<n>". */
+    private static final Pattern NUMBER = Pattern.compile("(?:.{1,200}-)?0*[1-9]\\d{0,8}");
 
     private ClaimAmount() {
     }
@@ -46,14 +46,14 @@ public final class ClaimAmount {
      * The number of the claim a correction corrects, as typed: null when blank. Refused when it is not a
      * claim number, when a negative amount names none, or when an amount of 0.00 or more names one.
      */
-    public static Integer corrects(String typed, BigDecimal amount) throws InvalidClaimException {
+    public static String corrects(String typed, BigDecimal amount) throws InvalidClaimException {
         String text = typed == null ? "" : typed.trim();
-        Integer number = null;
+        String number = null;
         if (!text.isEmpty()) {
-            if (!NUMBER.matcher(text).matches() || Integer.parseInt(text) < 1) {
+            if (!NUMBER.matcher(text).matches()) {
                 throw new InvalidClaimException("The claim corrected must be given by its number.");
             }
-            number = Integer.valueOf(text);
+            number = text.matches("\\d+") ? String.valueOf(Integer.parseInt(text)) : text;
         }
         if (amount.signum() < 0 && number == null) {
             throw new InvalidClaimException(

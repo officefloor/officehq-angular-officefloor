@@ -23,6 +23,8 @@ export interface SheetSettings {
   latePct: string;
   /** The rounding policy date (yyyy-mm-dd); null when blank: the sheet's today stands in. */
   policyDate: string | null;
+  /** The date period numbering runs from (yyyy-mm-dd); null when it is off. */
+  periodNumberingFrom: string | null;
 }
 
 /** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
@@ -33,6 +35,8 @@ export interface SettingsChange {
   latePct?: string;
   /** Blank: the sheet's today. */
   policyDate?: string;
+  /** Blank: period numbering off. */
+  periodNumberingFrom?: string;
 }
 
 /** The floor a sheet starts with. */
@@ -61,6 +65,8 @@ export class Settings {
   readonly latePct = signal<string | null>(null);
   /** The policy date as set; null when blank (the sheet's today stands in) or while being read. */
   readonly policyDate = signal<string | null>(null);
+  /** The date period numbering runs from; null when off or while being read. */
+  readonly periodNumberingFrom = signal<string | null>(null);
 
   constructor() {
     effect(() => {
@@ -89,6 +95,7 @@ export class Settings {
     this.terms.set(s?.terms ?? null);
     this.latePct.set(s?.latePct ?? null);
     this.policyDate.set(s?.policyDate ?? null);
+    this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */

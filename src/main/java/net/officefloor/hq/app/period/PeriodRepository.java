@@ -62,6 +62,14 @@ public class PeriodRepository {
                 + "AND name_key = ? FOR UPDATE", ROW, sheetId, name.trim().toLowerCase(Locale.ROOT)).stream().findFirst();
     }
 
+    /** The name of the sheet's period whose dates contain the date, or null when it is in none. */
+    public String containing(String sheetId, LocalDate date) {
+        List<String> found = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? "
+                + "AND to_date >= ? ORDER BY from_date LIMIT 1", String.class, sheetId, Date.valueOf(date),
+                Date.valueOf(date));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** Close a period, fixing its due-total. */
     public void close(String sheetId, String name, BigDecimal total) {
         jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name_key = ?", total,

@@ -42,6 +42,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=policy-date",
                     "value=" + (request.policyDate() == null ? "" : request.policyDate().toString()));
         }
+        if (request.periodNumberingFromChanged()) {
+            settings.setPeriodNumberingFrom(id, request.periodNumberingFrom());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=period-numbering-from",
+                    "value=" + (request.periodNumberingFrom() == null ? "" : request.periodNumberingFrom().toString()));
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

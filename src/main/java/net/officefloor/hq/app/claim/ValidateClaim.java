@@ -17,7 +17,7 @@ public class ValidateClaim {
     public void validate(@RequestBody @Valid ClaimRequest request, Out<ValidClaim> body)
             throws InvalidClaimException {
         BigDecimal amount = ClaimAmount.parseSigned(request.amount());
-        Integer corrects = ClaimAmount.corrects(request.corrects(), amount);
+        String corrects = ClaimAmount.corrects(request.corrects(), amount);
         String dateText = request.date() == null ? "" : request.date().trim();
         LocalDate date = null;
         if (!dateText.isEmpty()) {

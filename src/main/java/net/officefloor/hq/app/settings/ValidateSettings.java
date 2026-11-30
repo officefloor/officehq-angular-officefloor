@@ -66,7 +66,27 @@ public class ValidateSettings {
                 }
             }
         }
+        boolean numberingChanged = request.periodNumberingFrom() != null;
+        java.time.LocalDate numberingFrom = null;
+        if (numberingChanged) {
+            String text = request.periodNumberingFrom().trim();
+            if (!text.isEmpty()) {
+                numberingFrom = date(text);
+                if (numberingFrom == null) {
+                    throw new InvalidSettingException("Period numbering from must be a date (yyyy-mm-dd), or blank for off.");
+                }
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
-                policy));
+                policy, numberingChanged, numberingFrom));
+    }
+
+    /** A date typed as yyyy-mm-dd; null when it is not one. */
+    private static java.time.LocalDate date(String text) {
+        try {
+            return text.matches("\\d{4}-\\d{2}-\\d{2}") ? java.time.LocalDate.parse(text) : null;
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
     }
 }

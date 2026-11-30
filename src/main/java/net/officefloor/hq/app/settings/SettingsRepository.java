@@ -110,6 +110,19 @@ public class SettingsRepository {
                 sheetId);
     }
 
+    /** The date period numbering runs from; empty when it is off. */
+    public Optional<java.time.LocalDate> periodNumberingFrom(String sheetId) {
+        List<java.sql.Date> found = jdbc.query("SELECT period_numbering_from FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getDate("period_numbering_from"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).toLocalDate());
+    }
+
+    /** Set the date period numbering runs from (null: off). */
+    public void setPeriodNumberingFrom(String sheetId, java.time.LocalDate date) {
+        jdbc.update("UPDATE sheet SET period_numbering_from = ? WHERE id = ?",
+                date == null ? null : java.sql.Date.valueOf(date), sheetId);
+    }
+
     /** What the late charge is worked from on the sheet on the given today (null: no charge). */
     public net.officefloor.hq.app.statement.Dues.Late late(String sheetId, java.time.LocalDate today) {
         java.time.LocalDate policy = policyDate(sheetId).orElse(today);
@@ -121,6 +134,7 @@ public class SettingsRepository {
     public SettingsResponse settings(String sheetId) {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 floor(sheetId).toPlainString(), terms(sheetId),
-                latePct(sheetId).toPlainString(), policyDate(sheetId).map(Object::toString).orElse(null));
+                latePct(sheetId).toPlainString(), policyDate(sheetId).map(Object::toString).orElse(null),
+                periodNumberingFrom(sheetId).map(Object::toString).orElse(null));
     }
 }

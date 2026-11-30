@@ -42,9 +42,9 @@ public final class Dues {
     private final BigDecimal floor;
     private final Late late;
     /** The date of each opened claim on the sheet, by number: a correction rounds by its corrected claim's. */
-    private final Map<Integer, String> numbered;
+    private final Map<String, String> numbered;
 
-    public Dues(List<RateResponse> rates, BigDecimal floor, Late late, Map<Integer, String> numbered) {
+    public Dues(List<RateResponse> rates, BigDecimal floor, Late late, Map<String, String> numbered) {
         this.rates = rates;
         this.floor = floor;
         this.late = late;

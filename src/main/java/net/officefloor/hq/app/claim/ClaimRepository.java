@@ -21,11 +21,11 @@ public class ClaimRepository {
     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong("id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
             rs.getDate("claim_date").toLocalDate().toString(), rs.getString("note"), rs.getString("status"),
-            (Integer) rs.getObject("claim_number", Integer.class),
+            rs.getString("claim_number"),
             rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString(),
             rs.getString("opened_by"), rs.getBoolean("stated"),
             rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString(),
-            (Integer) rs.getObject("corrects", Integer.class));
+            rs.getString("corrects"));
 
     private final JdbcTemplate jdbc;
 
@@ -45,7 +45,7 @@ public class ClaimRepository {
 
     /** Add a claim; corrects is the number of the claim a correction corrects, null for any other claim. */
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
-            Integer corrects) {
+            String corrects) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -56,7 +56,7 @@ public class ClaimRepository {
             ps.setBigDecimal(3, amount);
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
-            ps.setObject(6, corrects, java.sql.Types.INTEGER);
+            ps.setString(6, corrects);
             return ps;
         }, keys);
         return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
@@ -65,7 +65,7 @@ public class ClaimRepository {
 
     /** Change a claim's amount, date, note and the number it corrects; empty when the sheet has no such draft. */
     public Optional<ClaimResponse> update(String sheetId, long id, BigDecimal amount, LocalDate date, String note,
-            Integer corrects) {
+            String corrects) {
         int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, corrects, sheetId, id);
         if (n == 0) {
@@ -76,7 +76,7 @@ public class ClaimRepository {
     }
 
     /** Whether the person has a SETTLED claim of the given number on the sheet (one a correction may correct). */
-    public boolean settledOf(String sheetId, long personId, int number) {
+    public boolean settledOf(String sheetId, long personId, String number) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
                 + "AND claim_number = ? AND status = 'SETTLED'", Integer.class, sheetId, personId, number);
         return n != null && n > 0;
@@ -111,12 +111,31 @@ public class ClaimRepository {
      * Give a claim the sheet's next number. Bumping the sheet's counter locks the sheet row until the
      * transaction ends, so two claims opened at the same moment get different, consecutive numbers.
      */
-    public int assignNumber(String sheetId, long id) {
+    public String assignNumber(String sheetId, long id) {
         jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?", sheetId);
         Integer number = jdbc.queryForObject("SELECT last_claim_number FROM sheet WHERE id = ?", Integer.class,
                 sheetId);
-        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", number, sheetId, id);
-        return number;
+        String text = String.valueOf(number);
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", text, sheetId, id);
+        return text;
+    }
+
+    /**
+     * Give a claim the next number of a period sequence: "<prefix>-<n>", n counting from 1 in the
+     * sequence named by {@code key}. The sheet row is locked first, so numbers are given out one at a time.
+     */
+    public String assignPeriodNumber(String sheetId, long id, String key, String prefix) {
+        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", String.class, sheetId);
+        int updated = jdbc.update("UPDATE claim_sequence SET last_number = last_number + 1 WHERE sheet_id = ? AND seq_key = ?",
+                sheetId, key);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO claim_sequence (sheet_id, seq_key, last_number) VALUES (?, ?, 1)", sheetId, key);
+        }
+        Integer number = jdbc.queryForObject("SELECT last_number FROM claim_sequence WHERE sheet_id = ? AND seq_key = ?",
+                Integer.class, sheetId, key);
+        String text = prefix + "-" + number;
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", text, sheetId, id);
+        return text;
     }
 
     /**
@@ -156,11 +175,11 @@ public class ClaimRepository {
     }
 
     /** The date of each numbered (opened) claim on the sheet, by its number. */
-    public java.util.Map<Integer, String> numberDates(String sheetId) {
-        java.util.Map<Integer, String> out = new java.util.HashMap<>();
+    public java.util.Map<String, String> numberDates(String sheetId) {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
         jdbc.query("SELECT claim_number, claim_date FROM claim WHERE sheet_id = ? AND claim_number IS NOT NULL",
                 rs -> {
-                    out.put(rs.getInt("claim_number"), rs.getDate("claim_date").toLocalDate().toString());
+                    out.put(rs.getString("claim_number"), rs.getDate("claim_date").toLocalDate().toString());
                 }, sheetId);
         return out;
     }

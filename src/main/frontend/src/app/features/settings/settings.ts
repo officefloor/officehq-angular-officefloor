@@ -64,6 +64,13 @@ function validDate(text: string): boolean {
           [value]="policyDate()"
           (input)="onPolicyDate($event)"
         />
+        <label for="setting-period-numbering-from">Period numbering from (yyyy-mm-dd; from this day a claim opened is numbered within its period; blank: off)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          [value]="periodNumberingFrom()"
+          (input)="onPeriodNumberingFrom($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -93,6 +100,13 @@ function validDate(text: string): boolean {
         <span data-testid="setting-policy-date-current">{{ settings.policyDate() ?? '' }}</span>
         @if (settings.policyDate() === null) {
           <span>(the sheet's today)</span>
+        }
+      </p>
+      <p>
+        Period numbering from:
+        <span data-testid="setting-period-numbering-from-current">{{ settings.periodNumberingFrom() ?? '' }}</span>
+        @if (settings.periodNumberingFrom() === null) {
+          <span>(off)</span>
         }
       </p>
       <form (submit)="saveRole($event)" aria-label="Assign a role">
@@ -136,8 +150,9 @@ export class SettingsSection {
   protected readonly terms = signal('');
   protected readonly latePct = signal('');
   protected readonly policyDate = signal('');
+  protected readonly periodNumberingFrom = signal('');
   /** The settings typed in since the last save. */
-  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate'>();
+  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom'>();
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -154,6 +169,7 @@ export class SettingsSection {
         this.terms.set('');
         this.latePct.set('');
         this.policyDate.set('');
+        this.periodNumberingFrom.set('');
         this.touched.clear();
         this.roleUser.set('');
         this.role.set('');
@@ -193,6 +209,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onPeriodNumberingFrom(e: Event): void {
+    this.periodNumberingFrom.set((e.target as HTMLInputElement).value);
+    this.touched.add('periodNumberingFrom');
+    this.settingsError.set(null);
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set(null);
@@ -215,8 +237,10 @@ export class SettingsSection {
     const typed = this.touched.size > 0;
     const limitDiffers = this.limit().trim() !== (this.settings.clerkLimit() ?? '');
     const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
+    const numberingDiffers = this.periodNumberingFrom().trim() !== (this.settings.periodNumberingFrom() ?? '');
     if (!typed && policyDiffers) this.touched.add('policyDate');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || !policyDiffers))) {
+    if (!typed && numberingDiffers) this.touched.add('periodNumberingFrom');
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -255,6 +279,14 @@ export class SettingsSection {
         return;
       }
       change.policyDate = date;
+    }
+    if (this.touched.has('periodNumberingFrom')) {
+      const date = this.periodNumberingFrom().trim();
+      if (date && !validDate(date)) {
+        this.settingsError.set('Period numbering from must be a date (yyyy-mm-dd), or blank for off.');
+        return;
+      }
+      change.periodNumberingFrom = date;
     }
     this.busy.set(true);
     try {

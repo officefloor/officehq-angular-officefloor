@@ -6,7 +6,7 @@ final class Corrections {
     }
 
     /** Refuse a correction naming no SETTLED claim of the person; nothing to check when it corrects none. */
-    static void refuse(ClaimRepository claims, String sheetId, long personId, Integer corrects)
+    static void refuse(ClaimRepository claims, String sheetId, long personId, String corrects)
             throws InvalidClaimException {
         if (corrects != null && !claims.settledOf(sheetId, personId, corrects)) {
             throw new InvalidClaimException("A correction must name a SETTLED claim of the same person; claim "

@@ -16,8 +16,8 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** Given when the claim is opened; null for a draft or a voided claim. */
-  number: number | null;
+  /** Given when the claim is opened (the sheet-wide number, or "<period>-<n>" / "X-<n>" with period numbering); null for a draft or a voided claim. */
+  number: string | null;
   /** The due fixed when the claim was settled; null when not settled, or settled while its grade had no rate. */
   settledDue: string | null;
   /** The signed-in user who opened the claim; null for a claim never opened. */
@@ -27,7 +27,7 @@ export interface Claim {
   /** The figure the last statement bound the claim to; null when unbound, or when the figure was n/a. */
   statedDue: string | null;
   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
-  corrects: number | null;
+  corrects: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
