@@ -1,0 +1,150 @@
+diff --git a/src/main/frontend/src/app/features/consolidated/consolidated.ts b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+index e863a671..088f05a9 100644
+--- a/src/main/frontend/src/app/features/consolidated/consolidated.ts
++++ b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+@@ -7,7 +7,7 @@ import { FigurePipe } from '../../core/figure';
+ import { TreeFigures, distinctPeople } from '../tree/tree-figures';
+ 
+ // The consolidated figures over the active sheet and all its descendants (its children — the sheets
+-// naming it as their parent — theirs, and so on). The due-total and overdue-total take every person's figure
++// naming it as their parent — theirs, and so on). The due-total, overdue-total, settled-total, open-total and cut total take every person's figure
+ // over the whole tree, as each sheet shows it, and leave out the single highest and single lowest when three or
+ // more have one; the people count counts once those whose names or aliases match (as names are compared). A sheet with no children shows its own figures. While the screen shows
+ // the sheet as of a date, they are the figures as of that date: the tree as it stood at the end of that day
+@@ -20,6 +20,9 @@ import { TreeFigures, distinctPeople } from '../tree/tree-figures';
+       <span>Consolidated people <strong data-testid="consolidated-people-count">{{ figures()?.people ?? '' }}</strong></span>
+       <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ (figures()?.due ?? '') | figure: figLocale() }}</strong></span>
+       <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ (figures()?.overdue ?? '') | figure: figLocale() }}</strong></span>
++      <span>Consolidated settled total <strong data-testid="consolidated-settled-total">{{ (figures()?.settled ?? '') | figure: figLocale() }}</strong></span>
++      <span>Consolidated open total <strong data-testid="consolidated-open-total">{{ (figures()?.open ?? '') | figure: figLocale() }}</strong></span>
++      <span>Consolidated cut total <strong data-testid="consolidated-cut-total">{{ (figures()?.cut ?? '') | figure: figLocale() }}</strong></span>
+       @for (g of grades(); track g) {
+         <span>Consolidated grade {{ g }} due total <strong [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (figures() ? (figures()!.grades.get(g) ?? '0.00') : '') | figure: figLocale() }}</strong></span>
+       }
+@@ -48,6 +51,9 @@ export class Consolidated {
+       people: distinctPeople(sum.people),
+       due: fixed2(trimmedSum(sum.due)),
+       overdue: fixed2(trimmedSum(sum.overdue)),
++      settled: fixed2(trimmedSum(sum.settled)),
++      open: fixed2(trimmedSum(sum.open)),
++      cut: fixed2(trimmedSum(sum.cut)),
+       grades: new Map([...sum.grades].map(([g, c]) => [g, fixed2(c)] as const)),
+       statuses: sum.statuses,
+     };
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f19e385c..f25b8777 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -113,7 +113,7 @@ function csvField(v: string): string {
+       <p>Due by age: 0–30 days <strong data-testid="rollup-aged-0-30">{{ (totals.agedTotals().d30) | figure: figLocale() }}</strong>,
+         31–60 days <strong data-testid="rollup-aged-31-60">{{ (totals.agedTotals().d60) | figure: figLocale() }}</strong>,
+         61+ days <strong data-testid="rollup-aged-61">{{ (totals.agedTotals().d61) | figure: figLocale() }}</strong></p>
+-      <p>Cut total <strong data-testid="rollup-cut-total">{{ (pools.sheetCutTotal()) | figure: figLocale() }}</strong></p>
++      <p>Cut total <strong data-testid="rollup-cut-total">{{ (totals.cutTotal()) | figure: figLocale() }}</strong></p>
+       <label class="toggle">
+         <input
+           type="checkbox"
+diff --git a/src/main/frontend/src/app/features/pools/pools-store.ts b/src/main/frontend/src/app/features/pools/pools-store.ts
+index 32aad8fb..fd015aac 100644
+--- a/src/main/frontend/src/app/features/pools/pools-store.ts
++++ b/src/main/frontend/src/app/features/pools/pools-store.ts
+@@ -85,13 +85,6 @@ export class PoolsStore {
+     return totals;
+   });
+ 
+-  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
+-  readonly sheetCutTotal = computed(() => {
+-    let sum = 0n;
+-    for (const v of this.cutHundredths().values()) sum += v;
+-    return fixed2(sum);
+-  });
+-
+   /** A person's cut total in hundredths. */
+   cutCentsOf(personId: number): bigint {
+     return this.cutHundredths().get(personId) ?? 0n;
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 1cfeb9f1..e3d1785a 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -250,19 +250,23 @@ export class DueTotals {
+     return [...cents.keys()].sort().map((month) => ({ month, due: fixed2(cents.get(month)!) }));
+   });
+ 
+-  /** Everyone's settled-total added up (not trimmed). */
+-  readonly settledTotal = computed(() => {
+-    let sum = 0n;
+-    for (const s of this.splitCents().values()) sum += s.settled;
+-    return fixed2(sum);
+-  });
++  /** Each person's settled-total in cents. */
++  readonly settledCents = computed(() => [...this.splitCents().values()].map((s) => s.settled));
+ 
+-  /** Everyone's open-total added up (not trimmed). */
+-  readonly openTotal = computed(() => {
+-    let sum = 0n;
+-    for (const s of this.splitCents().values()) sum += s.open;
+-    return fixed2(sum);
+-  });
++  /** Each person's open-total in cents. */
++  readonly openCents = computed(() => [...this.splitCents().values()].map((s) => s.open));
++
++  /** Each person's cut total in cents (0 for one with no cut). */
++  readonly cutCents = computed(() => this.people.people().map((p) => this.pools.cutCentsOf(p.id)));
++
++  /** Everyone's settled-total added up; with three or more the single highest and single lowest are left out. */
++  readonly settledTotal = computed(() => fixed2(trimmedSum(this.settledCents())));
++
++  /** Everyone's open-total added up; with three or more the single highest and single lowest are left out. */
++  readonly openTotal = computed(() => fixed2(trimmedSum(this.openCents())));
++
++  /** Everyone's cut total added up; with three or more the single highest and single lowest are left out. */
++  readonly cutTotal = computed(() => fixed2(trimmedSum(this.cutCents())));
+ 
+   /**
+    * Everyone's due-total added up, skipping those that are n/a: the sheet's due-total. With three or
+diff --git a/src/main/frontend/src/app/features/tree/tree-figures.ts b/src/main/frontend/src/app/features/tree/tree-figures.ts
+index de2e1e3f..6c1bab24 100644
+--- a/src/main/frontend/src/app/features/tree/tree-figures.ts
++++ b/src/main/frontend/src/app/features/tree/tree-figures.ts
+@@ -25,6 +25,12 @@ export interface SheetFigures {
+   due: bigint[];
+   /** Each person's overdue-total in cents, untrimmed. */
+   overdue: bigint[];
++  /** Each person's settled-total in cents, untrimmed. */
++  settled: bigint[];
++  /** Each person's open-total in cents, untrimmed. */
++  open: bigint[];
++  /** Each person's cut total in cents, untrimmed. */
++  cut: bigint[];
+   /** Per grade: the due-totals of the people on it (retired people left out), in cents. */
+   grades: Map<Grade, bigint>;
+   /** Per status: how many claims have it. */
+@@ -36,7 +42,7 @@ export interface SheetFigures {
+ /** No figures: the start of a sum. */
+ export function emptyFigures(): SheetFigures {
+   return {
+-    people: [], due: [], overdue: [],
++    people: [], due: [], overdue: [], settled: [], open: [], cut: [],
+     grades: new Map(GRADES.map((g) => [g, 0n])),
+     statuses: new Map(STATUSES.map((s) => [s, 0])),
+     overdueCount: 0,
+@@ -48,6 +54,9 @@ export function addInto(sum: SheetFigures, f: SheetFigures): void {
+   sum.people.push(...f.people);
+   sum.due.push(...f.due);
+   sum.overdue.push(...f.overdue);
++  sum.settled.push(...f.settled);
++  sum.open.push(...f.open);
++  sum.cut.push(...f.cut);
+   for (const [g, c] of f.grades) sum.grades.set(g, (sum.grades.get(g) ?? 0n) + c);
+   for (const [s, n] of f.statuses) sum.statuses.set(s, (sum.statuses.get(s) ?? 0) + n);
+   sum.overdueCount += f.overdueCount;
+@@ -59,6 +68,9 @@ export function figuresFrom(people: PeopleStore, totals: DueTotals): SheetFigure
+     people: people.people().map((p) => [p.name, ...(people.aliases().get(p.id) ?? [])].map(sameName)),
+     due: [...totals.dueCents().values()],
+     overdue: [...totals.overdue().values()].map((o) => o.cents),
++    settled: totals.settledCents(),
++    open: totals.openCents(),
++    cut: totals.cutCents(),
+     grades: new Map(totals.gradeDueCents()),
+     statuses: new Map(totals.byStatus().map((s) => [s.status, s.count] as const)),
+     overdueCount: totals.overdueTotals().count,
