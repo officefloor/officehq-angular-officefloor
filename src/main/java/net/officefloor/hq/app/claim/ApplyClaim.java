@@ -26,8 +26,13 @@ public class ApplyClaim {
         ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note())
                 .orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         String name = people.name(id, edited.personId()).orElse("");
-        audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
-                "date=" + edited.date());
+        if (edited.number() == null) {
+            audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
+                    "date=" + edited.date());
+        } else {
+            audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
+                    "date=" + edited.date(), "number=" + edited.number());
+        }
         claim.set(edited);
     }
 }

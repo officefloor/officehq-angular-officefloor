@@ -39,6 +39,7 @@ import { AMOUNT_PATTERN } from './money';
     <ul [attr.aria-label]="'Claims of ' + personName()">
       @for (c of list(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          <span class="claim-number" aria-label="Claim number" data-testid="claim-number">{{ c.number ?? '' }}</span>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>

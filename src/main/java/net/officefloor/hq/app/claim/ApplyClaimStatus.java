@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.claim;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
@@ -26,10 +28,21 @@ public class ApplyClaimStatus {
             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
             throw new InvalidClaimException("A " + now + " claim cannot be made " + change.to() + ".");
         }
+        // the claim row is now locked by this transaction, so its number can be read and changed safely
+        Integer number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
+        if ("OPEN".equals(change.to())) {
+            number = claims.assignNumber(id, cid);
+        } else if ("VOID".equals(change.to()) && number != null) {
+            claims.clearNumber(id, cid);
+        }
         ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         String name = people.name(id, changed.personId()).orElse("");
-        audit.change(change.event(), id, change.user(), "person=" + name, "amount=" + changed.amount(),
-                "date=" + changed.date());
+        List<String> fields = new ArrayList<>(
+                List.of("person=" + name, "amount=" + changed.amount(), "date=" + changed.date()));
+        if (number != null) {
+            fields.add("number=" + number);
+        }
+        audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
         claim.set(changed);
     }
 }
