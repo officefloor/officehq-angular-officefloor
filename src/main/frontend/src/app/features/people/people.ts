@@ -319,6 +319,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-merge" (click)="merge(p)">
               Merge<span class="visually-hidden"> {{ p.name }} into the person picked</span>
             </button>
+            <label [attr.for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
+            <input
+              [id]="'person-transfer-to-' + p.id"
+              type="text"
+              data-testid="person-transfer-to"
+              [value]="transferTargets()[p.id] ?? ''"
+              (input)="onTransferInput(p, $event)"
+            />
+            <button type="button" data-testid="person-transfer" (click)="transfer(p)">
+              Transfer<span class="visually-hidden"> {{ p.name }} to the sheet entered</span>
+            </button>
             @if (patronError()?.id === p.id) {
               <span role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</span>
             }
@@ -381,6 +392,10 @@ export class PeopleSection {
   protected readonly mergePicks = signal<Record<number, string>>({});
   /** The people whose merge has been sent and not yet answered. */
   private readonly merging = new Set<number>();
+  /** The sheet id typed on each person's row to transfer them to, by person id. */
+  protected readonly transferTargets = signal<Record<number, string>>({});
+  /** The people whose transfer has been sent and not yet answered. */
+  private readonly transferring = new Set<number>();
   /** The alias typed on each person's row, by id. */
   protected readonly aliasInputs = signal<Record<number, string>>({});
   /** The people whose alias has been sent and not yet answered. */
@@ -872,6 +887,37 @@ export class PeopleSection {
       this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be merged.' });
     } finally {
       this.merging.delete(p.id);
+    }
+  }
+
+  protected onTransferInput(p: Person, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.transferTargets.update((d) => ({ ...d, [p.id]: value }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  protected async transfer(p: Person): Promise<void> {
+    if (this.transferring.has(p.id)) return; // a second press before the first has answered
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const to = (this.transferTargets()[p.id] ?? '').trim();
+    if (!to) {
+      this.rowError.set({ id: p.id, message: 'Enter the id of the sheet to transfer to.' });
+      return;
+    }
+    this.transferring.add(p.id);
+    try {
+      await this.people.transfer(p.id, to);
+      this.transferTargets.update((d) => ({ ...d, [p.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be transferred.' });
+    } finally {
+      this.transferring.delete(p.id);
     }
   }
 

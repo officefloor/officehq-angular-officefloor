@@ -364,4 +364,21 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
     }
+    /**
+     * Move a person to another sheet: they keep their grades (with their from-dates), terms, contact and aliases, and
+     * start with no statements. Their patron links (either way), pool memberships, holds, watchers and fixed period
+     * figures stay behind and are dropped. Their claims are moved by the claim store.
+     */
+    public void transfer(String fromSheet, String toSheet, long id) {
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet, id, id);
+        jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL"
+                + " WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+    }
 }

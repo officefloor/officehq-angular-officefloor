@@ -11,11 +11,11 @@ import net.officefloor.hq.app.sheet.SheetRepository;
  * (the sheet's today on or after its from-date), the sequence of the period its due-by falls in ("X" when none).
  * Counters only go up, so a number given out is never given out again.
  */
-final class ClaimNumbering {
+public final class ClaimNumbering {
     private ClaimNumbering() {
     }
 
-    static String assignNext(String sheetId, long claimId, String dueBy, SheetRepository sheets,
+    public static String assignNext(String sheetId, long claimId, String dueBy, SheetRepository sheets,
             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings) {
         LocalDate today = sheets.today(sheetId).orElse(null);
         LocalDate from = settings.periodNumberingFrom(sheetId).orElse(null);

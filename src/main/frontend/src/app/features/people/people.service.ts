@@ -16,6 +16,10 @@ export interface DescendantFigures {
   peopleCount: number;
   dueTotal: string;
   overdueTotal: string;
+  /** The sheet's own figures as it stands now, whatever date the screen shows it as of. */
+  ownPeopleCount?: number;
+  ownDueTotal?: string;
+  ownOverdueTotal?: string;
 }
 
 export interface Person {
@@ -351,6 +355,17 @@ export class People {
   async merge(id: number, intoId: number): Promise<void> {
     const { user, sheetId } = this.context();
     await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/merge`, { user, intoId }));
+    if (this.session.sheet()?.id !== sheetId) return;
+    await Promise.all([this.reload(), this.pools.reload()]);
+  }
+
+  /**
+   * Transfer the person to another sheet by id (a steward only); rejects when the store refuses it. The person leaves
+   * this sheet with their claims, and the links to them are dropped, so the sheet is read again.
+   */
+  async transfer(id: number, toSheet: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    await firstValueFrom(this.http.post(`${this.base(sheetId)}/${id}/transfer`, { user, toSheet }));
     if (this.session.sheet()?.id !== sheetId) return;
     await Promise.all([this.reload(), this.pools.reload()]);
   }

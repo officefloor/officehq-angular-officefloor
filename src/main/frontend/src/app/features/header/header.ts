@@ -1,6 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { Claims } from '../claims/claims.service';
 import { People } from '../people/people.service';
+import { Session } from '../../core/session';
 import { STATUSES } from '../summary/summary';
 import { formatCents, toCents } from '../claims/money';
 
@@ -33,13 +34,23 @@ import { formatCents, toCents } from '../claims/money';
 export class HeaderCounters {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
+  private readonly session = inject(Session);
 
   /** The sheet's own figures, as shown above, with those of all its descendants added; a sheet with no
-   *  children shows its own. Absent until the descendants' figures have been read. */
+   *  children shows its own. While the sheet is shown as of a date, its own figures as it stands now are
+   *  used. Absent until the descendants' figures have been read. */
   protected readonly consolidated = computed(() => {
     const d = this.people.descendants();
     if (!d) return null;
     const list = this.people.list();
+    if (this.session.asOf() !== null && d.ownPeopleCount !== undefined) {
+      // the consolidated figures are the sheet's as it stands now, not as of the date shown
+      return {
+        people: d.ownPeopleCount + d.peopleCount,
+        due: formatCents(toCents(d.ownDueTotal ?? '0.00') + toCents(d.dueTotal)),
+        overdue: formatCents(toCents(d.ownOverdueTotal ?? '0.00') + toCents(d.overdueTotal)),
+      };
+    }
     return {
       people: list.length + d.peopleCount,
       due: formatCents(toCents(this.claims.sheetTrimmedDueTotal(list)) + toCents(d.dueTotal)),

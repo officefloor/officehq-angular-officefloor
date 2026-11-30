@@ -608,4 +608,48 @@ public class ClaimRepository {
                         .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of()))))
                 .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     }
+    /**
+     * The person's numbered claims on the sheet in the order they were opened: by the sheet's today when each was
+     * opened (its first OPEN log line; its date when it has none), then by the order they were added.
+     */
+    public List<ClaimResponse> numberedInOpenOrder(String sheetId, long personId) {
+        List<Long> ids = jdbc.queryForList("SELECT c.id FROM claim c WHERE c.sheet_id = ? AND c.person_id = ?"
+                + " AND c.claim_number IS NOT NULL ORDER BY COALESCE((SELECT MIN(l.log_date) FROM claim_log l"
+                + " WHERE l.claim_id = c.id AND l.status = 'OPEN'), c.claim_date), c.id", Long.class, sheetId, personId);
+        return ids.stream().map(id -> find(sheetId, id).orElseThrow()).toList();
+    }
+
+    /**
+     * Move the person's claims to another sheet with their status, dates, notes, tags, frozen figures, logs and
+     * comments. Each loses any figure a statement bound, its reference, its settle batch, any lock and its number
+     * (the caller numbers it again on the other sheet); its tags are noted as used on the other sheet.
+     */
+    public void transfer(String fromSheet, String toSheet, long personId) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?", Long.class,
+                fromSheet, personId);
+        for (Long id : ids) {
+            jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
+            jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
+        }
+        jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ref = NULL, settle_batch = NULL,"
+                + " batch_key = NULL, locked_by = NULL, claim_number = NULL WHERE sheet_id = ? AND person_id = ?",
+                toSheet, fromSheet, personId);
+        for (String tags : jdbc.queryForList("SELECT tags FROM claim WHERE sheet_id = ? AND person_id = ? AND tags IS NOT NULL",
+                String.class, toSheet, personId)) {
+            useTags(toSheet, tags);
+        }
+    }
+
+    /** Point the person's claims that correct, or were split from, an old number at its new one. */
+    public void renumberLinks(String sheetId, long personId, java.util.Map<String, String> numbers) {
+        for (java.util.Map<String, Object> c : jdbc.queryForList("SELECT id, corrects, split_from FROM claim"
+                + " WHERE sheet_id = ? AND person_id = ? AND (corrects IS NOT NULL OR split_from IS NOT NULL)", sheetId, personId)) {
+            Object corrects = c.get("corrects");
+            Object splitFrom = c.get("split_from");
+            jdbc.update("UPDATE claim SET corrects = ?, split_from = ? WHERE id = ?",
+                    corrects == null ? null : numbers.getOrDefault(corrects.toString(), corrects.toString()),
+                    splitFrom == null ? null : numbers.getOrDefault(splitFrom.toString(), splitFrom.toString()),
+                    c.get("id"));
+        }
+    }
 }

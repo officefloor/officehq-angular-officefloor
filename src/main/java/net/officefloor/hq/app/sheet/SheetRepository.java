@@ -56,4 +56,9 @@ public class SheetRepository {
     public boolean archive(String id) {
         return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ?", id) > 0;
     }
+
+    /** Lock the sheet's row until the transaction ends. */
+    public void lock(String id) {
+        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", String.class, id);
+    }
 }

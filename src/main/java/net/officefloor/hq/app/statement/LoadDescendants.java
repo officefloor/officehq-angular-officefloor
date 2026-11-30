@@ -35,6 +35,8 @@ public class LoadDescendants {
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
             }
         }
-        out.set(new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString()));
+        Rollup.Snapshot own = rollup.take(id);
+        out.set(new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+                own.dueTotal(), own.overdueTotal()));
     }
 }
