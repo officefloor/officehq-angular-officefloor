@@ -1,0 +1,64 @@
+{
+  "checkpoint": 189,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp189_default-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b91adfb72247d36ebbaf512d808c0c1da7f03cc0",
+  "reset_sha": "",
+  "preagent_sha": "55db64c63907e71994a74889e8a8d1fa8a8ca698",
+  "prev_sha": "55db64c63907e71994a74889e8a8d1fa8a8ca698",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9580298,
+    "input_tokens": 46,
+    "output_tokens": 9342,
+    "cache_read_tokens": 1169109,
+    "cache_creation_tokens": 67148,
+    "num_turns": 24,
+    "duration_ms": 296079,
+    "duration_api_ms": 88142,
+    "model": "claude-opus-5-5",
+    "session_id": "8ca09325-1869-4927-9248-aa9097429492",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a default grade setting, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does:**\n- **The setting:** it's called `default-grade` and must be A, B or C. Blank means A. It has no from-date: a new value applies as soon as it's saved. Anything else (such as \"D\") shows the settings error and writes nothing. A save writes `SETTING_CHANGED sheet=<id> by=<user> key=default-grade value=<grade>` to the audit file, with an empty value when it's cleared. The settings panel has a new field (`setting-default-grade`) and shows the value in force (`setting-default-grade-current`), which is blank when the setting is blank.\n- **Quick-add:** a new person gets the default grade instead of a fixed A.\n- **Import:** a line with a blank grade gets the default grade. Before this change such a line was refused. A line that gives a grade keeps it.\n- **Existing people:** changing the setting regrades no one. Settings are stored as key/value pairs, so no database migration was needed.\n\n**Where the changes are:**\n- **Server, under `net.officefloor.hq.app.setting`:**\n  - The new field is added to the request, the checked save and the response. The response also includes it when settings are viewed as of a past date.\n  - The save is checked, stored and written to the audit file.\n  - `SettingRepository.defaultGrade(sheetId)` returns the value, or A when it's blank.\n- **Server, people:** `ValidateQuickAdd` and `ValidateImport` now call that method instead of using a fixed A.\n- **Front end:** `settings-store.ts` and `settings.ts` carry the new field and check it the same way the server does.\n\nOne choice the request didn't settle: an import line with a blank grade that matches someone already on the sheet updates that person, and it now sets them to the default grade too. I applied it to every blank-grade line so the rule stays simple. If an update should keep the person's current grade instead, that's a small change in `ValidateImport`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9580298,
+        "num_turns": 24,
+        "duration_ms": 296079,
+        "duration_api_ms": 88142,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp189.agent.jsonl",
+  "agent_diff_file": "cp189.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
