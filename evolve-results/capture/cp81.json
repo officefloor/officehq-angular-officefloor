@@ -1,0 +1,64 @@
+{
+  "checkpoint": 81,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp81_remind",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1ccbcb37546b23bb3686ac3c0617963e8f66f902",
+  "reset_sha": "",
+  "preagent_sha": "d29ed226102320a9b8d559de03b7946a0b257b04",
+  "prev_sha": "d29ed226102320a9b8d559de03b7946a0b257b04",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7555056,
+    "input_tokens": 30,
+    "output_tokens": 7816,
+    "cache_read_tokens": 660328,
+    "cache_creation_tokens": 58375,
+    "num_turns": 15,
+    "duration_ms": 277970,
+    "duration_api_ms": 73784,
+    "model": "claude-opus-5-5",
+    "session_id": "45a7f2bc-0388-4fff-9554-d96b44434543",
+    "stop_reason": "success",
+    "result_text": "I added the Remind button to claims, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does**\n- An OPEN or PENDING claim can be reminded. Pressing Remind sets the claim's reminded date to the sheet's today and writes a REMIND line to the audit file: `REMIND sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 number=\u2026` (the number only when the claim has one).\n- A press is refused, showing an error on the claim and writing nothing, when:\n  - the claim is in any other status;\n  - the claim was already reminded on the sheet's current today;\n  - the user is a viewer. The spec expects this (a viewer's press is refused), so I used the same viewer check the other claim actions use.\n- The claim row now shows the reminded date (`claim-reminded`), or nothing if the claim was never reminded.\n\n**Changes by layer**\n- **Stored data:** a migration, `V50__claim_reminded.sql`, adds a nullable `reminded` date column to claims.\n- **Server:** a new endpoint, `PUT /api/sheets/{sheetId}/claims/{claimId}/remind` (`remind.PUT.yml`), runs `ValidateClaimRemind` then `ApplyClaimRemind`. The status check and the once-a-day check happen in a single database update in `ClaimRepository.remind`, so two users pressing at the same moment can't both succeed. I added `reminded` to the end of `ClaimResponse` and passed it through in `TakeStatement`.\n- **Front end:** a `remind()` method in `claims.service.ts`, plus the button, the date display and the error handling in `person-claims.ts`, following the existing Add proof action.\n\n**Behaviour to know about**\n- A claim in a closed period can still be reminded. The request didn't mention closed periods, so I didn't add that refusal, though defer and proof both refuse them.\n- If the sheet's today is moved earlier, a claim can be reminded again on that earlier day, and its reminded date then moves back to it. The request only rules out a second reminder on the same day.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7555056,
+        "num_turns": 15,
+        "duration_ms": 277970,
+        "duration_api_ms": 73784,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp81.agent.jsonl",
+  "agent_diff_file": "cp81.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
