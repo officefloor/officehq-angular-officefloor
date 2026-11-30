@@ -17,11 +17,13 @@ import net.officefloor.plugin.variable.Val;
  * the due of the person's claims that count, belonging to a period of the old year, still OPEN or PENDING at
  * the end of the old year's last period (by the status log). A non-zero figure is added to the person's
  * opening balance for the new year's first period (OPENING_SET) when this rollover made that period (so a
- * repeated rollover carries nothing twice); then ROLLOVER is recorded.
+ * repeated rollover carries nothing twice); then ROLLOVER is recorded; then every period of the old year
+ * still open is soft-closed, in start-date order, as a soft close would (PERIOD_SOFT_CLOSED).
  */
 public class CarryRollover {
     public void carry(@Val ValidRollover request, @Val GeneratedPeriods made, PeriodRepository repository,
-            ClaimRepository claims, PersonRepository people, RolloverRepository rollovers, Audit audit) {
+            ClaimRepository claims, PersonRepository people, RolloverRepository rollovers,
+            net.officefloor.hq.app.pool.PoolRepository pools, Audit audit) throws InvalidPeriodException {
         String id = request.sheetId();
         List<RolloverRecord.Opening> set = new java.util.ArrayList<>();
         List<Period> all = repository.list(id);
@@ -72,5 +74,14 @@ public class CarryRollover {
         rollovers.record(id, request.fy(), request.user(), made.periods().stream().map(Period::id).toList(), set);
         audit.record("ROLLOVER sheet=" + id + " by=" + request.user() + " fy=" + request.fy() + " periods="
                 + made.periods().size());
+        java.util.Set<Long> oldIds = new java.util.HashSet<>();
+        for (Period p : request.oldPeriods()) oldIds.add(p.id());
+        List<Period> stillOpen = repository.list(id).stream()
+                .filter(p -> oldIds.contains(p.id()) && !p.closed())
+                .sorted(java.util.Comparator.comparing(Period::from).thenComparing(Period::to)).toList();
+        for (Period p : stillOpen) {
+            Period closed = PeriodCloser.closeNow(p, request.user(), repository, claims, people, pools, true);
+            audit.record(PeriodCloser.line(closed, request.user()));
+        }
     }
 }
