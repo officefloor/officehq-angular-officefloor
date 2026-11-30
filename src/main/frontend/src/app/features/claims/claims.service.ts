@@ -592,19 +592,32 @@ export class Claims {
     return { settled: r.done, refused: r.refused };
   }
 
+  /**
+   * Move every ticked claim to one person, one at a time in list order, by the rules of moving one
+   * claim; one the store refuses is left as it is. Answers how many were moved and how many refused;
+   * clears the ticks.
+   */
+  async bulkReassign(personOrder: readonly number[], personId: number): Promise<{ reassigned: number; refused: number }> {
+    let reassigned = 0;
+    let refused = 0;
+    for (const id of this.selectedInOrder(personOrder)) {
+      try {
+        await this.reassign(id, personId, true);
+        reassigned++;
+      } catch {
+        refused++;
+      }
+    }
+    this.selected.set(new Set());
+    return { reassigned, refused };
+  }
+
   /** Apply one status action to every ticked claim in list order; counts those done and refused. */
   private async bulkStatus(
     personOrder: readonly number[],
     action: ClaimAction,
   ): Promise<{ done: number; refused: number }> {
-    const chosen = this.selected();
-    const byPerson = this.byPerson();
-    const ordered: number[] = [];
-    for (const pid of personOrder) {
-      for (const c of byPerson.get(pid) ?? []) if (chosen.has(c.id)) ordered.push(c.id);
-    }
-    // a ticked claim whose person is not in the order (should not happen) goes last
-    for (const id of chosen) if (!ordered.includes(id)) ordered.push(id);
+    const ordered = this.selectedInOrder(personOrder);
     let done = 0;
     let refused = 0;
     for (const id of ordered) {
@@ -617,6 +630,19 @@ export class Claims {
     }
     this.selected.set(new Set());
     return { done, refused };
+  }
+
+  /** The ticked claims in list order: the people in the order given, each person's claims newest first. */
+  private selectedInOrder(personOrder: readonly number[]): number[] {
+    const chosen = this.selected();
+    const byPerson = this.byPerson();
+    const ordered: number[] = [];
+    for (const pid of personOrder) {
+      for (const c of byPerson.get(pid) ?? []) if (chosen.has(c.id)) ordered.push(c.id);
+    }
+    // a ticked claim whose person is not in the order (should not happen) goes last
+    for (const id of chosen) if (!ordered.includes(id)) ordered.push(id);
+    return ordered;
   }
 
   async add(personId: number, f: ClaimFields): Promise<void> {
@@ -740,10 +766,10 @@ export class Claims {
    * Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses any other.
    * The claim keeps its number and date and loses any figure a statement bound it to.
    */
-  async reassign(id: number, personId: number): Promise<void> {
+  async reassign(id: number, personId: number, bulk = false): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(
-      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/reassign`, { user, personId }),
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/reassign`, { user, personId, bulk }),
     );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));

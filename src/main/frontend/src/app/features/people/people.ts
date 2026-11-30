@@ -130,6 +130,24 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           </span>
         }
       </p>
+      <p>
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select id="bulk-reassign-to" data-testid="bulk-reassign-to" (change)="onBulkReassignTo($event)">
+          <option value="" [selected]="bulkReassignTo() === null">Pick a person</option>
+          @for (o of people.list(); track o.id) {
+            <option [value]="o.id" [selected]="bulkReassignTo() === o.id">{{ o.name }}</option>
+          }
+        </select>
+        <button type="button" data-testid="bulk-reassign" [disabled]="bulkBusy()" (click)="bulkReassign()">
+          Move selected claims
+        </button>
+        @if (bulkReassignResult(); as r) {
+          <span role="status">
+            Moved <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>,
+            refused <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
       <form (submit)="bulkGrade($event)" aria-label="Grade the selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()" (change)="onBulkGrade($event)">
@@ -341,6 +359,10 @@ export class PeopleSection {
   /** How many claims the last bulk settle settled and refused; cleared while one runs. */
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkBusy = signal(false);
+  /** The person the ticked claims are moved to; null until one is picked. */
+  protected readonly bulkReassignTo = signal<number | null>(null);
+  /** How many claims the last bulk move moved and refused; cleared while one runs. */
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
   /** The ids of the people ticked for a bulk grade. */
   protected readonly selected = signal<ReadonlySet<number>>(new Set());
   protected readonly bulkGradeValue = signal<Grade>('A');
@@ -359,6 +381,7 @@ export class PeopleSection {
         this.reset();
         this.bulkResult.set(null);
         this.bulkSettleResult.set(null);
+        this.bulkReassignResult.set(null);
         this.selected.set(new Set());
         this.bulkGraded.set(null);
         this.bulkGradeError.set(null);
@@ -389,6 +412,29 @@ export class PeopleSection {
     this.bulkSettleResult.set(null);
     try {
       this.bulkSettleResult.set(await this.claims.bulkSettle(this.people.list().map((p) => p.id)));
+    } finally {
+      this.bulkBusy.set(false);
+    }
+  }
+
+  protected onBulkReassignTo(e: Event): void {
+    const v = (e.target as HTMLSelectElement).value;
+    this.bulkReassignTo.set(v === '' ? null : Number(v));
+  }
+
+  /** Move the ticked claims to the picked person in list order; each that cannot move is refused. */
+  protected async bulkReassign(): Promise<void> {
+    if (this.bulkBusy()) return;
+    this.bulkBusy.set(true);
+    this.bulkReassignResult.set(null);
+    try {
+      const to = this.bulkReassignTo();
+      const order = this.people.list().map((p) => p.id);
+      this.bulkReassignResult.set(
+        to === null
+          ? { reassigned: 0, refused: this.claims.selected().size }
+          : await this.claims.bulkReassign(order, to),
+      );
     } finally {
       this.bulkBusy.set(false);
     }

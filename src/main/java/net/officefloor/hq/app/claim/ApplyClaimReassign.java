@@ -38,10 +38,11 @@ public class ApplyClaimReassign {
         }
         String to = people.name(id, change.personId())
                 .orElseThrow(() -> new InvalidClaimException("No such person on the sheet."));
-        if (current.personId() == change.personId()) {
+        if (current.personId() == change.personId() && !change.bulk()) {
             throw new InvalidClaimException("The claim is already " + to + "'s.");
         }
         ClosedPeriods.refuse(periods, id, current);
+        Retirement.refuse(people, id, change.personId(), java.time.LocalDate.parse(current.date()));
         String from = people.name(id, current.personId()).orElse("");
         Rollup.Snapshot before = rollup.take(id);
         if (!claims.reassign(id, cid, change.personId())) {

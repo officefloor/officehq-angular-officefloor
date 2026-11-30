@@ -15,6 +15,6 @@ public class ValidateClaimReassign {
         if (request.personId() == null) {
             throw new InvalidClaimException("Pick the person to move the claim to.");
         }
-        body.set(new ClaimReassign(request.user().trim(), request.personId()));
+        body.set(new ClaimReassign(request.user().trim(), request.personId(), Boolean.TRUE.equals(request.bulk())));
     }
 }
