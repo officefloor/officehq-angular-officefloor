@@ -1,0 +1,390 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 321ebf58..ad04f20d 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { Rates } from '../rates/rates.service';
+-import { DEFAULT_FLOOR, Settings } from '../settings/settings.service';
++import { DEFAULT_FLOOR, DEFAULT_TERMS, Settings } from '../settings/settings.service';
+ import { dueCents, formatCents, toCents } from './money';
+ 
+ export interface Claim {
+@@ -37,6 +37,20 @@ export function counts(c: Claim): boolean {
+   return c.status === 'OPEN' || c.status === 'SETTLED';
+ }
+ 
++/** A date (yyyy-mm-dd) moved on by a number of days, worked on the calendar alone (no time zone). */
++export function addDays(date: string, days: number): string {
++  const [y, m, d] = date.split('-').map(Number);
++  const t = new Date(Date.UTC(y, m - 1, d + days));
++  const pad = (n: number, w: number) => String(n).padStart(w, '0');
++  return `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1, 2)}-${pad(t.getUTCDate(), 2)}`;
++}
++
++/** An overdue count and the due of those claims, in cents. */
++interface Overdue {
++  count: number;
++  cents: number;
++}
++
+ export interface ClaimFields {
+   amount: string;
+   /** Blank takes the sheet's today. */
+@@ -144,6 +158,50 @@ export class Claims {
+     return cents === null ? 'n/a' : formatCents(cents);
+   }
+ 
++  /** A claim's due-by: its date plus the sheet's terms in force. */
++  dueBy(c: Claim): string {
++    return addDays(c.date, this.settings.terms() ?? DEFAULT_TERMS);
++  }
++
++  /** Whether a claim is overdue: it is open and its due-by is before the sheet's today. */
++  overdue(c: Claim): boolean {
++    const today = this.session.sheet()?.today;
++    return c.status === 'OPEN' && !!today && this.dueBy(c) < today;
++  }
++
++  /** A person's overdue claims that count live, and their due added up (skipping n/a). */
++  private personOverdue(personId: number, grade: string): Overdue {
++    let count = 0;
++    let cents = 0;
++    for (const c of this.byPerson().get(personId) ?? []) {
++      if (!this.live(c) || !this.overdue(c)) continue;
++      count++;
++      const d = this.due(c, grade);
++      if (d !== 'n/a') cents += toCents(d);
++    }
++    return { count, cents };
++  }
++
++  /** How many of a person's claims that count are overdue. */
++  overdueCount(personId: number, grade: string): number {
++    return this.personOverdue(personId, grade).count;
++  }
++
++  /** The due of a person's overdue claims that count. */
++  overdueTotal(personId: number, grade: string): string {
++    return formatCents(this.personOverdue(personId, grade).cents);
++  }
++
++  /** How many claims that count are overdue across the sheet. */
++  sheetOverdueCount(people: readonly { id: number; grade: string }[]): number {
++    return people.reduce((s, p) => s + this.personOverdue(p.id, p.grade).count, 0);
++  }
++
++  /** The due of the sheet's overdue claims that count. */
++  sheetOverdueTotal(people: readonly { id: number; grade: string }[]): string {
++    return formatCents(people.reduce((s, p) => s + this.personOverdue(p.id, p.grade).cents, 0));
++  }
++
+   /** Everyone's due-total added up, skipping the people whose due-total is n/a. */
+   sheetDueTotal(people: readonly { id: number; grade: string }[]): string {
+     return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grade) ?? 0), 0));
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 014fa717..5b9ec389 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -11,6 +11,10 @@ import { AMOUNT_PATTERN } from './money';
+   template: `
+     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
+     <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrade()) }}</strong></p>
++    <p>
++      Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrade()) }}</strong>
++      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrade()) }}</strong>
++    </p>
+     <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
+       <label [for]="fid('amount')">Amount</label>
+       <input
+@@ -46,6 +50,8 @@ import { AMOUNT_PATTERN } from './money';
+           — period <span data-testid="claim-period">{{ periods.of(c.date)?.name ?? '' }}</span>
+           <span data-testid="claim-note">{{ c.note }}</span>
+           — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
++          — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
++          — overdue <span data-testid="claim-overdue">{{ claims.overdue(c) ? 'yes' : 'no' }}</span>
+           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
+           — <span data-testid="claim-status">{{ c.status }}</span>
+           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ceb9a482..7c930596 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -14,6 +14,10 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+       <h2 id="people-heading">People</h2>
+       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
+       <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
++      <p>
++        Overdue <strong data-testid="rollup-overdue-count">{{ claims.sheetOverdueCount(people.list()) }}</strong>
++        totalling <strong data-testid="rollup-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong>
++      </p>
+       <form (submit)="quickAdd($event)" aria-label="Quick-add a claim">
+         <label for="quick-name">Name</label>
+         <input id="quick-name" data-testid="quick-name" [value]="quickName()" (input)="onQuickName($event)" />
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index def698d6..4ec8ece0 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -17,17 +17,23 @@ export interface SheetSettings {
+   clerkLimit: string | null;
+   /** The floor with two decimals: a claim's live due is at least this. */
+   floor: string;
++  /** The terms in days: a claim's due-by is its date plus these. */
++  terms: number;
+ }
+ 
+ /** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
+ export interface SettingsChange {
+   clerkLimit?: string;
+   floor?: string;
++  terms?: string;
+ }
+ 
+ /** The floor a sheet starts with. */
+ export const DEFAULT_FLOOR = '1.00';
+ 
++/** The terms a sheet starts with, in days. */
++export const DEFAULT_TERMS = 14;
++
+ /** The active sheet's settings: the role of each user name, the clerk limit and the floor. Re-read on each sheet load. */
+ @Injectable({ providedIn: 'root' })
+ export class Settings {
+@@ -39,6 +45,8 @@ export class Settings {
+   readonly clerkLimit = signal<string | null>(null);
+   /** The floor in force; null while the sheet's settings are being read. */
+   readonly floor = signal<string | null>(null);
++  /** The terms in force (days); null while the sheet's settings are being read. */
++  readonly terms = signal<number | null>(null);
+ 
+   constructor() {
+     effect(() => {
+@@ -64,6 +72,7 @@ export class Settings {
+     this.roles.set(s?.roles ?? []);
+     this.clerkLimit.set(s?.clerkLimit ?? null);
+     this.floor.set(s?.floor ?? null);
++    this.terms.set(s?.terms ?? null);
+   }
+ 
+   /** Assign a role to a user name. Rejects when the store refuses it. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 611611f8..910dca5c 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -33,6 +33,14 @@ function refusal(err: unknown): string | null {
+           [value]="floor()"
+           (input)="onFloor($event)"
+         />
++        <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
++        <input
++          id="setting-terms"
++          data-testid="setting-terms"
++          inputmode="numeric"
++          [value]="terms()"
++          (input)="onTerms($event)"
++        />
+         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
+         @if (settingsError(); as err) {
+           <p role="alert" data-testid="settings-error">{{ err }}</p>
+@@ -49,6 +57,10 @@ function refusal(err: unknown): string | null {
+         Floor in force:
+         <span data-testid="setting-floor-current">{{ settings.floor() ?? '' }}</span>
+       </p>
++      <p>
++        Terms in force:
++        <span data-testid="setting-terms-current">{{ settings.terms() ?? '' }}</span>
++      </p>
+       <form (submit)="saveRole($event)" aria-label="Assign a role">
+         <label for="role-form-user">User name</label>
+         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
+@@ -87,8 +99,9 @@ export class SettingsSection {
+   protected readonly roles = ROLES;
+   protected readonly limit = signal('');
+   protected readonly floor = signal('');
++  protected readonly terms = signal('');
+   /** The settings typed in since the last save. */
+-  private readonly touched = new Set<'clerkLimit' | 'floor'>();
++  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms'>();
+   protected readonly roleUser = signal('');
+   protected readonly role = signal('');
+   protected readonly settingsError = signal<string | null>(null);
+@@ -102,6 +115,7 @@ export class SettingsSection {
+       untracked(() => {
+         this.limit.set('');
+         this.floor.set('');
++        this.terms.set('');
+         this.touched.clear();
+         this.roleUser.set('');
+         this.role.set('');
+@@ -123,6 +137,12 @@ export class SettingsSection {
+     this.settingsError.set(null);
+   }
+ 
++  protected onTerms(e: Event): void {
++    this.terms.set((e.target as HTMLInputElement).value);
++    this.touched.add('terms');
++    this.settingsError.set(null);
++  }
++
+   protected onRoleUser(e: Event): void {
+     this.roleUser.set((e.target as HTMLInputElement).value);
+     this.roleError.set(null);
+@@ -138,9 +158,9 @@ export class SettingsSection {
+     if (this.busy()) return;
+     this.settingsError.set(null);
+     const change: SettingsChange = {};
+-    // The floor is saved only when typed in (it cannot be blank); the clerk limit is saved when typed
+-    // in, or when the floor is not — a save with nothing typed saves the clerk limit as shown (blank: no limit).
+-    if (this.touched.has('clerkLimit') || !this.touched.has('floor')) {
++    // The floor and the terms are saved only when typed in (they cannot be blank); the clerk limit is saved
++    // when typed in, or when nothing else is — a save with nothing typed saves the clerk limit as shown (blank: no limit).
++    if (this.touched.has('clerkLimit') || (!this.touched.has('floor') && !this.touched.has('terms'))) {
+       const limit = this.limit().trim();
+       if (limit && !AMOUNT_PATTERN.test(limit)) {
+         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
+@@ -156,6 +176,14 @@ export class SettingsSection {
+       }
+       change.floor = floor;
+     }
++    if (this.touched.has('terms')) {
++      const terms = this.terms().trim();
++      if (!/^\d{1,4}$/.test(terms)) {
++        this.settingsError.set('The terms must be a whole number of days from 0 to 9999.');
++        return;
++      }
++      change.terms = terms;
++    }
+     this.busy.set(true);
+     try {
+       await this.settings.save(change);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java b/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
+index fa73eb48..8c8d42f1 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
+@@ -28,6 +28,10 @@ public class ApplySettings {
+             audit.change("SETTING_CHANGED", id, request.user(), "key=floor",
+                     "value=" + request.floor().toPlainString());
+         }
++        if (request.terms() != null) {
++            settings.setTerms(id, request.terms());
++            audit.change("SETTING_CHANGED", id, request.user(), "key=terms", "value=" + request.terms());
++        }
+         rollup.record(id, request.user(), before);
+         out.set(settings.settings(id));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index 16fe0e9e..24691f6f 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -15,6 +15,9 @@ public class SettingsRepository {
+     /** The floor a sheet starts with. */
+     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+ 
++    /** The terms a sheet starts with, in days. */
++    public static final int DEFAULT_TERMS = 14;
++
+     private final JdbcTemplate jdbc;
+ 
+     public SettingsRepository(JdbcTemplate jdbc) {
+@@ -67,9 +70,21 @@ public class SettingsRepository {
+         jdbc.update("UPDATE sheet SET floor = ? WHERE id = ?", floor, sheetId);
+     }
+ 
++    /** The sheet's terms: a claim's due-by is its date plus this many days. */
++    public int terms(String sheetId) {
++        List<Integer> found = jdbc.query("SELECT terms FROM sheet WHERE id = ?", (rs, n) -> rs.getInt("terms"),
++                sheetId);
++        return found.isEmpty() ? DEFAULT_TERMS : found.get(0);
++    }
++
++    /** Set the sheet's terms (days). */
++    public void setTerms(String sheetId, int terms) {
++        jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
++    }
++
+     /** The sheet's settings as the screen shows them. */
+     public SettingsResponse settings(String sheetId) {
+         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
+-                floor(sheetId).toPlainString());
++                floor(sheetId).toPlainString(), terms(sheetId));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index 7f90759e..5565e4b2 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotBlank;
+ /**
+  * Body of saving the settings: the signed-in user and each setting being changed. A setting left out
+  * (null) is left as it is. The clerk limit has two decimals, blank for no limit; the floor has two
+- * decimals.
++ * decimals; the terms are whole days.
+  */
+-public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor) {
++public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java
+index 9342b940..22885522 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java
+@@ -2,6 +2,6 @@ package net.officefloor.hq.app.settings;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings: the roles assigned, by user name, the clerk limit (two decimals; null: no limit) and the floor (two decimals). */
+-public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor) {
++/** A sheet's settings: the roles assigned, by user name, the clerk limit (two decimals; null: no limit) and the floor (two decimals) and the terms in days. */
++public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java b/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java
+index 7d638f02..f4145b7c 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java
+@@ -4,7 +4,7 @@ import java.math.BigDecimal;
+ 
+ /**
+  * A settings change that passed validation: who, whether the clerk limit changes and to what (null:
+- * no limit), and the new floor (null: left as it is).
++ * no limit), the new floor and the new terms (null: left as they are).
+  */
+-public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal clerkLimit, BigDecimal floor) {
++public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal clerkLimit, BigDecimal floor, Integer terms) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+index 035eebce..73404fd1 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class ValidateSettings {
+     private static final Pattern AMOUNT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
+ 
++    private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
++
+     public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
+             throws InvalidSettingException {
+         boolean limitChanged = request.clerkLimit() != null;
+@@ -31,6 +33,14 @@ public class ValidateSettings {
+             }
+             floor = new BigDecimal(text).setScale(2);
+         }
+-        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor));
++        Integer terms = null;
++        if (request.terms() != null) {
++            String text = request.terms().trim();
++            if (!TERMS.matcher(text).matches()) {
++                throw new InvalidSettingException("The terms must be a whole number of days from 0 to 9999.");
++            }
++            terms = Integer.valueOf(text);
++        }
++        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V20__sheet_terms.sql b/src/main/resources/db/migration/V20__sheet_terms.sql
+new file mode 100644
+index 00000000..62b64368
+--- /dev/null
++++ b/src/main/resources/db/migration/V20__sheet_terms.sql
+@@ -0,0 +1,3 @@
++-- Terms: a claim's due-by is its date plus the sheet's terms (whole days). A claim is overdue when
++-- it is OPEN and its due-by is before the sheet's today.
++ALTER TABLE sheet ADD COLUMN terms INTEGER DEFAULT 14 NOT NULL;
