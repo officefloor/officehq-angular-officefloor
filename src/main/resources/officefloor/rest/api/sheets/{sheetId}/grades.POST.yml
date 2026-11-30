@@ -1,0 +1,17 @@
+# POST /api/sheets/{sheetId}/grades — add a grade (one to three capital letters, not yet a grade).
+validate:
+  class: net.officefloor.hq.app.grade.ValidateGradeAdd
+  govern: [ transaction ]
+  next: save
+save:
+  class: net.officefloor.hq.app.grade.SaveGradeAdd
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.grade.RecordGradeAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.grade.RespondWithGradesAdded
+  govern: [ transaction ]

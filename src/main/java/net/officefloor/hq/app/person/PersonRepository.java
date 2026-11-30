@@ -37,6 +37,11 @@ public class PersonRepository {
     }
 
     /** Whether the grade is retired on the sheet. */
+    /** Whether the grade is one of the sheet's grades. */
+    public boolean gradeExists(String sheetId, String grade) {
+        return net.officefloor.hq.app.grade.GradeRepository.exists(jdbc, sheetId, grade);
+    }
+
     public boolean gradeRetired(String sheetId, String grade) {
         return net.officefloor.hq.app.grade.GradeRepository.isRetired(jdbc, sheetId, grade);
     }

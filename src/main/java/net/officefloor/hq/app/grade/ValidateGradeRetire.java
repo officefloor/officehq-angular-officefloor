@@ -24,8 +24,8 @@ public class ValidateGradeRetire {
             throw new InvalidGradeException("Load the sheet first.");
         }
         ViewerGuard.refuse(settings, id, by, InvalidGradeException::new);
-        if (!GradeRepository.GRADES.contains(grade)) {
-            throw new InvalidGradeException("Choose a grade of A, B or C.");
+        if (!repository.exists(id, grade)) {
+            throw new InvalidGradeException("Choose one of the sheet's grades.");
         }
         if (repository.isRetired(id, grade)) {
             throw new InvalidGradeException("Grade " + grade + " is already retired.");

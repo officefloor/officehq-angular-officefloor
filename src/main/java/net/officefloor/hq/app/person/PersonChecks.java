@@ -1,11 +1,7 @@
 package net.officefloor.hq.app.person;
 
-import java.util.Set;
-
 /** The rules of a person's values, shared by the person form and the quick-add. */
 public final class PersonChecks {
-
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
     private PersonChecks() {
     }
@@ -29,8 +25,8 @@ public final class PersonChecks {
         if (name.length() > 200) {
             throw new InvalidPersonException("A name can be at most 200 characters.");
         }
-        if (!GRADES.contains(grade)) {
-            throw new InvalidPersonException("Choose a grade of A, B or C.");
+        if (grade.isEmpty() || !repository.gradeExists(id, grade)) {
+            throw new InvalidPersonException("Choose one of the sheet's grades.");
         }
         String from = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();
         if (!from.isEmpty()) {

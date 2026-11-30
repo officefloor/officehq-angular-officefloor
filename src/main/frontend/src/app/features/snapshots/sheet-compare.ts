@@ -4,7 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import { asOfInterceptor } from '../../core/as-of-interceptor';
 import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
-import { GRADES, Grade, PeopleStore, liveHolds } from '../people/people-store';
+import { Grade, PeopleStore, liveHolds } from '../people/people-store';
+import { GradesStore } from '../grades/grades-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { PoolsStore } from '../pools/pools-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
@@ -45,6 +46,7 @@ export class SheetCompare {
   private readonly http = inject(HttpClient);
   private readonly injector = inject(EnvironmentInjector);
   private readonly session = inject(Session);
+  private readonly grades = inject(GradesStore);
   private readonly totals = inject(DueTotals);
   protected readonly other = signal('');
   protected readonly lines = signal<string[] | null>(null);
@@ -70,7 +72,9 @@ export class SheetCompare {
       }
       const theirs = await this.gradesOf(found[0]);
       if (read === this.reads) {
-        this.lines.set(GRADES.map((g) => `${g} ${fixed2(mine.get(g) ?? 0n)} ${fixed2(theirs.get(g) ?? 0n)}`));
+        // this sheet's grades in order, then any the other sheet has that this one does not
+        const grades = [...new Set([...this.grades.codes(), ...mine.keys(), ...theirs.keys()])];
+        this.lines.set(grades.map((g) => `${g} ${fixed2(mine.get(g) ?? 0n)} ${fixed2(theirs.get(g) ?? 0n)}`));
       }
     } catch {
       if (read === this.reads) this.lines.set([]);

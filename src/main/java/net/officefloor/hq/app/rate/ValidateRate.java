@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ValidateRate {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
 
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("grade") String grade,
@@ -42,8 +41,8 @@ public class ValidateRate {
         if (id.isEmpty() || !repository.sheetExists(id)) {
             throw new InvalidRateException("Load the sheet first.");
         }
-        if (!GRADES.contains(g)) {
-            throw new InvalidRateException("Choose a grade of A, B or C.");
+        if (g.isEmpty() || !net.officefloor.hq.app.grade.GradeRepository.exists(repository.jdbc(), id, g)) {
+            throw new InvalidRateException("Choose one of the sheet's grades.");
         }
         if (pct.isEmpty()) {
             throw new InvalidRateException("Enter a rate.");

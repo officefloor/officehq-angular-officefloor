@@ -1,7 +1,8 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claim, ClaimsStore, LateTerms, claimDueCents, sharePartCents, sharedPartsCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
-import { GRADES, Grade, PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
+import { GradesStore } from '../grades/grades-store';
+import { Grade, PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -54,6 +55,7 @@ export function addDays(date: string, days: number): string {
 export class DueTotals {
   private readonly session = inject(Session);
   private readonly people = inject(PeopleStore);
+  private readonly grades = inject(GradesStore);
   private readonly claims = inject(ClaimsStore);
   private readonly rates = inject(RatesStore);
   private readonly periods = inject(PeriodsStore);
@@ -102,12 +104,11 @@ export class DueTotals {
   readonly gradeDueCents = computed(() => {
     const today = this.session.today() ?? '';
     const due = this.dueCents();
-    const sums = new Map<Grade, bigint>(GRADES.map((g) => [g, 0n]));
+    const sums = new Map<Grade, bigint>(this.grades.codes().map((g) => [g, 0n]));
     for (const p of this.people.people()) {
       if (p.retired) continue;
       const g = gradeOn(p, today);
-      if (!sums.has(g)) continue;
-      sums.set(g, sums.get(g)! + (due.get(p.id) ?? 0n));
+      sums.set(g, (sums.get(g) ?? 0n) + (due.get(p.id) ?? 0n));
     }
     return sums;
   });

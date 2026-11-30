@@ -1,12 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ClaimsStore, claimDueCents, isOpenStatus } from '../claims/claims-store';
-import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
+import { PeopleStore, gradeOn } from '../people/people-store';
 import { SettingsStore } from '../settings/settings-store';
 import { DueTotals } from '../summary/due-totals';
 import { FROM, PCT, RatesStore, fixed2, hundredths } from './rates-store';
 import { ImportRates } from './import-rates';
 import { FigurePipe } from '../../core/figure';
 import { Session } from '../../core/session';
+import { GradesStore } from '../grades/grades-store';
 
 // The rates for each grade: a form that sets one (optionally from a date), every rate set, and each
 // grade's rate in force on the sheet's today. A rate may also carry a to-date it applies through.
@@ -24,7 +25,7 @@ import { Session } from '../../core/session';
           [value]="grade()"
           (change)="grade.set($any($event.target).value); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -69,7 +70,7 @@ import { Session } from '../../core/session';
           [value]="previewGrade()"
           (change)="previewGrade.set($any($event.target).value); clearPreview()"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
           }
         </select>
@@ -98,7 +99,7 @@ import { Session } from '../../core/session';
           <tr><th scope="col">Grade</th><th scope="col">Rate today (%)</th></tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               <td class="num" [attr.data-testid]="'rate-current-' + g">{{ (store.current(g)) | figure: figLocale() }}</td>
@@ -116,7 +117,7 @@ import { Session } from '../../core/session';
           </tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               @for (m of months(); track m) {
@@ -156,7 +157,8 @@ export class Rates {
   /** The signed-in user\'s locale: how figures are shown. */
   protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(RatesStore);
-  protected readonly grades = GRADES;
+  /** The sheet's grades: the rate form's select, the rates today and the rate calendar. */
+  protected readonly grades = inject(GradesStore).codes;
   private readonly session = inject(Session);
   /** The months (yyyy-mm) of the sheet's today's calendar year. */
   protected readonly months = computed(() => {

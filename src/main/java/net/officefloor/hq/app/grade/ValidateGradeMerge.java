@@ -37,8 +37,8 @@ public class ValidateGradeMerge {
         if (!SettingRepository.STEWARD.equals(settings.roleOf(id, by))) {
             throw new InvalidGradeException("Only a steward can merge a grade.");
         }
-        if (!GradeRepository.GRADES.contains(from) || !GradeRepository.GRADES.contains(into)) {
-            throw new InvalidGradeException("Choose grades of A, B or C.");
+        if (!grades.exists(id, from) || !grades.exists(id, into)) {
+            throw new InvalidGradeException("Choose two of the sheet's grades.");
         }
         if (from.equals(into)) {
             throw new InvalidGradeException("Choose two different grades to merge.");

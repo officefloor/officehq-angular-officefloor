@@ -1,6 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
+import { GradesStore } from '../grades/grades-store';
+import { PeopleStore, gradeOn } from '../people/people-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { fixed2 } from '../rates/rates-store';
 import { DueTotals } from './due-totals';
@@ -139,6 +140,7 @@ export class Summary {
   private readonly people = inject(PeopleStore);
   private readonly periods = inject(PeriodsStore);
   private readonly totals = inject(DueTotals);
+  private readonly grades = inject(GradesStore);
   private readonly voidReasons = inject(VoidReasonsStore);
 
   /** Per reason on the sheet's list: how many VOID claims were voided with it. */
@@ -149,7 +151,8 @@ export class Summary {
     const today = this.session.today() ?? '';
     const due = this.totals.dueCents();
     const active = this.totals.active();
-    const rows = new Map(GRADES.map((g) => [g, { count: 0, cents: 0n, active: 0 }]));
+    const grades = this.grades.codes();
+    const rows = new Map(grades.map((g) => [g, { count: 0, cents: 0n, active: 0 }]));
     for (const p of this.people.people()) {
       if (p.retired) continue;
       const row = rows.get(gradeOn(p, today));
@@ -158,7 +161,7 @@ export class Summary {
       row.cents += due.get(p.id) ?? 0n;
       if (active.has(p.id)) row.active++;
     }
-    return GRADES.map((grade) => ({ grade, count: rows.get(grade)!.count, due: fixed2(rows.get(grade)!.cents), active: rows.get(grade)!.active }));
+    return grades.map((grade) => ({ grade, count: rows.get(grade)!.count, due: fixed2(rows.get(grade)!.cents), active: rows.get(grade)!.active }));
   });
 
   /**

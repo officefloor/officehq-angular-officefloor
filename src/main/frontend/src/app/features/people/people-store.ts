@@ -14,7 +14,9 @@ interface PeopleRead {
   aliasLinks: { personId: number; alias: string }[];
 }
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: one to three capital letters. */
+export type Grade = string;
+/** The grades every sheet has; a sheet may add more (see GradesStore.codes). */
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
 /** A grade a person holds from its from-date on (yyyy-mm-dd; null for the beginning of time). */

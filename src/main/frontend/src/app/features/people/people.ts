@@ -7,7 +7,8 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
 import { ImportPeople } from './import-people';
-import { GRADES, Grade, PeopleStore, Person, PersonConflict, gradeOn, nameWithGrade, personTagsOf } from './people-store';
+import { GradesStore } from '../grades/grades-store';
+import { PeopleStore, Person, PersonConflict, gradeOn, nameWithGrade, personTagsOf } from './people-store';
 import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { DueTotals, addDays } from '../summary/due-totals';
@@ -47,7 +48,7 @@ function csvField(v: string): string {
           [value]="grade()"
           (change)="grade.set($any($event.target).value); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -218,7 +219,7 @@ function csvField(v: string): string {
         <label for="bulk-grade">Grade selected ({{ store.selected().size }})</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
           (change)="bulkGradeValue.set($any($event.target).value); bulkGradeError.set(null)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
           }
         </select>
@@ -343,7 +344,7 @@ function csvField(v: string): string {
                     <label class="sr-only" [attr.for]="'person-inline-grade-' + p.id">Grade of {{ p.name }}</label>
                     <select [id]="'person-inline-grade-' + p.id" data-testid="person-inline-grade"
                       (change)="setInlineGrade(p.id, $any($event.target).value)">
-                      @for (g of grades; track g) {
+                      @for (g of grades(); track g) {
                         <option [value]="g" [selected]="g === (inlineGrades().get(p.id) ?? gradeToday(p))">{{ g }}</option>
                       }
                     </select>
@@ -489,7 +490,8 @@ export class People {
   private readonly settings = inject(SettingsStore);
   private readonly crews = inject(CrewsStore);
   protected readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  /** The sheet's grades, for every grade select. */
+  protected readonly grades = inject(GradesStore).codes;
   /** The people-list columns each user may switch off on their own screen. */
   protected readonly columnChoices: readonly { id: string; label: string }[] = [
     { id: 'aliases', label: 'Aliases' },
@@ -710,7 +712,8 @@ export class People {
       return [...list].sort((a, b) => cmp(k(a), k(b)));
     }
     if (key === 'grade') {
-      const k = (p: Person) => GRADES.indexOf(this.gradeToday(p) as Grade);
+      const order = this.grades();
+      const k = (p: Person) => order.indexOf(this.gradeToday(p));
       return [...list].sort((a, b) => k(a) - k(b));
     }
     const due = this.dueCents();

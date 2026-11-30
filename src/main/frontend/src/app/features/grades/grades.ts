@@ -3,13 +3,20 @@ import { Session } from '../../core/session';
 import { GradesStore } from './grades-store';
 import { PeopleStore } from '../people/people-store';
 
-// The sheet's grades and which are retired, with a select and a button that retire one. A retired
+// The sheet's grades and which are retired, with an entry and a button that add one (one to three
+// capital letters not yet a grade), and a select and a button that retire one. A retired
 // grade cannot be chosen for a new person or in an edit; people already on it keep it.
 @Component({
   selector: 'app-grades',
   template: `
     <section aria-labelledby="grades-heading">
       <h2 id="grades-heading">Grades</h2>
+      <form (submit)="add($event)" class="inline" aria-label="Add grade">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input id="grade-add-code" data-testid="grade-add-code" [value]="newCode()"
+          (input)="newCode.set($any($event.target).value); error.set(null)" />
+        <button type="submit" data-testid="grade-add" [disabled]="busy()">Add grade</button>
+      </form>
       <form (submit)="submit($event)" class="inline" aria-label="Retire grade">
         <label for="grade-retire-select">Grade</label>
         <select
@@ -67,6 +74,8 @@ import { PeopleStore } from '../people/people-store';
 export class Grades {
   protected readonly store = inject(GradesStore);
   protected readonly grade = signal('A');
+  /** The code typed for a new grade. */
+  protected readonly newCode = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly people = inject(PeopleStore);
@@ -98,6 +107,21 @@ export class Grades {
       this.merged.set({ from, into, changed, seq: ++this.merges });
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The grade could not be merged.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async add(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    this.error.set(null);
+    this.busy.set(true);
+    try {
+      await this.store.add(this.newCode());
+      this.newCode.set('');
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'The grade could not be added.');
     } finally {
       this.busy.set(false);
     }

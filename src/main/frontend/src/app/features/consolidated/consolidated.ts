@@ -1,6 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { GRADES } from '../people/people-store';
+import { GradesStore } from '../grades/grades-store';
 import { fixed2 } from '../rates/rates-store';
 import { STATUSES, trimmedSum } from '../summary/due-totals';
 import { FigurePipe } from '../../core/figure';
@@ -20,8 +20,8 @@ import { TreeFigures, distinctPeople } from '../tree/tree-figures';
       <span>Consolidated people <strong data-testid="consolidated-people-count">{{ figures()?.people ?? '' }}</strong></span>
       <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ (figures()?.due ?? '') | figure: figLocale() }}</strong></span>
       <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ (figures()?.overdue ?? '') | figure: figLocale() }}</strong></span>
-      @for (g of grades; track g) {
-        <span>Consolidated grade {{ g }} due total <strong [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (figures()?.grades?.get(g) ?? '') | figure: figLocale() }}</strong></span>
+      @for (g of grades(); track g) {
+        <span>Consolidated grade {{ g }} due total <strong [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (figures() ? (figures()!.grades.get(g) ?? '0.00') : '') | figure: figLocale() }}</strong></span>
       }
       @for (s of statuses; track s) {
         <span>Consolidated {{ s }} claims <strong [attr.data-testid]="'consolidated-status-' + s + '-count'">{{ figures()?.statuses?.get(s) ?? '' }}</strong></span>
@@ -37,7 +37,8 @@ export class Consolidated {
   protected readonly figLocale = inject(Session).locale;
   private readonly tree = inject(TreeFigures);
 
-  protected readonly grades = GRADES;
+  /** The active sheet's grades. */
+  protected readonly grades = inject(GradesStore).codes;
   protected readonly statuses = STATUSES;
 
   protected readonly figures = computed(() => {
