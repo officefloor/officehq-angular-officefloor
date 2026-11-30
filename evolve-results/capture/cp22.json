@@ -1,0 +1,64 @@
+{
+  "checkpoint": 22,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp22_hold",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9146845134ce103951197120d09d187bf62d8b0d",
+  "reset_sha": "",
+  "preagent_sha": "d60e62628362fde68e3ddc1c93f8085be5473ce3",
+  "prev_sha": "d60e62628362fde68e3ddc1c93f8085be5473ce3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0865418,
+    "input_tokens": 40,
+    "output_tokens": 9991,
+    "cache_read_tokens": 1129769,
+    "cache_creation_tokens": 82576,
+    "num_turns": 22,
+    "duration_ms": 267364,
+    "duration_api_ms": 99079,
+    "model": "claude-opus-5-5",
+    "session_id": "924df3fe-e597-4b28-bdc5-9970af895b5c",
+    "stop_reason": "success",
+    "result_text": "A person can now be put on hold and taken off it again. All 4 tests in the hold spec pass under `bin/e2e`.\n\n**Behaviour**\n- Each person's row shows `person-hold` (yes/no) and a Hold/Release button (`person-hold-toggle`). Pressing the button switches the hold on or off.\n- While someone is held, their OPEN claims are left out of every live total: their own claimed and due-total, the sheet's two totals, and a period's total, including the total fixed when a period is closed. Their SETTLED claims still count.\n- The audit file gets `PERSON_HELD name=<name>` or `PERSON_RELEASED name=<name>`. If any figures change as a result, the usual `ROLLUP` and `TOTALS` lines follow it.\n\n**What changed**\n- **Stored data:** a new migration, `V17__person_held.sql`, adds a `held` column to people (default false). People now carry `held` on the server and the screen.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/{personId}/hold`, does the toggle (`ValidateHold` \u2192 `TogglePersonHold` \u2192 `RespondWithPerson`). I added `Dues.live(...)` to decide which claims count, and the sheet and person totals (`Rollup`) and `ClosePeriod` now use it.\n- **Front end:** the claims service now knows which people are held and uses that for every total it shows. The people list keeps it up to date.\n\nTaking a statement still covers a held person's open claims. I treated a statement as a fixed record rather than a live total, so if it should leave them out too, that's a small change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0865418,
+        "num_turns": 22,
+        "duration_ms": 267364,
+        "duration_api_ms": 99079,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp22.agent.jsonl",
+  "agent_diff_file": "cp22.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
