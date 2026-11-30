@@ -245,7 +245,7 @@ public class ClaimRepository {
      * floor (unless {@code floored} is false: a correction has no floor); null when no rate applies.
      */
     private BigDecimal rateDue(String sheetId, long id, boolean floored, RoundingMode mode) {
-        List<BigDecimal> products = jdbc.query("SELECT (SELECT c.amount * r.rate FROM person p "
+        List<BigDecimal> products = jdbc.query("SELECT (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN c.amount * r.rate END FROM person p "
                 + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g "
                 + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
                 + "ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) WHERE p.id = c.person_id "

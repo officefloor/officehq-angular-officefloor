@@ -227,7 +227,9 @@ export class Claims {
     const today = this.session.sheet()?.today ?? '';
     const grade = gradeOn(grades, today);
     const rescued = mine.some(
-      (c) => Claims.kept(c) || (gradeOn(grades, c.date) !== grade && this.figureCents(c, grades) !== null),
+      (c) =>
+        Claims.kept(c) ||
+        ((gradeOn(grades, c.date) !== grade || c.date <= today) && this.figureCents(c, grades) !== null),
     );
     if ((grade === undefined || !this.rates.current().has(grade)) && !rescued) return null;
     let sum = 0;

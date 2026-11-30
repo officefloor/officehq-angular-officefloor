@@ -9,6 +9,8 @@ export interface Rate {
   rate: string;
   /** The date (yyyy-mm-dd) it applies from; null when it applies from the beginning of time. */
   from: string | null;
+  /** The date (yyyy-mm-dd) it applies through; null when it has no end. */
+  to?: string | null;
 }
 
 /** Orders rates by grade, then from-date with the one from the start first. */
@@ -52,13 +54,15 @@ export class Rates {
 
   /**
    * The grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or
-   * before it, else the one from the start; undefined when none applies.
+   * before it, else the one from the start; undefined when none applies, or when that one's
+   * to-date is before the date.
    */
   rateOn(grade: string, date: string): string | undefined {
     let found: Rate | undefined;
     for (const r of this.byGrade().get(grade) ?? []) {
       if (r.from === null || r.from <= date) found = r;
     }
+    if (found?.to && found.to < date) return undefined;
     return found?.rate;
   }
 
@@ -66,15 +70,15 @@ export class Rates {
     this.list.set(rates);
   }
 
-  /** Set a grade's rate from a date (blank: from the start). Rejects when the store refuses it. */
-  async save(grade: string, rate: string, from: string): Promise<void> {
+  /** Set a grade's rate from a date (blank: from the start) through a date (blank: no end). Rejects when the store refuses it. */
+  async save(grade: string, rate: string, from: string, to = ''): Promise<void> {
     const user = this.session.user();
     const sheet = this.session.sheet();
     if (!user || !sheet) throw new Error('Load a sheet first.');
     const saved = await firstValueFrom(
       this.http.put<Rate>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/rates/${encodeURIComponent(grade)}`,
-        { user, rate, from: from || null },
+        { user, rate, from: from || null, to: to || null },
       ),
     );
     if (this.session.sheet()?.id === sheet.id) {

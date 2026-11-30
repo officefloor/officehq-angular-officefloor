@@ -119,7 +119,7 @@ public final class Dues {
         return ("SETTLED".equals(c.status()) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
     }
 
-    /** The grade's rate in force on a date (yyyy-mm-dd); null when none applies. */
+    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from on or before it, unless its to-date has passed; null when none applies. */
     BigDecimal rateOn(String grade, String date) {
         RateResponse found = null;
         for (RateResponse r : rates) { // by grade, then from-date with the one from the start first
@@ -127,7 +127,10 @@ public final class Dues {
                 found = r;
             }
         }
-        return found == null ? null : new BigDecimal(found.rate());
+        if (found == null || (found.to() != null && found.to().compareTo(date) < 0)) {
+            return null; // the rate that would apply ended before the date
+        }
+        return new BigDecimal(found.rate());
     }
 
     /**
@@ -168,13 +171,15 @@ public final class Dues {
 
     /**
      * The due-total of a person's claims; null (n/a) when the grade in force today has no rate in force
-     * today and no claim keeps a figure or has one at a grade the person held before or after today's.
+     * today and no claim keeps a figure or has one at a grade the person held before or after today's, or
+     * on or before today (under a rate whose to-date has since passed).
      */
     BigDecimal dueTotal(List<ClaimResponse> claims, List<GradeFrom> grades, String today) {
         List<ClaimResponse> counting = claims.stream().filter(Dues::counts).toList();
         String gradeToday = GradeFrom.on(grades, today);
         if (rateOn(gradeToday, today) == null && counting.stream().noneMatch(c -> kept(c)
-                || (!java.util.Objects.equals(GradeFrom.on(grades, c.date()), gradeToday) && figure(c, grades) != null))) {
+                || ((!java.util.Objects.equals(GradeFrom.on(grades, c.date()), gradeToday) || c.date().compareTo(today) <= 0)
+                        && figure(c, grades) != null))) {
             return null;
         }
         BigDecimal sum = BigDecimal.ZERO.setScale(2);

@@ -35,6 +35,14 @@ import { Rates } from './rates.service';
           [value]="from()"
           (input)="onFrom($event)"
         />
+        <label for="rate-form-to">To (blank: no end)</label>
+        <input
+          id="rate-form-to"
+          data-testid="rate-form-to"
+          type="date"
+          [value]="to()"
+          (input)="onTo($event)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -51,6 +59,9 @@ import { Rates } from './rates.service';
                   <li [attr.data-testid]="'rate-row-' + g + '-' + (r.from ?? 'start')">
                     {{ r.from === null ? 'From the start' : 'From ' + r.from }}:
                     <span data-testid="rate-pct">{{ r.rate }}</span>%
+                    @if (r.to) {
+                      through <span data-testid="rate-to">{{ r.to }}</span>
+                    }
                   </li>
                 }
               </ul>
@@ -68,6 +79,7 @@ export class RatesSection {
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -78,6 +90,7 @@ export class RatesSection {
       untracked(() => {
         this.pct.set('');
         this.from.set('');
+        this.to.set('');
         this.error.set(null);
       });
     });
@@ -98,6 +111,11 @@ export class RatesSection {
     this.error.set(null);
   }
 
+  protected onTo(e: Event): void {
+    this.to.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     if (this.busy()) return; // a second submit before the first has answered
@@ -105,6 +123,7 @@ export class RatesSection {
     const grade = this.grade();
     const pct = this.pct().trim();
     const from = this.from().trim();
+    const to = this.to().trim();
     if (!GRADES.includes(grade)) {
       this.error.set('Pick a grade: A, B or C.');
       return;
@@ -121,9 +140,17 @@ export class RatesSection {
       this.error.set('The from-date must be a date (yyyy-mm-dd), or blank for from the start.');
       return;
     }
+    if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      this.error.set('The to-date must be a date (yyyy-mm-dd), or blank for no end.');
+      return;
+    }
+    if (from && to && to < from) {
+      this.error.set('The to-date must not be before the from-date.');
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.rates.save(grade, pct, from);
+      await this.rates.save(grade, pct, from, to);
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error

@@ -16,13 +16,17 @@ public class ApplyRate {
             throw new SheetNotFoundException(id);
         }
         Rollup.Snapshot before = rollup.take(id);
-        RateResponse set = rates.set(id, request.grade(), request.rate(), request.from());
-        if (set.from() == null) {
-            audit.change("RATE_SET", id, request.user(), "grade=" + set.grade(), "rate=" + set.rate());
-        } else {
-            audit.change("RATE_SET", id, request.user(), "grade=" + set.grade(), "rate=" + set.rate(),
-                    "from=" + set.from());
+        RateResponse set = rates.set(id, request.grade(), request.rate(), request.from(), request.to());
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        fields.add("grade=" + set.grade());
+        fields.add("rate=" + set.rate());
+        if (set.from() != null) {
+            fields.add("from=" + set.from());
         }
+        if (set.to() != null) {
+            fields.add("to=" + set.to());
+        }
+        audit.change("RATE_SET", id, request.user(), fields.toArray(new String[0]));
         rollup.record(id, request.user(), before);
         rate.set(set);
     }
