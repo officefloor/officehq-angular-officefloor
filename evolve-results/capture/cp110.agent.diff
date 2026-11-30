@@ -1,0 +1,240 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 50211199..19540777 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -2,6 +2,7 @@ import { Component, computed, inject } from '@angular/core';
+ import { Claims } from '../claims/claims.service';
+ import { People } from '../people/people.service';
+ import { STATUSES } from '../summary/summary';
++import { formatCents, toCents } from '../claims/money';
+ 
+ // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
+ // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
+@@ -18,6 +19,14 @@ import { STATUSES } from '../summary/summary';
+       </p>
+       <p>Due total <strong data-testid="header-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
+       <p>Overdue total <strong data-testid="header-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong></p>
++      @if (consolidated(); as c) {
++        <p>
++          Consolidated (this sheet and its descendants):
++          people <strong data-testid="consolidated-people-count">{{ c.people }}</strong>,
++          due total <strong data-testid="consolidated-due-total">{{ c.due }}</strong>,
++          overdue total <strong data-testid="consolidated-overdue-total">{{ c.overdue }}</strong>
++        </p>
++      }
+     </header>
+   `,
+ })
+@@ -25,6 +34,19 @@ export class HeaderCounters {
+   protected readonly people = inject(People);
+   protected readonly claims = inject(Claims);
+ 
++  /** The sheet's own figures, as shown above, with those of all its descendants added; a sheet with no
++   *  children shows its own. Absent until the descendants' figures have been read. */
++  protected readonly consolidated = computed(() => {
++    const d = this.people.descendants();
++    if (!d) return null;
++    const list = this.people.list();
++    return {
++      people: list.length + d.peopleCount,
++      due: formatCents(toCents(this.claims.sheetTrimmedDueTotal(list)) + toCents(d.dueTotal)),
++      overdue: formatCents(toCents(this.claims.sheetOverdueTotal(list)) + toCents(d.overdueTotal)),
++    };
++  });
++
+   protected readonly byStatus = computed(() => {
+     const claims = this.claims.list();
+     return STATUSES.map((status) => ({
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 738ea827..1bf54d92 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -11,6 +11,13 @@ import { GradeFrom, HoldFrom } from './grades';
+ export type Grade = 'A' | 'B' | 'C';
+ export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
+ 
++/** The figures of a sheet's descendants (the sheet itself left out), each sheet's as that sheet shows them, added up. */
++export interface DescendantFigures {
++  peopleCount: number;
++  dueTotal: string;
++  overdueTotal: string;
++}
++
+ export interface Person {
+   id: number;
+   name: string;
+@@ -121,6 +128,8 @@ export class People {
+   });
+   /** Whether the list shows retired people: off when the screen opens, kept as it is across sheet loads. */
+   readonly showRetired = signal(false);
++  /** The figures of the active sheet's descendants as the store holds them; null until they arrive. */
++  readonly descendants = signal<DescendantFigures | null>(null);
+   /** The people the list shows: everyone when retired people are shown, else those not retired. */
+   readonly visible = computed(() =>
+     this.showRetired() ? this.list() : this.list().filter((p) => p.retiredFrom === null),
+@@ -158,10 +167,15 @@ export class People {
+     this.rates.set([]);
+     this.rates.setInherited([]);
+     this.periods.set([]);
++    this.descendants.set(null);
+     const sheet = this.session.sheet();
+     if (!sheet) return;
+-    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[]; tags?: string[]; inheritedRates?: Rate[] }>(this.base(sheet.id)));
++    const [res, descendants] = await Promise.all([
++      firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[]; tags?: string[]; inheritedRates?: Rate[] }>(this.base(sheet.id))),
++      firstValueFrom(this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheet.id)}/descendants`)),
++    ]);
+     if (token === this.request && this.session.sheet()?.id === sheet.id) {
++      this.descendants.set(descendants);
+       this.claims.set(res.claims);
+       this.claims.storedTags.set(res.tags ?? []);
+       this.rates.set(res.rates);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 66c7562c..efd59b09 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -505,14 +505,27 @@ public class ClaimRepository {
+      * floor (unless {@code floored} is false: a correction has no floor); null when no rate applies.
+      */
+     private BigDecimal rateDue(String sheetId, long id, boolean floored, RoundingMode mode) {
+-        List<BigDecimal> products = jdbc.query("SELECT (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN c.amount * r.rate END FROM person p "
+-                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g "
+-                + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
+-                + "ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) WHERE p.id = c.person_id "
+-                + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
+-                + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
+-                + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"), sheetId, id);
+-        BigDecimal product = products.isEmpty() ? null : products.get(0);
++        // the sheet's own rate in force on the claim's date; when it has none, its parent's, then the parent's parent,
++        // up to three levels up (as the screen's dues are worked)
++        BigDecimal product = null;
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        String rateSheet = sheetId;
++        for (int level = 0; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS && rateSheet != null
++                && seen.add(rateSheet); level++) {
++            List<BigDecimal> products = jdbc.query("SELECT (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN c.amount * r.rate END FROM person p "
++                    + "JOIN rate r ON r.sheet_id = ? AND r.grade = (SELECT g.grade FROM person_grade g "
++                    + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
++                    + "ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) WHERE p.id = c.person_id "
++                    + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
++                    + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
++                    + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"),
++                    rateSheet, sheetId, id);
++            product = products.isEmpty() ? null : products.get(0);
++            if (product != null) {
++                break;
++            }
++            rateSheet = settings.parent(rateSheet).orElse(null);
++        }
+         if (product == null) {
+             return null;
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index 52055689..3a60c764 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -419,6 +419,12 @@ public class SettingsRepository {
+         return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
+     }
+ 
++    /** The ids of the sheet's children: the sheets naming it as their parent, by id. */
++    public List<String> children(String sheetId) {
++        return jdbc.queryForList("SELECT child_id FROM sheet_parent WHERE parent_id = ? ORDER BY child_id",
++                String.class, sheetId);
++    }
++
+     /** Name the sheet's parent; null: none. */
+     public void setParent(String sheetId, String parent) {
+         jdbc.update("DELETE FROM sheet_parent WHERE child_id = ?", sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+new file mode 100644
+index 00000000..91550e9f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.statement;
++
++/**
++ * The figures of a sheet's descendants (its children — the sheets naming it as their parent — their
++ * children, and so on), the sheet itself left out: the number of people on them, and each sheet's
++ * due-total and overdue-total as that sheet shows it, added up.
++ */
++public record DescendantsResponse(int peopleCount, String dueTotal, String overdueTotal) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+new file mode 100644
+index 00000000..2a42c3e9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.statement;
++
++import java.math.BigDecimal;
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Works out the figures of every descendant of the sheet, each taken as that sheet shows them now. */
++public class LoadDescendants {
++    public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
++            Out<DescendantsResponse> out) {
++        String id = sheetId.trim();
++        Set<String> seen = new HashSet<>();
++        seen.add(id);
++        Deque<String> queue = new ArrayDeque<>();
++        queue.add(id);
++        int people = 0;
++        BigDecimal due = BigDecimal.ZERO.setScale(2);
++        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++        while (!queue.isEmpty()) {
++            List<String> children = settings.children(queue.poll());
++            for (String child : children) {
++                if (!seen.add(child)) {
++                    continue;
++                }
++                queue.add(child);
++                Rollup.Snapshot s = rollup.take(child);
++                people += s.people().size();
++                due = due.add(new BigDecimal(s.dueTotal()));
++                overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++            }
++        }
++        out.set(new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/RespondWithDescendants.java b/src/main/java/net/officefloor/hq/app/statement/RespondWithDescendants.java
+new file mode 100644
+index 00000000..52842b82
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/RespondWithDescendants.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithDescendants {
++    public void respond(@Val DescendantsResponse figures, ObjectResponse<DescendantsResponse> response) {
++        response.send(figures);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml
+new file mode 100644
+index 00000000..c79ccf95
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml
+@@ -0,0 +1,9 @@
++# The figures of the sheet's descendants, the sheet itself left out
++# (GET /api/sheets/{sheetId}/descendants): people count, due-total and overdue-total added up.
++load:
++  class: net.officefloor.hq.app.statement.LoadDescendants
++  govern: [ readonly-transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.statement.RespondWithDescendants
++  govern: [ readonly-transaction ]
