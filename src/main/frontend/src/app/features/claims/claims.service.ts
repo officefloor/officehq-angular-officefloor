@@ -404,7 +404,26 @@ export class Claims {
     return formatCents(trimmedSum(people.map((p) => this.personOverdue(p.id, p.grades).cents)));
   }
 
-  /** Everyone's due-total added up, skipping the people whose due-total is n/a (untrimmed: backing). */
+  /**
+   * A person's backing: the patrons' settled figures added up, over their SETTLED claims dated within the
+   * 90 days up to and including the sheet's today, each at its frozen figure; 0.00 with none.
+   */
+  backing(patrons: readonly { id: number }[]): string {
+    const today = this.session.sheet()?.today;
+    if (!today) return formatCents(0);
+    const from = addDays(today, -89);
+    let cents = 0;
+    for (const p of patrons) {
+      for (const c of this.byPerson().get(p.id) ?? []) {
+        if (c.status === 'SETTLED' && c.settledDue !== null && c.date >= from && c.date <= today) {
+          cents += toCents(c.settledDue);
+        }
+      }
+    }
+    return formatCents(cents);
+  }
+
+  /** Everyone's due-total added up, skipping the people whose due-total is n/a. */
   sheetDueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
     return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grades) ?? 0), 0));
   }

@@ -201,7 +201,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             </button>
             <span>
               Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>
-              — backing <span data-testid="person-backing">{{ claims.sheetDueTotal(people.patrons().get(p.id) ?? []) }}</span>
+              — backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) }}</span>
             </span>
             <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
             <select
