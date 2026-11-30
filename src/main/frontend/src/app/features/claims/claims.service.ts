@@ -126,6 +126,14 @@ export class Claims {
     return formatCents(sum);
   }
 
+  /** A period's due-total as the screen shows it: the one fixed when it was closed, else worked live. */
+  shownPeriodDueTotal(
+    p: { from: string; to: string; closed: boolean; closedTotal: string | null },
+    people: readonly { id: number; grades: GradeHistory }[],
+  ): string {
+    return p.closed && p.closedTotal !== null ? p.closedTotal : this.periodDueTotal(p.from, p.to, people);
+  }
+
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();

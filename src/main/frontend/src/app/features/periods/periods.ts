@@ -45,9 +45,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
             — due total
-            <span data-testid="period-due-total">{{
-              p.closed && p.closedTotal !== null ? p.closedTotal : claims.periodDueTotal(p.from, p.to, people.list())
-            }}</span>
+            <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
             <button
               type="button"
