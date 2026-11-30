@@ -1,0 +1,64 @@
+{
+  "checkpoint": 211,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp211_score-lines",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "12f84dea64ce823b03050dfea4a79e5c9c839cdf",
+  "reset_sha": "",
+  "preagent_sha": "30568b644762556be0038e184dc26db43100edeb",
+  "prev_sha": "30568b644762556be0038e184dc26db43100edeb",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.067887,
+    "input_tokens": 60,
+    "output_tokens": 10055,
+    "cache_read_tokens": 1572295,
+    "cache_creation_tokens": 69011,
+    "num_turns": 30,
+    "duration_ms": 735129,
+    "duration_api_ms": 104383,
+    "model": "claude-opus-5-5",
+    "session_id": "84cf220a-627e-4201-9386-59651c11985a",
+    "stop_reason": "success",
+    "result_text": "The score log setting is in, and all 4 Playwright tests in `bin/e2e` pass.\n\n**What it does now**\n- **The setting:** there is a new `score-log` setting. It accepts `on` or blank and is not dated. Saving it writes `SETTING_CHANGED \u2026 key=score-log value=<on|blank>`. Any other value is refused with an error, on screen and on the server.\n- **The SCORE lines:** while the switch is on, changing the sheet's today writes one `SCORE sheet=\u2026 by=\u2026 name=<name> score=<score>` line per person, in list order. They come before the SNAPSHOT lines, and each score is the one from the day being left.\n\n**Where the changes are**\n- **Settings, server side:** I added the key to `SettingRepository` and passed it through the request, validation, save, audit line and response, the same way `score-mid` and `score-high` work.\n- **Score calculation:** until now the score was only worked out in the browser (`people.ts` `scoreOf`). I added a Java copy in `Rollup.scores()` (settled due \u00f7 100, minus 5 per overdue claim, rounded half to even). `SetSheetToday` calls it just before `rollup.snapshot`.\n- **Front end:** a `setting-score-log` input and a `setting-score-log-current` display in the settings panel, plus the matching state in the settings store.\n\nThe score is now calculated in two places, TypeScript and Java. If the formula changes later, both have to change together or the logged scores will stop matching the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.067887,
+        "num_turns": 30,
+        "duration_ms": 735129,
+        "duration_api_ms": 104383,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp211.agent.jsonl",
+  "agent_diff_file": "cp211.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

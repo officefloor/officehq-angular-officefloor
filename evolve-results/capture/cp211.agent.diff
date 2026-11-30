@@ -1,0 +1,310 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-store.ts b/src/main/frontend/src/app/features/settings/settings-store.ts
+index e1a35290..dc031f80 100644
+--- a/src/main/frontend/src/app/features/settings/settings-store.ts
++++ b/src/main/frontend/src/app/features/settings/settings-store.ts
+@@ -49,6 +49,8 @@ interface SettingsResponse {
+   scoreMid?: string;
+   /** Whole number: the score at or above which a person is in the HIGH band; blank for no bands. */
+   scoreHigh?: string;
++  /** 'on' while each person's score is logged when today changes; blank for off. */
++  scoreLog?: string;
+   /** Whole days a claim may stay in REVIEW before it is late; blank for none. */
+   reviewSla?: string;
+   /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. */
+@@ -143,6 +145,8 @@ export interface SettingsChange {
+   scoreMid?: string | null;
+   /** Whole number; null or blank for no bands. */
+   scoreHigh?: string | null;
++  /** 'on'; null or blank for off. */
++  scoreLog?: string | null;
+   /** Whole days; null or blank for none. */
+   reviewSla?: string | null;
+   proofKinds?: string | null;
+@@ -239,6 +243,8 @@ export class SettingsStore {
+   readonly scoreMid = signal<string>('');
+   /** The high score threshold as set (a whole number); blank for no bands. */
+   readonly scoreHigh = signal<string>('');
++  /** The score log as set: 'on', or blank for off. */
++  readonly scoreLog = signal<string>('');
+   /** The review SLA as set (whole days); blank for none. */
+   readonly reviewSla = signal<string>('');
+   readonly proofKinds = signal<string>('');
+@@ -316,6 +322,7 @@ export class SettingsStore {
+     this.escalateAfter.set('');
+     this.scoreMid.set('');
+     this.scoreHigh.set('');
++    this.scoreLog.set('');
+     this.reviewSla.set('');
+     this.proofKinds.set('');
+     this.defaultGrade.set('');
+@@ -378,6 +385,7 @@ export class SettingsStore {
+     if ('escalateAfter' in change) keys.push('escalate-after');
+     if ('scoreMid' in change) keys.push('score-mid');
+     if ('scoreHigh' in change) keys.push('score-high');
++    if ('scoreLog' in change) keys.push('score-log');
+     if ('reviewSla' in change) keys.push('review-sla');
+     if ('proofKinds' in change) keys.push('proof-kinds');
+     if ('defaultGrade' in change) keys.push('default-grade');
+@@ -425,6 +433,7 @@ export class SettingsStore {
+         escalateAfter: change.escalateAfter ?? null,
+         scoreMid: change.scoreMid ?? null,
+         scoreHigh: change.scoreHigh ?? null,
++        scoreLog: change.scoreLog ?? null,
+         reviewSla: change.reviewSla ?? null,
+         proofKinds: change.proofKinds ?? null,
+         defaultGrade: change.defaultGrade ?? null,
+@@ -458,6 +467,7 @@ export class SettingsStore {
+     this.escalateAfter.set(s.escalateAfter ?? '');
+     this.scoreMid.set(s.scoreMid ?? '');
+     this.scoreHigh.set(s.scoreHigh ?? '');
++    this.scoreLog.set(s.scoreLog ?? '');
+     this.reviewSla.set(s.reviewSla ?? '');
+     this.proofKinds.set(s.proofKinds ?? '');
+     this.defaultGrade.set(s.defaultGrade ?? '');
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 2a437169..e0f03e77 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -254,6 +254,16 @@ import { FigurePipe } from '../../core/figure';
+           (focus)="scoreHighTouched.set(true)"
+         />
+         <span>In force: <strong data-testid="setting-score-high-current">{{ store.scoreHigh() }}</strong></span>
++        <label for="setting-score-log">Score log: on to log each person's score when today changes (blank for off)</label>
++        <input
++          id="setting-score-log"
++          data-testid="setting-score-log"
++          size="4"
++          [value]="scoreLog()"
++          (input)="scoreLog.set($any($event.target).value); scoreLogTouched.set(true); settingsError.set(null)"
++          (focus)="scoreLogTouched.set(true)"
++        />
++        <span>In force: <strong data-testid="setting-score-log-current">{{ store.scoreLog() }}</strong></span>
+         <label for="setting-review-sla">Review SLA: days a claim may stay in review before it is late (blank for none)</label>
+         <input
+           id="setting-review-sla"
+@@ -590,6 +600,8 @@ export class Settings {
+   protected readonly scoreMidTouched = signal(false);
+   protected readonly scoreHigh = linkedSignal(() => this.store.scoreHigh());
+   protected readonly scoreHighTouched = signal(false);
++  protected readonly scoreLog = linkedSignal(() => this.store.scoreLog());
++  protected readonly scoreLogTouched = signal(false);
+   protected readonly reviewSla = linkedSignal(() => this.store.reviewSla());
+   protected readonly reviewSlaTouched = signal(false);
+   protected readonly proofKinds = linkedSignal(() => this.store.proofKinds());
+@@ -795,6 +807,14 @@ export class Settings {
+       }
+       change.scoreHigh = high || null;
+     }
++    if (this.scoreLogTouched()) {
++      const log = this.scoreLog().trim();
++      if (log && log !== 'on') {
++        this.settingsError.set('Enter the score log as on, or leave it blank for off.');
++        return;
++      }
++      change.scoreLog = log || null;
++    }
+     if (this.reviewSlaTouched()) {
+       const sla = this.reviewSla().trim();
+       if (sla && !DAYS.test(sla)) {
+@@ -887,7 +907,7 @@ export class Settings {
+       froms[key] = from;
+     }
+     change.froms = froms;
+-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
++    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
+     this.busy.set(true);
+     try {
+       await this.store.save(change);
+@@ -918,6 +938,7 @@ export class Settings {
+       this.escalateTouched.set(false);
+       this.scoreMidTouched.set(false);
+       this.scoreHighTouched.set(false);
++      this.scoreLogTouched.set(false);
+       this.reviewSlaTouched.set(false);
+       this.proofKindsTouched.set(false);
+       this.defaultGradeTouched.set(false);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 4be0f547..8a518bc7 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -161,6 +161,36 @@ public class Rollup {
+         alerts.forEach(audit::record);
+     }
+ 
++    /**
++     * While the sheet's score log is on, writes one SCORE line per person, in list order, with their score
++     * as it stands on the sheet's current today. Call it when the sheet's today is changed, before the
++     * SNAPSHOT lines and before the change takes effect.
++     */
++    public void scores(String sheetId, String user) {
++        if (!"on".equals(settings.setting(sheetId, SettingRepository.SCORE_LOG))) return;
++        var today = people.today(sheetId);
++        for (Person person : people.list(sheetId)) {
++            audit.record("SCORE sheet=" + sheetId + " by=" + user + " name=" + person.name() + " score=" + score(sheetId, person, today));
++        }
++    }
++
++    /**
++     * The person's score on the date: the due of their settled claims that count divided by 100, minus 5
++     * for every overdue claim of theirs that counts, rounded half to even to a whole number.
++     */
++    private String score(String sheetId, Person person, java.time.LocalDate today) {
++        BigDecimal settled = BigDecimal.ZERO;
++        int overdue = 0;
++        for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
++            if (!claim.countsLive(person.liveHolds(today), today)) continue;
++            BigDecimal figure = claims.due(claim);
++            if (figure != null && claim.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED) settled = settled.add(figure);
++            if (claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) overdue++;
++        }
++        return settled.divide(BigDecimal.valueOf(100)).subtract(BigDecimal.valueOf(5L * overdue))
++                .setScale(0, java.math.RoundingMode.HALF_EVEN).toPlainString();
++    }
++
+     /**
+      * Writes one SNAPSHOT line per person, in list order, with their due-total as it stands on the
+      * sheet's current today. Call it when the sheet's today is changed (to the day moved to), before the
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java b/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
+index 58b88d2e..2551897e 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
++++ b/src/main/java/net/officefloor/hq/app/setting/RecordSettingChanged.java
+@@ -99,6 +99,10 @@ public class RecordSettingChanged {
+             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                     + SettingRepository.SCORE_HIGH + " value=" + settings.scoreHigh());
+         }
++        if (settings.setScoreLog()) {
++            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
++                    + SettingRepository.SCORE_LOG + " value=" + settings.scoreLog());
++        }
+         if (settings.setPot()) {
+             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                     + SettingRepository.POT + " value=" + settings.pot());
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java b/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
+index 72ea24a2..41f80afe 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SaveSettings.java
+@@ -55,6 +55,9 @@ public class SaveSettings {
+         if (settings.setScoreHigh()) {
+             repository.setSetting(settings.sheetId(), SettingRepository.SCORE_HIGH, settings.scoreHigh(), settings.by());
+         }
++        if (settings.setScoreLog()) {
++            repository.setSetting(settings.sheetId(), SettingRepository.SCORE_LOG, settings.scoreLog(), settings.by());
++        }
+         if (settings.setProofKinds()) {
+             repository.setSetting(settings.sheetId(), SettingRepository.PROOF_KINDS, settings.proofKinds(), settings.by());
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 0212fb4c..4f814633 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -55,6 +55,8 @@ public class SettingRepository {
+     public static final String SCORE_MID = "score-mid";
+     /** The score (a whole number, not dated) at or above which a person is in the HIGH band; blank for no bands. */
+     public static final String SCORE_HIGH = "score-high";
++    /** While on (not dated), a change of the sheet's today writes each person's score on the day being left; blank for off. */
++    public static final String SCORE_LOG = "score-log";
+ 
+     /** The kinds of proof there are. */
+     public static final List<String> PROOF_KIND_NAMES = List.of("receipt", "photo");
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index abce1ba1..ffa382d3 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -18,5 +18,5 @@ public record SettingsRequest(String user, String clerkLimit, String floor, Stri
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, java.util.Map<String, String> gradeClerkLimit, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+         String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        String scoreMid, String scoreHigh) {
++        String scoreMid, String scoreHigh, String scoreLog) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 42b22657..f15c295b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -9,7 +9,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+         java.util.Map<String, String> perms, String graceDays, List<DelegationResponse> delegations,
+         String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth,
+         String alertThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        String scoreMid, String scoreHigh) {
++        String scoreMid, String scoreHigh, String scoreLog) {
+     static SettingsResponse of(String sheetId, SettingRepository repository) {
+         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
+                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
+@@ -24,7 +24,8 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+                 repository.escalateAfter(sheetId), repository.reviewSla(sheetId), repository.proofKindsText(sheetId),
+                 nonNull(repository.setting(sheetId, SettingRepository.DEFAULT_GRADE)),
+                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_MID)),
+-                nonNull(repository.setting(sheetId, SettingRepository.SCORE_HIGH)));
++                nonNull(repository.setting(sheetId, SettingRepository.SCORE_HIGH)),
++                nonNull(repository.setting(sheetId, SettingRepository.SCORE_LOG)));
+     }
+ 
+     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
+@@ -51,7 +52,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
+                 or.apply(SettingRepository.ALERT_THRESHOLD, ""), or.apply(SettingRepository.ESCALATE_AFTER, ""),
+                 or.apply(SettingRepository.REVIEW_SLA, ""), or.apply(SettingRepository.PROOF_KINDS, ""),
+                 or.apply(SettingRepository.DEFAULT_GRADE, ""), or.apply(SettingRepository.SCORE_MID, ""),
+-                or.apply(SettingRepository.SCORE_HIGH, ""));
++                or.apply(SettingRepository.SCORE_HIGH, ""), or.apply(SettingRepository.SCORE_LOG, ""));
+     }
+ 
+     private static String nonNull(String v) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
+index b4ffcd93..6d979df8 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidSettings.java
+@@ -21,7 +21,8 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
+         boolean setEscalateAfter, String escalateAfter,
+         boolean setReviewSla, String reviewSla, boolean setProofKinds, String proofKinds,
+         boolean setDefaultGrade, String defaultGrade,
+-        boolean setScoreMid, String scoreMid, boolean setScoreHigh, String scoreHigh) {
++        boolean setScoreMid, String scoreMid, boolean setScoreHigh, String scoreHigh,
++        boolean setScoreLog, String scoreLog) {
+ 
+     /** The from-date given for the key, or null when none was given (the sheet's today). */
+     public String fromOf(String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index fc26a9c1..e55cd1ff 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -63,6 +63,8 @@ public class ValidateSettings {
+         boolean setScoreMid = keys.contains(SettingRepository.SCORE_MID);
+         String scoreHigh = request == null || request.scoreHigh() == null ? "" : request.scoreHigh().trim();
+         boolean setScoreHigh = keys.contains(SettingRepository.SCORE_HIGH);
++        String scoreLog = request == null || request.scoreLog() == null ? "" : request.scoreLog().trim();
++        boolean setScoreLog = keys.contains(SettingRepository.SCORE_LOG);
+         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
+         boolean setPot = keys.contains(SettingRepository.POT);
+         String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
+@@ -156,6 +158,9 @@ public class ValidateSettings {
+         if (setScoreHigh && !scoreHigh.isEmpty() && !WHOLE.matcher(scoreHigh).matches()) {
+             throw new InvalidSettingException("Enter a high score threshold as a whole number, or leave it blank for no bands.");
+         }
++        if (setScoreLog && !scoreLog.isEmpty() && !"on".equals(scoreLog)) {
++            throw new InvalidSettingException("Enter the score log as on, or leave it blank for off.");
++        }
+         java.util.List<String> kinds = new java.util.ArrayList<>();
+         if (setKinds && !kindsText.isEmpty()) {
+             for (String part : kindsText.split(",", -1)) {
+@@ -267,7 +272,8 @@ public class ValidateSettings {
+                 setKinds, setKinds ? String.join(",", kinds) : null,
+                 setDefaultGrade, setDefaultGrade ? defaultGrade : null,
+                 setScoreMid, setScoreMid ? (scoreMid.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreMid))) : null,
+-                setScoreHigh, setScoreHigh ? (scoreHigh.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreHigh))) : null));
++                setScoreHigh, setScoreHigh ? (scoreHigh.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreHigh))) : null,
++                setScoreLog, setScoreLog ? scoreLog : null));
+     }
+ 
+     private static boolean isDate(String value) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 95a1a9d0..06cd7162 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -32,6 +32,7 @@ public class SetSheetToday {
+         LocalDate was = claims.sheetExists(id) ? repository.today(id) : null;
+         if (was != null && !today.equals(was)) {
+             // Each person's due-total as it stood on the day being left.
++            rollup.scores(id, by);
+             rollup.snapshot(id, by, today);
+         }
+         if (!repository.setToday(id, today)) {
