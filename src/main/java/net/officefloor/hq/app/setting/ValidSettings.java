@@ -21,7 +21,8 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         boolean setEscalateAfter, String escalateAfter,
         boolean setReviewSla, String reviewSla, boolean setProofKinds, String proofKinds,
         boolean setDefaultGrade, String defaultGrade,
-        boolean setScoreMid, String scoreMid, boolean setScoreHigh, String scoreHigh) {
+        boolean setScoreMid, String scoreMid, boolean setScoreHigh, String scoreHigh,
+        boolean setScoreLog, String scoreLog) {
 
     /** The from-date given for the key, or null when none was given (the sheet's today). */
     public String fromOf(String key) {

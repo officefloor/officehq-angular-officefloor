@@ -49,6 +49,8 @@ interface SettingsResponse {
   scoreMid?: string;
   /** Whole number: the score at or above which a person is in the HIGH band; blank for no bands. */
   scoreHigh?: string;
+  /** 'on' while each person's score is logged when today changes; blank for off. */
+  scoreLog?: string;
   /** Whole days a claim may stay in REVIEW before it is late; blank for none. */
   reviewSla?: string;
   /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. */
@@ -143,6 +145,8 @@ export interface SettingsChange {
   scoreMid?: string | null;
   /** Whole number; null or blank for no bands. */
   scoreHigh?: string | null;
+  /** 'on'; null or blank for off. */
+  scoreLog?: string | null;
   /** Whole days; null or blank for none. */
   reviewSla?: string | null;
   proofKinds?: string | null;
@@ -239,6 +243,8 @@ export class SettingsStore {
   readonly scoreMid = signal<string>('');
   /** The high score threshold as set (a whole number); blank for no bands. */
   readonly scoreHigh = signal<string>('');
+  /** The score log as set: 'on', or blank for off. */
+  readonly scoreLog = signal<string>('');
   /** The review SLA as set (whole days); blank for none. */
   readonly reviewSla = signal<string>('');
   readonly proofKinds = signal<string>('');
@@ -316,6 +322,7 @@ export class SettingsStore {
     this.escalateAfter.set('');
     this.scoreMid.set('');
     this.scoreHigh.set('');
+    this.scoreLog.set('');
     this.reviewSla.set('');
     this.proofKinds.set('');
     this.defaultGrade.set('');
@@ -378,6 +385,7 @@ export class SettingsStore {
     if ('escalateAfter' in change) keys.push('escalate-after');
     if ('scoreMid' in change) keys.push('score-mid');
     if ('scoreHigh' in change) keys.push('score-high');
+    if ('scoreLog' in change) keys.push('score-log');
     if ('reviewSla' in change) keys.push('review-sla');
     if ('proofKinds' in change) keys.push('proof-kinds');
     if ('defaultGrade' in change) keys.push('default-grade');
@@ -425,6 +433,7 @@ export class SettingsStore {
         escalateAfter: change.escalateAfter ?? null,
         scoreMid: change.scoreMid ?? null,
         scoreHigh: change.scoreHigh ?? null,
+        scoreLog: change.scoreLog ?? null,
         reviewSla: change.reviewSla ?? null,
         proofKinds: change.proofKinds ?? null,
         defaultGrade: change.defaultGrade ?? null,
@@ -458,6 +467,7 @@ export class SettingsStore {
     this.escalateAfter.set(s.escalateAfter ?? '');
     this.scoreMid.set(s.scoreMid ?? '');
     this.scoreHigh.set(s.scoreHigh ?? '');
+    this.scoreLog.set(s.scoreLog ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
     this.defaultGrade.set(s.defaultGrade ?? '');

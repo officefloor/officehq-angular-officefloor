@@ -55,6 +55,9 @@ public class SaveSettings {
         if (settings.setScoreHigh()) {
             repository.setSetting(settings.sheetId(), SettingRepository.SCORE_HIGH, settings.scoreHigh(), settings.by());
         }
+        if (settings.setScoreLog()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.SCORE_LOG, settings.scoreLog(), settings.by());
+        }
         if (settings.setProofKinds()) {
             repository.setSetting(settings.sheetId(), SettingRepository.PROOF_KINDS, settings.proofKinds(), settings.by());
         }

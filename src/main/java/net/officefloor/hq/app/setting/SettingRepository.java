@@ -55,6 +55,8 @@ public class SettingRepository {
     public static final String SCORE_MID = "score-mid";
     /** The score (a whole number, not dated) at or above which a person is in the HIGH band; blank for no bands. */
     public static final String SCORE_HIGH = "score-high";
+    /** While on (not dated), a change of the sheet's today writes each person's score on the day being left; blank for off. */
+    public static final String SCORE_LOG = "score-log";
 
     /** The kinds of proof there are. */
     public static final List<String> PROOF_KIND_NAMES = List.of("receipt", "photo");

@@ -63,6 +63,8 @@ public class ValidateSettings {
         boolean setScoreMid = keys.contains(SettingRepository.SCORE_MID);
         String scoreHigh = request == null || request.scoreHigh() == null ? "" : request.scoreHigh().trim();
         boolean setScoreHigh = keys.contains(SettingRepository.SCORE_HIGH);
+        String scoreLog = request == null || request.scoreLog() == null ? "" : request.scoreLog().trim();
+        boolean setScoreLog = keys.contains(SettingRepository.SCORE_LOG);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
         String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
@@ -155,6 +157,9 @@ public class ValidateSettings {
         }
         if (setScoreHigh && !scoreHigh.isEmpty() && !WHOLE.matcher(scoreHigh).matches()) {
             throw new InvalidSettingException("Enter a high score threshold as a whole number, or leave it blank for no bands.");
+        }
+        if (setScoreLog && !scoreLog.isEmpty() && !"on".equals(scoreLog)) {
+            throw new InvalidSettingException("Enter the score log as on, or leave it blank for off.");
         }
         java.util.List<String> kinds = new java.util.ArrayList<>();
         if (setKinds && !kindsText.isEmpty()) {
@@ -267,7 +272,8 @@ public class ValidateSettings {
                 setKinds, setKinds ? String.join(",", kinds) : null,
                 setDefaultGrade, setDefaultGrade ? defaultGrade : null,
                 setScoreMid, setScoreMid ? (scoreMid.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreMid))) : null,
-                setScoreHigh, setScoreHigh ? (scoreHigh.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreHigh))) : null));
+                setScoreHigh, setScoreHigh ? (scoreHigh.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreHigh))) : null,
+                setScoreLog, setScoreLog ? scoreLog : null));
     }
 
     private static boolean isDate(String value) {

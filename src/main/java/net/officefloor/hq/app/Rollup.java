@@ -162,6 +162,36 @@ public class Rollup {
     }
 
     /**
+     * While the sheet's score log is on, writes one SCORE line per person, in list order, with their score
+     * as it stands on the sheet's current today. Call it when the sheet's today is changed, before the
+     * SNAPSHOT lines and before the change takes effect.
+     */
+    public void scores(String sheetId, String user) {
+        if (!"on".equals(settings.setting(sheetId, SettingRepository.SCORE_LOG))) return;
+        var today = people.today(sheetId);
+        for (Person person : people.list(sheetId)) {
+            audit.record("SCORE sheet=" + sheetId + " by=" + user + " name=" + person.name() + " score=" + score(sheetId, person, today));
+        }
+    }
+
+    /**
+     * The person's score on the date: the due of their settled claims that count divided by 100, minus 5
+     * for every overdue claim of theirs that counts, rounded half to even to a whole number.
+     */
+    private String score(String sheetId, Person person, java.time.LocalDate today) {
+        BigDecimal settled = BigDecimal.ZERO;
+        int overdue = 0;
+        for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+            if (!claim.countsLive(person.liveHolds(today), today)) continue;
+            BigDecimal figure = claims.due(claim);
+            if (figure != null && claim.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED) settled = settled.add(figure);
+            if (claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) overdue++;
+        }
+        return settled.divide(BigDecimal.valueOf(100)).subtract(BigDecimal.valueOf(5L * overdue))
+                .setScale(0, java.math.RoundingMode.HALF_EVEN).toPlainString();
+    }
+
+    /**
      * Writes one SNAPSHOT line per person, in list order, with their due-total as it stands on the
      * sheet's current today. Call it when the sheet's today is changed (to the day moved to), before the
      * change takes effect.
