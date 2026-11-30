@@ -56,7 +56,7 @@ public class ClaimRepository {
 
     /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
     public Optional<ClaimResponse> update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
-        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
+        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, sheetId, id);
         if (n == 0) {
             return Optional.empty();
@@ -100,11 +100,6 @@ public class ClaimRepository {
                 sheetId);
         jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", number, sheetId, id);
         return number;
-    }
-
-    /** Clear a claim's number; the number is not given out again. */
-    public void clearNumber(String sheetId, long id) {
-        jdbc.update("UPDATE claim SET claim_number = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
     /**

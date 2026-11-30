@@ -41,8 +41,6 @@ public class ApplyClaimStatus {
         if ("OPEN".equals(change.to())) {
             number = claims.assignNumber(id, cid);
             claims.setOpenedBy(id, cid, change.user());
-        } else if ("VOID".equals(change.to()) && number != null) {
-            claims.clearNumber(id, cid);
         } else if ("SETTLED".equals(change.to())) {
             claims.freezeDue(id, cid);
         }

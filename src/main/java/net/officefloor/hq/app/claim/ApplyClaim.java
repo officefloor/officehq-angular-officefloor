@@ -12,6 +12,8 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 public class ApplyClaim {
+    private static final String NOT_DRAFT = "Only a DRAFT claim can be edited; void it and add a new one.";
+
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ValidClaim request, SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit,
             Rollup rollup, PeriodRepository periods, Out<ClaimResponse> claim)
@@ -26,19 +28,18 @@ public class ApplyClaim {
         }
         LocalDate date = request.date() == null ? today : request.date();
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+        if (!"DRAFT".equals(current.status())) {
+            throw new InvalidClaimException(NOT_DRAFT);
+        }
         ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
         ClosedPeriods.refuse(periods, id, date);
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note())
-                .orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+                .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
         String name = people.name(id, edited.personId()).orElse("");
-        if (edited.number() == null) {
-            audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
-                    "date=" + edited.date());
-        } else {
-            audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
-                    "date=" + edited.date(), "number=" + edited.number());
-        }
+        // only a draft is edited, and a draft has no number
+        audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
+                "date=" + edited.date());
         rollup.record(id, request.user(), before);
         claim.set(edited);
     }

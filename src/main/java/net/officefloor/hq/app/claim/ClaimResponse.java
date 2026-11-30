@@ -1,7 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 /** A claim as the screen shows it: amount with two decimals, date as yyyy-mm-dd, status DRAFT, OPEN, SETTLED or VOID,
- * number given when opened (null for a draft or a voided claim), settledDue the due fixed when it was settled
+ * number given when opened (null for a draft; a voided claim keeps its number), settledDue the due fixed when it was settled
  * (null when it is not settled, or was settled while its grade had no rate), openedBy the user who opened it
  * (null for a claim never opened), stated whether the claim is bound to a figure by its person's last statement,
  * and statedDue that bound figure (null when unbound, or when the figure was n/a). */
