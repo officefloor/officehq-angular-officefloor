@@ -1,0 +1,98 @@
+diff --git a/src/main/frontend/src/app/features/settings/policy-versions.ts b/src/main/frontend/src/app/features/settings/policy-versions.ts
+index ee1c0c4d..9203a333 100644
+--- a/src/main/frontend/src/app/features/settings/policy-versions.ts
++++ b/src/main/frontend/src/app/features/settings/policy-versions.ts
+@@ -1,7 +1,15 @@
+ import { Component, computed, inject, signal } from '@angular/core';
+ import { ClaimsStore } from '../claims/claims-store';
++import { Session } from '../../core/session';
++import { fixed2 } from '../rates/rates-store';
++import { DueTotals } from '../summary/due-totals';
+ import { SettingsStore } from './settings-store';
+ 
++/** A CSV field: quoted, with its quotes doubled, when it holds a comma, quote or line break. */
++function csvField(v: string): string {
++  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
++}
++
+ /** One policy version as shown: its number, from-date (or start), the setting it changed and its claims. */
+ export interface PolicyLine {
+   version: number;
+@@ -19,6 +27,7 @@ export interface PolicyLine {
+     <section aria-labelledby="policy-versions-heading">
+       <h2 id="policy-versions-heading">Policy versions</h2>
+       <button type="button" data-testid="policy-show" (click)="shown.set(true)">Show policy versions</button>
++      <button type="button" data-testid="export-policy" (click)="exportCsv()">Export policy versions (CSV)</button>
+       @if (shown()) {
+         <ol aria-label="Policy versions, oldest first">
+           @for (l of lines(); track l.version) {
+@@ -34,6 +43,8 @@ export interface PolicyLine {
+ export class PolicyVersions {
+   private readonly settings = inject(SettingsStore);
+   private readonly claims = inject(ClaimsStore);
++  private readonly dueTotals = inject(DueTotals);
++  private readonly session = inject(Session);
+ 
+   /** Whether the list is shown. */
+   readonly shown = signal(false);
+@@ -53,4 +64,25 @@ export class PolicyVersions {
+       claims: counts.get(p.version) ?? 0,
+     }));
+   });
++
++  /**
++   * Downloads the policy versions as CSV, oldest first: version, from-date, key, value, how many claims
++   * have it as their policy version and the due of those of them that count, added up.
++   */
++  protected exportCsv(): void {
++    const due = this.dueTotals.byPolicyVersion();
++    const rows = ['version,from,key,value,claims,due-total'];
++    for (const l of this.lines()) {
++      rows.push([String(l.version), l.from, l.key, l.value, String(l.claims), fixed2(due.get(l.version) ?? 0n)].map(csvField).join(','));
++    }
++    const blob = new Blob([rows.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++    const url = URL.createObjectURL(blob);
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `policy-${this.session.sheetId() ?? 'sheet'}.csv`;
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 0);
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 2d5b7706..5b0b9a2f 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -243,6 +243,30 @@ export class DueTotals {
+     return [...cents.keys()].sort().map((tag) => ({ tag, due: fixed2(cents.get(tag)!) }));
+   });
+ 
++  /**
++   * Per policy version (the one in force on a claim's date; 0 before any): the due in cents of the
++   * claims of that version that count (as each person's due-total counts them; a claim with no figure,
++   * or of a person whose due-total is n/a, adds nothing).
++   */
++  readonly byPolicyVersion = computed(() => {
++    const cents = new Map<number, bigint>();
++    const persons = new Map(this.people.people().map((p) => [p.id, p]));
++    const split = this.splitCents();
++    const held = this.claims.held();
++    const floor = (date: string) => this.settings.floorCentsOn(date);
++    const late = this.late();
++    for (const c of this.claims.claims()) {
++      if (!countsLive(c, held, late.today)) continue;
++      const person = persons.get(c.personId);
++      if (!person || !split.get(person.id)?.counted) continue;
++      const due = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
++      if (due === null) continue;
++      const v = this.settings.policyVersionOn(c.date);
++      cents.set(v, (cents.get(v) ?? 0n) + due);
++    }
++    return cents;
++  });
++
+   /**
+    * Per calendar month (yyyy-mm) any claim on the sheet is dated in, sorted: the due in cents of the
+    * claims dated in it that count (as each person's due-total counts them; a claim with no figure, or of
