@@ -1,0 +1,7 @@
+# The sheet's audit lines (GET /api/sheets/{sheetId}/audit?name=<name>), newest first, read from
+# the audit file exactly as it holds them; with a name, only the lines about that person.
+load:
+  class: net.officefloor.hq.app.audit.LoadAuditLines
+  next: respond
+respond:
+  class: net.officefloor.hq.app.audit.RespondWithAuditLines

@@ -8,11 +8,12 @@ import { SettingsSection } from '../settings/settings';
 import { DelegationSection } from '../settings/delegation';
 import { VoidReasonsSection } from '../settings/void-reasons';
 import { SummarySection } from '../summary/summary';
+import { AuditViewerSection } from '../audit/audit-viewer';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, SummarySection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, SummarySection, AuditViewerSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -76,6 +77,7 @@ import { SummarySection } from '../summary/summary';
           <app-periods />
           <app-summary />
           <app-people />
+          <app-audit-viewer />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }

@@ -95,6 +95,53 @@ public class Audit {
         record(line.toString());
     }
 
+    /**
+     * The lines the file holds for a sheet, newest first, exactly as written. With a name, only the
+     * lines about that person: those carrying {@code name=<name>} or {@code person=<name>}, compared
+     * as names are compared (case and surrounding spaces ignored).
+     */
+    public synchronized java.util.List<String> linesFor(String sheetId, String name) {
+        java.util.List<String> all;
+        try {
+            all = Files.exists(file) ? Files.readAllLines(file, StandardCharsets.UTF_8) : java.util.List.of();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        String sheetField = "sheet=" + sheetId;
+        String key = name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            String line = all.get(i);
+            if (line.isEmpty()) continue;
+            String[] tokens = line.split(" ", 3);
+            if (tokens.length < 2 || !tokens[1].equals(sheetField)) continue;
+            if (!key.isEmpty() && !isAbout(line, key)) continue;
+            out.add(line);
+        }
+        return out;
+    }
+
+    private static final java.util.regex.Pattern FIELD = java.util.regex.Pattern.compile(" ([A-Za-z][A-Za-z0-9-]*)=");
+
+    /** Whether a line carries name=<key> or person=<key>; a value runs up to the next field. */
+    private static boolean isAbout(String line, String key) {
+        java.util.regex.Matcher m = FIELD.matcher(line);
+        java.util.List<int[]> fields = new java.util.ArrayList<>();
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        while (m.find()) {
+            fields.add(new int[] { m.start(), m.end() });
+            keys.add(m.group(1));
+        }
+        for (int i = 0; i < fields.size(); i++) {
+            String k = keys.get(i);
+            if (!k.equals("name") && !k.equals("person")) continue;
+            int end = i + 1 < fields.size() ? fields.get(i + 1)[0] : line.length();
+            String value = line.substring(fields.get(i)[1], end).trim().toLowerCase(java.util.Locale.ROOT);
+            if (value.equals(key)) return true;
+        }
+        return false;
+    }
+
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
     public synchronized void clear() {
         try {
