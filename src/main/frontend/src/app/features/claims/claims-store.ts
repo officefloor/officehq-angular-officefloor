@@ -487,13 +487,13 @@ export class ClaimsStore {
   }
 
   /**
-   * Opens, settles, voids, approves or rejects (with a reason) a claim; the store refuses a change its
-   * status, or the user's role, does not allow.
+   * Opens, settles (as of a date on or before the sheet's today, when given), voids, approves or rejects
+   * (with a reason) a claim; the store refuses a change its status, or the user's role, does not allow.
    */
-  async changeStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
+  async changeStatus(id: number, action: ClaimAction, reason?: string, on?: string): Promise<void> {
     const { sheetId, user } = this.context();
     const claim = await this.send(
-      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action, reason }),
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action, reason, on }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

@@ -49,6 +49,19 @@ public class ValidateStatusChange {
                         .orElseThrow(() -> new InvalidClaimException("Choose a void reason from the sheet's list."));
             }
         }
-        body.set(new ValidStatusChange(id, by, parsed, reason));
+        java.time.LocalDate on = null;
+        String onText = request.on() == null ? "" : request.on().trim();
+        if (parsed == ClaimStatus.Action.SETTLE && !onText.isEmpty()) {
+            try {
+                on = java.time.LocalDate.parse(onText);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidClaimException("Give the settle date as yyyy-mm-dd.");
+            }
+            java.time.LocalDate today = repository.today(id);
+            if (on.isAfter(today)) {
+                throw new InvalidClaimException("A claim cannot be settled as of a date after the sheet's today (" + today + ").");
+            }
+        }
+        body.set(new ValidStatusChange(id, by, parsed, reason, on));
     }
 }

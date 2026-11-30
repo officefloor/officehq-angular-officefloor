@@ -17,10 +17,20 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyStatusChange {
     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
             SettingRepository settings, net.officefloor.hq.app.voidreason.VoidReasonRepository voidReasons,
+            net.officefloor.hq.app.person.StatementAsOf statementAsOf, net.officefloor.hq.app.person.PersonRepository people,
             Out<ClaimResponse> response,
             Out<Resettlement> resettlement) throws InvalidClaimException {
         ClaimStatus.Action action = request.action();
         refuse(request, claim, repository, settings);
+        // Settled as of a date: the figure frozen is the claim's due as it stood at the end of that day.
+        net.officefloor.hq.app.person.StatementAsOf.ClaimDue asOfDue = null;
+        if (action == ClaimStatus.Action.SETTLE && request.on() != null) {
+            var person = people.find(claim.sheetId(), claim.personId());
+            asOfDue = person.isEmpty() ? null : statementAsOf.claimDue(person.get(), claim.id(), request.on());
+            if (asOfDue == null) {
+                throw new InvalidClaimException("This claim did not exist on " + request.on() + ": it cannot be settled as of then.");
+            }
+        }
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
         ClaimStatus to = action.to;
         if (action == ClaimStatus.Action.SETTLE && !steward) {
@@ -28,7 +38,7 @@ public class ApplyStatusChange {
             // above it, the claim waits for a steward.
             BigDecimal limit = settings.clerkLimit(claim.sheetId(),
                     repository.gradeAt(claim, repository.today(claim.sheetId())));
-            BigDecimal due = repository.due(claim);
+            BigDecimal due = asOfDue != null ? asOfDue.due() : repository.due(claim);
             if (limit != null && due != null && due.compareTo(limit) > 0) {
                 to = ClaimStatus.PENDING;
             }
@@ -48,7 +58,7 @@ public class ApplyStatusChange {
             // Settling fixes the due it shows now (a stated claim's bound figure, pending or not,
             // else its due at the rate it has now); with no figure (n/a) it stays live.
             // The late charge is frozen in with it.
-            changed = changed.withSettledDue(repository.due(claim));
+            changed = changed.withSettledDue(asOfDue != null ? asOfDue.due() : repository.due(claim));
         }
         if (!repository.updateStatus(changed, claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");

@@ -54,7 +54,7 @@ public class BulkVoidClaims {
             Resettlement[] resettlement = new Resettlement[1];
             try {
                 ClosedPeriods.refuse(periods, request.sheetId(), claim.dueBy());
-                apply.apply(change, claim, repository, settings, voidReasons, value -> changed[0] = value,
+                apply.apply(change, claim, repository, settings, voidReasons, null, null, value -> changed[0] = value,
                         value -> resettlement[0] = value);
             } catch (InvalidClaimException e) {
                 refused++;

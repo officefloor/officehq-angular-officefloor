@@ -180,6 +180,9 @@ import { FigurePipe } from '../../core/figure';
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+                <input type="date" data-testid="claim-settle-date" [value]="settleDates().get(c.id) ?? ''"
+                  (input)="setSettleDate(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Date to settle claim of ' + c.amount + ' on ' + c.date + ' as of'" />
                 <button type="button" data-testid="claim-settle" (click)="change(c, 'settle')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
                 @if (voidReasons.required()) {
@@ -380,6 +383,19 @@ export class PersonClaims {
   protected deferred(claim: Claim): boolean {
     const today = this.session.today();
     return isDeferred(claim, today) || (claim.deferredUntil !== null && today !== null && today < claim.deferredUntil);
+  }
+
+  /** The date typed to settle each claim as of (blank: as it stands now), until the claim is settled. */
+  protected readonly settleDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setSettleDate(id: number, date: string): void {
+    this.setRowError(id, null);
+    this.settleDates.update((dates) => {
+      const next = new Map(dates);
+      if (date) next.set(id, date);
+      else next.delete(id);
+      return next;
+    });
   }
 
   /** The date typed to defer each claim until, until the claim is deferred. */
@@ -716,6 +732,10 @@ export class PersonClaims {
         await this.store.changeStatus(claim.id, action, reason || undefined);
         this.setVoidReason(claim.id, '');
         void this.voidReasons.refresh();
+      } else if (action === 'settle') {
+        const on = (this.settleDates().get(claim.id) ?? '').trim();
+        await this.store.changeStatus(claim.id, action, undefined, on || undefined);
+        this.setSettleDate(claim.id, '');
       } else {
         await this.store.changeStatus(claim.id, action);
       }

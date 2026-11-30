@@ -49,8 +49,27 @@ public class StatementAsOf {
         return !added.isEmpty() && (added.get(0) == null || !added.get(0).toLocalDate().isAfter(date));
     }
 
-    /** The statement of the person as of the date. */
-    public Result take(Person person, LocalDate date) {
+    /** A claim's due as it stood at the end of a date: present when the claim existed then; its due null for none (n/a). */
+    public record ClaimDue(BigDecimal due) {
+    }
+
+    /**
+     * The claim's due as it stood at the end of the date, that date standing in for the sheet's today (as the
+     * as-of view works it out); null when the claim did not exist then.
+     */
+    public ClaimDue claimDue(Person person, long claimId, LocalDate date) {
+        Setup s = setup(person, date);
+        Claim claim = s.then().get(claimId);
+        if (claim == null || claim.personId() != person.id()) return null;
+        return new ClaimDue(s.figures().due(claim, s.figures().figure(claim)));
+    }
+
+    private record Setup(List<PersonGrade> grades, List<PersonHold> holds, LocalDate retiredFrom, Map<Long, Claim> then,
+            Figures figures) {
+    }
+
+    /** The person's grades, holds and retirement, the claims and the figures as they stood at the end of the date. */
+    private Setup setup(Person person, LocalDate date) {
         String sheetId = person.sheetId();
         java.sql.Date d = java.sql.Date.valueOf(date);
 
@@ -97,6 +116,18 @@ public class StatementAsOf {
         Figures figures = new Figures(sheetId, date, grades, rates, then, policyDate);
         figures.rateLog = net.officefloor.hq.app.rate.RateRepository.log(jdbc, sheetId, date);
         figures.seqs = claims.addedSeqsOf(sheetId);
+        return new Setup(grades, holds, retiredFrom, then, figures);
+    }
+
+    /** The statement of the person as of the date. */
+    public Result take(Person person, LocalDate date) {
+        String sheetId = person.sheetId();
+        Setup s = setup(person, date);
+        List<PersonGrade> grades = s.grades();
+        List<PersonHold> holds = s.holds();
+        LocalDate retiredFrom = s.retiredFrom();
+        Map<Long, Claim> then = s.then();
+        Figures figures = s.figures();
 
         String grade = Person.gradeOn(grades, date);
         if (grade == null) grade = person.grade();

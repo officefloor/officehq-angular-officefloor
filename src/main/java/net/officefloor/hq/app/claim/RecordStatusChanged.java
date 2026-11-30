@@ -21,6 +21,7 @@ public class RecordStatusChanged {
         String tail = "";
         if (!pending && (action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE)) {
             tail = " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue());
+            if (action == ClaimStatus.Action.SETTLE && request.on() != null) tail += " on=" + request.on();
         } else if (action == ClaimStatus.Action.RESETTLE) {
             tail = resettlement.tail();
         } else if (action == ClaimStatus.Action.VOID && resettlement.wasSettled()) {

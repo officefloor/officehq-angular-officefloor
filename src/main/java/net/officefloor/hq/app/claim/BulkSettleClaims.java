@@ -58,7 +58,7 @@ public class BulkSettleClaims {
         for (Claim claim : found) {
             ClaimResponse[] changed = new ClaimResponse[1];
             try {
-                apply.apply(change, claim, repository, settings, null, value -> changed[0] = value, value -> { });
+                apply.apply(change, claim, repository, settings, null, null, null, value -> changed[0] = value, value -> { });
             } catch (InvalidClaimException e) {
                 refused++;
                 continue;
