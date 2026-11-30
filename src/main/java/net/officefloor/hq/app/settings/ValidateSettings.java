@@ -177,9 +177,20 @@ public class ValidateSettings {
                 permissions.put(action, String.join(",", roles));
             }
         }
+        boolean graceChanged = request.graceDays() != null;
+        Integer grace = null;
+        if (graceChanged) {
+            String text = request.graceDays().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new InvalidSettingException("The grace days must be a whole number of days from 0 to 9999, or blank for off.");
+                }
+                grace = Integer.valueOf(text);
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, from,
-                permissions));
+                permissions, graceChanged, grace));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

@@ -253,6 +253,18 @@ public class SettingsRepository {
                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
+    /** The sheet's grace days; empty when off. */
+    public Optional<Integer> graceDays(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT grace_days FROM sheet WHERE id = ?",
+                (rs, n) -> (Integer) rs.getObject("grace_days", Integer.class), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
+    }
+
+    /** Set the sheet's grace days (null: off). */
+    public void setGraceDays(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, sheetId);
+    }
+
     /** What the late charge is worked from on the sheet on the given today (null: no charge). */
     public net.officefloor.hq.app.statement.Dues.Late late(String sheetId, java.time.LocalDate today) {
         java.time.LocalDate policy = policyDate(sheetId).orElse(today);
@@ -285,6 +297,6 @@ public class SettingsRepository {
                 periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId),
                 cap(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
-                permissions(sheetId));
+                permissions(sheetId), graceDays(sheetId).orElse(null));
     }
 }

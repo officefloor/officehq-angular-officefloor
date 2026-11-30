@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'cap' | 'proofThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'cap' | 'proofThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -141,6 +141,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onPeriodNumberingFrom($event)"
           (focus)="onFocus('periodNumberingFrom')"
         />
+        <label for="setting-grace-days">Grace days (whole days after a period's to-date before it closes itself when the today changes; blank: off)</label>
+        <input
+          id="setting-grace-days"
+          data-testid="setting-grace-days"
+          inputmode="numeric"
+          [value]="graceDays()"
+          (input)="onGraceDays($event)"
+          (focus)="onFocus('graceDays')"
+        />
         <label for="setting-cap">Cap (a person's due-total is at most this; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -236,6 +245,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Grace days:
+        <span data-testid="setting-grace-days-current">{{ settings.graceDays() ?? '' }}</span>
+        @if (settings.graceDays() === null) {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Cap in force:
         <span data-testid="setting-cap-current">{{ settings.cap() ?? '' }}</span>
         @if (settings.cap() === null) {
@@ -315,6 +331,7 @@ export class SettingsSection {
   protected readonly latePct = signal('');
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
+  protected readonly graceDays = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   /** The from-date typed in for each dated setting, by its key (floor, late-pct, terms, terms-A, clerk-limit, cap). */
@@ -340,6 +357,7 @@ export class SettingsSection {
         this.latePct.set('');
         this.policyDate.set('');
         this.periodNumberingFrom.set('');
+        this.graceDays.set('');
         this.cap.set('');
         this.proofThreshold.set('');
         this.froms.set({});
@@ -443,6 +461,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onGraceDays(e: Event): void {
+    this.graceDays.set((e.target as HTMLInputElement).value);
+    this.touched.add('graceDays');
+    this.settingsError.set(null);
+  }
+
   protected onCap(e: Event): void {
     this.cap.set((e.target as HTMLInputElement).value);
     this.touched.add('cap');
@@ -484,8 +508,10 @@ export class SettingsSection {
     const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
     const numberingDiffers = this.periodNumberingFrom().trim() !== (this.settings.periodNumberingFrom() ?? '');
     if (!typed && policyDiffers) this.touched.add('policyDate');
+    const graceDiffers = this.graceDays().trim() !== (this.settings.graceDays() ?? '');
     if (!typed && numberingDiffers) this.touched.add('periodNumberingFrom');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers)))) {
+    if (!typed && graceDiffers) this.touched.add('graceDays');
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -541,6 +567,14 @@ export class SettingsSection {
         return;
       }
       change.periodNumberingFrom = date;
+    }
+    if (this.touched.has('graceDays')) {
+      const days = this.graceDays().trim();
+      if (days && !/^\d{1,4}$/.test(days)) {
+        this.settingsError.set('The grace days must be a whole number of days from 0 to 9999, or blank for off.');
+        return;
+      }
+      change.graceDays = days;
     }
     if (this.touched.has('cap')) {
       const cap = this.cap().trim();

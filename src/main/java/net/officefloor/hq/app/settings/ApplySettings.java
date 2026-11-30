@@ -58,6 +58,11 @@ public class ApplySettings {
             settings.setPermission(id, e.getKey(), e.getValue());
             audit.change("SETTING_CHANGED", id, request.user(), "key=perm-" + e.getKey(), "value=" + e.getValue());
         }
+        if (request.graceDaysChanged()) {
+            settings.setGraceDays(id, request.graceDays());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=grace-days",
+                    "value=" + (request.graceDays() == null ? "" : request.graceDays().toString()));
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

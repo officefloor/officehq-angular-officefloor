@@ -35,6 +35,8 @@ export interface SheetSettings {
   history: Record<string, DatedValue[]>;
   /** The permission entries set, by action (comma separated roles); an action left out keeps the standing rule. */
   permissions?: Record<string, string>;
+  /** The grace days (whole days) before an open period closes itself; null when off. */
+  graceDays?: number | null;
 }
 
 /** The actions of the permission matrix. */
@@ -67,6 +69,8 @@ export interface SettingsChange {
   policyDate?: string;
   /** Blank: period numbering off. */
   periodNumberingFrom?: string;
+  /** Blank: grace days off. */
+  graceDays?: string;
   /** Terms per grade being changed; blank: the grade uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
   /** Blank: no cap. */
@@ -102,6 +106,8 @@ export class Settings {
   readonly policyDate = signal<string | null>(null);
   /** The date period numbering runs from; null when off or while being read. */
   readonly periodNumberingFrom = signal<string | null>(null);
+  /** The grace days as text; null when off or while being read. */
+  readonly graceDays = signal<string | null>(null);
   /** The permission entries set, by action; an action left out keeps the standing rule. */
   readonly permissions = signal<Record<string, string>>({});
 
@@ -179,6 +185,7 @@ export class Settings {
     this.history.set(s ? (s.history ?? {}) : null);
     this.policyDate.set(s?.policyDate ?? null);
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
+    this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.permissions.set(s?.permissions ?? {});
   }
 

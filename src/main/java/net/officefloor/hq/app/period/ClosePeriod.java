@@ -45,35 +45,7 @@ public class ClosePeriod {
         if (current.closed()) {
             throw new InvalidPeriodException("The period " + current.name() + " is already closed.");
         }
-        Map<Long, List<GradeFrom>> grades = new HashMap<>();
-        Map<Long, List<net.officefloor.hq.app.person.HoldFrom>> held = new HashMap<>();
-        for (PersonResponse p : people.list(id)) {
-            grades.put(p.id(), p.grades());
-            held.put(p.id(), p.holds());
-        }
-        Dues dues = new Dues(rates.list(id), settings.floors(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
-        BigDecimal total = BigDecimal.ZERO.setScale(2);
-        Map<Long, BigDecimal> personTotals = new LinkedHashMap<>();
-        for (Long personId : grades.keySet()) {
-            personTotals.put(personId, BigDecimal.ZERO.setScale(2));
-        }
-        for (ClaimResponse c : claims.list(id)) {
-            List<GradeFrom> grade = grades.get(c.personId());
-            if (grade == null || !Dues.liveAt(c, held.get(c.personId()), current.to()) || c.date().compareTo(current.from()) < 0
-                    || c.date().compareTo(current.to()) > 0) {
-                continue;
-            }
-            BigDecimal d = dues.due(c, grade);
-            if (d != null) {
-                total = total.add(d);
-                personTotals.merge(c.personId(), d, BigDecimal::add);
-            }
-        }
-        periods.close(id, current.name(), total, personTotals);
-        audit.change("PERIOD_CLOSED", id, request.user().trim(), "period=" + current.name(),
-                "total=" + total.toPlainString());
-        period.set(new PeriodResponse(current.name(), current.from(), current.to(), true, total.toPlainString(),
-                personTotals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new))));
+        PeriodResponse closed = PeriodClosing.fix(id, current, user, false, sheets, periods, people, claims, rates, settings, audit);
+        period.set(closed);
     }
 }
