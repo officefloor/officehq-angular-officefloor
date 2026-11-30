@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ClaimsStore, claimDueCents } from '../claims/claims-store';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
+import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
 import { ImportPeople } from './import-people';
@@ -151,6 +152,28 @@ function csvField(v: string): string {
       </div>
       @if (bulkSettleError(); as err) {
         <p role="alert" class="error" data-testid="bulk-settle-error">{{ err }}</p>
+      }
+      <div class="inline bulk" role="group" aria-label="Void selected claims">
+        @if (voidReasons.required()) {
+          <label for="bulk-void-reason">Void reason</label>
+          <select id="bulk-void-reason" data-testid="bulk-void-reason" [value]="bulkVoidReason()"
+            (change)="bulkVoidReason.set($any($event.target).value); bulkVoidError.set(null)">
+            <option value="" [selected]="!bulkVoidReason()">Void reason…</option>
+            @for (r of voidReasons.reasons(); track r.reason) {
+              <option [value]="r.reason" [selected]="bulkVoidReason() === r.reason">{{ r.reason }}</option>
+            }
+          </select>
+        }
+        <button type="button" data-testid="bulk-void" (click)="bulkVoid()" [disabled]="bulkVoiding()">
+          Void selected claims ({{ claims.selected().size }})
+        </button>
+        @if (bulkVoidResult(); as r) {
+          <span role="status">Voided <strong data-testid="bulk-voided">{{ r.voided }}</strong>,
+            refused <strong data-testid="bulk-void-refused">{{ r.refused }}</strong></span>
+        }
+      </div>
+      @if (bulkVoidError(); as err) {
+        <p role="alert" class="error" data-testid="bulk-void-error">{{ err }}</p>
       }
       <div class="inline bulk" role="group" aria-label="Move selected claims to another person">
         <label for="bulk-reassign-to">Move selected claims to</label>
@@ -442,6 +465,7 @@ export class People {
   protected readonly figLocale = inject(Session).locale;
   protected readonly store = inject(PeopleStore);
   protected readonly claims = inject(ClaimsStore);
+  protected readonly voidReasons = inject(VoidReasonsStore);
   protected readonly pools = inject(PoolsStore);
   protected readonly rates = inject(RatesStore);
   protected readonly periods = inject(PeriodsStore);
@@ -523,6 +547,14 @@ export class People {
     for (const c of this.claims.claims()) if (c.batch != null && c.batch > last) last = c.batch;
     return last || null;
   });
+  /** The void reason (blank for none) the selected claims are voided with. */
+  protected readonly bulkVoidReason = signal('');
+  /** Whether a bulk void is in flight. */
+  protected readonly bulkVoiding = signal(false);
+  /** How many the last bulk void voided and refused; cleared while the next one runs. */
+  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+  /** The refusal of the last bulk void, until the form changes or it is pressed again. */
+  protected readonly bulkVoidError = signal<string | null>(null);
   /** The person (by id, blank for none chosen) the selected claims move to. */
   protected readonly bulkReassignTo = signal('');
   /** Whether a bulk move is in flight. */
@@ -955,6 +987,24 @@ export class People {
       this.bulkReassignError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.bulkReassigning.set(false);
+    }
+  }
+
+  /** Voids the selected claims together and shows how many were voided and refused. */
+  protected async bulkVoid(): Promise<void> {
+    if (this.bulkVoiding()) return;
+    this.bulkVoidResult.set(null);
+    this.bulkVoidError.set(null);
+    this.bulkVoiding.set(true);
+    try {
+      const reason = this.voidReasons.required() ? this.bulkVoidReason() : '';
+      this.bulkVoidResult.set(await this.claims.bulkVoid(reason));
+      this.bulkVoidReason.set('');
+      void this.voidReasons.refresh();
+    } catch (e) {
+      this.bulkVoidError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.bulkVoiding.set(false);
     }
   }
 

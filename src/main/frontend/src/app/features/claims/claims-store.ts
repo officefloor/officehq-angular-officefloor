@@ -754,6 +754,29 @@ export class ClaimsStore {
   }
 
   /**
+   * Voids the selected claims together, each in list order by the rules of voiding one claim (with the
+   * void reason chosen, while the sheet has a list); each that cannot be voided is left as it is. The
+   * selection is cleared once the store has answered.
+   */
+  async bulkVoid(reason: string): Promise<{ voided: number; refused: number }> {
+    const { sheetId, user } = this.context();
+    const claimIds = [...this.selected()];
+    if (!claimIds.length) throw new Error('Select the claims to void.');
+    const result = await this.send(
+      this.http.post<{ voided: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-void`,
+        { user, claimIds, reason },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      const byId = new Map(result.claims.map((c) => [c.id, c]));
+      this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
+      this.selected.set(new Set());
+    }
+    return { voided: result.voided, refused: result.refused };
+  }
+
+  /**
    * Pastes lines of name,amount,date,note, each a claim for the named person added (or a matching draft
    * updated) and opened; all or nothing. Resolves to how many lines went through.
    */

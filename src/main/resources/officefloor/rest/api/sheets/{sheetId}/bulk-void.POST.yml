@@ -1,0 +1,15 @@
+# POST /api/sheets/{sheetId}/bulk-void — voids the selected claims together. Each claim is voided in list
+# order (people in the order they were added, newest claim first within a person) by exactly the rules
+# of voiding one claim (the void reason too, while the sheet has a list), writing the same lines; each that
+# cannot be voided is left as it is and counted as refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkVoid
+  govern: [ transaction ]
+  next: void
+# Voids each claim in turn, recording its audit lines (and the figures it moved) as it goes.
+void:
+  class: net.officefloor.hq.app.claim.BulkVoidClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkVoided
