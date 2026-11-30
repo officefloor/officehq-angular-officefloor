@@ -5,6 +5,7 @@ import { FigurePipe } from '../../core/figure';
 import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
 import { SettingsStore } from '../settings/settings-store';
+import { TreeFigures } from '../tree/tree-figures';
 
 // The sheet's counters, shown at all times: people (retired included), claims per status, and the
 // sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) and their crew total (blank when no one with their name leads a crew) and the due-totals of the people they watch, added up — each read from the same figures the summary and rollup show.
@@ -43,6 +44,7 @@ export class HeaderCounters {
   private readonly people = inject(PeopleStore);
   protected readonly totals = inject(DueTotals);
   private readonly claims = inject(ClaimsStore);
+  private readonly tree = inject(TreeFigures);
   /** How many REVIEW claims are assigned to the signed-in user for review. */
   protected readonly myReviews = computed(() => {
     const me = this.session.user();
@@ -63,10 +65,14 @@ export class HeaderCounters {
     return this.settings.delegations().some((d) => d.user === me && d.from <= today && today <= d.to);
   });
 
-  /** The steward's dashboard: PENDING and REVIEW claims and overdue claims that count; null for anyone else. */
+  /**
+   * The steward's dashboard: PENDING and REVIEW claims and overdue claims that count, over the sheet and
+   * all its descendants (each as that sheet shows it); null for anyone else, or while the tree is being read.
+   */
   protected readonly dash = computed(() => {
     if (!this.isSteward()) return null;
-    const count = (s: string) => this.totals.byStatus().find((b) => b.status === s)?.count ?? 0;
-    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.totals.overdueTotals().count };
+    const tree = this.tree.figures();
+    if (tree === null) return null;
+    return { pending: tree.statuses.get('PENDING') ?? 0, review: tree.statuses.get('REVIEW') ?? 0, overdue: tree.overdueCount };
   });
 }

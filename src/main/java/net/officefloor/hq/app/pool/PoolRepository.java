@@ -109,11 +109,12 @@ public class PoolRepository {
 
     /**
      * As above, with the as-of date (null for none) standing in for the sheet's today in which dated
-     * memberships and holds are in force.
+     * memberships and holds are in force; with a date, the sheet as it stood at the end of that day (only
+     * the pools, memberships, crews, retirements and holds made by then).
      */
     public List<PoolResponse> list(String sheetId, java.time.LocalDate asOf) {
         Date day = asOf == null ? null : Date.valueOf(asOf);
-        List<PoolResponse> now = build(sheetId, day, false);
+        List<PoolResponse> now = build(sheetId, day, day != null);
         // each period whose to-date is on or before the sheet's today: the cuts as they stood at its end
         List<String> names = new ArrayList<>();
         List<Map<Long, Map<String, String>>> past = new ArrayList<>();
