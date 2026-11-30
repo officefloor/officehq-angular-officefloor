@@ -1,0 +1,42 @@
+{
+  "checkpoint": 2,
+  "checkpoint_id": "cp02_sheet-today",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202611221-ao/just-solve/chain5",
+  "commit_sha": "095aca0213855342a4d562a79411ff919dd634cc",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-29T12:58:58",
+  "seconds": 66,
+  "build_log_file": "cp02.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 1,
+    "results": {
+      "cp02_sheet-today.spec.ts::sheet today": true
+    },
+    "detail": [
+      {
+        "test_id": "cp02_sheet-today.spec.ts::sheet today",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 2954,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

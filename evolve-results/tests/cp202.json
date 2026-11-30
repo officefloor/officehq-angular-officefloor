@@ -1,0 +1,66 @@
+{
+  "checkpoint": 202,
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202611221-ao/just-solve/chain5",
+  "commit_sha": "98d0658b9345778d8f13aaf0bc8204e37409decf",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-30T13:21:18",
+  "seconds": 182,
+  "build_log_file": "cp202.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison": true,
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 1": true,
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 2": true,
+      "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 7812,
+        "failure": ""
+      },
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21210,
+        "failure": ""
+      },
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24656,
+        "failure": ""
+      },
+      {
+        "test_id": "cp202_snapshot-comparison.spec.ts::snapshot comparison scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 32098,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

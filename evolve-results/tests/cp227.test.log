@@ -1,0 +1,42 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp227-z_n7daez
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✘  1 [chromium] › cp227_preview-exports.spec.ts:6:7 › preview exports › preview exports (7.3s)
+  ✓  2 [chromium] › cp227_preview-exports.spec.ts:24:7 › preview exports › preview exports scenario 1 (29.7s)
+  ✓  3 [chromium] › cp227_preview-exports.spec.ts:465:7 › preview exports › preview exports scenario 2 (36.5s)
+  ✓  4 [chromium] › cp227_preview-exports.spec.ts:1075:7 › preview exports › preview exports scenario 3 (28.4s)
+
+
+  1) [chromium] › cp227_preview-exports.spec.ts:6:7 › preview exports › preview exports ────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 1[39m
+
+    [2m  name,grade,retired-from,due-total[22m
+    [32m- Ada,A,,1[7m0[27m.00[39m
+    [31m+ Ada,A,,1[7m1[27m.00[39m
+    [2m  ↵[22m
+
+      20 |     expect(await ui.exportClaims(pg_uma)).toBe("person,number,date,amount,due,status,period\nAda,,2026-03-01,100.00,11.00,OPEN,\n");
+      21 |     await ui.clearPreview(pg_uma);
+    > 22 |     expect(await ui.exportCsv(pg_uma)).toBe("name,grade,retired-from,due-total\nAda,A,,10.00\n");
+         |                                        ^
+      23 |   });
+      24 |   test("preview exports scenario 1", { tag: '@functionality' }, async ({ browser }) => {
+      25 |     const sheet = ui.sheetId();
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp227_preview-exports.spec.ts:22:40
+
+  1 failed
+    [chromium] › cp227_preview-exports.spec.ts:6:7 › preview exports › preview exports ─────────────
+  3 passed (1.9m)

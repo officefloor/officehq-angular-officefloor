@@ -1,0 +1,54 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp238-mn11rb3w
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 133)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp238_merge-undo.spec.ts:6:7 › merge undo › merge undo (17.5s)
+  ✓  2 [chromium] › cp238_merge-undo.spec.ts:138:7 › merge undo › merge undo scenario 1 (28.9s)
+  ✓  3 [chromium] › cp238_merge-undo.spec.ts:874:7 › merge undo › merge undo scenario 2 (15.7s)
+
+
+#
+# Fatal error in , line 0
+# Check failed: 0 == munmap(address, size).
+#
+#
+#
+#FailureMessage Object: 0x78b0315fd710
+----- Native stack trace -----
+
+ 1: 0x78b036777259  [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 2: 0x78b03782c8b8 V8_Fatal(char const*, ...) [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 3: 0x78b03783df0d  [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 4: 0x78b037837883 v8::base::PageAllocator::FreePages(void*, unsigned long) [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 5: 0x78b0373accbe v8::internal::FreePages(v8::PageAllocator*, void*, unsigned long) [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 6: 0x78b037031559 v8::internal::BackingStore::~BackingStore() [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 7: 0x78b0365eb51e std::_Sp_counted_deleter<v8::BackingStore*, std::default_delete<v8::BackingStore>, std::allocator<void>, (__gnu_cxx::_Lock_policy)2>::_M_dispose() [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 8: 0x78b036e3b33e v8::internal::ArrayBufferSweeper::SweepingJob::SweepYoung() [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+ 9: 0x78b036e3b635 v8::internal::ArrayBufferSweeper::SweepingJob::Sweep() [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+10: 0x78b036e3b7c6 v8::internal::ArrayBufferSweeper::DoSweep(v8::internal::ArrayBufferSweeper::SweepingType, v8::internal::ThreadKind, unsigned long) [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+11: 0x78b036e3bf31  [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+12: 0x78b03677746f  [/usr/lib/x86_64-linux-gnu/libnode.so.127]
+13: 0x78b0354a3dba  [/usr/lib/x86_64-linux-gnu/libc.so.6]
+14: 0x78b03553758c  [/usr/lib/x86_64-linux-gnu/libc.so.6]
+Trace/breakpoint trap (core dumped)
+
+[gate attempt 1] no parseable Playwright JSON report (exit 133)
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 2, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp238_merge-undo.spec.ts:6:7 › merge undo › merge undo (26.9s)
+  ✓  2 [chromium] › cp238_merge-undo.spec.ts:138:7 › merge undo › merge undo scenario 1 (36.1s)
+  ✓  3 [chromium] › cp238_merge-undo.spec.ts:874:7 › merge undo › merge undo scenario 2 (26.3s)
+  ✓  4 [chromium] › cp238_merge-undo.spec.ts:1465:7 › merge undo › merge undo scenario 3 (33.6s)
+
+  Slow test file: [chromium] › cp238_merge-undo.spec.ts (2.0m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (2.1m)
