@@ -24,6 +24,9 @@ public class SetSheetToday {
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSheetException("Sign in first");
         }
+        if (!viewerRoles.allows(id, by, "today")) {
+            throw new InvalidSheetException(viewerRoles.refusal(id, "today", "change the sheet's today"));
+        }
         LocalDate today;
         try {
             today = LocalDate.parse(date);

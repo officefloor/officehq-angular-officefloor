@@ -95,12 +95,12 @@ export const GRADES = ['A', 'B', 'C'] as const;
 export const ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
 
 /** The actions the permission matrix sets the roles of (setting perm-<action>; not dated). */
-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 
 /** The roles an action is open to when its permission entry is blank. */
 export const DEFAULT_PERMS: Record<string, string> = {
   open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
-  reassign: 'steward', reopen: 'steward',
+  reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
 };
 
 /** A comma separated list of roles, each clerk or steward. */

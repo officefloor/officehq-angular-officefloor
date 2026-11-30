@@ -462,7 +462,7 @@ import { FigurePipe } from '../../core/figure';
         <fieldset class="inline">
           <legend>Who may do each action (comma separated roles; blank for the standing rule)</legend>
           @for (a of permActions; track a) {
-            <label [for]="'setting-perm-' + a">Roles that may {{ a }} (blank for {{ defaultPerms[a] }})</label>
+            <label [for]="'setting-perm-' + a">Roles that may {{ a === 'today' ? "change the sheet's today" : a }} (blank for {{ defaultPerms[a] }})</label>
             <input
               [id]="'setting-perm-' + a"
               [attr.data-testid]="'setting-perm-' + a"
