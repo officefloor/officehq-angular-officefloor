@@ -53,6 +53,13 @@ import { GradeHistory } from '../people/grades';
     <ul [attr.aria-label]="'Claims of ' + personName()">
       @for (c of list(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          <input
+            type="checkbox"
+            data-testid="claim-select"
+            [checked]="claims.selected().has(c.id)"
+            (change)="onSelect($event, c)"
+            [attr.aria-label]="'Select claim ' + c.amount + ' on ' + c.date + ' of ' + personName()"
+          />
           <span class="claim-number" aria-label="Claim number" data-testid="claim-number">{{ c.number ?? '' }}</span>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
@@ -129,6 +136,10 @@ export class PersonClaims {
   protected onField(e: Event, field: WritableSignal<string>): void {
     field.set((e.target as HTMLInputElement).value);
     this.error.set(null);
+  }
+
+  protected onSelect(e: Event, c: Claim): void {
+    this.claims.select(c.id, (e.target as HTMLInputElement).checked);
   }
 
   protected async act(c: Claim, action: ClaimAction): Promise<void> {

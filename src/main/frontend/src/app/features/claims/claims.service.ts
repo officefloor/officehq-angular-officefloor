@@ -282,6 +282,48 @@ export class Claims {
 
   set(claims: Claim[]): void {
     this.list.set(claims);
+    this.selected.set(new Set());
+  }
+
+  /** The ids of the claims ticked for a bulk action. */
+  readonly selected = signal<ReadonlySet<number>>(new Set());
+
+  /** Tick or untick a claim for a bulk action. */
+  select(id: number, on: boolean): void {
+    this.selected.update((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /**
+   * Open every ticked claim, one at a time in list order (the people in the order given, each
+   * person's claims newest first) so their numbers follow that order. A claim the store refuses to
+   * open is left as it is. Answers how many were opened and how many refused; clears the ticks.
+   */
+  async bulkOpen(personOrder: readonly number[]): Promise<{ opened: number; refused: number }> {
+    const chosen = this.selected();
+    const byPerson = this.byPerson();
+    const ordered: number[] = [];
+    for (const pid of personOrder) {
+      for (const c of byPerson.get(pid) ?? []) if (chosen.has(c.id)) ordered.push(c.id);
+    }
+    // a ticked claim whose person is not in the order (should not happen) goes last
+    for (const id of chosen) if (!ordered.includes(id)) ordered.push(id);
+    let opened = 0;
+    let refused = 0;
+    for (const id of ordered) {
+      try {
+        await this.changeStatus(id, 'open');
+        opened++;
+      } catch {
+        refused++;
+      }
+    }
+    this.selected.set(new Set());
+    return { opened, refused };
   }
 
   async add(personId: number, f: ClaimFields): Promise<void> {

@@ -85,6 +85,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people as CSV</button>
       </p>
+      <p>
+        <button type="button" data-testid="bulk-open" [disabled]="bulkBusy()" (click)="bulkOpen()">
+          Open selected claims
+        </button>
+        @if (bulkResult(); as r) {
+          <span role="status">
+            Opened <strong data-testid="bulk-opened">{{ r.opened }}</strong>,
+            refused <strong data-testid="bulk-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
       <ul aria-label="People on the sheet">
         @for (p of people.visible(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -200,16 +211,33 @@ export class PeopleSection {
   /** The people whose statement has been sent and not yet answered. */
   private readonly stating = new Set<number>();
 
+  /** How many claims the last bulk open opened and refused; cleared while one runs. */
+  protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
+  protected readonly bulkBusy = signal(false);
+
   constructor() {
     // Re-read the people each time a sheet is loaded (or re-loaded).
     effect(() => {
       this.session.loads();
       untracked(() => {
         this.reset();
+        this.bulkResult.set(null);
         this.quickError.set(null);
         this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
       });
     });
+  }
+
+  /** Open the ticked claims in list order: the people as listed, each person's claims newest first. */
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkBusy()) return;
+    this.bulkBusy.set(true);
+    this.bulkResult.set(null);
+    try {
+      this.bulkResult.set(await this.claims.bulkOpen(this.people.list().map((p) => p.id)));
+    } finally {
+      this.bulkBusy.set(false);
+    }
   }
 
   protected onName(e: Event): void {
