@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, inject, input, signal } from '@angular/core';
 import { Claim, ClaimAction, Claims } from './claims.service';
 import { Periods } from '../periods/periods.service';
-import { AMOUNT_PATTERN } from './money';
+import { CLAIM_AMOUNT_PATTERN } from './money';
 import { GradeHistory } from '../people/grades';
 
 // A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
@@ -35,6 +35,14 @@ import { GradeHistory } from '../people/grades';
       />
       <label [for]="fid('note')">Note</label>
       <input [id]="fid('note')" data-testid="claim-form-note" [value]="note()" (input)="onField($event, note)" />
+      <label [for]="fid('corrects')">Corrects claim number</label>
+      <input
+        [id]="fid('corrects')"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        [value]="corrects()"
+        (input)="onField($event, corrects)"
+      />
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -50,6 +58,7 @@ import { GradeHistory } from '../people/grades';
           on <span data-testid="claim-date">{{ c.date }}</span>
           — period <span data-testid="claim-period">{{ periods.of(c.date)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>
           — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
           — overdue <span data-testid="claim-overdue">{{ claims.overdue(c) ? 'yes' : 'no' }}</span>
@@ -97,6 +106,7 @@ export class PersonClaims {
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -150,6 +160,7 @@ export class PersonClaims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
     this.error.set(null);
   }
 
@@ -160,12 +171,17 @@ export class PersonClaims {
     const amount = this.amount().trim();
     const date = this.date().trim();
     const note = this.note();
+    const corrects = this.corrects().trim();
     if (!amount) {
       this.error.set('Type an amount for the claim.');
       return;
     }
-    if (!AMOUNT_PATTERN.test(amount)) {
-      this.error.set('The amount must be a number of 0.00 or more with up to two decimals.');
+    if (!CLAIM_AMOUNT_PATTERN.test(amount)) {
+      this.error.set('The amount must be a number with up to two decimals.');
+      return;
+    }
+    if (amount.startsWith('-') && !corrects) {
+      this.error.set('A negative amount is a correction: name the number of the settled claim it corrects.');
       return;
     }
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -175,8 +191,8 @@ export class PersonClaims {
     const id = this.editingId();
     this.busy.set(true);
     try {
-      if (id === null) await this.claims.add(this.personId(), { amount, date, note });
-      else await this.claims.edit(id, { amount, date, note });
+      if (id === null) await this.claims.add(this.personId(), { amount, date, note, corrects });
+      else await this.claims.edit(id, { amount, date, note, corrects });
       this.reset();
     } catch (err: unknown) {
       const refusal =
@@ -194,6 +210,7 @@ export class PersonClaims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set(null);
   }
 }

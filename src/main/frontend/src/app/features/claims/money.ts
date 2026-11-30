@@ -1,7 +1,10 @@
 /** Amounts travel as strings with two decimals; sums are taken in whole cents so they stay exact. */
 export function toCents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const t = amount.trim();
+  const neg = t.startsWith('-');
+  const [whole, frac = ''] = (neg ? t.slice(1) : t).split('.');
+  const cents = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return neg ? -cents : cents;
 }
 
 /** Whole cents shown with two decimals, a dot and no grouping. */
@@ -13,6 +16,9 @@ export function formatCents(cents: number): string {
 
 /** An amount the store accepts: 0.00 or more with up to two decimals. */
 export const AMOUNT_PATTERN = /^\d{1,13}(\.\d{1,2})?$/;
+
+/** A claim's amount the store accepts: as AMOUNT_PATTERN, or below zero (a correction's). */
+export const CLAIM_AMOUNT_PATTERN = /^-?\d{1,13}(\.\d{1,2})?$/;
 
 /** A rate the store accepts: a percent from 0.00 to 100.00 with up to two decimals. */
 export const RATE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;

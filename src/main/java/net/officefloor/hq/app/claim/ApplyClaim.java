@@ -34,8 +34,9 @@ public class ApplyClaim {
         ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
         ClosedPeriods.refuse(periods, id, date);
         Retirement.refuse(people, id, current.personId(), date);
+        Corrections.refuse(claims, id, current.personId(), request.corrects());
         Rollup.Snapshot before = rollup.take(id);
-        ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note())
+        ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note(), request.corrects())
                 .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
         String name = people.name(id, edited.personId()).orElse("");
         // only a draft is edited, and a draft has no number

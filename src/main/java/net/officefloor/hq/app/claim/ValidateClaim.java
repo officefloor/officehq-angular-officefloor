@@ -16,7 +16,8 @@ public class ValidateClaim {
 
     public void validate(@RequestBody @Valid ClaimRequest request, Out<ValidClaim> body)
             throws InvalidClaimException {
-        BigDecimal amount = ClaimAmount.parse(request.amount());
+        BigDecimal amount = ClaimAmount.parseSigned(request.amount());
+        Integer corrects = ClaimAmount.corrects(request.corrects(), amount);
         String dateText = request.date() == null ? "" : request.date().trim();
         LocalDate date = null;
         if (!dateText.isEmpty()) {
@@ -30,6 +31,6 @@ public class ValidateClaim {
         if (note.length() > NOTE_MAX) {
             throw new InvalidClaimException("The note is too long.");
         }
-        body.set(new ValidClaim(request.user().trim(), amount, date, note));
+        body.set(new ValidClaim(request.user().trim(), amount, date, note, corrects));
     }
 }

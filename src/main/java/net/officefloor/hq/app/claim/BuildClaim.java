@@ -29,8 +29,9 @@ public class BuildClaim {
         LocalDate date = request.date() == null ? today : request.date();
         ClosedPeriods.refuse(periods, id, date);
         Retirement.refuse(people, id, pid, date);
+        Corrections.refuse(claims, id, pid, request.corrects());
         Rollup.Snapshot before = rollup.take(id);
-        ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note());
+        ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note(), request.corrects());
         audit.change("CLAIM_ADDED", id, request.user(), "person=" + name, "amount=" + added.amount(),
                 "date=" + added.date());
         rollup.record(id, request.user(), before);

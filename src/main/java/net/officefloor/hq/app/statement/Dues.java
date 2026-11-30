@@ -99,15 +99,15 @@ public final class Dues {
             return new BigDecimal(c.settledDue());
         }
         BigDecimal figure = figure(c, grades);
-        if (figure == null || !"OPEN".equals(c.status())) {
-            return figure;
+        if (figure == null || !"OPEN".equals(c.status()) || c.corrects() != null) {
+            return figure; // a correction carries no late charge
         }
         return figure.add(lateCharge(figure, c.date(), late));
     }
 
     /**
      * The figure under a claim's due, which a statement binds: the figure its last statement bound it to,
-     * else its amount at its grade's rate in force on its date raised to the floor; null when n/a. A
+     * else its amount at its grade's rate in force on its date raised to the floor (a correction's is not); null when n/a. A
      * settled claim's fixed due stands in for it.
      */
     public BigDecimal figure(ClaimResponse c, List<GradeFrom> grades) {
@@ -118,9 +118,11 @@ public final class Dues {
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
         BigDecimal rate = rateOn(GradeFrom.on(grades, c.date()), c.date());
-        return rate == null ? null
-                : floored(new BigDecimal(c.amount()).multiply(rate).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN),
-                        floor);
+        if (rate == null) {
+            return null;
+        }
+        BigDecimal rounded = new BigDecimal(c.amount()).multiply(rate).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        return c.corrects() != null ? rounded : floored(rounded, floor); // a correction has no floor
     }
 
     /**

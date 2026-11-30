@@ -24,7 +24,8 @@ public class ClaimRepository {
             (Integer) rs.getObject("claim_number", Integer.class),
             rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString(),
             rs.getString("opened_by"), rs.getBoolean("stated"),
-            rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString());
+            rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString(),
+            (Integer) rs.getObject("corrects", Integer.class));
 
     private final JdbcTemplate jdbc;
 
@@ -34,41 +35,56 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due FROM claim WHERE sheet_id = ? "
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? "
                 + "ORDER BY id DESC", ROW, sheetId);
     }
 
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+        return add(sheetId, personId, amount, date, note, null);
+    }
+
+    /** Add a claim; corrects is the number of the claim a correction corrects, null for any other claim. */
+    public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
+            Integer corrects) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
+            ps.setObject(6, corrects, java.sql.Types.INTEGER);
             return ps;
         }, keys);
         return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
-                date.toString(), note, "DRAFT", null, null, null, false, null);
+                date.toString(), note, "DRAFT", null, null, null, false, null, corrects);
     }
 
-    /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
-    public Optional<ClaimResponse> update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
-        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
-                amount, Date.valueOf(date), note, sheetId, id);
+    /** Change a claim's amount, date, note and the number it corrects; empty when the sheet has no such draft. */
+    public Optional<ClaimResponse> update(String sheetId, long id, BigDecimal amount, LocalDate date, String note,
+            Integer corrects) {
+        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
+                amount, Date.valueOf(date), note, corrects, sheetId, id);
         if (n == 0) {
             return Optional.empty();
         }
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due FROM claim WHERE id = ?", ROW, id)
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE id = ?", ROW, id)
                 .stream().findFirst();
+    }
+
+    /** Whether the person has a SETTLED claim of the given number on the sheet (one a correction may correct). */
+    public boolean settledOf(String sheetId, long personId, int number) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND claim_number = ? AND status = 'SETTLED'", Integer.class, sheetId, personId, number);
+        return n != null && n > 0;
     }
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due FROM claim WHERE sheet_id = ? AND id = ?",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id).stream().findFirst();
     }
 
@@ -114,7 +130,9 @@ public class ClaimRepository {
             return;
         }
         BigDecimal figure = figure(sheetId, c);
-        BigDecimal due = figure == null ? null : figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
+        // a correction carries no late charge
+        BigDecimal due = figure == null || c.corrects() != null ? figure
+                : figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
 
@@ -123,7 +141,7 @@ public class ClaimRepository {
         if (c.stated()) {
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
-        return rateDue(sheetId, c.id());
+        return rateDue(sheetId, c.id(), c.corrects() == null);
     }
 
     /** What the late charge is worked from on the sheet now. */
@@ -148,17 +166,17 @@ public class ClaimRepository {
             return new BigDecimal(c.settledDue());
         }
         BigDecimal figure = figure(sheetId, c);
-        if (figure == null || !"OPEN".equals(c.status())) {
-            return figure;
+        if (figure == null || !"OPEN".equals(c.status()) || c.corrects() != null) {
+            return figure; // a correction carries no late charge
         }
         return figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
     }
 
     /**
      * A claim's amount at the rate in force on its date of the grade its person held then (half to even, two decimals), raised to the sheet's
-     * floor; null when no rate applies.
+     * floor (unless {@code floored} is false: a correction has no floor); null when no rate applies.
      */
-    private BigDecimal rateDue(String sheetId, long id) {
+    private BigDecimal rateDue(String sheetId, long id, boolean floored) {
         List<BigDecimal> products = jdbc.query("SELECT (SELECT c.amount * r.rate FROM person p "
                 + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g "
                 + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
@@ -170,15 +188,19 @@ public class ClaimRepository {
         if (product == null) {
             return null;
         }
+        BigDecimal rounded = product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        if (!floored) {
+            return rounded;
+        }
         List<BigDecimal> floors = jdbc.query("SELECT floor FROM sheet WHERE id = ?", (rs, n) -> rs.getBigDecimal("floor"),
                 sheetId);
         BigDecimal floor = floors.isEmpty() ? null : floors.get(0);
-        return Dues.floored(product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN), floor);
+        return Dues.floored(rounded, floor);
     }
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due FROM claim "
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC", ROW, sheetId, personId);
     }
 

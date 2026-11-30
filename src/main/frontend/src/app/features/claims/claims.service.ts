@@ -26,6 +26,8 @@ export interface Claim {
   stated: boolean;
   /** The figure the last statement bound the claim to; null when unbound, or when the figure was n/a. */
   statedDue: string | null;
+  /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
+  corrects: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -66,6 +68,8 @@ export interface ClaimFields {
   /** Blank takes the sheet's today. */
   date: string;
   note: string;
+  /** The number of the settled claim a correction corrects; blank for any other claim. */
+  corrects: string;
 }
 
 /** The claims on the active sheet, newest first; filled with the people when a sheet is loaded. */
@@ -153,8 +157,10 @@ export class Claims {
     const grade = gradeOn(grades, c.date);
     const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date);
     if (rate === undefined) return null;
+    const due = dueCents(toCents(c.amount), rate);
+    if (c.corrects !== null) return due; // a correction has no floor
     const floor = toCents(this.settings.floor() ?? DEFAULT_FLOOR);
-    return Math.max(dueCents(toCents(c.amount), rate), floor);
+    return Math.max(due, floor);
   }
 
   /**
@@ -163,7 +169,7 @@ export class Claims {
    */
   private lateCents(c: Claim, figure: number): number {
     const today = this.session.sheet()?.today;
-    if (!today) return 0;
+    if (!today || c.corrects !== null) return 0; // a correction carries no late charge
     const days = daysBetween(this.dueBy(c), today);
     const periods = days > 0 ? Math.floor(days / 30) : 0;
     if (periods === 0) return 0;
