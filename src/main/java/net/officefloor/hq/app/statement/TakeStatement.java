@@ -38,13 +38,15 @@ public class TakeStatement {
         PersonResponse person = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         Rollup.Snapshot before = rollup.take(id);
         List<ClaimResponse> mine = claims.listOf(id, pid);
-        Dues dues = new Dues(rates.list(id), settings.floor(id));
-        BigDecimal total = dues.dueTotal(mine, person.grade(), today.toString());
+        Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, today));
+        // a person on hold has their open claims left out: they count in no live figure
+        List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.held())).toList();
+        BigDecimal total = dues.dueTotal(live, person.grade(), today.toString());
         String dueTotal = total == null ? "n/a" : total.toPlainString();
         int counted = 0;
         for (ClaimResponse c : mine) {
-            boolean counts = Dues.counts(c);
-            claims.bind(id, c.id(), counts, counts ? dues.due(c, person.grade()) : null);
+            boolean counts = Dues.live(c, person.held());
+            claims.bind(id, c.id(), counts, counts ? dues.figure(c, person.grade()) : null);
             if (counts) {
                 counted++;
             }

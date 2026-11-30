@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateSettings {
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,13}(\\.\\d{1,2})?");
 
+    private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+
     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
 
     public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
@@ -41,6 +43,14 @@ public class ValidateSettings {
             }
             terms = Integer.valueOf(text);
         }
-        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms));
+        BigDecimal latePct = null;
+        if (request.latePct() != null) {
+            String text = request.latePct().trim();
+            if (!PERCENT.matcher(text).matches() || new BigDecimal(text).compareTo(new BigDecimal("100")) > 0) {
+                throw new InvalidSettingException("The late percent must be from 0.00 to 100.00 with up to two decimals.");
+            }
+            latePct = new BigDecimal(text).setScale(2);
+        }
+        body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct));
     }
 }

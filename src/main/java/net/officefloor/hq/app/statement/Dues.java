@@ -2,6 +2,8 @@ package net.officefloor.hq.app.statement;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.rate.RateResponse;
@@ -13,12 +15,44 @@ import net.officefloor.hq.app.rate.RateResponse;
  */
 public final class Dues {
 
+    /**
+     * What the late charge is worked from: the sheet's today (yyyy-mm-dd; null: no charge), its terms in
+     * days and its late percent.
+     */
+    public record Late(String today, int terms, BigDecimal pct) {
+    }
+
     private final List<RateResponse> rates;
     private final BigDecimal floor;
+    private final Late late;
 
-    public Dues(List<RateResponse> rates, BigDecimal floor) {
+    public Dues(List<RateResponse> rates, BigDecimal floor, Late late) {
         this.rates = rates;
         this.floor = floor;
+        this.late = late;
+    }
+
+    /**
+     * The late charge on a figure of an OPEN claim of the given date: the late percent of the figure for
+     * every full 30 days the claim is past its due-by (date plus terms), half to even, two decimals;
+     * zero when it is not overdue by a full 30 days, and null when the figure is n/a.
+     */
+    public static BigDecimal lateCharge(BigDecimal figure, String date, Late late) {
+        if (figure == null) {
+            return null;
+        }
+        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+        if (late == null || late.today() == null || late.pct() == null || late.pct().signum() == 0) {
+            return zero;
+        }
+        LocalDate dueBy = LocalDate.parse(date).plusDays(late.terms());
+        long days = ChronoUnit.DAYS.between(dueBy, LocalDate.parse(late.today()));
+        long periods = days > 0 ? days / 30 : 0;
+        if (periods == 0) {
+            return zero;
+        }
+        return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+                .setScale(2, RoundingMode.HALF_EVEN);
     }
 
     /** A live figure raised to the floor; null (n/a) stays null. */
@@ -55,7 +89,27 @@ public final class Dues {
         return found == null ? null : new BigDecimal(found.rate());
     }
 
+    /**
+     * What is due on a claim as the screen shows it: a settled claim's fixed due, else its figure (the
+     * bound one, else the live one) with the late charge of an open overdue claim added on top.
+     */
     public BigDecimal due(ClaimResponse c, String grade) {
+        if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
+            return new BigDecimal(c.settledDue());
+        }
+        BigDecimal figure = figure(c, grade);
+        if (figure == null || !"OPEN".equals(c.status())) {
+            return figure;
+        }
+        return figure.add(lateCharge(figure, c.date(), late));
+    }
+
+    /**
+     * The figure under a claim's due, which a statement binds: the figure its last statement bound it to,
+     * else its amount at its grade's rate in force on its date raised to the floor; null when n/a. A
+     * settled claim's fixed due stands in for it.
+     */
+    public BigDecimal figure(ClaimResponse c, String grade) {
         if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }

@@ -32,6 +32,11 @@ public class ApplySettings {
             settings.setTerms(id, request.terms());
             audit.change("SETTING_CHANGED", id, request.user(), "key=terms", "value=" + request.terms());
         }
+        if (request.latePct() != null) {
+            settings.setLatePct(id, request.latePct());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=late-pct",
+                    "value=" + request.latePct().toPlainString());
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

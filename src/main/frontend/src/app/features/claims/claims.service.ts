@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
-import { DEFAULT_FLOOR, DEFAULT_TERMS, Settings } from '../settings/settings.service';
+import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Settings } from '../settings/settings.service';
 import { dueCents, formatCents, toCents } from './money';
 
 export interface Claim {
@@ -43,6 +43,15 @@ export function addDays(date: string, days: number): string {
   const t = new Date(Date.UTC(y, m - 1, d + days));
   const pad = (n: number, w: number) => String(n).padStart(w, '0');
   return `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1, 2)}-${pad(t.getUTCDate(), 2)}`;
+}
+
+/** The whole days from one date (yyyy-mm-dd) to another, worked on the calendar alone. */
+export function daysBetween(from: string, to: string): number {
+  const utc = (d: string) => {
+    const [y, m, day] = d.split('-').map(Number);
+    return Date.UTC(y, m - 1, day);
+  };
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
 /** An overdue count and the due of those claims, in cents. */
@@ -129,11 +138,34 @@ export class Claims {
    */
   due(c: Claim, grade: string): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
-    if (c.stated) return c.statedDue === null ? 'n/a' : formatCents(toCents(c.statedDue));
+    const figure = this.figureCents(c, grade);
+    if (figure === null) return 'n/a';
+    return formatCents(figure + (c.status === 'OPEN' ? this.lateCents(c, figure) : 0));
+  }
+
+  /**
+   * The figure under a claim's due (the one a statement binds), in cents: the figure its person's last
+   * statement bound it to, else its live figure raised to the floor; null (n/a) when there is none.
+   */
+  private figureCents(c: Claim, grade: string): number | null {
+    if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
     const rate = this.rates.rateOn(grade, c.date);
-    if (rate === undefined) return 'n/a';
+    if (rate === undefined) return null;
     const floor = toCents(this.settings.floor() ?? DEFAULT_FLOOR);
-    return formatCents(Math.max(dueCents(toCents(c.amount), rate), floor));
+    return Math.max(dueCents(toCents(c.amount), rate), floor);
+  }
+
+  /**
+   * The late charge on a claim's figure: the late percent of it for every full 30 days the sheet's today
+   * is past the claim's due-by, rounded like a due. Never bound by a statement: it follows today.
+   */
+  private lateCents(c: Claim, figure: number): number {
+    const today = this.session.sheet()?.today;
+    if (!today) return 0;
+    const days = daysBetween(this.dueBy(c), today);
+    const periods = days > 0 ? Math.floor(days / 30) : 0;
+    if (periods === 0) return 0;
+    return dueCents(figure * periods, this.settings.latePct() ?? DEFAULT_LATE_PCT);
   }
 
   /**

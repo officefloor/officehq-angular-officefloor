@@ -82,9 +82,31 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
     }
 
+    /** The late percent a sheet starts with. */
+    public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+
+    /** The sheet's late percent (two decimals). */
+    public BigDecimal latePct(String sheetId) {
+        List<BigDecimal> found = jdbc.query("SELECT late_pct FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getBigDecimal("late_pct"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? DEFAULT_LATE_PCT : found.get(0).setScale(2);
+    }
+
+    /** Set the sheet's late percent. */
+    public void setLatePct(String sheetId, BigDecimal pct) {
+        jdbc.update("UPDATE sheet SET late_pct = ? WHERE id = ?", pct, sheetId);
+    }
+
+    /** What the late charge is worked from on the sheet on the given today (null: no charge). */
+    public net.officefloor.hq.app.statement.Dues.Late late(String sheetId, java.time.LocalDate today) {
+        return new net.officefloor.hq.app.statement.Dues.Late(today == null ? null : today.toString(), terms(sheetId),
+                latePct(sheetId));
+    }
+
     /** The sheet's settings as the screen shows them. */
     public SettingsResponse settings(String sheetId) {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
-                floor(sheetId).toPlainString(), terms(sheetId));
+                floor(sheetId).toPlainString(), terms(sheetId),
+                latePct(sheetId).toPlainString());
     }
 }

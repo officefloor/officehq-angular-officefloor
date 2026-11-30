@@ -7,5 +7,5 @@ import jakarta.validation.constraints.NotBlank;
  * (null) is left as it is. The clerk limit has two decimals, blank for no limit; the floor has two
  * decimals; the terms are whole days.
  */
-public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms) {
+public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms, String latePct) {
 }

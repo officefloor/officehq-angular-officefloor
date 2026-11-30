@@ -104,16 +104,40 @@ public class ClaimRepository {
     }
 
     /**
-     * Fix a claim's due at the rate of its person's grade in force on the claim's date (half to even, two decimals); left empty
-     * when no rate of the grade applies on that date. Called once the claim's row is locked by the settling transaction.
+     * Fix a claim's due: its figure (the one its last statement bound it to, else its amount at its person's grade's rate in
+     * force on its date, half to even, two decimals, raised to the floor) with the late charge it has now added on top; left
+     * empty when the figure is n/a. Called once the claim's row is locked by the settling transaction.
      */
     public void freezeDue(String sheetId, long id) {
-        jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", rateDue(sheetId, id), sheetId, id);
+        ClaimResponse c = find(sheetId, id).orElse(null);
+        if (c == null) {
+            return;
+        }
+        BigDecimal figure = figure(sheetId, c);
+        BigDecimal due = figure == null ? null : figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
+        jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+    }
+
+    /** The figure under a claim's due: the one its last statement bound it to, else its live figure. */
+    private BigDecimal figure(String sheetId, ClaimResponse c) {
+        if (c.stated()) {
+            return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        }
+        return rateDue(sheetId, c.id());
+    }
+
+    /** What the late charge is worked from on the sheet now. */
+    private Dues.Late late(String sheetId) {
+        return jdbc.query("SELECT today, terms, late_pct FROM sheet WHERE id = ?",
+                (rs, n) -> new Dues.Late(rs.getDate("today").toLocalDate().toString(), rs.getInt("terms"),
+                        rs.getBigDecimal("late_pct")),
+                sheetId).stream().findFirst().orElse(null);
     }
 
     /**
      * What is due on a claim as the screen shows it: the due fixed when it was settled, else the figure its person's last
-     * statement bound it to, else its amount at its person's grade's rate in force on its date raised to the sheet's floor; null when that is n/a.
+     * statement bound it to, else its amount at its person's grade's rate in force on its date raised to the sheet's floor, with the
+     * late charge of an open overdue claim on top; null when that is n/a.
      */
     public BigDecimal due(String sheetId, long id) {
         ClaimResponse c = find(sheetId, id).orElse(null);
@@ -123,10 +147,11 @@ public class ClaimRepository {
         if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
-        if (c.stated()) {
-            return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        BigDecimal figure = figure(sheetId, c);
+        if (figure == null || !"OPEN".equals(c.status())) {
+            return figure;
         }
-        return rateDue(sheetId, id);
+        return figure.add(Dues.lateCharge(figure, c.date(), late(sheetId)));
     }
 
     /**

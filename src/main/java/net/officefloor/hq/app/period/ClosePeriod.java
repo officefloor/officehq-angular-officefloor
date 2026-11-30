@@ -42,7 +42,7 @@ public class ClosePeriod {
             grades.put(p.id(), p.grade());
             held.put(p.id(), p.held());
         }
-        Dues dues = new Dues(rates.list(id), settings.floor(id));
+        Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, sheets.today(id).orElse(null)));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (ClaimResponse c : claims.list(id)) {
             String grade = grades.get(c.personId());

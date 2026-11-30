@@ -19,6 +19,8 @@ export interface SheetSettings {
   floor: string;
   /** The terms in days: a claim's due-by is its date plus these. */
   terms: number;
+  /** The late percent with two decimals: an overdue claim gains it for every full 30 days past its due-by. */
+  latePct: string;
 }
 
 /** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
@@ -26,6 +28,7 @@ export interface SettingsChange {
   clerkLimit?: string;
   floor?: string;
   terms?: string;
+  latePct?: string;
 }
 
 /** The floor a sheet starts with. */
@@ -33,6 +36,9 @@ export const DEFAULT_FLOOR = '1.00';
 
 /** The terms a sheet starts with, in days. */
 export const DEFAULT_TERMS = 14;
+
+/** The late percent a sheet starts with. */
+export const DEFAULT_LATE_PCT = '0.00';
 
 /** The active sheet's settings: the role of each user name, the clerk limit and the floor. Re-read on each sheet load. */
 @Injectable({ providedIn: 'root' })
@@ -47,6 +53,8 @@ export class Settings {
   readonly floor = signal<string | null>(null);
   /** The terms in force (days); null while the sheet's settings are being read. */
   readonly terms = signal<number | null>(null);
+  /** The late percent in force; null while the sheet's settings are being read. */
+  readonly latePct = signal<string | null>(null);
 
   constructor() {
     effect(() => {
@@ -73,6 +81,7 @@ export class Settings {
     this.clerkLimit.set(s?.clerkLimit ?? null);
     this.floor.set(s?.floor ?? null);
     this.terms.set(s?.terms ?? null);
+    this.latePct.set(s?.latePct ?? null);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */

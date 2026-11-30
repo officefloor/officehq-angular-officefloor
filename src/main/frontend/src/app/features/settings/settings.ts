@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
-import { AMOUNT_PATTERN } from '../claims/money';
+import { AMOUNT_PATTERN, RATE_PATTERN } from '../claims/money';
 import { ROLES, Role, Settings, SettingsChange } from './settings.service';
 
 function refusal(err: unknown): string | null {
@@ -10,7 +10,7 @@ function refusal(err: unknown): string | null {
     : null;
 }
 
-// The sheet's settings: the clerk limit, the floor, and the role given to each user name (clerk unless set).
+// The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
 @Component({
   selector: 'app-settings',
   template: `
@@ -41,6 +41,14 @@ function refusal(err: unknown): string | null {
           [value]="terms()"
           (input)="onTerms($event)"
         />
+        <label for="setting-late-pct">Late percent (added to an overdue claim's due for every full 30 days)</label>
+        <input
+          id="setting-late-pct"
+          data-testid="setting-late-pct"
+          inputmode="decimal"
+          [value]="latePct()"
+          (input)="onLatePct($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -60,6 +68,10 @@ function refusal(err: unknown): string | null {
       <p>
         Terms in force:
         <span data-testid="setting-terms-current">{{ settings.terms() ?? '' }}</span>
+      </p>
+      <p>
+        Late percent in force:
+        <span data-testid="setting-late-pct-current">{{ settings.latePct() ?? '' }}</span>
       </p>
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
@@ -100,8 +112,9 @@ export class SettingsSection {
   protected readonly limit = signal('');
   protected readonly floor = signal('');
   protected readonly terms = signal('');
+  protected readonly latePct = signal('');
   /** The settings typed in since the last save. */
-  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms'>();
+  private readonly touched = new Set<'clerkLimit' | 'floor' | 'terms' | 'latePct'>();
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -116,6 +129,7 @@ export class SettingsSection {
         this.limit.set('');
         this.floor.set('');
         this.terms.set('');
+        this.latePct.set('');
         this.touched.clear();
         this.roleUser.set('');
         this.role.set('');
@@ -143,6 +157,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onLatePct(e: Event): void {
+    this.latePct.set((e.target as HTMLInputElement).value);
+    this.touched.add('latePct');
+    this.settingsError.set(null);
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set(null);
@@ -160,7 +180,7 @@ export class SettingsSection {
     const change: SettingsChange = {};
     // The floor and the terms are saved only when typed in (they cannot be blank); the clerk limit is saved
     // when typed in, or when nothing else is — a save with nothing typed saves the clerk limit as shown (blank: no limit).
-    if (this.touched.has('clerkLimit') || (!this.touched.has('floor') && !this.touched.has('terms'))) {
+    if (this.touched.has('clerkLimit') || (!this.touched.has('floor') && !this.touched.has('terms') && !this.touched.has('latePct'))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -183,6 +203,14 @@ export class SettingsSection {
         return;
       }
       change.terms = terms;
+    }
+    if (this.touched.has('latePct')) {
+      const pct = this.latePct().trim();
+      if (!RATE_PATTERN.test(pct) || Number(pct) > 100) {
+        this.settingsError.set('The late percent must be from 0.00 to 100.00 with up to two decimals.');
+        return;
+      }
+      change.latePct = pct;
     }
     this.busy.set(true);
     try {
