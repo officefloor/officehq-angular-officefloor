@@ -1,0 +1,64 @@
+{
+  "checkpoint": 194,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp194_settle-as-of-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim can be settled as of a date: a date entry beside the settle button. With a date on or\nbefore the sheet's today, the frozen figure is the claim's due as it stood at the end of that day\n(every change made while the sheet's today was on or before that date, with that date as today, as\nthe as-of view works it out), and CLAIM_SETTLED gains on=<date> at its end; a date after today, or\na claim that did not exist then, is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim can be settled as of a date: a date entry beside the settle button. With a date on or\nbefore the sheet's today, the frozen figure is the claim's due as it stood at the end of that day\n(every change made while the sheet's today was on or before that date, with that date as today, as\nthe as-of view works it out), and CLAIM_SETTLED gains on=<date> at its end; a date after today, or\na claim that did not exist then, is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "031802ebdba1d449126c29e4f1b6b6b1c5f7f430",
+  "reset_sha": "",
+  "preagent_sha": "f8cd61d08d5230b5cb495daeccd8e80a33173565",
+  "prev_sha": "f8cd61d08d5230b5cb495daeccd8e80a33173565",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.270866,
+    "input_tokens": 6,
+    "output_tokens": 788,
+    "cache_read_tokens": 194373,
+    "cache_creation_tokens": 1359,
+    "num_turns": 2,
+    "duration_ms": 9330,
+    "duration_api_ms": 116948,
+    "model": "claude-opus-5-5",
+    "session_id": "4c5060a4-2253-44c9-a196-940a4c9a1f61",
+    "stop_reason": "success",
+    "result_text": "A claim can now be settled as of a date, and all four Playwright tests pass with `bin/e2e`.\n\n- **Screen:** each claim row has a date entry (`claim-settle-date`) beside Settle. Left blank, settling works exactly as before. The typed date is cleared once the claim is settled, and typing a new one clears any old error on the row.\n- **Checks:** a date after the sheet's today is refused, and so is a claim that did not exist at the end of that date. Either way the claim shows `claim-error` and nothing is written to the store or the audit file. A badly formed date is refused too.\n- **Frozen figure:** with a valid date, the settled due is the claim's due at the end of that day. That day stands in for today, using the rates, floor, late charge, grades and rounding in force then. I reused the as-of calculation statements already use (`person/StatementAsOf.java`) by pulling its setup into a shared helper and adding a `claimDue(...)` method, so settling and the as-of view agree.\n- **Audit:** the `CLAIM_SETTLED` line ends with `on=<date>` only when a date was given.\n\nThe change runs through `claim/ValidateStatusChange.java`, `claim/ApplyStatusChange.java` and `claim/RecordStatusChanged.java`, plus the request records and the two bulk callers. The front end changes are in `person-claims.ts` and `claims-store.ts`. No database migration was needed.\n\nChoices the request didn't settle:\n- The status log line for an as-of settle still shows the sheet's actual today (the test expects this). Only the frozen figure and the audit line use the as-of date.\n- When a clerk settles as of a date, the clerk limit is checked against the as-of figure. If that leaves the claim PENDING, a steward's later approval freezes the due as it is then, so the as-of date is lost. No test covers this case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.270866,
+        "num_turns": 2,
+        "duration_ms": 9330,
+        "duration_api_ms": 116948,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp194.agent.jsonl",
+  "agent_diff_file": "cp194.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

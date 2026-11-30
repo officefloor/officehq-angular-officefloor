@@ -1,0 +1,262 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index dedeb354..0fc4b3bf 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -487,13 +487,13 @@ export class ClaimsStore {
+   }
+ 
+   /**
+-   * Opens, settles, voids, approves or rejects (with a reason) a claim; the store refuses a change its
+-   * status, or the user's role, does not allow.
++   * Opens, settles (as of a date on or before the sheet's today, when given), voids, approves or rejects
++   * (with a reason) a claim; the store refuses a change its status, or the user's role, does not allow.
+    */
+-  async changeStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
++  async changeStatus(id: number, action: ClaimAction, reason?: string, on?: string): Promise<void> {
+     const { sheetId, user } = this.context();
+     const claim = await this.send(
+-      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action, reason }),
++      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action, reason, on }),
+     );
+     if (this.session.sheetId() === sheetId) {
+       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 33817e00..1bb5a7e6 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -180,6 +180,9 @@ import { FigurePipe } from '../../core/figure';
+               <td>
+                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
++                <input type="date" data-testid="claim-settle-date" [value]="settleDates().get(c.id) ?? ''"
++                  (input)="setSettleDate(c.id, $any($event.target).value)"
++                  [attr.aria-label]="'Date to settle claim of ' + c.amount + ' on ' + c.date + ' as of'" />
+                 <button type="button" data-testid="claim-settle" (click)="change(c, 'settle')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+                 @if (voidReasons.required()) {
+@@ -382,6 +385,19 @@ export class PersonClaims {
+     return isDeferred(claim, today) || (claim.deferredUntil !== null && today !== null && today < claim.deferredUntil);
+   }
+ 
++  /** The date typed to settle each claim as of (blank: as it stands now), until the claim is settled. */
++  protected readonly settleDates = signal<ReadonlyMap<number, string>>(new Map());
++
++  protected setSettleDate(id: number, date: string): void {
++    this.setRowError(id, null);
++    this.settleDates.update((dates) => {
++      const next = new Map(dates);
++      if (date) next.set(id, date);
++      else next.delete(id);
++      return next;
++    });
++  }
++
+   /** The date typed to defer each claim until, until the claim is deferred. */
+   protected readonly deferDates = signal<ReadonlyMap<number, string>>(new Map());
+ 
+@@ -716,6 +732,10 @@ export class PersonClaims {
+         await this.store.changeStatus(claim.id, action, reason || undefined);
+         this.setVoidReason(claim.id, '');
+         void this.voidReasons.refresh();
++      } else if (action === 'settle') {
++        const on = (this.settleDates().get(claim.id) ?? '').trim();
++        await this.store.changeStatus(claim.id, action, undefined, on || undefined);
++        this.setSettleDate(claim.id, '');
+       } else {
+         await this.store.changeStatus(claim.id, action);
+       }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+index c3907fb1..16752cf8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyStatusChange.java
+@@ -17,10 +17,20 @@ import net.officefloor.plugin.variable.Val;
+ public class ApplyStatusChange {
+     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
+             SettingRepository settings, net.officefloor.hq.app.voidreason.VoidReasonRepository voidReasons,
++            net.officefloor.hq.app.person.StatementAsOf statementAsOf, net.officefloor.hq.app.person.PersonRepository people,
+             Out<ClaimResponse> response,
+             Out<Resettlement> resettlement) throws InvalidClaimException {
+         ClaimStatus.Action action = request.action();
+         refuse(request, claim, repository, settings);
++        // Settled as of a date: the figure frozen is the claim's due as it stood at the end of that day.
++        net.officefloor.hq.app.person.StatementAsOf.ClaimDue asOfDue = null;
++        if (action == ClaimStatus.Action.SETTLE && request.on() != null) {
++            var person = people.find(claim.sheetId(), claim.personId());
++            asOfDue = person.isEmpty() ? null : statementAsOf.claimDue(person.get(), claim.id(), request.on());
++            if (asOfDue == null) {
++                throw new InvalidClaimException("This claim did not exist on " + request.on() + ": it cannot be settled as of then.");
++            }
++        }
+         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
+         ClaimStatus to = action.to;
+         if (action == ClaimStatus.Action.SETTLE && !steward) {
+@@ -28,7 +38,7 @@ public class ApplyStatusChange {
+             // above it, the claim waits for a steward.
+             BigDecimal limit = settings.clerkLimit(claim.sheetId(),
+                     repository.gradeAt(claim, repository.today(claim.sheetId())));
+-            BigDecimal due = repository.due(claim);
++            BigDecimal due = asOfDue != null ? asOfDue.due() : repository.due(claim);
+             if (limit != null && due != null && due.compareTo(limit) > 0) {
+                 to = ClaimStatus.PENDING;
+             }
+@@ -48,7 +58,7 @@ public class ApplyStatusChange {
+             // Settling fixes the due it shows now (a stated claim's bound figure, pending or not,
+             // else its due at the rate it has now); with no figure (n/a) it stays live.
+             // The late charge is frozen in with it.
+-            changed = changed.withSettledDue(repository.due(claim));
++            changed = changed.withSettledDue(asOfDue != null ? asOfDue.due() : repository.due(claim));
+         }
+         if (!repository.updateStatus(changed, claim.status())) {
+             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index b690e8c6..d9efb5d6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -58,7 +58,7 @@ public class BulkSettleClaims {
+         for (Claim claim : found) {
+             ClaimResponse[] changed = new ClaimResponse[1];
+             try {
+-                apply.apply(change, claim, repository, settings, null, value -> changed[0] = value, value -> { });
++                apply.apply(change, claim, repository, settings, null, null, null, value -> changed[0] = value, value -> { });
+             } catch (InvalidClaimException e) {
+                 refused++;
+                 continue;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkVoidClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkVoidClaims.java
+index 2417dffd..32f21b27 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkVoidClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkVoidClaims.java
+@@ -54,7 +54,7 @@ public class BulkVoidClaims {
+             Resettlement[] resettlement = new Resettlement[1];
+             try {
+                 ClosedPeriods.refuse(periods, request.sheetId(), claim.dueBy());
+-                apply.apply(change, claim, repository, settings, voidReasons, value -> changed[0] = value,
++                apply.apply(change, claim, repository, settings, voidReasons, null, null, value -> changed[0] = value,
+                         value -> resettlement[0] = value);
+             } catch (InvalidClaimException e) {
+                 refused++;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+index 1c68a529..115f6c95 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordStatusChanged.java
+@@ -21,6 +21,7 @@ public class RecordStatusChanged {
+         String tail = "";
+         if (!pending && (action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE)) {
+             tail = " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue());
++            if (action == ClaimStatus.Action.SETTLE && request.on() != null) tail += " on=" + request.on();
+         } else if (action == ClaimStatus.Action.RESETTLE) {
+             tail = resettlement.tail();
+         } else if (action == ClaimStatus.Action.VOID && resettlement.wasSettled()) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/StatusChangeRequest.java b/src/main/java/net/officefloor/hq/app/claim/StatusChangeRequest.java
+index 066a5918..2a7adbed 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/StatusChangeRequest.java
++++ b/src/main/java/net/officefloor/hq/app/claim/StatusChangeRequest.java
+@@ -1,6 +1,10 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** Body of a status change of a claim: the signed-in user and the action (open, settle, void, approve or reject),
+- * and the reason given for a rejection. */
+-public record StatusChangeRequest(String user, String action, String reason) {
++ * and the reason given for a rejection, and the date (yyyy-mm-dd) a settle is as of (blank for none). */
++public record StatusChangeRequest(String user, String action, String reason, String on) {
++    /** A change with no settle-as-of date. */
++    public StatusChangeRequest(String user, String action, String reason) {
++        this(user, action, reason, null);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ValidStatusChange.java
+index cd4afbb9..022c77cd 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidStatusChange.java
+@@ -1,6 +1,12 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A checked status change of a claim; the reason is the rejection's, or the void reason chosen
+- * from the sheet's list (null for any other action, or a void while the list is empty). */
+-public record ValidStatusChange(String sheetId, String user, ClaimStatus.Action action, String reason) {
++ * from the sheet's list (null for any other action, or a void while the list is empty); and the date a settle is
++ * as of, on or before the sheet's today (null for none: settled as it stands now). */
++public record ValidStatusChange(String sheetId, String user, ClaimStatus.Action action, String reason,
++        java.time.LocalDate on) {
++    /** A change with no settle-as-of date. */
++    public ValidStatusChange(String sheetId, String user, ClaimStatus.Action action, String reason) {
++        this(sheetId, user, action, reason, null);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java b/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
+index a7e5be7c..17c6fa10 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateStatusChange.java
+@@ -49,6 +49,19 @@ public class ValidateStatusChange {
+                         .orElseThrow(() -> new InvalidClaimException("Choose a void reason from the sheet's list."));
+             }
+         }
+-        body.set(new ValidStatusChange(id, by, parsed, reason));
++        java.time.LocalDate on = null;
++        String onText = request.on() == null ? "" : request.on().trim();
++        if (parsed == ClaimStatus.Action.SETTLE && !onText.isEmpty()) {
++            try {
++                on = java.time.LocalDate.parse(onText);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidClaimException("Give the settle date as yyyy-mm-dd.");
++            }
++            java.time.LocalDate today = repository.today(id);
++            if (on.isAfter(today)) {
++                throw new InvalidClaimException("A claim cannot be settled as of a date after the sheet's today (" + today + ").");
++            }
++        }
++        body.set(new ValidStatusChange(id, by, parsed, reason, on));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+index 5a94269e..8d43cb8a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
++++ b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+@@ -49,8 +49,27 @@ public class StatementAsOf {
+         return !added.isEmpty() && (added.get(0) == null || !added.get(0).toLocalDate().isAfter(date));
+     }
+ 
+-    /** The statement of the person as of the date. */
+-    public Result take(Person person, LocalDate date) {
++    /** A claim's due as it stood at the end of a date: present when the claim existed then; its due null for none (n/a). */
++    public record ClaimDue(BigDecimal due) {
++    }
++
++    /**
++     * The claim's due as it stood at the end of the date, that date standing in for the sheet's today (as the
++     * as-of view works it out); null when the claim did not exist then.
++     */
++    public ClaimDue claimDue(Person person, long claimId, LocalDate date) {
++        Setup s = setup(person, date);
++        Claim claim = s.then().get(claimId);
++        if (claim == null || claim.personId() != person.id()) return null;
++        return new ClaimDue(s.figures().due(claim, s.figures().figure(claim)));
++    }
++
++    private record Setup(List<PersonGrade> grades, List<PersonHold> holds, LocalDate retiredFrom, Map<Long, Claim> then,
++            Figures figures) {
++    }
++
++    /** The person's grades, holds and retirement, the claims and the figures as they stood at the end of the date. */
++    private Setup setup(Person person, LocalDate date) {
+         String sheetId = person.sheetId();
+         java.sql.Date d = java.sql.Date.valueOf(date);
+ 
+@@ -97,6 +116,18 @@ public class StatementAsOf {
+         Figures figures = new Figures(sheetId, date, grades, rates, then, policyDate);
+         figures.rateLog = net.officefloor.hq.app.rate.RateRepository.log(jdbc, sheetId, date);
+         figures.seqs = claims.addedSeqsOf(sheetId);
++        return new Setup(grades, holds, retiredFrom, then, figures);
++    }
++
++    /** The statement of the person as of the date. */
++    public Result take(Person person, LocalDate date) {
++        String sheetId = person.sheetId();
++        Setup s = setup(person, date);
++        List<PersonGrade> grades = s.grades();
++        List<PersonHold> holds = s.holds();
++        LocalDate retiredFrom = s.retiredFrom();
++        Map<Long, Claim> then = s.then();
++        Figures figures = s.figures();
+ 
+         String grade = Person.gradeOn(grades, date);
+         if (grade == null) grade = person.grade();
