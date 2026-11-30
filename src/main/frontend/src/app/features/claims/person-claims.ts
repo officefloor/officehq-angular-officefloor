@@ -44,6 +44,7 @@ import { AMOUNT_PATTERN } from './money';
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
+          — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           @for (a of actions; track a.action) {

@@ -20,6 +20,10 @@ export interface Claim {
   settledDue: string | null;
   /** The signed-in user who opened the claim; null for a claim never opened. */
   openedBy: string | null;
+  /** Whether the person's last statement bound the claim to a figure. */
+  stated: boolean;
+  /** The figure the last statement bound the claim to; null when unbound, or when the figure was n/a. */
+  statedDue: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -64,6 +68,11 @@ export class Claims {
     return c.status === 'SETTLED' && c.settledDue !== null;
   }
 
+  /** A claim that keeps a figure whatever the rates: settled with a fixed due, or bound by a statement. */
+  private static kept(c: Claim): boolean {
+    return Claims.frozen(c) || (c.stated && c.statedDue !== null);
+  }
+
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
@@ -75,23 +84,25 @@ export class Claims {
   readonly total = computed(() => formatCents(this.list().filter(counts).reduce((s, c) => s + toCents(c.amount), 0)));
 
   /**
-   * What is due on a claim: the figure fixed when it was settled, else its amount at its person's
-   * grade's rate in force on the claim's date, or n/a when no rate of the grade applies then.
+   * What is due on a claim: the figure fixed when it was settled, else the figure its person's last
+   * statement bound it to, else its amount at its person's grade's rate in force on the claim's
+   * date, or n/a when no rate of the grade applies then.
    */
   due(c: Claim, grade: string): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
+    if (c.stated) return c.statedDue === null ? 'n/a' : formatCents(toCents(c.statedDue));
     const rate = this.rates.rateOn(grade, c.date);
     return rate === undefined ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
   }
 
   /**
    * A person's due-total in cents: the sum of the figures of their claims that count (each already
-   * rounded). Null (n/a) when their grade has no rate in force today, unless a settled claim keeps a
-   * figure; then it is the sum of the figures there are.
+   * rounded). Null (n/a) when their grade has no rate in force today, unless a settled or stated claim
+   * keeps a figure; then it is the sum of the figures there are.
    */
   private personDueCents(personId: number, grade: string): number | null {
     const mine = (this.byPerson().get(personId) ?? []).filter(counts);
-    if (!this.rates.current().has(grade) && !mine.some(Claims.frozen)) return null;
+    if (!this.rates.current().has(grade) && !mine.some(Claims.kept)) return null;
     let sum = 0;
     for (const c of mine) {
       const d = this.due(c, grade);
@@ -144,6 +155,11 @@ export class Claims {
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }
+  }
+
+  /** Put a person's claims as the store now holds them in place of the ones shown. */
+  replaceOf(personId: number, claims: Claim[]): void {
+    this.list.update((l) => [...claims, ...l.filter((c) => c.personId !== personId)]);
   }
 
   private base(sheetId: string): string {

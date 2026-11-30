@@ -1,0 +1,55 @@
+package net.officefloor.hq.app.statement;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.person.PersonNotFoundException;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonResponse;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.sheet.SheetNotFoundException;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+public class TakeStatement {
+    public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+            @Val StatementRequest request, SheetRepository sheets, PersonRepository people, ClaimRepository claims,
+            RateRepository rates, Audit audit, Out<StatementResponse> statement)
+            throws SheetNotFoundException, PersonNotFoundException {
+        String id = sheetId.trim();
+        LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+        long pid;
+        try {
+            pid = Long.parseLong(personId.trim());
+        } catch (NumberFormatException e) {
+            throw new PersonNotFoundException(id, personId);
+        }
+        // the person's row stays locked until the statement is written, so two statements of the same
+        // person are taken one after the other
+        if (!people.lock(id, pid)) {
+            throw new PersonNotFoundException(id, personId);
+        }
+        PersonResponse person = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
+        List<ClaimResponse> mine = claims.listOf(id, pid);
+        Dues dues = new Dues(rates.list(id));
+        BigDecimal total = dues.dueTotal(mine, person.grade(), today.toString());
+        String dueTotal = total == null ? "n/a" : total.toPlainString();
+        int counted = 0;
+        for (ClaimResponse c : mine) {
+            boolean counts = Dues.counts(c);
+            claims.bind(id, c.id(), counts, counts ? dues.due(c, person.grade()) : null);
+            if (counts) {
+                counted++;
+            }
+        }
+        people.recordStatement(id, pid, dueTotal, today);
+        audit.change("STATEMENT", id, request.user(), "name=" + person.name(), "due-total=" + dueTotal,
+                "claims=" + counted);
+        statement.set(new StatementResponse(people.find(id, pid).orElseThrow(), claims.listOf(id, pid)));
+    }
+}

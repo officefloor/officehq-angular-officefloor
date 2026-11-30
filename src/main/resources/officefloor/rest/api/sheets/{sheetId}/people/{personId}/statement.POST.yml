@@ -1,0 +1,13 @@
+# Take a statement of a person (POST /api/sheets/{sheetId}/people/{personId}/statement): records
+# their due-total, binds each of their claims that counts to the figure it has now and unbinds the
+# rest. Responds with the person and their claims as stored now.
+validate:
+  class: net.officefloor.hq.app.statement.ValidateStatement
+  next: take
+take:
+  class: net.officefloor.hq.app.statement.TakeStatement
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.statement.RespondWithStatement
+  govern: [ transaction ]

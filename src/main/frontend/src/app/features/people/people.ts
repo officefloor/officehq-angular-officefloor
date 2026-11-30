@@ -51,6 +51,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
+            <span>
+              Statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+              — last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span>
+              on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+            </span>
+            <button type="button" data-testid="person-statement" (click)="statement(p)">
+              Take statement<span class="visually-hidden"> of {{ p.name }}</span>
+            </button>
+            @if (rowError()?.id === p.id) {
+              <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
+            }
             <app-person-claims [personId]="p.id" [personName]="p.name" [personGrade]="p.grade" />
           </li>
         }
@@ -80,6 +91,10 @@ export class PeopleSection {
   private readonly editingVersion = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** The refusal of the last action taken on a person's row. */
+  protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  /** The people whose statement has been sent and not yet answered. */
+  private readonly stating = new Set<number>();
 
   constructor() {
     // Re-read the people each time a sheet is loaded (or re-loaded).
@@ -102,7 +117,25 @@ export class PeopleSection {
     this.error.set(null);
   }
 
+  protected async statement(p: Person): Promise<void> {
+    if (this.stating.has(p.id)) return; // a second press before the first has answered
+    this.stating.add(p.id);
+    this.rowError.set(null);
+    try {
+      await this.people.statement(p.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The statement could not be taken.' });
+    } finally {
+      this.stating.delete(p.id);
+    }
+  }
+
   protected open(p: Person): void {
+    this.rowError.set(null);
     this.editingId.set(p.id);
     this.editingVersion.set(p.version);
     this.name.set(p.name);
@@ -156,6 +189,7 @@ export class PeopleSection {
   }
 
   private reset(): void {
+    this.rowError.set(null);
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');

@@ -14,6 +14,12 @@ export interface Person {
   grade: Grade;
   /** The stored version; an edit names the one its editor loaded. */
   version: number;
+  /** How many statements have been taken of the person. */
+  statementCount: number;
+  /** The last statement's due-total; null before the first. */
+  statedTotal: string | null;
+  /** The last statement's date (yyyy-mm-dd); null before the first. */
+  statementDate: string | null;
 }
 
 /** A save refused because someone else saved the person since the editor loaded it. */
@@ -81,6 +87,18 @@ export class People {
       throw err;
     }
     this.replace(sheetId, person);
+  }
+
+  /** Take a statement of the person: binds their counting claims to their figures now. */
+  async statement(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ person: Person; claims: Claim[] }>(`${this.base(sheetId)}/${id}/statement`, { user }),
+    );
+    if (this.session.sheet()?.id === sheetId) {
+      this.claims.replaceOf(id, res.claims);
+      this.replace(sheetId, res.person);
+    }
   }
 
   private replace(sheetId: string, person: Person): void {

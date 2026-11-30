@@ -15,7 +15,8 @@ public class PersonRepository {
 
     private static final RowMapper<PersonResponse> ROW =
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
-                    rs.getLong("version"));
+                    rs.getLong("version"), rs.getInt("statement_count"), rs.getString("stated_total"),
+                    rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString());
 
     private final JdbcTemplate jdbc;
 
@@ -25,7 +26,7 @@ public class PersonRepository {
 
     /** The sheet's people in the order they were added. */
     public List<PersonResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
     }
 
     /**
@@ -62,12 +63,12 @@ public class PersonRepository {
             ps.setString(3, grade);
             return ps;
         }, keys);
-        return new PersonResponse(keys.getKey().longValue(), name, grade, 0L);
+        return new PersonResponse(keys.getKey().longValue(), name, grade, 0L, 0, null, null);
     }
 
     /** The person on the sheet with this id, as stored now, when there is one. */
     public Optional<PersonResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?", ROW, sheetId, id)
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date FROM person WHERE sheet_id = ? AND id = ?", ROW, sheetId, id)
                 .stream().findFirst();
     }
 
@@ -83,5 +84,17 @@ public class PersonRepository {
                 : jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
                         + " WHERE sheet_id = ? AND id = ? AND version = ?", name, grade, sheetId, id, version);
         return n > 0 ? find(sheetId, id) : Optional.empty();
+    }
+
+    /** Lock the person's row until the transaction ends; false when the sheet has no such person. */
+    public boolean lock(String sheetId, long id) {
+        return !jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND id = ? FOR UPDATE", Long.class,
+                sheetId, id).isEmpty();
+    }
+
+    /** Record a statement taken of the person: one more statement, its due-total and its date. */
+    public void recordStatement(String sheetId, long id, String dueTotal, java.time.LocalDate date) {
+        jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
+                + " WHERE sheet_id = ? AND id = ?", dueTotal, java.sql.Date.valueOf(date), sheetId, id);
     }
 }
