@@ -21,10 +21,12 @@ public class SettingsRepository {
 
     private final JdbcTemplate jdbc;
     private final DelegationRepository delegations;
+    private final TemplateRepository templates;
 
-    public SettingsRepository(JdbcTemplate jdbc, DelegationRepository delegations) {
+    public SettingsRepository(JdbcTemplate jdbc, DelegationRepository delegations, TemplateRepository templates) {
         this.jdbc = jdbc;
         this.delegations = delegations;
+        this.templates = templates;
     }
 
     /** Whether the sheet is archived: an archived sheet refuses every change. */
@@ -408,7 +410,8 @@ public class SettingsRepository {
                 proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
-                entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId));
+                entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId),
+                templates.all(sheetId));
     }
 
     /** The sheet's void reasons, in the order added. */

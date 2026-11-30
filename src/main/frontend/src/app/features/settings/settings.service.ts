@@ -47,6 +47,15 @@ export interface SheetSettings {
   holidays?: string[];
   /** The sheet's void reasons, in the order added. */
   voidReasons?: string[];
+  /** The sheet's claim templates, by name. */
+  templates?: ClaimTemplate[];
+}
+
+/** A claim template: a claim made from it takes its amount (two decimals) and note as they are then. */
+export interface ClaimTemplate {
+  name: string;
+  amount: string;
+  note: string;
 }
 
 /** A delegation of the steward role to a user, by a steward, for a from-date to a to-date (yyyy-mm-dd, inclusive). */
@@ -144,6 +153,8 @@ export class Settings {
   readonly holidays = signal<string[]>([]);
   /** The sheet's void reasons, in the order added: while there are any, a void needs one chosen from them. */
   readonly voidReasons = signal<string[]>([]);
+  /** The sheet's claim templates, by name. */
+  readonly templates = signal<ClaimTemplate[]>([]);
 
   private readonly today = computed(() => this.session.sheet()?.today ?? null);
 
@@ -252,6 +263,7 @@ export class Settings {
     this.delegations.set(s?.delegations ?? []);
     this.holidays.set(s?.holidays ?? []);
     this.voidReasons.set(s?.voidReasons ?? []);
+    this.templates.set(s?.templates ?? []);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */
@@ -272,6 +284,15 @@ export class Settings {
   async addVoidReason(reason: string): Promise<void> {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(this.http.post<SheetSettings>(`${this.base(sheetId)}/void-reasons`, { user, reason }));
+    if (this.session.sheet()?.id === sheetId) this.apply(res);
+  }
+
+  /** Save a claim template (a name saved again replaces it). Rejects when the store refuses it. */
+  async saveTemplate(name: string, amount: string, note: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<SheetSettings>(`${this.base(sheetId)}/templates`, { user, name, amount, note }),
+    );
     if (this.session.sheet()?.id === sheetId) this.apply(res);
   }
 

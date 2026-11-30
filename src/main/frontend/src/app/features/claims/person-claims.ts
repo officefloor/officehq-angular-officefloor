@@ -78,6 +78,18 @@ import { Settings } from '../settings/settings.service';
         <p role="alert" data-testid="claim-form-error">{{ err }}</p>
       }
     </form>
+    <div role="group" [attr.aria-label]="'Add a claim from a template for ' + personName()">
+      <label [for]="fid('template')">Template</label>
+      <select [id]="fid('template')" data-testid="claim-template-select" (change)="onTemplate($event)">
+        <option value="" [selected]="template() === ''">(choose a template)</option>
+        @for (t of settings.templates(); track t.name) {
+          <option [value]="t.name" [selected]="template() === t.name">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" [disabled]="busy()" (click)="addFromTemplate()">
+        Add claim from template
+      </button>
+    </div>
     <ul [attr.aria-label]="'Claims of ' + personName()">
       @for (c of list(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
@@ -267,6 +279,8 @@ export class PersonClaims {
   protected readonly ref = signal('');
   protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
+  /** The template chosen in this person's template select (its name; '' for none). */
+  protected readonly template = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   /** The claims whose status change has been sent and not yet answered. */
@@ -694,6 +708,34 @@ export class PersonClaims {
     const id = this.editingId();
     this.reset();
     if (id !== null) this.claims.unlock(id).catch(() => undefined);
+  }
+
+  protected onTemplate(e: Event): void {
+    this.template.set((e.target as HTMLSelectElement).value);
+    this.error.set(null);
+  }
+
+  /** Add a DRAFT claim from the chosen template: its amount and note now, dated as a claim with no date. */
+  protected async addFromTemplate(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    const name = this.template();
+    if (!name) {
+      this.error.set('Choose a template to add a claim from.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.claims.addFromTemplate(this.personId(), name);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.error.set(refusal ?? 'The claim could not be added from the template.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

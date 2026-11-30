@@ -693,6 +693,15 @@ export class Claims {
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [claim, ...l]);
   }
 
+  /** Add a DRAFT claim from a claim template (its amount and note as they are now). Rejects when the store refuses it. */
+  async addFromTemplate(personId: number, template: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/people/${personId}/template-claims`, { user, template }),
+    );
+    if (this.session.sheet()?.id === sheetId) this.list.update((l) => [claim, ...l]);
+  }
+
   /** Open a claim's editor: lock the claim for the signed-in user. Rejects when the store refuses it
    *  (a viewer, a claim that cannot be edited, or one another user's editor holds). */
   async lock(id: number): Promise<void> {

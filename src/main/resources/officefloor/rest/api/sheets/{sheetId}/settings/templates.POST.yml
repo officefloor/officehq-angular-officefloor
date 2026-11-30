@@ -1,0 +1,13 @@
+# Save a claim template on the sheet (POST /api/sheets/{sheetId}/settings/templates): a name, an amount
+# and a note. A blank name, or an amount the claim form would refuse, is refused with 400 and writes
+# nothing; saving a name already on the sheet replaces that template. Responds with the settings.
+validate:
+  class: net.officefloor.hq.app.settings.ValidateTemplate
+  next: apply
+apply:
+  class: net.officefloor.hq.app.settings.ApplyTemplate
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.settings.RespondWithSettings
+  govern: [ transaction ]

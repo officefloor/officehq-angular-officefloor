@@ -1,0 +1,13 @@
+# Add a DRAFT claim to a person from a claim template (POST
+# /api/sheets/{sheetId}/people/{personId}/template-claims): the template's amount and note at this moment,
+# dated as a claim with no date, under every rule of the claim form. An unknown template is refused with 400.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateTemplateClaim
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

@@ -7,13 +7,14 @@ import { RatesSection } from '../rates/rates';
 import { SettingsSection } from '../settings/settings';
 import { DelegationSection } from '../settings/delegation';
 import { VoidReasonsSection } from '../settings/void-reasons';
+import { TemplatesSection } from '../settings/templates';
 import { SummarySection } from '../summary/summary';
 import { AuditViewerSection } from '../audit/audit-viewer';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, SummarySection, AuditViewerSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, AuditViewerSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -73,6 +74,7 @@ import { AuditViewerSection } from '../audit/audit-viewer';
           <app-settings />
           <app-delegation />
           <app-void-reasons />
+          <app-templates />
           <app-rates />
           <app-periods />
           <app-summary />
