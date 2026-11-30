@@ -1,0 +1,64 @@
+{
+  "checkpoint": 29,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp29_reopen-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "781c264c2b508b5861ac668d7c48165a7b1483df",
+  "reset_sha": "",
+  "preagent_sha": "5c3f4f154a780c38fa51153f7547c1015892faed",
+  "prev_sha": "5c3f4f154a780c38fa51153f7547c1015892faed",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5775112,
+    "input_tokens": 30,
+    "output_tokens": 5604,
+    "cache_read_tokens": 529876,
+    "cache_creation_tokens": 44917,
+    "num_turns": 15,
+    "duration_ms": 205727,
+    "duration_api_ms": 53881,
+    "model": "claude-opus-5-5",
+    "session_id": "a3117b48-0c48-4d98-8f6b-2b8491b6e355",
+    "stop_reason": "success",
+    "result_text": "Stewards can now reopen a closed period. I ran `bin/e2e` and all 4 tests in the spec pass.\n\n**What reopening does**\n- Anyone who isn't a steward gets an error on the period row (\"Only a steward can reopen a period.\"), and nothing is written to the store or the audit file.\n- Trying to reopen a period that is already open is refused the same way (\"\u2026is not closed.\").\n- A successful reopen clears the period's closed flag and its fixed total, so its due-total goes back to being worked out live. Claims that are bound to a statement still count at their bound figure.\n- It writes `PERIOD_REOPENED sheet=<id> by=<user> period=<name>` to the audit file.\n\n**Changes**\n- **Server:**\n  - A new endpoint, `PUT /api/sheets/{sheetId}/periods/{name}/reopen`, in `reopen.PUT.yml`. It reuses the close endpoint's request body and response.\n  - The rules and the audit line are in the new `ReopenPeriod.java`.\n  - `PeriodRepository.reopen(...)` does the database update.\n  - No schema change was needed.\n- **Front end:**\n  - A `period-reopen` button next to Close on each period row. Its errors appear in the row's existing `period-error` element.\n  - `periods.service.ts` sends both close and reopen through one shared method.\n\nThe Reopen button stays enabled even when the period is open; the server refuses the request instead. I did that on purpose: the test presses Reopen on an already-open period and expects an error, and with a disabled button it would wait on the click forever and fail.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5775112,
+        "num_turns": 15,
+        "duration_ms": 205727,
+        "duration_api_ms": 53881,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp29.agent.jsonl",
+  "agent_diff_file": "cp29.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

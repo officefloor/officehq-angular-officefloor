@@ -1,0 +1,174 @@
+diff --git a/src/main/frontend/src/app/features/periods/periods.service.ts b/src/main/frontend/src/app/features/periods/periods.service.ts
+index cec3d164..e6248479 100644
+--- a/src/main/frontend/src/app/features/periods/periods.service.ts
++++ b/src/main/frontend/src/app/features/periods/periods.service.ts
+@@ -35,17 +35,27 @@ export class Periods {
+ 
+   /** Close a period, fixing its due-total. Rejects when the store refuses it (already closed). */
+   async close(name: string): Promise<void> {
++    await this.change(name, 'close');
++  }
++
++  /** Reopen a closed period, making its due-total live again. Rejects when the store refuses it
++   *  (not a steward, or not closed). */
++  async reopen(name: string): Promise<void> {
++    await this.change(name, 'reopen');
++  }
++
++  private async change(name: string, action: 'close' | 'reopen'): Promise<void> {
+     const user = this.session.user();
+     const sheet = this.session.sheet();
+     if (!user || !sheet) throw new Error('Load a sheet first.');
+-    const closed = await firstValueFrom(
++    const changed = await firstValueFrom(
+       this.http.put<Period>(
+-        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`,
++        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/${action}`,
+         { user },
+       ),
+     );
+     if (this.session.sheet()?.id === sheet.id) {
+-      this.list.update((l) => l.map((p) => (p.name === closed.name ? closed : p)));
++      this.list.update((l) => l.map((p) => (p.name === changed.name ? changed : p)));
+     }
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index b4c15871..fef33ea4 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -57,6 +57,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             >
+               Close
+             </button>
++            <button
++              type="button"
++              data-testid="period-reopen"
++              [disabled]="closing() === p.name"
++              (click)="reopen(p.name)"
++            >
++              Reopen
++            </button>
+             @if (rowError()?.name === p.name) {
+               <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
+             }
+@@ -87,18 +95,26 @@ export class PeriodsSection {
+     });
+   }
+ 
+-  protected async close(name: string): Promise<void> {
++  protected close(name: string): Promise<void> {
++    return this.act(name, 'close');
++  }
++
++  protected reopen(name: string): Promise<void> {
++    return this.act(name, 'reopen');
++  }
++
++  private async act(name: string, action: 'close' | 'reopen'): Promise<void> {
+     if (this.closing()) return;
+     this.rowError.set(null);
+     this.closing.set(name);
+     try {
+-      await this.periods.close(name);
++      await (action === 'close' ? this.periods.close(name) : this.periods.reopen(name));
+     } catch (err: unknown) {
+       const refusal =
+         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+           ? err.error
+           : null;
+-      this.rowError.set({ name, message: refusal ?? 'The period could not be closed.' });
++      this.rowError.set({ name, message: refusal ?? (action === 'close' ? 'The period could not be closed.' : 'The period could not be reopened.') });
+     } finally {
+       this.closing.set(null);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloseRequest.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloseRequest.java
+index d24b1a4b..a80d84c5 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloseRequest.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloseRequest.java
+@@ -2,6 +2,6 @@ package net.officefloor.hq.app.period;
+ 
+ import jakarta.validation.constraints.NotBlank;
+ 
+-/** Body of closing a period: the signed-in user. */
++/** Body of closing or reopening a period: the signed-in user. */
+ public record PeriodCloseRequest(@NotBlank String user) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index f0c206ab..6f5d43c9 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -68,6 +68,12 @@ public class PeriodRepository {
+                 sheetId, name.toLowerCase(Locale.ROOT));
+     }
+ 
++    /** Reopen a closed period: its due-total is live again. */
++    public void reopen(String sheetId, String name) {
++        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name_key = ?",
++                sheetId, name.toLowerCase(Locale.ROOT));
++    }
++
+     /**
+      * The name of a closed period on the sheet whose dates contain the date, or null. The period rows
+      * containing the date are locked, so a claim change and a close of its period run one after the other.
+diff --git a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+new file mode 100644
+index 00000000..bd1d1fc1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.period;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetNotFoundException;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Reopen a closed period, by a steward only: its due-total is live again (the claims in it show
++ * and total their current figures, bound ones at their bound figure).
++ */
++public class ReopenPeriod {
++    public void reopen(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
++            @Val PeriodCloseRequest request, SheetRepository sheets, PeriodRepository periods,
++            SettingsRepository settings, Audit audit, Out<PeriodResponse> period)
++            throws SheetNotFoundException, InvalidPeriodException {
++        String id = sheetId.trim();
++        if (sheets.today(id).isEmpty()) {
++            throw new SheetNotFoundException(id);
++        }
++        String user = request.user().trim();
++        PeriodResponse current = periods.lockByName(id, name)
++                .orElseThrow(() -> new InvalidPeriodException("There is no period named " + name.trim() + "."));
++        if (!SettingsRepository.STEWARD.equals(settings.roleOf(id, user))) {
++            throw new InvalidPeriodException("Only a steward can reopen a period.");
++        }
++        if (!current.closed()) {
++            throw new InvalidPeriodException("The period " + current.name() + " is not closed.");
++        }
++        periods.reopen(id, current.name());
++        audit.change("PERIOD_REOPENED", id, user, "period=" + current.name());
++        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/reopen.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/reopen.PUT.yml
+new file mode 100644
+index 00000000..4513838e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/reopen.PUT.yml
+@@ -0,0 +1,12 @@
++# Reopen a closed period (PUT /api/sheets/{sheetId}/periods/{name}/reopen), making its due-total live
++# again. Only a steward may; anyone else, a period not on the sheet, or one not closed is refused with 400.
++validate:
++  class: net.officefloor.hq.app.period.ValidatePeriodClose
++  next: reopen
++reopen:
++  class: net.officefloor.hq.app.period.ReopenPeriod
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.period.RespondWithPeriod
++  govern: [ transaction ]
