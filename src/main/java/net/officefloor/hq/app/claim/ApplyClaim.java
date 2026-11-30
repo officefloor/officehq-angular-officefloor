@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.claim;
 
 import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
@@ -9,7 +11,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 public class ApplyClaim {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @Val ValidClaim request, SheetRepository sheets, ClaimRepository claims, Out<ClaimResponse> claim)
+            @Val ValidClaim request, SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit,
+            Out<ClaimResponse> claim)
             throws SheetNotFoundException, ClaimNotFoundException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -20,7 +23,11 @@ public class ApplyClaim {
             throw new ClaimNotFoundException(id, claimId);
         }
         LocalDate date = request.date() == null ? today : request.date();
-        claim.set(claims.update(id, cid, request.amount(), date, request.note())
-                .orElseThrow(() -> new ClaimNotFoundException(id, claimId)));
+        ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note())
+                .orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+        String name = people.name(id, edited.personId()).orElse("");
+        audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),
+                "date=" + edited.date());
+        claim.set(edited);
     }
 }

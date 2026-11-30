@@ -41,6 +41,18 @@ public class Audit {
         }
     }
 
+    /**
+     * Append a record for a change to a sheet: the event, then {@code sheet=<id>} and
+     * {@code by=<user>}, then each field as given (already in {@code key=value} form).
+     */
+    public void change(String event, String sheetId, String user, String... fields) {
+        StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=").append(user);
+        for (String field : fields) {
+            line.append(' ').append(field);
+        }
+        record(line.toString());
+    }
+
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
     public synchronized void clear() {
         try {

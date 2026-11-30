@@ -45,6 +45,12 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
+    /** The name of the person on the sheet with this id, when there is one. */
+    public Optional<String> name(String sheetId, long id) {
+        return jdbc.queryForList("SELECT name FROM person WHERE sheet_id = ? AND id = ?", String.class, sheetId, id)
+                .stream().findFirst();
+    }
+
     public PersonResponse add(String sheetId, String name, String grade) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {

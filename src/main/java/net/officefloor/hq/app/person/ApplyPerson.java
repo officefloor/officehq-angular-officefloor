@@ -1,12 +1,13 @@
 package net.officefloor.hq.app.person;
 
+import net.officefloor.hq.app.Audit;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 public class ApplyPerson {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @Val PersonRequest request, PersonRepository people, Out<PersonResponse> person)
+            @Val PersonRequest request, PersonRepository people, Audit audit, Out<PersonResponse> person)
             throws PersonNotFoundException, InvalidPersonException {
         String id = sheetId.trim();
         long pid;
@@ -18,7 +19,9 @@ public class ApplyPerson {
         if (people.nameInUse(id, request.name(), pid)) {
             throw InvalidPersonException.nameInUse();
         }
-        person.set(people.update(id, pid, request.name(), request.grade())
-                .orElseThrow(() -> new PersonNotFoundException(id, personId)));
+        PersonResponse edited = people.update(id, pid, request.name(), request.grade())
+                .orElseThrow(() -> new PersonNotFoundException(id, personId));
+        audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade());
+        person.set(edited);
     }
 }
