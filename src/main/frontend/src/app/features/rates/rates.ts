@@ -48,6 +48,32 @@ import { Rates } from './rates.service';
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="runPreview($event)" aria-label="Preview a rate">
+        <label for="rate-preview-grade">Preview grade</label>
+        <select id="rate-preview-grade" data-testid="rate-preview-grade" (change)="onPreviewGrade($event)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          data-testid="rate-preview-pct"
+          inputmode="decimal"
+          [value]="previewPct()"
+          (input)="onPreviewPct($event)"
+        />
+        <button type="submit" data-testid="rate-preview" [disabled]="previewBusy()">Preview</button>
+        @if (previewResult(); as res) {
+          <p aria-live="polite">
+            Claims whose due would change: <span data-testid="rate-preview-count">{{ res.count }}</span>;
+            difference: <span data-testid="rate-preview-diff">{{ res.diff }}</span>
+          </p>
+        }
+        @if (previewError(); as err) {
+          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
+        }
+      </form>
       <ul aria-label="Rate of each grade">
         @for (g of grades; track g) {
           <li>
@@ -82,6 +108,11 @@ export class RatesSection {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly previewGrade = signal<Grade>('A');
+  protected readonly previewPct = signal('');
+  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
+  protected readonly previewError = signal<string | null>(null);
+  protected readonly previewBusy = signal(false);
 
   constructor() {
     // A newly loaded sheet starts with an empty form.
@@ -92,6 +123,9 @@ export class RatesSection {
         this.from.set('');
         this.to.set('');
         this.error.set(null);
+        this.previewPct.set('');
+        this.previewResult.set(null);
+        this.previewError.set(null);
       });
     });
   }
@@ -99,6 +133,50 @@ export class RatesSection {
   protected onGrade(e: Event): void {
     this.grade.set((e.target as HTMLSelectElement).value as Grade);
     this.error.set(null);
+  }
+
+  protected onPreviewGrade(e: Event): void {
+    this.previewGrade.set((e.target as HTMLSelectElement).value as Grade);
+    this.previewError.set(null);
+  }
+
+  protected onPreviewPct(e: Event): void {
+    this.previewPct.set((e.target as HTMLInputElement).value);
+    this.previewError.set(null);
+  }
+
+  /** Show how a candidate rate would change the open claims' dues of the grade; saves nothing. */
+  protected async runPreview(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.previewBusy()) return;
+    this.previewError.set(null);
+    this.previewResult.set(null);
+    const grade = this.previewGrade();
+    const pct = this.previewPct().trim();
+    if (!GRADES.includes(grade)) {
+      this.previewError.set('Pick a grade: A, B or C.');
+      return;
+    }
+    if (!pct) {
+      this.previewError.set('Type a candidate rate (a percent) to preview.');
+      return;
+    }
+    if (!RATE_PATTERN.test(pct) || Number(pct) > 100) {
+      this.previewError.set('The rate must be a percent from 0.00 to 100.00 with up to two decimals.');
+      return;
+    }
+    this.previewBusy.set(true);
+    try {
+      this.previewResult.set(await this.rates.preview(grade, pct));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.previewError.set(refusal ?? 'The rate could not be previewed.');
+    } finally {
+      this.previewBusy.set(false);
+    }
   }
 
   protected onPct(e: Event): void {

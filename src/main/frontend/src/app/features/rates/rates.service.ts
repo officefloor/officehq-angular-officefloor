@@ -85,4 +85,20 @@ export class Rates {
       this.list.update((l) => [...l.filter((r) => r.grade !== saved.grade || r.from !== saved.from), saved]);
     }
   }
+
+  /**
+   * Preview a candidate rate for a grade, saving nothing: how many OPEN and PENDING claims would show a
+   * different due and the sum of the differences. Rejects when the store refuses it.
+   */
+  async preview(grade: string, rate: string): Promise<{ count: number; diff: string }> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    return firstValueFrom(
+      this.http.post<{ count: number; diff: string }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/rate-preview`,
+        { user, grade, rate },
+      ),
+    );
+  }
 }

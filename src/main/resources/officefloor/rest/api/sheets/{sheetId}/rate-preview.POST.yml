@@ -1,0 +1,11 @@
+# Rate preview (POST /api/sheets/{sheetId}/rate-preview): how many OPEN and PENDING claims of people
+# on the grade (the grade in force on the claim's date) would show a different due were the candidate
+# rate the grade's rate on every date, and the sum of the differences (new minus current). A claim
+# bound by a statement keeps its figure. Refused with 400 on a bad grade or percent. Nothing is
+# saved and nothing is audited.
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRatePreview
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithRatePreview
+  govern: [ readonly-transaction ]
