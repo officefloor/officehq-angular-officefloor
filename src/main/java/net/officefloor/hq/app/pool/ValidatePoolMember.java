@@ -22,7 +22,8 @@ public class ValidatePoolMember {
         if (pool.isEmpty()) {
             throw new InvalidPoolException("Name the pool to add the member to.");
         }
-        if (request.personId() == null) {
+        String memberPool = request.memberPool() == null ? "" : request.memberPool().trim();
+        if (request.personId() == null && memberPool.isEmpty()) {
             throw new InvalidPoolException("Choose the person to add to the pool.");
         }
         String text = request.share() == null ? "" : request.share().trim();
@@ -33,6 +34,7 @@ public class ValidatePoolMember {
         if (share.signum() <= 0 || share.compareTo(MAX) > 0) {
             throw new InvalidPoolException("The share must be more than 0.00 and at most 100.00.");
         }
-        body.set(new ValidPoolMember(request.user().trim(), pool, request.personId(), share));
+        body.set(new ValidPoolMember(request.user().trim(), pool, memberPool.isEmpty() ? request.personId() : null,
+                memberPool.isEmpty() ? null : memberPool, share));
     }
 }

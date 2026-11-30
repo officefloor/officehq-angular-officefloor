@@ -41,6 +41,22 @@ public class PoolRepository {
         return n != null && n > 0;
     }
 
+    /** Add another pool as a member of the pool with a share percent. */
+    public void addPoolMember(String sheetId, long poolId, long memberPoolId, BigDecimal share) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share) VALUES (?, ?, ?, ?)", sheetId,
+                poolId, memberPoolId, share);
+    }
+
+    /** The pool each pool of the sheet is a member of, by member pool id. */
+    public Map<Long, Long> parents(String sheetId) {
+        Map<Long, Long> out = new LinkedHashMap<>();
+        jdbc.query("SELECT pool_id, member_pool_id FROM pool_member WHERE sheet_id = ? AND member_pool_id IS NOT NULL",
+                rs -> {
+                    out.put(rs.getLong("member_pool_id"), rs.getLong("pool_id"));
+                }, sheetId);
+        return out;
+    }
+
     /** Add a member to the pool with a share percent. */
     public void addMember(String sheetId, long poolId, long personId, BigDecimal share) {
         jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId,
@@ -58,12 +74,16 @@ public class PoolRepository {
                     names.put(rs.getLong("id"), rs.getString("name"));
                 }, sheetId);
         Map<Long, List<PoolMemberResponse>> members = new LinkedHashMap<>();
-        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from FROM pool_member m "
-                + "JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
-                    members.computeIfAbsent(rs.getLong("pool_id"), k -> new ArrayList<>())
-                            .add(new PoolMemberResponse(rs.getLong("person_id"), rs.getString("name"),
-                                    rs.getBigDecimal("share").setScale(2).toPlainString(),
-                                    rs.getDate("retired_from") != null));
+        jdbc.query("SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, q.name AS pool_name "
+                + "FROM pool_member m LEFT JOIN person p ON p.id = m.person_id "
+                + "LEFT JOIN pool q ON q.id = m.member_pool_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                    String share = rs.getBigDecimal("share").setScale(2).toPlainString();
+                    String poolName = rs.getString("pool_name");
+                    PoolMemberResponse member = poolName != null
+                            ? new PoolMemberResponse(null, poolName, share, false, poolName)
+                            : new PoolMemberResponse(rs.getLong("person_id"), rs.getString("name"), share,
+                                    rs.getDate("retired_from") != null, null);
+                    members.computeIfAbsent(rs.getLong("pool_id"), k -> new ArrayList<>()).add(member);
                 }, sheetId);
         List<PoolResponse> out = new ArrayList<>();
         for (Map.Entry<Long, String> pool : names.entrySet()) {

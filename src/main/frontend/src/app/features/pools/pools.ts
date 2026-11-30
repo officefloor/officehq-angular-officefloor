@@ -3,7 +3,12 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { Session } from '../../core/session';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
-import { Pool, Pools } from './pools.service';
+import { Pool, PoolMember, Pools } from './pools.service';
+
+/** A member's key within its pool: the person's id, or pool-<name> for a pool. */
+export function memberKey(m: PoolMember): string {
+  return m.pool !== null ? `pool-${m.pool}` : `${m.personId}`;
+}
 
 const SHARE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
 
@@ -46,28 +51,31 @@ function roundHalfEven(n: bigint, d: bigint): bigint {
       — balanced <strong data-testid="pool-balanced">{{ total() === '100.00' ? 'yes' : 'no' }}</strong>
     </p>
     <ul [attr.aria-label]="'Members of ' + p.name">
-      @for (m of p.members; track m.personId) {
-        <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
-          <span data-testid="pool-member-name">{{ nameOf(m.personId, m.name) }}</span>:
+      @for (m of p.members; track key(m)) {
+        <li [attr.data-testid]="'pool-member-' + p.name + '-' + key(m)">
+          <span data-testid="pool-member-name">{{ m.pool !== null ? 'pool:' + m.pool : nameOf(m.personId, m.name) }}</span>:
           <span data-testid="pool-share">{{ m.share }}</span>%
-          — cut <span data-testid="pool-cut">{{ cuts().get(m.personId) ?? '' }}</span>
-          @if (retired(m.personId, m.retired)) {
+          — cut <span data-testid="pool-cut">{{ cuts().get(key(m)) ?? '' }}</span>
+          @if (m.pool === null && retired(m.personId, m.retired)) {
             <span>(retired, counts as 0.00)</span>
           }
         </li>
       }
     </ul>
     <form (submit)="submit($event)" [attr.aria-label]="'Add a member to ' + p.name">
-      <label [for]="'pool-member-select-' + p.name">Person</label>
+      <label [for]="'pool-member-select-' + p.name">Member</label>
       <select
         [id]="'pool-member-select-' + p.name"
         data-testid="pool-member-select"
         [value]="personId()"
         (change)="onPerson($event)"
       >
-        <option value="">Choose a person</option>
+        <option value="">Choose a person or pool</option>
         @for (person of people.list(); track person.id) {
           <option [value]="'' + person.id">{{ person.name }}</option>
+        }
+        @for (other of allPools(); track other.name) {
+          <option [value]="'pool:' + other.name">pool:{{ other.name }}</option>
         }
       </select>
       <label [for]="'pool-member-share-' + p.name">Share %</label>
@@ -94,52 +102,33 @@ export class PoolRow {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
-  private readonly settings = inject(Settings);
-
   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
 
   /** The total of the members' shares, a retired member's counting as 0.00 (two decimals). */
   protected readonly total = computed(() => {
     let cents = 0;
     for (const m of this.pool().members) {
-      if (this.retired(m.personId, m.retired)) continue;
+      if (m.pool === null && this.retired(m.personId, m.retired)) continue;
       cents += Math.round(Number(m.share) * 100);
     }
     return (cents / 100).toFixed(2);
   });
 
-  /**
-   * Each member's cut of the sheet's pot, by person id (two decimals), while the pool is balanced and the sheet
-   * has a pot: the pot times their share over 100, rounded half to even to the cent; a retired member cuts 0.00.
-   * The remainder (the pot less the cuts) goes to the member with the largest share, the earliest added on a tie,
-   * so the cuts total exactly the pot. Empty when the pool is unbalanced or there is no pot.
-   */
-  protected readonly cuts = computed(() => {
-    const out = new Map<number, string>();
-    const pot = this.settings.pot();
-    if (pot === null || this.total() !== '100.00') return out;
-    const potCents = toHundredths(pot);
-    const cents = new Map<number, bigint>();
-    let sum = 0n;
-    let largest: { id: number; share: bigint } | null = null;
-    for (const m of this.pool().members) {
-      const share = this.retired(m.personId, m.retired) ? 0n : toHundredths(m.share);
-      const cut = share === 0n ? 0n : roundHalfEven(potCents * share, 10000n);
-      cents.set(m.personId, cut);
-      sum += cut;
-      if (share > 0n && (largest === null || share > largest.share)) largest = { id: m.personId, share };
-    }
-    if (largest !== null) cents.set(largest.id, (cents.get(largest.id) ?? 0n) + potCents - sum);
-    for (const [id, c] of cents) out.set(id, fromHundredths(c));
-    return out;
-  });
+  /** Each member's cut of this pool's pot (two decimals), by member key; empty when it has none. */
+  readonly cuts = input<Map<string, string>>(new Map());
 
-  protected nameOf(id: number, fallback: string): string {
-    return this.byId().get(id)?.name ?? fallback;
+  protected readonly allPools = computed(() => this.pools.list());
+
+  protected key(m: PoolMember): string {
+    return memberKey(m);
   }
 
-  protected retired(id: number, fallback: boolean): boolean {
-    const person = this.byId().get(id);
+  protected nameOf(id: number | null, fallback: string): string {
+    return (id !== null ? this.byId().get(id)?.name : undefined) ?? fallback;
+  }
+
+  protected retired(id: number | null, fallback: boolean): boolean {
+    const person = id !== null ? this.byId().get(id) : undefined;
     return person ? person.retiredFrom !== null : fallback;
   }
 
@@ -157,9 +146,11 @@ export class PoolRow {
     e.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
-    const id = Number(this.personId());
+    const chosen = this.personId();
+    const memberPool = chosen.startsWith('pool:') ? chosen.slice('pool:'.length) : null;
+    const id = Number(chosen);
     const share = this.share().trim();
-    if (!this.personId() || !Number.isInteger(id)) {
+    if (!chosen || (memberPool === null && !Number.isInteger(id))) {
       this.error.set('Choose the person to add to the pool.');
       return;
     }
@@ -172,13 +163,13 @@ export class PoolRow {
       this.error.set('The share must be more than 0.00 and at most 100.00.');
       return;
     }
-    if (this.pool().members.some((m) => m.personId === id)) {
+    if (memberPool === null && this.pool().members.some((m) => m.personId === id)) {
       this.error.set(`${this.nameOf(id, 'The person')} is already in the pool.`);
       return;
     }
     this.busy.set(true);
     try {
-      await this.pools.addMember(this.pool().name, id, share);
+      await this.pools.addMember(this.pool().name, memberPool !== null ? { memberPool } : { personId: id }, share);
       this.share.set('');
     } catch (err: unknown) {
       this.error.set(refusal(err, 'The member could not be added.'));
@@ -204,13 +195,62 @@ export class PoolRow {
         }
       </form>
       @for (p of pools.list(); track p.name) {
-        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" />
+        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [cuts]="cuts().get(p.name) ?? noCuts" />
       }
     </section>
   `,
 })
 export class PoolsSection {
   protected readonly pools = inject(Pools);
+  private readonly people = inject(People);
+  private readonly settings = inject(Settings);
+  protected readonly noCuts = new Map<string, string>();
+
+  /**
+   * Each pool's members' cuts (two decimals), by pool name then member key. A pool that is a member of none has
+   * the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when that pool
+   * has no cuts). While a pool is balanced and has a pot, each member's cut is the pot times their share over
+   * 100, rounded half to even to the cent; a retired person cuts 0.00. The remainder (the pot less the cuts) goes
+   * to the member with the largest share, the earliest added on a tie, so the cuts total exactly the pot.
+   */
+  protected readonly cuts = computed(() => {
+    const pools = this.pools.list();
+    const retiredIds = new Set(this.people.list().filter((p) => p.retiredFrom !== null).map((p) => p.id));
+    const known = new Set(this.people.list().map((p) => p.id));
+    const isRetired = (m: PoolMember): boolean =>
+      m.pool === null && (m.personId !== null && known.has(m.personId) ? retiredIds.has(m.personId) : m.retired);
+    const byName = new Map(pools.map((p) => [p.name, p]));
+    const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.pool !== null).map((m) => m.pool as string)));
+    const out = new Map<string, Map<string, string>>();
+    const share = (pool: Pool, pot: bigint | null, depth: number): void => {
+      const cuts = new Map<string, string>();
+      out.set(pool.name, cuts);
+      let total = 0n;
+      for (const m of pool.members) if (!isRetired(m)) total += toHundredths(m.share);
+      const cents = new Map<string, bigint>();
+      if (pot !== null && total === 10000n) {
+        let sum = 0n;
+        let largest: { key: string; share: bigint } | null = null;
+        for (const m of pool.members) {
+          const s = isRetired(m) ? 0n : toHundredths(m.share);
+          const cut = s === 0n ? 0n : roundHalfEven(pot * s, 10000n);
+          cents.set(memberKey(m), cut);
+          sum += cut;
+          if (s > 0n && (largest === null || s > largest.share)) largest = { key: memberKey(m), share: s };
+        }
+        if (largest !== null) cents.set(largest.key, (cents.get(largest.key) ?? 0n) + pot - sum);
+        for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
+      }
+      if (depth > pools.length) return;
+      for (const m of pool.members) {
+        const child = m.pool !== null ? byName.get(m.pool) : undefined;
+        if (child) share(child, cents.get(memberKey(m)) ?? null, depth + 1);
+      }
+    };
+    const pot = this.settings.pot();
+    for (const p of pools) if (!nested.has(p.name)) share(p, pot === null ? null : toHundredths(pot), 1);
+    return out;
+  });
   private readonly session = inject(Session);
   protected readonly name = signal('');
   protected readonly error = signal<string | null>(null);

@@ -3,9 +3,13 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
-/** A member of a pool: a person of the sheet with a share percent (two decimals). */
+/**
+ * A member of a pool with a share percent (two decimals): a person of the sheet (personId set, pool null) or
+ * another pool of the sheet (pool its name, personId null).
+ */
 export interface PoolMember {
-  personId: number;
+  personId: number | null;
+  pool: string | null;
   name: string;
   share: string;
   /** Whether the person is retired (a retirement date set, whatever the date): their share counts as 0.00. */
@@ -61,11 +65,14 @@ export class Pools {
     this.take(sheetId, res.pools);
   }
 
-  /** Add a person to a pool with a share percent. Rejects when the store refuses it. */
-  async addMember(pool: string, personId: number, share: string): Promise<void> {
+  /**
+   * Add a member — a person by id, or another pool by name — to a pool with a share percent. Rejects when the
+   * store refuses it.
+   */
+  async addMember(pool: string, member: { personId: number } | { memberPool: string }, share: string): Promise<void> {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(
-      this.http.post<{ pools: Pool[] }>(`${this.base(sheetId)}/members`, { user, pool, personId, share }),
+      this.http.post<{ pools: Pool[] }>(`${this.base(sheetId)}/members`, { user, pool, ...member, share }),
     );
     this.take(sheetId, res.pools);
   }
