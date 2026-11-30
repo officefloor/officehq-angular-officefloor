@@ -401,6 +401,24 @@ export class PeopleStore {
   }
 
   /**
+   * Undoes the last merge into the person (the steward who made it, on the day it was made): the merged
+   * person comes back with their claims, so the claims are read again before the people are.
+   */
+  async mergeUndo(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    await this.send(
+      this.http.post<{ name: string; from: string }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/merge-undo`, { user },
+      ),
+    );
+    const load = ++this.loads;
+    await Promise.all([this.claims.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId)]);
+    const read = await this.read(sheetId);
+    if (load !== this.loads || this.session.sheetId() !== sheetId) return;
+    this.show(read);
+  }
+
+  /**
    * Transfers the person to another sheet by its id (a steward only): they leave this sheet with their
    * claims, patron links and pool memberships, so the claims and pools are read again before the people are.
    */

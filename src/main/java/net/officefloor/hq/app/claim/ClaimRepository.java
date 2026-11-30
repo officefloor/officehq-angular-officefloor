@@ -1098,6 +1098,15 @@ public class ClaimRepository {
         }
     }
 
+    /** Moves the claims (in the order given) to the person, each listed as their newest in turn. */
+    public void moveTo(String sheetId, List<Long> claimIds, long toPersonId) {
+        for (Long id : claimIds) {
+            jdbc.update("UPDATE claim SET person_id = ?, listed = NEXT VALUE FOR claim_listed_seq"
+                    + " WHERE sheet_id = ? AND id = ?", toPersonId, sheetId, id);
+            snapshot(sheetId, id);
+        }
+    }
+
     /**
      * Moves every claim of the person to the other sheet, with its status, dates, notes, tags, frozen
      * figures, logs and comments and any figure a statement bound it to: each loses its reference and its

@@ -1,0 +1,22 @@
+# POST /api/sheets/{sheetId}/people/{personId}/merge-undo — the steward who made the last merge into the
+# person undoes it on the sheet's today it was made: the merged person is back, last in the list, with the
+# claims that came from them (as they are now) and their own aliases; patron and pool changes stay.
+validate:
+  class: net.officefloor.hq.app.person.ValidateMergeUndo
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: undo
+undo:
+  class: net.officefloor.hq.app.person.UndoMerge
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.person.RecordPersonMergeUndone
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithMergeUndone

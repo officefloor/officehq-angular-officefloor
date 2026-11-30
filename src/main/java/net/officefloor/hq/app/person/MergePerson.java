@@ -28,9 +28,11 @@ public class MergePerson {
             throw new InvalidPersonException(into.name() + " is retired, so no one can be merged into them.");
         }
         Rollup.Figures departed = rollup.forget(request.sheetId(), person.id());
+        java.util.List<Long> moved = claims.listOfPerson(request.sheetId(), person.id()).stream()
+                .map(net.officefloor.hq.app.claim.Claim::id).toList();
         claims.moveAll(request.sheetId(), person.id(), into.id());
         pools.moveMembers(person.id(), into.id());
-        repository.merge(request.sheetId(), person, into, request.user());
+        repository.merge(request.sheetId(), person, into, request.user(), moved);
         merged.set(new Merged(person.name(), into.name(), departed));
     }
 }

@@ -448,6 +448,8 @@ function csvField(v: string): string {
                     </select>
                     <button type="button" data-testid="person-merge" (click)="merge(p)"
                       [disabled]="merging() === p.id" [attr.aria-label]="'Merge ' + p.name">Merge</button>
+                    <button type="button" data-testid="person-merge-undo" (click)="mergeUndo(p)"
+                      [disabled]="merging() === p.id" [attr.aria-label]="'Undo the last merge into ' + p.name">Undo merge</button>
                   </span>
                   <span class="transfer">
                     <label class="sr-only" [attr.for]="'person-transfer-to-' + p.id">Transfer {{ p.name }} to sheet</label>
@@ -1434,6 +1436,20 @@ export class People {
       });
     } catch (e) {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be merged.');
+    } finally {
+      this.merging.set(null);
+    }
+  }
+
+  /** Undoes the last merge into the person; a refusal shows on their row. */
+  protected async mergeUndo(person: Person): Promise<void> {
+    if (this.merging() === person.id) return;
+    this.setRowError(person.id, null);
+    this.merging.set(person.id);
+    try {
+      await this.store.mergeUndo(person.id);
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The merge could not be undone.');
     } finally {
       this.merging.set(null);
     }

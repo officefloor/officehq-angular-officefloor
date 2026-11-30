@@ -743,8 +743,10 @@ public class PersonRepository {
      * twice); their statements, holds, watchers, grades, contact and history go with them. Their claims
      * and pool memberships must have been moved before.
      */
-    public void merge(String sheetId, Person from, Person into, String by) {
+    public void merge(String sheetId, Person from, Person into, String by, List<Long> movedClaims) {
         long f = from.id(), t = into.id();
+        List<Long> movedAliases = jdbc.queryForList("SELECT id FROM person_alias WHERE sheet_id = ? AND person_id = ?",
+                Long.class, sheetId, f);
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", t, sheetId, f);
         jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", t, sheetId, f);
         // the merged person's patrons, kept in the order named (not the other, not one they name already)
@@ -763,17 +765,86 @@ public class PersonRepository {
         jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         combineStatements(sheetId, f, sheetId, t);
         foldPeriodFigures(sheetId, f, t);
+        // kept so an undone merge gives the merged person back their dated grades and terms
+        jdbc.update("DELETE FROM person_merged_grade WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_merged_grade_log WHERE person_id = ?", f);
+        jdbc.update("DELETE FROM person_merged_terms WHERE person_id = ?", f);
+        jdbc.update("INSERT INTO person_merged_grade (sheet_id, person_id, grade, from_date, set_by, set_at)"
+                + " SELECT sheet_id, person_id, grade, from_date, set_by, set_at FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("INSERT INTO person_merged_grade_log (id, sheet_id, person_id, grade, from_date, made_on)"
+                + " SELECT id, sheet_id, person_id, grade, from_date, made_on FROM person_grade_log WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("INSERT INTO person_merged_terms (sheet_id, person_id, terms, from_date, set_by, made_on)"
+                + " SELECT sheet_id, person_id, terms, from_date, set_by, made_on FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms",
                 "person_approver", "person_flag")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         }
         jdbc.update("INSERT INTO person_merged (id, sheet_id, name, grade, version, statement_count, stated_total,"
-                + " statement_date, retired_from, terms, contact, tags, added_on, merged_on, position) SELECT id, sheet_id, name, grade,"
+                + " statement_date, retired_from, terms, contact, tags, added_on, merged_on, position, into_id, merged_by, merge_seq,"
+                + " created_by, origin, transferred_on, transferred_by) SELECT id, sheet_id, name, grade,"
                 + " version, statement_count, stated_total, statement_date, retired_from, terms, contact, tags, added_on,"
-                + " (SELECT today FROM sheet WHERE id = ?), position FROM person WHERE sheet_id = ? AND id = ?", sheetId, sheetId, f);
+                + " (SELECT today FROM sheet WHERE id = ?), position, ?, ?, NEXT VALUE FOR person_merge_seq,"
+                + " created_by, origin, transferred_on, transferred_by FROM person WHERE sheet_id = ? AND id = ?",
+                sheetId, t, by, sheetId, f);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         addAlias(sheetId, t, from.name(), by);
+        jdbc.update("DELETE FROM person_merge_item WHERE merged_id = ?", f);
+        for (Long id : movedClaims) jdbc.update("INSERT INTO person_merge_item (merged_id, kind, item_id) VALUES (?, 'CLAIM', ?)", f, id);
+        for (Long id : movedAliases) jdbc.update("INSERT INTO person_merge_item (merged_id, kind, item_id) VALUES (?, 'ALIAS', ?)", f, id);
+        jdbc.update("INSERT INTO person_merge_item (merged_id, kind, item_id) SELECT ?, 'NAME', id FROM person_alias"
+                + " WHERE sheet_id = ? AND person_id = ? AND alias = ?", f, sheetId, t, from.name().strip());
+    }
+
+    /** The last merge into a person on a sheet: the merged person's id and name, who merged and on which sheet-today. */
+    public record LastMerge(long mergedId, String name, String by, java.time.LocalDate on) {
+    }
+
+    /** The last merge into the person still to be undone (null for none). */
+    public LastMerge lastMergeInto(String sheetId, long intoId) {
+        return jdbc.query("SELECT id, name, merged_by, merged_on FROM person_merged WHERE sheet_id = ? AND into_id = ?"
+                + " AND merge_seq IS NOT NULL ORDER BY merge_seq DESC LIMIT 1",
+                (rs, n) -> new LastMerge(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getObject(4, java.time.LocalDate.class)),
+                sheetId, intoId).stream().findFirst().orElse(null);
+    }
+
+    /** The claims a merge moved from the merged person that the person merged into still has, in the order they are listed. */
+    public List<Long> mergedClaims(String sheetId, long mergedId, long intoId) {
+        return jdbc.queryForList("SELECT c.id FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? AND c.id IN"
+                + " (SELECT item_id FROM person_merge_item WHERE merged_id = ? AND kind = 'CLAIM') ORDER BY c.listed, c.id",
+                Long.class, sheetId, intoId, mergedId);
+    }
+
+    /**
+     * Brings the merged person back onto the sheet, last in the list, as they stood when merged: the aliases
+     * the merge moved to the other (that the other still has) are theirs again, and the alias their name
+     * became is dropped. Their claims must be moved back separately.
+     */
+    public void unmerge(String sheetId, long mergedId, long intoId) {
+        jdbc.update("INSERT INTO person (id, sheet_id, name, grade, created_by, version, statement_count, stated_total,"
+                + " statement_date, retired_from, terms, contact, tags, added_on, position, origin, transferred_on, transferred_by)"
+                + " SELECT id, sheet_id, name, grade, COALESCE(created_by, merged_by, ''), version, statement_count, stated_total,"
+                + " statement_date, retired_from, terms, contact, tags, added_on,"
+                + " (SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?), origin, transferred_on, transferred_by"
+                + " FROM person_merged WHERE sheet_id = ? AND id = ?", sheetId, sheetId, mergedId);
+        jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by, set_at)"
+                + " SELECT sheet_id, person_id, grade, from_date, set_by, set_at FROM person_merged_grade WHERE sheet_id = ? AND person_id = ?",
+                sheetId, mergedId);
+        jdbc.update("INSERT INTO person_grade_log (id, sheet_id, person_id, grade, from_date, made_on)"
+                + " SELECT id, sheet_id, person_id, grade, from_date, made_on FROM person_merged_grade_log WHERE sheet_id = ? AND person_id = ?",
+                sheetId, mergedId);
+        jdbc.update("INSERT INTO person_terms (sheet_id, person_id, terms, from_date, set_by, made_on)"
+                + " SELECT sheet_id, person_id, terms, from_date, set_by, made_on FROM person_merged_terms WHERE sheet_id = ? AND person_id = ?",
+                sheetId, mergedId);
+        for (String table : List.of("person_merged_grade", "person_merged_grade_log", "person_merged_terms")) {
+            jdbc.update("DELETE FROM " + table + " WHERE person_id = ?", mergedId);
+        }
+        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ? AND id IN"
+                + " (SELECT item_id FROM person_merge_item WHERE merged_id = ? AND kind = 'NAME')", sheetId, intoId, mergedId);
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND id IN"
+                + " (SELECT item_id FROM person_merge_item WHERE merged_id = ? AND kind = 'ALIAS')", mergedId, sheetId, intoId, mergedId);
+        jdbc.update("DELETE FROM person_merge_item WHERE merged_id = ?", mergedId);
+        jdbc.update("DELETE FROM person_merged WHERE sheet_id = ? AND id = ?", sheetId, mergedId);
     }
 
     /**
