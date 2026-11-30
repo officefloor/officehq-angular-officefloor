@@ -28,11 +28,13 @@ public class TakeStatement {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean fixed = false;
         int bound = 0;
+        java.time.LocalDate latest = null;
         List<ClaimResponse> after = new ArrayList<>();
         var shares = claims.sharesOf(person.sheetId(), (java.time.LocalDate) null);
         for (Claim claim : claims.listOfPerson(person.sheetId(), person.id())) {
             Claim changed;
             if (claim.countsLive(person.liveHolds(today), today)) {
+                if (latest == null || claim.date().isAfter(latest)) latest = claim.date();
                 BigDecimal figure = claims.figure(claim);
                 // The claim is bound to its due as shown, late charge included (a bound one keeps its bound due).
                 BigDecimal due = claims.due(claim);
@@ -75,7 +77,7 @@ public class TakeStatement {
             }
         }
         String dueTotal = fixed || people.hasRateOn(person.sheetId(), person.grade(), today)
-                ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId()),
+                ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.capOn(person.sheetId(), latest),
                         pools.cutTotals(person.sheetId(), null).get(person.id())).toPlainString()
                 : "n/a";
         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),

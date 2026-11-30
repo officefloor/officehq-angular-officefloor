@@ -118,7 +118,7 @@ public class Rollup {
             if (SettingRepository.ancestorsOf(jdbc, clone, SettingRepository.PARENT_LEVELS).contains(sheetId)) continue;
             if (!net.officefloor.hq.app.rate.RateRepository.fallbacksOf(jdbc, clone).contains(sheetId)) continue;
             var today = people.today(clone);
-            BigDecimal cap = settings.cap(clone);
+            BigDecimal cap = anyCap(clone);
             Map<Long, BigDecimal> cuts = cutTotals(clone, cap);
             for (Person person : people.list(clone)) {
                 Figures now = figures(clone, person, today, cap, cuts);
@@ -138,7 +138,7 @@ public class Rollup {
                             rs.getBigDecimal(4).setScale(2)));
                 }, sheetId);
         var today = people.today(sheetId);
-        BigDecimal cap = settings.cap(sheetId);
+        BigDecimal cap = anyCap(sheetId);
         Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
         BigDecimal threshold = settings.alertThreshold(sheetId);
         List<String> alerts = new ArrayList<>();
@@ -226,7 +226,7 @@ public class Rollup {
      */
     public void snapshot(String sheetId, String user, java.time.LocalDate movedTo) {
         var today = people.today(sheetId);
-        BigDecimal cap = settings.cap(sheetId);
+        BigDecimal cap = anyCap(sheetId);
         Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
         for (Person person : people.list(sheetId)) {
             BigDecimal due = figures(sheetId, person, today, cap, cuts).due();
@@ -261,7 +261,7 @@ public class Rollup {
         Map<Long, String> then = from == null ? Map.of() : snapshotsOn(sheetId, from);
         Map<Long, String> later = to == null ? null : snapshotsOn(sheetId, to);
         var today = people.today(sheetId);
-        BigDecimal cap = settings.cap(sheetId);
+        BigDecimal cap = anyCap(sheetId);
         Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
         List<String> out = new ArrayList<>();
         for (Person person : people.list(sheetId)) {
@@ -281,14 +281,21 @@ public class Rollup {
         return out;
     }
 
-    /** Each person's cut total on the sheet's today, by person id; only worked out while there is a cap. */
+    /** Each person's cut total on the sheet's today, by person id; only worked out while the sheet has a cap recorded. */
     private Map<Long, BigDecimal> cutTotals(String sheetId, BigDecimal cap) {
         return cap == null ? Map.of() : pools.cutTotals(sheetId, null);
     }
 
+    /** A stand-in marking that the sheet has a cap recorded on some date (each person's own is worked out from their claims). */
+    private BigDecimal anyCap(String sheetId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_setting_dated WHERE sheet_id = ? AND setting_key = ?"
+                + " AND setting_value IS NOT NULL AND setting_value <> ''", Integer.class, sheetId, SettingRepository.CAP);
+        return n != null && n > 0 ? BigDecimal.ZERO : null;
+    }
+
     /**
-     * The person's claimed, due-total and overdue-total figures on the date; the due-total held to the cap
-     * less their cut total (by person id).
+     * The person's claimed, due-total and overdue-total figures on the date; the due-total held to the cap in
+     * force on the date of their latest claim that counts (none without one) less their cut total (by person id).
      */
     private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap,
             Map<Long, BigDecimal> cuts) {
@@ -296,12 +303,14 @@ public class Rollup {
         BigDecimal due = ZERO;
         BigDecimal overdue = ZERO;
         boolean fixed = false;
+        java.time.LocalDate latest = null;
         Map<Long, List<net.officefloor.hq.app.claim.ClaimShare>> shares = claims.sharesOf(sheetId, (java.time.LocalDate) null);
         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
             // a held claim (by the person's hold or its own) counts in every total; only a reached retirement takes it out
             if (claim.countsClaimed(Person.liveHolds(java.util.List.of(), person.retiredFrom(), today), today)
                     && claim.corrects() == null) claimed = claimed.add(claim.amount());
             if (!claim.countsLive(person.liveHolds(today), today)) continue;
+            if (latest == null || claim.date().isAfter(latest)) latest = claim.date();
             BigDecimal figure = claims.due(claim);
             // the claim's own person counts its due less the parts of those holding a share of it
             if (figure != null) due = due.add(figure.subtract(claims.heldParts(claim, shares.get(claim.id()))));
@@ -332,7 +341,8 @@ public class Rollup {
         }
         return new Figures(claimed.setScale(2),
                 fixed || people.hasRateOn(sheetId, person.grade(), today)
-                        ? SettingRepository.capped(due.setScale(2), cap, cuts.get(person.id())) : null,
+                        ? SettingRepository.capped(due.setScale(2), cap == null ? null : settings.capOn(sheetId, latest),
+                                cuts.get(person.id())) : null,
                 overdue.setScale(2));
     }
 

@@ -138,8 +138,10 @@ public class StatementAsOf {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean fixed = false;
         Map<Long, BigDecimal> bound = new HashMap<>();
+        LocalDate latest = null;
         for (Claim claim : then.values()) {
             if (claim.personId() != person.id() || !claim.countsLive(live, date)) continue;
+            if (latest == null || claim.date().isAfter(latest)) latest = claim.date();
             BigDecimal figure = figures.figure(claim);
             BigDecimal due = figures.due(claim, figure);
             if (figure != null) total = total.add(due);
@@ -148,7 +150,8 @@ public class StatementAsOf {
             if (figure != null && !claim.date().isAfter(date)) fixed = true;
             bound.put(claim.id(), due);
         }
-        String capValue = settings.settingOnAsOf(sheetId, SettingRepository.CAP, date, date);
+        // the cap in force on the date of the person's latest claim that counts (none without one)
+        String capValue = latest == null ? null : settings.settingOnAsOf(sheetId, SettingRepository.CAP, latest, date);
         BigDecimal cap = capValue == null || capValue.isEmpty() ? null : new BigDecimal(capValue).setScale(2);
         String dueTotal = fixed || figures.hasRateOn(grade, date)
                 ? SettingRepository.capped(total.setScale(2), cap,

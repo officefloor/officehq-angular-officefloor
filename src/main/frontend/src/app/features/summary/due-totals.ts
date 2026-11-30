@@ -90,8 +90,11 @@ export class DueTotals {
    */
   readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
-    const cap = this.settings.capCents();
+    const latest = this.latestDates();
     for (const [id, total] of this.rawDueCents()) {
+      // the cap in force on the date of the person's latest claim that counts (none without one)
+      const date = latest.get(id);
+      const cap = date === undefined ? null : this.settings.capCentsOn(date);
       // the cap covers the due-total and the cut total together: the due-total is held to the cap less the cut total, not below 0
       let room = cap === null ? null : cap - this.pools.cutCentsOf(id);
       if (room !== null && room < 0n) room = 0n;
@@ -111,6 +114,21 @@ export class DueTotals {
       sums.set(g, (sums.get(g) ?? 0n) + (due.get(p.id) ?? 0n));
     }
     return sums;
+  });
+
+  /** Each person's latest date (yyyy-mm-dd) of a claim of theirs that counts, by person id; absent for none. */
+  readonly latestDates = computed(() => {
+    const map = new Map<number, string>();
+    const held = this.claims.held();
+    const today = this.session.today();
+    for (const [id, list] of this.claims.byPerson()) {
+      for (const c of list) {
+        if (!countsLive(c, held, today)) continue;
+        const was = map.get(id);
+        if (was === undefined || c.date > was) map.set(id, c.date);
+      }
+    }
+    return map;
   });
 
   /** Each person's excess in cents: how far the sum of their figures is above the cap less their cut total (0 otherwise, and for n/a). */

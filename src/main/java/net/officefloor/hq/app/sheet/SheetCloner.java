@@ -50,7 +50,7 @@ public class SheetCloner {
         jdbc.update("UPDATE sheet SET cloned_from = ? WHERE id = ?", from, to);
 
         // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates, notes (and their history)
-        for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_setting_log", "sheet_setting_dated_log",
+        for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_setting_log", "sheet_setting_dated_log", "policy_version",
                 "sheet_role", "sheet_role_log", "rate", "rate_log", "rate_version", "holiday", "void_reason", "claim_template", "sheet_note", "grade", "grade_retired")) {
             copy(table, from, to, Map.of());
         }

@@ -14,6 +14,7 @@ import { FigurePipe } from '../../core/figure';
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
+      <p>Policy version (rounding, floor, cap, terms, late percent, clerk limit): <strong data-testid="policy-version">{{ store.policyVersion() }}</strong></p>
       <form (submit)="save($event)" class="inline" aria-label="Sheet settings">
         <label for="setting-clerk-limit">Clerk limit (blank for none)</label>
         <input

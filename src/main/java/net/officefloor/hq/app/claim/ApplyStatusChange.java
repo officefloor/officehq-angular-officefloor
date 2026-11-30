@@ -37,8 +37,9 @@ public class ApplyStatusChange {
         if (action == ClaimStatus.Action.SETTLE && !steward) {
             // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any);
             // above it, the claim waits for a steward.
-            BigDecimal limit = settings.clerkLimit(claim.sheetId(),
-                    repository.gradeAt(claim, repository.today(claim.sheetId())));
+            // the clerk limit in force on the claim's own date
+            BigDecimal limit = settings.clerkLimitOn(claim.sheetId(),
+                    repository.gradeAt(claim, repository.today(claim.sheetId())), claim.date());
             BigDecimal due = asOfDue != null ? asOfDue.due() : repository.due(claim);
             if (limit != null && due != null && due.compareTo(limit) > 0) {
                 to = ClaimStatus.PENDING;

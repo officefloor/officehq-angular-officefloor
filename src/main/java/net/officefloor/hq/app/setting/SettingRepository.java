@@ -434,6 +434,37 @@ public class SettingRepository {
         }
         jdbc.update("INSERT INTO sheet_setting_dated_log (sheet_id, setting_key, from_date, setting_value, made_on)"
                 + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, key, d, value, sheetId);
+        if (isPolicy(key)) {
+            jdbc.update("INSERT INTO policy_version (sheet_id, version_no, setting_key, setting_value, from_date, made_on)"
+                    + " SELECT ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM policy_version WHERE sheet_id = ?), ?, ?, ?, today"
+                    + " FROM sheet WHERE id = ?", sheetId, sheetId, key, value, d, sheetId);
+        }
+    }
+
+    /** The policy settings: versioned together, every change to one of them a new policy version. */
+    public static final List<String> POLICY = List.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
+
+    /** Whether the key is one of the policy settings. */
+    public static boolean isPolicy(String key) {
+        return POLICY.contains(key);
+    }
+
+    /**
+     * The from-date of each policy version of the sheet, in version order (version 1 first); null for a
+     * version with no from-date (it counts on every date). With an as-of date, only the versions made by then.
+     */
+    public List<String> policyFroms(String sheetId, LocalDate asOf) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ?"
+                + (asOf == null ? "" : " AND made_on <= ?") + " ORDER BY version_no",
+                (rs, n) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate().toString(),
+                asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(asOf) });
+    }
+
+    /** The policy version in force on the date: how many versions have a from-date on or before it (or none). */
+    public int policyVersionOn(String sheetId, LocalDate date) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM policy_version WHERE sheet_id = ?"
+                + " AND (from_date IS NULL OR from_date <= ?)", Integer.class, sheetId, java.sql.Date.valueOf(date));
+        return n == null ? 0 : n;
     }
 
     /** The sheet's clerk limit in force on its today, or null for no limit. */
@@ -449,6 +480,28 @@ public class SettingRepository {
     public BigDecimal clerkLimit(String sheetId, String grade) {
         String own = grade == null || grade.isBlank() ? null : setting(sheetId, gradeClerkLimitKey(grade.trim()));
         return own != null && !own.isEmpty() ? new BigDecimal(own) : clerkLimit(sheetId);
+    }
+
+    /** The sheet's clerk limit in force on the date, or null for no limit. */
+    public BigDecimal clerkLimitOn(String sheetId, LocalDate date) {
+        String v = settingOn(sheetId, CLERK_LIMIT, date);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v);
+    }
+
+    /**
+     * The clerk limit in force on the date (a claim's own date) for a claim of a person of the grade: the
+     * grade's own when one is set then, else the sheet's; null for no limit.
+     */
+    public BigDecimal clerkLimitOn(String sheetId, String grade, LocalDate date) {
+        String own = grade == null || grade.isBlank() ? null : settingOn(sheetId, gradeClerkLimitKey(grade.trim()), date);
+        return own != null && !own.isEmpty() ? new BigDecimal(own) : clerkLimitOn(sheetId, date);
+    }
+
+    /** The cap in force on the date, or null for none. */
+    public BigDecimal capOn(String sheetId, LocalDate date) {
+        if (date == null) return null;
+        String v = settingOn(sheetId, CAP, date);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
     }
 
     /** The sheet's cap in force on its today: the most a person's due-total may be, or null for none. */

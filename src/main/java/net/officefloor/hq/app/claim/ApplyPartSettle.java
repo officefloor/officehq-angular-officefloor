@@ -44,8 +44,9 @@ public class ApplyPartSettle {
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(created.sheetId(), request.user()));
         ClaimStatus to = ClaimStatus.SETTLED;
         if (!steward) {
-            BigDecimal limit = settings.clerkLimit(created.sheetId(),
-                    repository.gradeAt(created, repository.today(created.sheetId())));
+            // the clerk limit in force on the claim's own date
+            BigDecimal limit = settings.clerkLimitOn(created.sheetId(),
+                    repository.gradeAt(created, repository.today(created.sheetId())), created.date());
             BigDecimal due = repository.due(created);
             if (limit != null && due != null && due.compareTo(limit) > 0) {
                 to = ClaimStatus.PENDING;

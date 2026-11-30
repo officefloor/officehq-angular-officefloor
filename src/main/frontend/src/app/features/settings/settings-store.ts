@@ -71,6 +71,8 @@ interface SettingsResponse {
   perms?: Record<string, string>;
   /** Every delegation of the steward role on the sheet, oldest first. */
   delegations?: Delegation[];
+  /** Each policy version's from-date, version 1 first; null for one with no from-date (it counts always). */
+  policyFroms?: (string | null)[];
 }
 
 /** A dated setting's value from its from-date (yyyy-mm-dd); null or blank for none / the default. */
@@ -213,6 +215,15 @@ export class SettingsStore {
     return this.valueOn(key, this.session.today());
   }
 
+  /** Each policy version's from-date, version 1 first; null for one with no from-date (it counts always). */
+  readonly policyFroms = signal<(string | null)[]>([]);
+  /** The current policy version: how many policy versions there are (0 for none). */
+  readonly policyVersion = computed(() => this.policyFroms().length);
+  /** The policy version in force on the date: how many versions have a from-date on or before it (or none). */
+  policyVersionOn(date: string): number {
+    return this.policyFroms().filter((from) => from === null || from <= date).length;
+  }
+
   /** The clerk limit in force on the sheet's today; null for no limit. */
   readonly clerkLimit = computed(() => this.onToday('clerk-limit') || null);
   /** The floor in force on the sheet's today. */
@@ -293,6 +304,11 @@ export class SettingsStore {
   }
   /** The cap in force on the sheet's today (two decimals); null for none. */
   readonly cap = computed(() => this.onToday('cap') || null);
+  /** The cap in force on the date, in cents; null for none. */
+  capCentsOn(date: string): bigint | null {
+    const cap = this.valueOn('cap', date);
+    return cap ? hundredthsOf(cap) : null;
+  }
   /** The cap in cents; null for none. */
   readonly capCents = computed(() => {
     const cap = this.cap();
@@ -323,6 +339,7 @@ export class SettingsStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.history.set({});
+    this.policyFroms.set([]);
     this.policyDate.set('');
     this.entryDate.set('');
     this.pot.set('');
@@ -474,6 +491,7 @@ export class SettingsStore {
 
   private apply(s: SettingsResponse): void {
     this.history.set(s.history ?? {});
+    this.policyFroms.set(s.policyFroms ?? []);
     this.policyDate.set(s.policyDate ?? '');
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
