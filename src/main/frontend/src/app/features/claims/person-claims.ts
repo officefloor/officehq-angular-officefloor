@@ -13,6 +13,7 @@ import { People } from '../people/people.service';
   template: `
     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
     <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) }}</strong></p>
+    <p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) }}</strong></p>
     <p>
       Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>
       totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) }}</strong>

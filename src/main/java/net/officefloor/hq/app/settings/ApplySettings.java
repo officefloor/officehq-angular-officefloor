@@ -52,6 +52,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=period-numbering-from",
                     "value=" + (request.periodNumberingFrom() == null ? "" : request.periodNumberingFrom().toString()));
         }
+        if (request.capChanged()) {
+            settings.setCap(id, request.cap());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=cap",
+                    "value=" + (request.cap() == null ? "" : request.cap().toPlainString()));
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

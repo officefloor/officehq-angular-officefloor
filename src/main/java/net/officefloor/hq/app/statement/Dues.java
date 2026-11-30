@@ -91,6 +91,11 @@ public final class Dues {
         return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
+    /** A due-total held to the cap (null: no cap); n/a (null) is not capped. */
+    public static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+        return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
+    }
+
     /** Only open (OPEN or PENDING) and settled claims count toward claimed, due-total and the totals. */
     public static boolean counts(ClaimResponse c) {
         return open(c) || "SETTLED".equals(c.status());

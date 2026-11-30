@@ -54,6 +54,7 @@ public class Rollup {
     public Snapshot take(String sheetId) {
         String today = sheets.today(sheetId).map(Object::toString).orElse(null);
         Dues dues = new Dues(rates.list(sheetId), settings.floor(sheetId), settings.late(sheetId, sheets.today(sheetId).orElse(null)), claims.numberDates(sheetId));
+        BigDecimal cap = settings.cap(sheetId).orElse(null);
         List<ClaimResponse> all = claims.list(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
@@ -67,7 +68,7 @@ public class Rollup {
                     claimed = claimed.add(new BigDecimal(c.amount()));
                 }
             }
-            BigDecimal due = today == null ? null : dues.dueTotal(mine, p.grades(), today);
+            BigDecimal due = today == null ? null : Dues.capped(dues.dueTotal(mine, p.grades(), today), cap);
             claimedTotal = claimedTotal.add(claimed);
             if (due != null) {
                 dueTotal = dueTotal.add(due);

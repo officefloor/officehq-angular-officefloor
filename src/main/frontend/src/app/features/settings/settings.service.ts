@@ -27,6 +27,8 @@ export interface SheetSettings {
   periodNumberingFrom: string | null;
   /** The terms (days) of each grade that has its own; a grade left out uses the sheet's terms. */
   gradeTerms: Record<string, number>;
+  /** The cap with two decimals: a person's due-total is at most this; null when there is none. */
+  cap: string | null;
 }
 
 /** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
@@ -41,6 +43,8 @@ export interface SettingsChange {
   periodNumberingFrom?: string;
   /** Terms per grade being changed; blank: the grade uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
+  /** Blank: no cap. */
+  cap?: string;
 }
 
 /** The floor a sheet starts with. */
@@ -73,6 +77,8 @@ export class Settings {
   readonly periodNumberingFrom = signal<string | null>(null);
   /** The terms of each grade that has its own (days), by grade. */
   readonly gradeTerms = signal<Record<string, number>>({});
+  /** The cap in force; null when there is none or while being read. */
+  readonly cap = signal<string | null>(null);
 
   constructor() {
     effect(() => {
@@ -103,6 +109,7 @@ export class Settings {
     this.policyDate.set(s?.policyDate ?? null);
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
     this.gradeTerms.set(s?.gradeTerms ?? {});
+    this.cap.set(s?.cap ?? null);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */

@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'cap';
 
 @Component({
   selector: 'app-settings',
@@ -91,6 +91,15 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
           (input)="onPeriodNumberingFrom($event)"
           (focus)="onFocus('periodNumberingFrom')"
         />
+        <label for="setting-cap">Cap (a person's due-total is at most this; blank: no cap)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          [value]="cap()"
+          (input)="onCap($event)"
+          (focus)="onFocus('cap')"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -136,6 +145,13 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
         <span data-testid="setting-period-numbering-from-current">{{ settings.periodNumberingFrom() ?? '' }}</span>
         @if (settings.periodNumberingFrom() === null) {
           <span>(off)</span>
+        }
+      </p>
+      <p>
+        Cap in force:
+        <span data-testid="setting-cap-current">{{ settings.cap() ?? '' }}</span>
+        @if (settings.cap() === null) {
+          <span>(no cap)</span>
         }
       </p>
       <form (submit)="saveRole($event)" aria-label="Assign a role">
@@ -187,6 +203,7 @@ export class SettingsSection {
   protected readonly latePct = signal('');
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
+  protected readonly cap = signal('');
   /** The settings typed in since the last save. */
   private readonly touched = new Set<SettingKey>();
   /** The setting field last focused since the last save: filling a field with what it already shows reports no typing. */
@@ -208,6 +225,7 @@ export class SettingsSection {
         this.latePct.set('');
         this.policyDate.set('');
         this.periodNumberingFrom.set('');
+        this.cap.set('');
         this.gradeTerms.set({});
         this.gradesTouched.clear();
         this.focusedGrade = null;
@@ -271,6 +289,12 @@ export class SettingsSection {
   protected onPeriodNumberingFrom(e: Event): void {
     this.periodNumberingFrom.set((e.target as HTMLInputElement).value);
     this.touched.add('periodNumberingFrom');
+    this.settingsError.set(null);
+  }
+
+  protected onCap(e: Event): void {
+    this.cap.set((e.target as HTMLInputElement).value);
+    this.touched.add('cap');
     this.settingsError.set(null);
   }
 
@@ -359,6 +383,14 @@ export class SettingsSection {
         return;
       }
       change.periodNumberingFrom = date;
+    }
+    if (this.touched.has('cap')) {
+      const cap = this.cap().trim();
+      if (cap && !AMOUNT_PATTERN.test(cap)) {
+        this.settingsError.set('The cap must be 0.00 or more with up to two decimals, or blank for no cap.');
+        return;
+      }
+      change.cap = cap;
     }
     this.busy.set(true);
     try {

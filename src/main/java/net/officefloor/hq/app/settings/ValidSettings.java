@@ -9,5 +9,6 @@ import java.math.BigDecimal;
  */
 public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct, boolean policyDateChanged, java.time.LocalDate policyDate,
         boolean periodNumberingFromChanged, java.time.LocalDate periodNumberingFrom,
-        java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms) {
+        java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms,
+        boolean capChanged, BigDecimal cap) {
 }

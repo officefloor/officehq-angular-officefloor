@@ -100,8 +100,20 @@ public class ValidateSettings {
                 }
             }
         }
+        boolean capChanged = request.cap() != null;
+        BigDecimal cap = null;
+        if (capChanged) {
+            String text = request.cap().trim();
+            if (!text.isEmpty()) {
+                if (!AMOUNT.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The cap must be 0.00 or more with up to two decimals, or blank for no cap.");
+                }
+                cap = new BigDecimal(text).setScale(2);
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
-                policy, numberingChanged, numberingFrom, gradeTerms));
+                policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

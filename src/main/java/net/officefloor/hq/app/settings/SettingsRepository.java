@@ -153,11 +153,24 @@ public class SettingsRepository {
                 latePct(sheetId), policy == null ? null : policy.toString());
     }
 
+    /** The sheet's cap: a person's due-total is at most this (two decimals); empty when there is none. */
+    public Optional<BigDecimal> cap(String sheetId) {
+        List<BigDecimal> found = jdbc.query("SELECT cap FROM sheet WHERE id = ?", (rs, n) -> rs.getBigDecimal("cap"),
+                sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).setScale(2));
+    }
+
+    /** Set the sheet's cap (null: no cap). */
+    public void setCap(String sheetId, BigDecimal cap) {
+        jdbc.update("UPDATE sheet SET cap = ? WHERE id = ?", cap, sheetId);
+    }
+
     /** The sheet's settings as the screen shows them. */
     public SettingsResponse settings(String sheetId) {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 floor(sheetId).toPlainString(), terms(sheetId),
                 latePct(sheetId).toPlainString(), policyDate(sheetId).map(Object::toString).orElse(null),
-                periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId));
+                periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId),
+                cap(sheetId).map(BigDecimal::toPlainString).orElse(null));
     }
 }

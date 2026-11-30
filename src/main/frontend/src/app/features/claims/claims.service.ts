@@ -223,6 +223,26 @@ export class Claims {
    * is the sum of the figures there are.
    */
   private personDueCents(personId: number, grades: GradeHistory): number | null {
+    const sum = this.personSumCents(personId, grades);
+    const cap = this.capCents();
+    return sum === null || cap === null || sum <= cap ? sum : cap;
+  }
+
+  /** The sheet's cap in cents; null when there is none. */
+  private capCents(): number | null {
+    const cap = this.settings.cap();
+    return cap === null || cap === '' ? null : toCents(cap);
+  }
+
+  /** What a person's figures add up to over the cap, two decimals; 0.00 when not over it or n/a. */
+  excess(personId: number, grades: GradeHistory): string {
+    const sum = this.personSumCents(personId, grades);
+    const cap = this.capCents();
+    return formatCents(sum === null || cap === null || sum <= cap ? 0 : sum - cap);
+  }
+
+  /** The sum of a person's figures before the cap; null (n/a) as for the due-total. */
+  private personSumCents(personId: number, grades: GradeHistory): number | null {
     const mine = (this.byPerson().get(personId) ?? []).filter((c) => this.live(c));
     const today = this.session.sheet()?.today ?? '';
     const grade = gradeOn(grades, today);

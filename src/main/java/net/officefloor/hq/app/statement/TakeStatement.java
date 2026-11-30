@@ -41,7 +41,7 @@ public class TakeStatement {
         Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, today), claims.numberDates(id));
         // a held person's open claims dated within a hold (and unbound) are left out: they count in no live figure
         List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.holds())).toList();
-        BigDecimal total = dues.dueTotal(live, person.grades(), today.toString());
+        BigDecimal total = Dues.capped(dues.dueTotal(live, person.grades(), today.toString()), settings.cap(id).orElse(null));
         String dueTotal = total == null ? "n/a" : total.toPlainString();
         int counted = 0;
         for (ClaimResponse c : mine) {
