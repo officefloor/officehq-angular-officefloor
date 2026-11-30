@@ -1,0 +1,64 @@
+{
+  "checkpoint": 218,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp218_review-assignment",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "659a1d82a2aabec534a492842a690bec46874b06",
+  "reset_sha": "",
+  "preagent_sha": "637f3c64577b00aacfd6a15f924170eca4db8005",
+  "prev_sha": "637f3c64577b00aacfd6a15f924170eca4db8005",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1159204,
+    "input_tokens": 54,
+    "output_tokens": 12904,
+    "cache_read_tokens": 1437962,
+    "cache_creation_tokens": 71254,
+    "num_turns": 27,
+    "duration_ms": 360301,
+    "duration_api_ms": 122880,
+    "model": "claude-opus-5-5",
+    "session_id": "3eaa8daf-a55a-4d98-b119-d35aa73e88ee",
+    "stop_reason": "success",
+    "result_text": "A steward can now assign a REVIEW claim to a user, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does**\n- **Stored data:** a new migration, `V103__claim_review_assigned.sql`, adds a nullable `review_assigned` column to `claim`.\n- **Server:** a new endpoint, `PUT /api/sheets/{sheetId}/claims/{claimId}/review-assign`, built from the usual validate \u2192 load \u2192 apply \u2192 audit \u2192 respond steps.\n  - Only someone acting as steward on the sheet's today can assign, by role or by delegation.\n  - It refuses viewers, archived sheets, a blank user and any claim that isn't in REVIEW status, and a refusal writes nothing.\n  - When it goes through it writes `REVIEW_ASSIGNED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 user=<user>`. If the steward is acting by delegation, the audit service adds `for=<steward>` itself, which the test expects.\n- **Claim data:** claims sent to the screen now include `reviewAssigned`, whether a single claim or the full list.\n- **Front end:**\n  - Each claim row has a new \"Review assigned to\" column (`claim-review-assigned`).\n  - Each row also has a user entry (`claim-review-user`) and an \"Assign review\" button (`claim-review-assign`). Refusals show in the row's existing `claim-error`.\n  - The header shows \"My reviews\" (`my-reviews-count`): how many REVIEW claims are assigned to the signed-in user.\n\n**Choices the request left open**\n- A user name containing a space is refused, because the audit line uses spaces to separate fields.\n- An assignment stays on the claim after it leaves REVIEW, and the row keeps showing it, as the test expects. The header count only includes claims still in REVIEW.\n- The past-date (as-of) view of claims doesn't show assignments, and assignments aren't kept in the claim history.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1159204,
+        "num_turns": 27,
+        "duration_ms": 360301,
+        "duration_api_ms": 122880,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp218.agent.jsonl",
+  "agent_diff_file": "cp218.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

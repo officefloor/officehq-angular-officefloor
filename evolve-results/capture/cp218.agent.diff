@@ -1,0 +1,460 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 22167eb5..c28b7c87 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -59,6 +59,8 @@ export interface Claim {
+   waived?: boolean;
+   /** Whether the claim is held: while open or pending it counts in no live total unless a statement binds it. */
+   held?: boolean;
++  /** The user a REVIEW claim is assigned to for review (null when never assigned). */
++  reviewAssigned?: string | null;
+   /** The people holding a share of the claim, in the order shared: each holder's id and share percent (two decimals). */
+   shares?: ClaimShare[];
+ }
+@@ -622,6 +624,17 @@ export class ClaimsStore {
+     }
+   }
+ 
++  /** Assigns a REVIEW claim's review to a user; only a steward may, and the store refuses anything else. */
++  async assignReview(id: number, assignee: string): Promise<void> {
++    const { sheetId, user } = this.context();
++    const claim = await this.send(
++      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/review-assign`, { user, assignee }),
++    );
++    if (this.session.sheetId() === sheetId) {
++      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
++    }
++  }
++
+   /** Holds an open or pending claim, or releases it when held; the store refuses a claim in any other status. */
+   async hold(id: number): Promise<void> {
+     const { sheetId, user } = this.context();
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 9d7fc6d3..0b6e259a 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
+     @if (claims().length) {
+       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
+         <thead>
+-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Held</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Receipts</th><th scope="col">Photos</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Shared with</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
++          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Review assigned to</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Held</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Receipts</th><th scope="col">Photos</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Shared with</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (c of claims(); track c.id) {
+@@ -107,6 +107,7 @@ import { FigurePipe } from '../../core/figure';
+               <td data-testid="claim-due" class="num">{{ (due(c)) | figure: figLocale() }}</td>
+               <td data-testid="claim-status">{{ c.status }}</td>
+               <td data-testid="claim-review-late">{{ reviewLate()(c) ? 'yes' : 'no' }}</td>
++              <td data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</td>
+               <td data-testid="claim-batch" class="num">{{ c.batch ?? '' }}</td>
+               <td>
+                 @if (c.log?.length) {
+@@ -201,6 +202,11 @@ import { FigurePipe } from '../../core/figure';
+                   [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+                 <button type="button" data-testid="claim-review" (click)="change(c, 'review')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
++                <input data-testid="claim-review-user" size="8" [value]="reviewUsers().get(c.id) ?? ''"
++                  (input)="setReviewUser(c.id, $any($event.target).value)"
++                  [attr.aria-label]="'User to assign the review of claim of ' + c.amount + ' on ' + c.date + ' to'" />
++                <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)" [disabled]="changing() === c.id"
++                  [attr.aria-label]="'Assign the review of claim of ' + c.amount + ' on ' + c.date">Assign review</button>
+                 <button type="button" data-testid="claim-resettle" (click)="change(c, 'resettle')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+                 <button type="button" data-testid="claim-delete" (click)="change(c, 'delete')" [disabled]="changing() === c.id"
+@@ -440,6 +446,36 @@ export class PersonClaims {
+     }
+   }
+ 
++  /** The user typed for each claim's review, until the review is assigned. */
++  protected readonly reviewUsers = signal<ReadonlyMap<number, string>>(new Map());
++
++  protected setReviewUser(id: number, user: string): void {
++    this.setRowError(id, null);
++    this.reviewUsers.update((users) => {
++      const next = new Map(users);
++      if (user) next.set(id, user);
++      else next.delete(id);
++      return next;
++    });
++  }
++
++  /** Assigns a REVIEW claim to a user; only a steward may, and the store refuses anything else. */
++  protected async assignReview(claim: Claim): Promise<void> {
++    if (this.changing() === claim.id) return;
++    this.setRowError(claim.id, null);
++    this.changing.set(claim.id);
++    try {
++      const user = (this.reviewUsers().get(claim.id) ?? '').trim();
++      if (!user) throw new Error('Enter the user to assign the review to.');
++      await this.store.assignReview(claim.id, user);
++      this.setReviewUser(claim.id, '');
++    } catch (e) {
++      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
++    } finally {
++      this.changing.set(null);
++    }
++  }
++
+   /** The new date typed for each claim, until the claim is re-dated. */
+   protected readonly redateDates = signal<ReadonlyMap<number, string>>(new Map());
+ 
+diff --git a/src/main/frontend/src/app/features/header/header-counters.ts b/src/main/frontend/src/app/features/header/header-counters.ts
+index 4716e137..edfa7336 100644
+--- a/src/main/frontend/src/app/features/header/header-counters.ts
++++ b/src/main/frontend/src/app/features/header/header-counters.ts
+@@ -3,6 +3,7 @@ import { PeopleStore } from '../people/people-store';
+ import { DueTotals } from '../summary/due-totals';
+ import { FigurePipe } from '../../core/figure';
+ import { Session } from '../../core/session';
++import { ClaimsStore } from '../claims/claims-store';
+ import { SettingsStore } from '../settings/settings-store';
+ 
+ // The sheet's counters, shown at all times: people (retired included), claims per status, and the
+@@ -20,6 +21,7 @@ import { SettingsStore } from '../settings/settings-store';
+       <span>Overdue total <strong data-testid="header-overdue-total">{{ (totals.overdueTotals().total) | figure: figLocale() }}</strong></span>
+       <span>My due total <strong data-testid="my-due-total">{{ (totals.mine()?.due ?? '') | figure: figLocale() }}</strong></span>
+       <span>My overdue total <strong data-testid="my-overdue-total">{{ (totals.mine()?.overdue ?? '') | figure: figLocale() }}</strong></span>
++      <span>My reviews <strong data-testid="my-reviews-count">{{ myReviews() }}</strong></span>
+       <span>My crew due total <strong data-testid="my-crew-due-total">{{ (totals.myCrewDue() ?? '') | figure: figLocale() }}</strong></span>
+     </header>
+     <section aria-label="Steward dashboard" class="counters" data-testid="dash">
+@@ -39,6 +41,12 @@ export class HeaderCounters {
+   private readonly settings = inject(SettingsStore);
+   private readonly people = inject(PeopleStore);
+   protected readonly totals = inject(DueTotals);
++  private readonly claims = inject(ClaimsStore);
++  /** How many REVIEW claims are assigned to the signed-in user for review. */
++  protected readonly myReviews = computed(() => {
++    const me = this.session.user();
++    return this.claims.claims().filter((c) => c.status === 'REVIEW' && !!me && c.reviewAssigned === me).length;
++  });
+   /** Everyone on the sheet, retired people included. */
+   protected readonly peopleCount = computed(() => this.people.people().length);
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyReviewAssign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyReviewAssign.java
+new file mode 100644
+index 00000000..bb98a31d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyReviewAssign.java
+@@ -0,0 +1,19 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Assigns the review of a REVIEW claim to the user; a claim in any other status is refused. */
++public class ApplyReviewAssign {
++    public void apply(@Val ValidReviewAssign request, @Val Claim claim, ClaimRepository repository,
++            Out<ClaimResponse> response) throws InvalidClaimException {
++        if (claim.status() != ClaimStatus.REVIEW) {
++            throw new InvalidClaimException("Only a claim in review can be assigned for review. This claim is "
++                    + claim.status().name().toLowerCase() + ".");
++        }
++        if (!repository.setReviewAssigned(claim, request.assignee())) {
++            throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
++        }
++        response.set(ClaimResponse.from(claim, repository));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 0eda0209..75d64a67 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -638,6 +638,27 @@ public class ClaimRepository {
+     }
+ 
+     /** The last day the claim was reminded, or null when never reminded. */
++    /** Assigns the review of the claim to the user, while the claim is still in the status it was loaded in. */
++    public boolean setReviewAssigned(Claim claim, String assignee) {
++        return jdbc.update("UPDATE claim SET review_assigned = ? WHERE sheet_id = ? AND id = ? AND status = ?",
++                assignee, claim.sheetId(), claim.id(), claim.status().name()) == 1;
++    }
++
++    /** The user the claim is assigned to for review (null when never assigned). */
++    public String reviewAssignedOf(String sheetId, long claimId) {
++        List<String> found = jdbc.query("SELECT review_assigned FROM claim WHERE sheet_id = ? AND id = ?",
++                (rs, n) -> rs.getString(1), sheetId, claimId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** Every assigned claim's review user on the sheet, by claim id. */
++    public java.util.Map<Long, String> reviewAssignedOf(String sheetId) {
++        java.util.Map<Long, String> out = new java.util.HashMap<>();
++        jdbc.query("SELECT id, review_assigned FROM claim WHERE sheet_id = ? AND review_assigned IS NOT NULL",
++                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getLong(1), rs.getString(2)), sheetId);
++        return out;
++    }
++
+     public LocalDate remindedOn(String sheetId, long claimId) {
+         List<LocalDate> found = jdbc.query("SELECT reminded_on FROM claim WHERE sheet_id = ? AND id = ?",
+                 (rs, n) -> rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate(),
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index ba4a035f..0d7785aa 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -20,71 +20,79 @@ import java.util.List;
+  * and whether its late charge is waived;
+  * and how many of its proofs are photos (the rest are receipts);
+  * and whether it is held;
+- * and the people holding a share of it, in the order shared. */
++ * and the people holding a share of it, in the order shared;
++ * and the user it is assigned to for review (null when never assigned). */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note,
+         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+         String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
+         List<String> comments, Integer batch, List<String> lines, Long seq, boolean waived, int proofPhotos, boolean held,
+-        List<ClaimShare> shares) {
++        List<ClaimShare> shares, String reviewAssigned) {
+ 
+     /** The claim as locked by the user's open editor (null for none). */
+     public ClaimResponse withLockedBy(String by) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares);
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with the last day it was reminded (null for never). */
+     public ClaimResponse withReminded(String on) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares);
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments, batch, lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with the number of the bulk-settle batch that settled it (null for none). */
+     public ClaimResponse withBatch(Integer settleBatch) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, settleBatch, lines, seq, waived, proofPhotos, held, shares);
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, settleBatch, lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with its comments (oldest first). */
+     public ClaimResponse withComments(List<String> lines) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+-                lines == null ? List.of() : lines, batch, this.lines, seq, waived, proofPhotos, held, shares);
++                lines == null ? List.of() : lines, batch, this.lines, seq, waived, proofPhotos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with its lines (in the order added). */
+     public ClaimResponse withLines(List<String> claimLines) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
+-                claimLines == null ? List.of() : claimLines, seq, waived, proofPhotos, held, shares);
++                claimLines == null ? List.of() : claimLines, seq, waived, proofPhotos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with when it was added (null: every rate applies). */
+     public ClaimResponse withSeq(Long added) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
+-                lines, added, waived, proofPhotos, held, shares);
++                lines, added, waived, proofPhotos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with whether its late charge is waived. */
+     public ClaimResponse withWaived(boolean isWaived) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
+-                lines, seq, isWaived, proofPhotos, held, shares);
++                lines, seq, isWaived, proofPhotos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with how many of its proofs are photos. */
+     public ClaimResponse withProofPhotos(int photos) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
+-                lines, seq, waived, photos, held, shares);
++                lines, seq, waived, photos, held, shares, reviewAssigned);
+     }
+ 
+     /** The claim with the people holding a share of it (in the order shared). */
+     public ClaimResponse withShares(List<ClaimShare> holders) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
+-                lines, seq, waived, proofPhotos, held, holders == null ? List.of() : holders);
++                lines, seq, waived, proofPhotos, held, holders == null ? List.of() : holders, reviewAssigned);
++    }
++
++    /** The claim with the user it is assigned to for review (null for none). */
++    public ClaimResponse withReviewAssigned(String assignee) {
++        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
++                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, batch,
++                lines, seq, waived, proofPhotos, held, shares, assignee);
+     }
+ 
+     /** The claim with its status log, comments and lines as the store holds them. */
+@@ -97,7 +105,8 @@ public record ClaimResponse(long id, long personId, String amount, String date,
+                 .withSeq(repository.addedSeqOf(claim.sheetId(), claim.id()))
+                 .withWaived(repository.waivedOn(claim.sheetId(), claim.id()) != null)
+                 .withProofPhotos(repository.proofCount(claim.sheetId(), claim.id(), ProofKind.PHOTO))
+-                .withShares(repository.sharesOf(claim.sheetId(), claim.id()));
++                .withShares(repository.sharesOf(claim.sheetId(), claim.id()))
++                .withReviewAssigned(repository.reviewAssignedOf(claim.sheetId(), claim.id()));
+     }
+ 
+     /** The claim with no status log lines (as the audit reads it). */
+@@ -110,7 +119,7 @@ public record ClaimResponse(long id, long personId, String amount, String date,
+                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
+                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
+                 claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs(),
+-                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of(), null, List.of(), null, false, 0, claim.held(), List.of());
++                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of(), null, List.of(), null, false, 0, claim.held(), List.of(), null);
+     }
+ 
+     private static String money(BigDecimal value) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+index 2185e246..5591c40a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -39,9 +39,10 @@ public class ListClaims {
+         var waived = repository.waivedOf(id, null);
+         var photos = repository.proofPhotosOf(id);
+         var shares = repository.sharesOf(id, (java.time.LocalDate) null);
++        var reviews = repository.reviewAssignedOf(id);
+         response.send(repository.list(id).stream()
+                 .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())).withLines(lines.get(c.id())).withSeq(seqs.get(c.id())).withWaived(waived.contains(c.id()))
+-                        .withProofPhotos(photos.getOrDefault(c.id(), 0)).withShares(shares.get(c.id())))
++                        .withProofPhotos(photos.getOrDefault(c.id(), 0)).withShares(shares.get(c.id())).withReviewAssigned(reviews.get(c.id())))
+                 .toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/LoadClaimForReviewAssign.java b/src/main/java/net/officefloor/hq/app/claim/LoadClaimForReviewAssign.java
+new file mode 100644
+index 00000000..2838a3db
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/LoadClaimForReviewAssign.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Loads the claim whose review is assigned; a claim not on the sheet is refused. */
++public class LoadClaimForReviewAssign {
++    public void load(@PathVariable("claimId") String claimId, @Val ValidReviewAssign request,
++            ClaimRepository repository, Out<Claim> claim) throws InvalidClaimException {
++        long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
++        claim.set(repository.find(request.sheetId(), id)
++                .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet.")));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordReviewAssigned.java b/src/main/java/net/officefloor/hq/app/claim/RecordReviewAssigned.java
+new file mode 100644
+index 00000000..47a819c7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordReviewAssigned.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Records the assignment (REVIEW_ASSIGNED) in the audit file, naming the claim and ending user=<assignee>. */
++public class RecordReviewAssigned {
++    public void record(@Val ValidReviewAssign request, @Val ClaimResponse claim, ClaimRepository repository, Audit audit) {
++        audit.record(ClaimAudit.line("REVIEW_ASSIGNED", request.sheetId(), request.user(), claim, claim.number(), repository)
++                + " user=" + request.assignee());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReviewAssignRequest.java b/src/main/java/net/officefloor/hq/app/claim/ReviewAssignRequest.java
+new file mode 100644
+index 00000000..e2c7086b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ReviewAssignRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Body of assigning a claim's review: the signed-in user and the user to assign the review to. */
++public record ReviewAssignRequest(String user, String assignee) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidReviewAssign.java b/src/main/java/net/officefloor/hq/app/claim/ValidReviewAssign.java
+new file mode 100644
+index 00000000..aeb0013a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidReviewAssign.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** A checked assignment of a claim's review: on a loaded sheet, by a signed-in user, to a named user. */
++public record ValidReviewAssign(String sheetId, String user, String assignee) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateReviewAssign.java b/src/main/java/net/officefloor/hq/app/claim/ValidateReviewAssign.java
+new file mode 100644
+index 00000000..6ed5a648
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateReviewAssign.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.setting.ViewerGuard;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Checks a review assignment before anything is written: a signed-in steward (by role or delegation) on a
++ * loaded sheet, and a user to assign the review to.
++ */
++public class ValidateReviewAssign {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ReviewAssignRequest request,
++            SettingRepository settings, ClaimRepository repository, Out<ValidReviewAssign> body)
++            throws InvalidClaimException {
++        ViewerGuard.refuse(settings, sheetId, request == null ? null : request.user(), InvalidClaimException::new);
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidClaimException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidClaimException("Load the sheet first.");
++        }
++        if (!SettingRepository.STEWARD.equals(settings.roleOf(id, by))) {
++            throw new InvalidClaimException("Only a steward can assign a claim's review.");
++        }
++        String assignee = request.assignee() == null ? "" : request.assignee().trim();
++        if (assignee.isEmpty()) {
++            throw new InvalidClaimException("Enter the user to assign the review to.");
++        }
++        if (assignee.length() > 200 || assignee.contains(" ")) {
++            throw new InvalidClaimException("That is not a user name.");
++        }
++        body.set(new ValidReviewAssign(id, by, assignee));
++    }
++}
+diff --git a/src/main/resources/db/migration/V103__claim_review_assigned.sql b/src/main/resources/db/migration/V103__claim_review_assigned.sql
+new file mode 100644
+index 00000000..89637588
+--- /dev/null
++++ b/src/main/resources/db/migration/V103__claim_review_assigned.sql
+@@ -0,0 +1,2 @@
++-- A steward may assign a REVIEW claim to a user for review: the user it was last assigned to (null when never).
++ALTER TABLE claim ADD COLUMN review_assigned VARCHAR(200);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assign.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assign.PUT.yml
+new file mode 100644
+index 00000000..c754accf
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assign.PUT.yml
+@@ -0,0 +1,20 @@
++# PUT /api/sheets/{sheetId}/claims/{claimId}/review-assign — a steward assigns a REVIEW claim to a user for review.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateReviewAssign
++  govern: [ transaction ]
++  next: load
++load:
++  class: net.officefloor.hq.app.claim.LoadClaimForReviewAssign
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ApplyReviewAssign
++  govern: [ transaction ]
++  next: audit
++# Last before responding: every rule has passed, so only an assignment that went through is recorded.
++audit:
++  class: net.officefloor.hq.app.claim.RecordReviewAssigned
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithClaim
