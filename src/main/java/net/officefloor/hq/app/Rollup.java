@@ -199,7 +199,7 @@ public class Rollup {
         BigDecimal overdue = ZERO;
         boolean fixed = false;
         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
-            // a held claim (by the person's hold or its own) still counts in claimed; only its due leaves the totals
+            // a held claim (by the person's hold or its own) counts in every total; only a reached retirement takes it out
             if (claim.countsClaimed(Person.liveHolds(java.util.List.of(), person.retiredFrom(), today), today)
                     && claim.corrects() == null) claimed = claimed.add(claim.amount());
             if (!claim.countsLive(person.liveHolds(today), today)) continue;

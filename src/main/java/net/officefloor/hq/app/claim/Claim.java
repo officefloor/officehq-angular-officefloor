@@ -103,13 +103,14 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
 
     /**
      * Whether the claim counts in the live totals (claimed, due-total, the sheet's totals and a period's
-     * total) given its person's holds: an open or pending claim dated within one of them does not,
+     * total) given the holds given (only a reached retirement's: a person's or claim's own hold no longer
+     * takes a claim out of any total): an open or pending claim dated within one of them does not,
      * unless a statement binds it (then it counts whatever its date). A claim deferred on the sheet's today does not count.
      */
     public boolean countsLive(java.util.List<net.officefloor.hq.app.person.PersonHold> holds, LocalDate today) {
         if (deferredOn(today)) return false;
         return status == ClaimStatus.SETTLED
-                || (status.isOpen() && (bound() || (!held && !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date))));
+                || (status.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
     }
 
     /**
@@ -132,6 +133,6 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
         if (asOf == null || deferredOn(today)) return false;
         return asOf == ClaimStatus.SETTLED
                 || (asOf.isOpen() && (bound() || !status.isOpen()
-                        || (!held && !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date))));
+                        || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
     }
 }

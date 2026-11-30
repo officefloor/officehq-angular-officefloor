@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Takes a statement of the person: works out their due-total now (the sum of the dues, late charge
- * included, of their claims that count, open claims dated within one of the person's holds left out unless already bound; n/a when their grade has
+ * included, of their claims that count, open claims of a person whose retirement is reached left out unless already bound (a hold no longer takes them out); n/a when their grade has
  * no rate today and no such claim keeps a fixed figure), binds each claim that counts to its due as
  * shown, late charge included (one already bound keeps its bound due), and unbinds the rest, and records the
  * statement on the person with the sheet's today.

@@ -559,7 +559,7 @@ export class PeopleStore {
  * claims leave the totals; settled and statement-bound claims still count).
  */
 export function liveHolds(person: Person, today: string | null): Hold[] {
-  const holds = person.holds ?? [];
-  if (!person.retiredFrom || today === null || today < person.retiredFrom) return holds;
-  return [...holds, { from: RETIRED_HOLD_FROM, to: null }];
+  // A hold no longer takes claims out of any total (it only bears on pool cuts); only a reached retirement does.
+  if (!person.retiredFrom || today === null || today < person.retiredFrom) return [];
+  return [{ from: RETIRED_HOLD_FROM, to: null }];
 }

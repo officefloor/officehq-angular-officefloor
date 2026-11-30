@@ -119,15 +119,15 @@ export function heldOn(holds: readonly Hold[], date: string): boolean {
 
 /**
  * Whether a claim counts in the live totals (claimed, due-total, the sheet's totals, a period's
- * total) given every person's holds: an open claim dated within one of its person's holds does not,
- * nor does a held open claim, unless a statement binds it (then it counts whatever its date). A claim deferred on today does not count.
+ * total) given every person's live holds (only a reached retirement's; a hold, the person's or the
+ * claim's own, no longer takes a claim out): an open claim dated within one does not, unless a statement binds it (then it counts whatever its date). A claim deferred on today does not count.
  */
 export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold[]>, today: string | null): boolean {
   if (isDeferred(claim, today)) return false;
   return (
     claim.status === 'SETTLED' ||
     (isOpenStatus(claim.status) &&
-      (isBound(claim) || (!claim.held && !heldOn(held.get(claim.personId) ?? [], claim.date))))
+      (isBound(claim) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
   );
 }
 
@@ -197,7 +197,7 @@ export function countsAsOf(
     (isOpenStatus(status) &&
       (isBound(claim) ||
         !isOpenStatus(claim.status) ||
-        (!claim.held && !heldOn(held.get(claim.personId) ?? [], claim.date))))
+        !heldOn(held.get(claim.personId) ?? [], claim.date)))
   );
 }
 

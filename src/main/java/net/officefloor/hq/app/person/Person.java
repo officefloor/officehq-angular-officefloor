@@ -88,10 +88,9 @@ public record Person(long id, String sheetId, String name, String grade, long ve
 
     /** The holds with, once the retirement date (null for none) is reached on today, one covering every date. */
     public static java.util.List<PersonHold> liveHolds(java.util.List<PersonHold> holds, LocalDate retiredFrom, LocalDate today) {
-        if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) return holds;
-        java.util.List<PersonHold> all = new java.util.ArrayList<>(holds);
-        all.add(new PersonHold(LocalDate.MIN, null));
-        return all;
+        // A hold no longer takes claims out of any total (it only bears on pool cuts); only a reached retirement does.
+        if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) return java.util.List.of();
+        return java.util.List.of(new PersonHold(LocalDate.MIN, null));
     }
 
     /** Whether the person has any hold. */
