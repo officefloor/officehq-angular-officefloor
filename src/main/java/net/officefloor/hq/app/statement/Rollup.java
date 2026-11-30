@@ -102,6 +102,13 @@ public class Rollup {
         return sum.setScale(2);
     }
 
+    /** Record each person's due-total as it stands in {@code snapshot}, one SNAPSHOT line per person in list order. */
+    public void snapshot(String sheetId, String user, Snapshot snapshot) {
+        for (Figures f : snapshot.people().values()) {
+            audit.change("SNAPSHOT", sheetId, user, "name=" + f.name(), "due-total=" + f.dueTotal());
+        }
+    }
+
     /** Record the figures that moved since {@code before}, by the given user. */
     public void record(String sheetId, String user, Snapshot before) {
         Snapshot after = take(sheetId);

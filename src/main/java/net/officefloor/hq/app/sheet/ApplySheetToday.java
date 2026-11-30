@@ -27,6 +27,10 @@ public class ApplySheetToday {
         java.util.Optional<LocalDate> was = repository.today(id);
         if (!was.map(today::equals).orElse(false)) {
             claims.unlockAll(id);
+            // each person's due-total as it stood on the day being left, before any period closes
+            if (was.isPresent()) {
+                rollup.snapshot(id, user, before);
+            }
             // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it
             was.ifPresent(end -> history.keep(id, end));
             // and every row it holds is kept the same way: the screen can be shown as of a date from it
