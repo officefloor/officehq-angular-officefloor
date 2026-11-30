@@ -45,7 +45,21 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
             — due total
-            <span data-testid="period-due-total">{{ claims.periodDueTotal(p.from, p.to, people.list()) }}</span>
+            <span data-testid="period-due-total">{{
+              p.closed && p.closedTotal !== null ? p.closedTotal : claims.periodDueTotal(p.from, p.to, people.list())
+            }}</span>
+            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
+            <button
+              type="button"
+              data-testid="period-close"
+              [disabled]="p.closed || closing() === p.name"
+              (click)="close(p.name)"
+            >
+              Close
+            </button>
+            @if (rowError()?.name === p.name) {
+              <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
+            }
           </li>
         }
       </ul>
@@ -62,6 +76,8 @@ export class PeriodsSection {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly closing = signal<string | null>(null);
+  protected readonly rowError = signal<{ name: string; message: string } | null>(null);
 
   constructor() {
     // A newly loaded sheet starts with an empty form.
@@ -69,6 +85,23 @@ export class PeriodsSection {
       this.session.loads();
       untracked(() => this.reset());
     });
+  }
+
+  protected async close(name: string): Promise<void> {
+    if (this.closing()) return;
+    this.rowError.set(null);
+    this.closing.set(name);
+    try {
+      await this.periods.close(name);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ name, message: refusal ?? 'The period could not be closed.' });
+    } finally {
+      this.closing.set(null);
+    }
   }
 
   protected onField(e: Event, field: WritableSignal<string>): void {
@@ -115,5 +148,6 @@ export class PeriodsSection {
     this.from.set('');
     this.to.set('');
     this.error.set(null);
+    this.rowError.set(null);
   }
 }

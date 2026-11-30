@@ -1,0 +1,12 @@
+# Close a period (PUT /api/sheets/{sheetId}/periods/{name}/close), fixing its due-total. A period
+# not on the sheet, or one already closed, is refused with 400.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: close
+close:
+  class: net.officefloor.hq.app.period.ClosePeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

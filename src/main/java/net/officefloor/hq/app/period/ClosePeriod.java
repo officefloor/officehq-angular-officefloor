@@ -1,0 +1,59 @@
+package net.officefloor.hq.app.period;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonResponse;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.sheet.SheetNotFoundException;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.statement.Dues;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * Close a period: its due-total — the figures of the claims that count whose date falls in it, at
+ * each person's grade, skipping the ones that are n/a — is fixed now.
+ */
+public class ClosePeriod {
+    public void close(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
+            @Val PeriodCloseRequest request, SheetRepository sheets, PeriodRepository periods,
+            PersonRepository people, ClaimRepository claims, RateRepository rates, Audit audit,
+            Out<PeriodResponse> period) throws SheetNotFoundException, InvalidPeriodException {
+        String id = sheetId.trim();
+        if (sheets.today(id).isEmpty()) {
+            throw new SheetNotFoundException(id);
+        }
+        PeriodResponse current = periods.lockByName(id, name)
+                .orElseThrow(() -> new InvalidPeriodException("There is no period named " + name.trim() + "."));
+        if (current.closed()) {
+            throw new InvalidPeriodException("The period " + current.name() + " is already closed.");
+        }
+        Map<Long, String> grades = new HashMap<>();
+        for (PersonResponse p : people.list(id)) {
+            grades.put(p.id(), p.grade());
+        }
+        Dues dues = new Dues(rates.list(id));
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (ClaimResponse c : claims.list(id)) {
+            String grade = grades.get(c.personId());
+            if (grade == null || !Dues.counts(c) || c.date().compareTo(current.from()) < 0
+                    || c.date().compareTo(current.to()) > 0) {
+                continue;
+            }
+            BigDecimal d = dues.due(c, grade);
+            if (d != null) {
+                total = total.add(d);
+            }
+        }
+        periods.close(id, current.name(), total);
+        audit.change("PERIOD_CLOSED", id, request.user().trim(), "period=" + current.name(),
+                "total=" + total.toPlainString());
+        period.set(new PeriodResponse(current.name(), current.from(), current.to(), true, total.toPlainString()));
+    }
+}

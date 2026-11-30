@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.person.PersonNotFoundException;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -14,7 +15,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class BuildClaim {
     public void build(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val ValidClaim request, SheetRepository sheets, PersonRepository people, ClaimRepository claims,
-            Audit audit, Rollup rollup, Out<ClaimResponse> claim) throws SheetNotFoundException, PersonNotFoundException {
+            PeriodRepository periods, Audit audit, Rollup rollup, Out<ClaimResponse> claim)
+            throws SheetNotFoundException, PersonNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
         long pid;
@@ -25,6 +27,7 @@ public class BuildClaim {
         }
         String name = people.name(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         LocalDate date = request.date() == null ? today : request.date();
+        ClosedPeriods.refuse(periods, id, date);
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note());
         audit.change("CLAIM_ADDED", id, request.user(), "person=" + name, "amount=" + added.amount(),

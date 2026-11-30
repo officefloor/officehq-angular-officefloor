@@ -1,9 +1,11 @@
 package net.officefloor.hq.app.period;
 
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -13,7 +15,9 @@ import org.springframework.stereotype.Repository;
 public class PeriodRepository {
 
     private static final RowMapper<PeriodResponse> ROW = (rs, n) -> new PeriodResponse(rs.getString("name"),
-            rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString());
+            rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
+            rs.getBoolean("closed"),
+            rs.getBigDecimal("closed_total") == null ? null : rs.getBigDecimal("closed_total").setScale(2).toPlainString());
 
     private final JdbcTemplate jdbc;
 
@@ -23,7 +27,7 @@ public class PeriodRepository {
 
     /** The sheet's periods, by from-date. */
     public List<PeriodResponse> list(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date, id",
                 ROW, sheetId);
     }
 
@@ -49,6 +53,29 @@ public class PeriodRepository {
     public PeriodResponse add(String sheetId, String name, LocalDate from, LocalDate to) {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId, name,
                 Date.valueOf(from), Date.valueOf(to));
-        return new PeriodResponse(name, from.toString(), to.toString());
+        return new PeriodResponse(name, from.toString(), to.toString(), false, null);
+    }
+
+    /** The sheet's period of a name (without regard to case), locked until the transaction ends; empty when none. */
+    public Optional<PeriodResponse> lockByName(String sheetId, String name) {
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? "
+                + "AND name_key = ? FOR UPDATE", ROW, sheetId, name.trim().toLowerCase(Locale.ROOT)).stream().findFirst();
+    }
+
+    /** Close a period, fixing its due-total. */
+    public void close(String sheetId, String name, BigDecimal total) {
+        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name_key = ?", total,
+                sheetId, name.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * The name of a closed period on the sheet whose dates contain the date, or null. The period rows
+     * containing the date are locked, so a claim change and a close of its period run one after the other.
+     */
+    public String closedOn(String sheetId, LocalDate date) {
+        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period "
+                + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? FOR UPDATE", ROW, sheetId,
+                Date.valueOf(date), Date.valueOf(date));
+        return found.stream().filter(PeriodResponse::closed).map(PeriodResponse::name).findFirst().orElse(null);
     }
 }

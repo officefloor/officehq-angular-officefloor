@@ -11,16 +11,16 @@ import net.officefloor.hq.app.rate.RateResponse;
  * due, else the figure its last statement bound it to, else its amount at its grade's rate in force
  * on its date (half to even, two decimals); null (n/a) when there is none.
  */
-final class Dues {
+public final class Dues {
 
     private final List<RateResponse> rates;
 
-    Dues(List<RateResponse> rates) {
+    public Dues(List<RateResponse> rates) {
         this.rates = rates;
     }
 
     /** Only open and settled claims count toward claimed, due-total and the totals. */
-    static boolean counts(ClaimResponse c) {
+    public static boolean counts(ClaimResponse c) {
         return "OPEN".equals(c.status()) || "SETTLED".equals(c.status());
     }
 
@@ -40,7 +40,7 @@ final class Dues {
         return found == null ? null : new BigDecimal(found.rate());
     }
 
-    BigDecimal due(ClaimResponse c, String grade) {
+    public BigDecimal due(ClaimResponse c, String grade) {
         if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }

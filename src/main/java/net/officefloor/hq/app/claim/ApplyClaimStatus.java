@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -14,7 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyClaimStatus {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimStatusChange change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
-            Audit audit, Rollup rollup, Out<ClaimResponse> claim)
+            Audit audit, Rollup rollup, PeriodRepository periods, Out<ClaimResponse> claim)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -25,6 +26,7 @@ public class ApplyClaimStatus {
             throw new ClaimNotFoundException(id, claimId);
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+        ClosedPeriods.refuse(periods, id, java.time.LocalDate.parse(current.date()));
         if ("SETTLED".equals(change.to()) && "OPEN".equals(current.status())
                 && change.user().equals(current.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");

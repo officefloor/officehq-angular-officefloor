@@ -10,6 +10,10 @@ export interface Period {
   from: string;
   /** yyyy-mm-dd, inclusive. */
   to: string;
+  /** Whether the period is closed. */
+  closed: boolean;
+  /** The due-total fixed when the period was closed; null while it is open. */
+  closedTotal: string | null;
 }
 
 /** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */
@@ -27,6 +31,22 @@ export class Periods {
   /** The period whose dates contain a date (yyyy-mm-dd); undefined when none does. */
   of(date: string): Period | undefined {
     return this.list().find((p) => p.from <= date && date <= p.to);
+  }
+
+  /** Close a period, fixing its due-total. Rejects when the store refuses it (already closed). */
+  async close(name: string): Promise<void> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const closed = await firstValueFrom(
+      this.http.put<Period>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`,
+        { user },
+      ),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      this.list.update((l) => l.map((p) => (p.name === closed.name ? closed : p)));
+    }
   }
 
   /** Add a period. Rejects when the store refuses it (bad dates, a taken name, an overlap). */
