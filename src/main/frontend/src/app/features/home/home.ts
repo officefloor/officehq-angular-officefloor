@@ -9,6 +9,7 @@ import { PeriodsStore } from '../periods/periods-store';
 import { Rates } from '../rates/rates';
 import { RatesStore } from '../rates/rates-store';
 import { Settings } from '../settings/settings';
+import { PolicyVersions } from '../settings/policy-versions';
 import { SettingsStore } from '../settings/settings-store';
 import { Summary } from '../summary/summary';
 import { HeaderCounters } from '../header/header-counters';
@@ -49,7 +50,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Dups, SnapshotCompare, SheetCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Grades, Notes],
+  imports: [Dups, SnapshotCompare, SheetCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, PolicyVersions, Summary, Templates, VoidReasons, Grades, Notes],
   template: `
     <app-header-counters />
     <app-consolidated />
@@ -151,6 +152,7 @@ function errorText(e: unknown, fallback: string): string {
           </form>
         </section>
         <app-settings />
+        <app-policy-versions />
         <app-rates />
         <app-grades />
         <app-holidays />

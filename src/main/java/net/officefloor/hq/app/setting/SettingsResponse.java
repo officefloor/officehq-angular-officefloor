@@ -2,7 +2,7 @@ package net.officefloor.hq.app.setting;
 
 import java.util.List;
 
-/** A sheet's settings: its clerk limit (null for no limit), its floor (two decimals), its terms (days), its late percent (two decimals) the roles set on it, and each grade's own terms (blank for the sheet's terms); policyFroms is each policy version's from-date in version order (null: counts always). */
+/** A sheet's settings: its clerk limit (null for no limit), its floor (two decimals), its terms (days), its late percent (two decimals) the roles set on it, and each grade's own terms (blank for the sheet's terms); policyFroms is each policy version's from-date in version order (null: counts always); policyVersions is each policy version, oldest first. */
 public record SettingsResponse(String clerkLimit, String floor, int terms, List<RoleResponse> roles, String latePct, String policyDate,
         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, List<SettingRepository.DatedValue>> history, String proofThreshold,
@@ -10,7 +10,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
         String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth,
         String alertThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
         String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla,
-        List<String> policyFroms) {
+        List<String> policyFroms, List<SettingRepository.PolicyVersion> policyVersions) {
     static SettingsResponse of(String sheetId, SettingRepository repository) {
         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
@@ -28,7 +28,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_HIGH)),
                 nonNull(repository.setting(sheetId, SettingRepository.SCORE_LOG)),
                 nonNull(repository.setting(sheetId, SettingRepository.MAX_OPEN)), repository.pendingSla(sheetId),
-                repository.policyFroms(sheetId, null));
+                repository.policyFroms(sheetId, null), repository.policyVersions(sheetId, null));
     }
 
     /** The sheet's settings as they stood at the end of the date, the date standing in for the sheet's today. */
@@ -57,7 +57,7 @@ public record SettingsResponse(String clerkLimit, String floor, int terms, List<
                 or.apply(SettingRepository.DEFAULT_GRADE, ""), or.apply(SettingRepository.SCORE_MID, ""),
                 or.apply(SettingRepository.SCORE_HIGH, ""), or.apply(SettingRepository.SCORE_LOG, ""),
                 or.apply(SettingRepository.MAX_OPEN, ""), or.apply(SettingRepository.PENDING_SLA, ""),
-                repository.policyFroms(sheetId, date));
+                repository.policyFroms(sheetId, date), repository.policyVersions(sheetId, date));
     }
 
     private static String nonNull(String v) {

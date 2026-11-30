@@ -460,6 +460,19 @@ public class SettingRepository {
                 asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(asOf) });
     }
 
+    /** A policy version: the policy setting it changed, its value, and its from-date (null: counts on every date). */
+    public record PolicyVersion(int version, String key, String value, String from) {
+    }
+
+    /** Each policy version of the sheet, oldest first. With an as-of date, only the versions made by then. */
+    public List<PolicyVersion> policyVersions(String sheetId, LocalDate asOf) {
+        return jdbc.query("SELECT version_no, setting_key, setting_value, from_date FROM policy_version WHERE sheet_id = ?"
+                + (asOf == null ? "" : " AND made_on <= ?") + " ORDER BY version_no",
+                (rs, n) -> new PolicyVersion(rs.getInt(1), rs.getString(2), rs.getString(3),
+                        rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString()),
+                asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(asOf) });
+    }
+
     /** The policy version in force on the date: how many versions have a from-date on or before it (or none). */
     public int policyVersionOn(String sheetId, LocalDate date) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM policy_version WHERE sheet_id = ?"

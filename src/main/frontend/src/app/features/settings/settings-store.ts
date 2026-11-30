@@ -73,6 +73,16 @@ interface SettingsResponse {
   delegations?: Delegation[];
   /** Each policy version's from-date, version 1 first; null for one with no from-date (it counts always). */
   policyFroms?: (string | null)[];
+  /** Each policy version, oldest first. */
+  policyVersions?: PolicyVersion[];
+}
+
+/** A policy version: the policy setting it changed, its value, and its from-date (null: counts on every date). */
+export interface PolicyVersion {
+  version: number;
+  key: string;
+  value: string | null;
+  from: string | null;
 }
 
 /** A dated setting's value from its from-date (yyyy-mm-dd); null or blank for none / the default. */
@@ -217,6 +227,8 @@ export class SettingsStore {
 
   /** Each policy version's from-date, version 1 first; null for one with no from-date (it counts always). */
   readonly policyFroms = signal<(string | null)[]>([]);
+  /** Each policy version, oldest first. */
+  readonly policyVersions = signal<PolicyVersion[]>([]);
   /** The current policy version: how many policy versions there are (0 for none). */
   readonly policyVersion = computed(() => this.policyFroms().length);
   /** The policy version in force on the date: how many versions have a from-date on or before it (or none). */
@@ -340,6 +352,7 @@ export class SettingsStore {
     const load = ++this.loads;
     this.history.set({});
     this.policyFroms.set([]);
+    this.policyVersions.set([]);
     this.policyDate.set('');
     this.entryDate.set('');
     this.pot.set('');
@@ -492,6 +505,7 @@ export class SettingsStore {
   private apply(s: SettingsResponse): void {
     this.history.set(s.history ?? {});
     this.policyFroms.set(s.policyFroms ?? []);
+    this.policyVersions.set(s.policyVersions ?? []);
     this.policyDate.set(s.policyDate ?? '');
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
