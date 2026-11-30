@@ -1,0 +1,128 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index cd13230e..70769624 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -101,8 +101,20 @@ export class People {
+   );
+ 
+   constructor() {
+-    // The claims' live totals leave out the unbound open claims dated within a hold of their person.
+-    effect(() => this.claims.holds.set(new Map(this.list().map((p) => [p.id, p.holds ?? []]))));
++    // The claims' live totals leave out the unbound open claims dated within a hold of their person — and,
++    // once the sheet's today reaches a person's retirement date, all of theirs, as a hold over every date would.
++    effect(() => {
++      const today = this.session.sheet()?.today ?? null;
++      this.claims.holds.set(
++        new Map(
++          this.list().map((p) => {
++            const holds = p.holds ?? [];
++            const retired = p.retiredFrom !== null && today !== null && today >= p.retiredFrom;
++            return [p.id, retired ? [...holds, { from: null, to: null }] : holds];
++          }),
++        ),
++      );
++    });
+   }
+ 
+   private base(sheetId: string): string {
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java b/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java
+index 61307b84..71a24fe6 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java
+@@ -47,7 +47,7 @@ public final class PeriodClosing {
+         Map<Long, List<net.officefloor.hq.app.person.HoldFrom>> held = new HashMap<>();
+         for (PersonResponse p : people.list(id)) {
+             grades.put(p.id(), p.grades());
+-            held.put(p.id(), p.holds());
++            held.put(p.id(), p.liveHolds(sheets.today(id).map(Object::toString).orElse(null)));
+         }
+         Dues dues = new Dues(rates.list(id), settings.floors(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 21d39b61..8df5e480 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -17,4 +17,17 @@ public record PersonResponse(long id, String name, String grade, long version, i
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+                 !holds.isEmpty(), grades, holds, terms);
+     }
++
++    /**
++     * The holds that keep this person's open, unbound claims out of the live totals on the sheet's today
++     * (yyyy-mm-dd): their own holds and, once today has reached their retirement date, one over every date.
++     */
++    public java.util.List<HoldFrom> liveHolds(String today) {
++        if (retiredFrom == null || today == null || today.compareTo(retiredFrom) < 0) {
++            return holds;
++        }
++        java.util.List<HoldFrom> all = new java.util.ArrayList<>(holds == null ? java.util.List.of() : holds);
++        all.add(new HoldFrom(null, null));
++        return all;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+index 2ef1200c..17e6ff63 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+@@ -8,10 +8,13 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Retire a person from a date (the sheet's today when none is given). Their claims keep counting. */
++/**
++ * Retire a person from a date (the sheet's today when none is given). Once the sheet's today reaches it, their
++ * open, unbound claims leave the live totals (as a hold's would); the figures that moved are recorded.
++ */
+ public class RetirePerson {
+     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @Val ValidRetire request, SheetRepository sheets, PersonRepository people, Audit audit,
++            @Val ValidRetire request, SheetRepository sheets, PersonRepository people, Audit audit, net.officefloor.hq.app.statement.Rollup rollup,
+             Out<PersonResponse> person) throws SheetNotFoundException, PersonNotFoundException {
+         String id = sheetId.trim();
+         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+@@ -22,11 +25,13 @@ public class RetirePerson {
+             throw new PersonNotFoundException(id, personId);
+         }
+         LocalDate from = request.date() == null ? today : request.date();
++        net.officefloor.hq.app.statement.Rollup.Snapshot before = rollup.take(id);
+         if (!people.retire(id, pid, from)) {
+             throw new PersonNotFoundException(id, personId);
+         }
+         PersonResponse retired = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
+         audit.change("PERSON_RETIRED", id, request.user(), "name=" + retired.name(), "from=" + from);
++        rollup.record(id, request.user(), before);
+         person.set(retired);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index eee20bdf..a2713cc6 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -66,7 +66,7 @@ public class Rollup {
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             for (ClaimResponse c : all) {
+-                if (c.personId() == p.id() && Dues.live(c, p.holds())) {
++                if (c.personId() == p.id() && Dues.live(c, p.liveHolds(today))) {
+                     mine.add(c);
+                     claimed = claimed.add(new BigDecimal(c.amount()));
+                     if (today != null && Dues.open(c) && c.dueBy() != null && c.dueBy().compareTo(today) < 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index db43d53d..1db0083c 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -40,12 +40,12 @@ public class TakeStatement {
+         List<ClaimResponse> mine = claims.listOf(id, pid);
+         Dues dues = new Dues(rates.list(id), settings.floors(id), settings.late(id, today), claims.numberDates(id));
+         // a held person's open claims dated within a hold (and unbound) are left out: they count in no live figure
+-        List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.holds())).toList();
++        List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.liveHolds(today.toString()))).toList();
+         BigDecimal total = Dues.capped(dues.dueTotal(live, person.grades(), today.toString()), settings.cap(id).orElse(null));
+         String dueTotal = total == null ? "n/a" : total.toPlainString();
+         int counted = 0;
+         for (ClaimResponse c : mine) {
+-            boolean counts = Dues.live(c, person.holds());
++            boolean counts = Dues.live(c, person.liveHolds(today.toString()));
+             claims.bind(id, c.id(), counts, counts ? dues.figure(c, person.grades()) : null);
+             if (counts) {
+                 counted++;
