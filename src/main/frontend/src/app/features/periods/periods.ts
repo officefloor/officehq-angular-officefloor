@@ -121,6 +121,9 @@ import { PasteOpenings } from './paste-openings';
         @if (rolloverMade() !== null) {
           Made <span data-testid="rollover-made">{{ rolloverMade() }}</span>
         }
+        <button type="button" data-testid="rollover-undo" [disabled]="rollingOver()" (click)="rolloverUndo()">
+          Undo last rollover
+        </button>
       </form>
       @if (rolloverError(); as err) {
         <p role="alert" class="error" data-testid="rollover-error">{{ err }}</p>
@@ -261,6 +264,19 @@ export class Periods {
     this.rollingOver.set(true);
     try {
       this.rolloverMade.set(await this.store.rollover(year));
+    } catch (e) {
+      this.rolloverError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.rollingOver.set(false);
+    }
+  }
+
+  protected async rolloverUndo(): Promise<void> {
+    if (this.rollingOver()) return;
+    this.rolloverError.set(null);
+    this.rollingOver.set(true);
+    try {
+      await this.store.rolloverUndo();
     } catch (e) {
       this.rolloverError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

@@ -113,6 +113,25 @@ export class PeriodsStore {
     return this.generateAt('rollover', { year });
   }
 
+  /**
+   * Undoes the sheet's last rollover (only its steward, on the sheet-today it was made, while no claim belongs
+   * to a period it made): its periods are removed and its openings taken back; the periods are re-read.
+   */
+  async rolloverUndo(): Promise<void> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    try {
+      await firstValueFrom(
+        this.http.post(`/api/sheets/${encodeURIComponent(sheetId)}/periods/rollover-undo`, { user }),
+      );
+    } catch (e) {
+      const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
+      throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
+    }
+    if (this.session.sheetId() === sheetId) await this.load(sheetId);
+  }
+
   private async generateAt(path: string, body: Record<string, unknown>): Promise<number> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
