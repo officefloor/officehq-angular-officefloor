@@ -18,7 +18,7 @@ public class ClaimRepository {
 
     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong("id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
-            rs.getDate("claim_date").toLocalDate().toString(), rs.getString("note"));
+            rs.getDate("claim_date").toLocalDate().toString(), rs.getString("note"), rs.getString("status"));
 
     private final JdbcTemplate jdbc;
 
@@ -28,7 +28,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? "
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? "
                 + "ORDER BY id DESC", ROW, sheetId);
     }
 
@@ -46,7 +46,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
-                date.toString(), note);
+                date.toString(), note, "DRAFT");
     }
 
     /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
@@ -56,7 +56,27 @@ public class ClaimRepository {
         if (n == 0) {
             return Optional.empty();
         }
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE id = ?", ROW, id)
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE id = ?", ROW, id)
                 .stream().findFirst();
+    }
+
+    /** A claim on the sheet; empty when there is none. */
+    public Optional<ClaimResponse> find(String sheetId, long id) {
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? AND id = ?",
+                ROW, sheetId, id).stream().findFirst();
+    }
+
+    /** Move a claim to a status if it is now in one of the given statuses; false when it is not. */
+    public boolean changeStatus(String sheetId, long id, List<String> from, String to) {
+        String in = String.join(", ", from.stream().map(f -> "?").toList());
+        Object[] args = new Object[3 + from.size()];
+        args[0] = to;
+        args[1] = sheetId;
+        args[2] = id;
+        for (int i = 0; i < from.size(); i++) {
+            args[3 + i] = from.get(i);
+        }
+        return jdbc.update("UPDATE claim SET status = ? WHERE sheet_id = ? AND id = ? AND status IN (" + in + ")",
+                args) == 1;
     }
 }

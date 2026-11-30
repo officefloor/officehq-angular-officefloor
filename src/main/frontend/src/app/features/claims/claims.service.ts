@@ -13,6 +13,17 @@ export interface Claim {
   /** yyyy-mm-dd. */
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A status change a claim's buttons ask for. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Only open and settled claims count toward claimed, due-total and the totals. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
 }
 
 export interface ClaimFields {
@@ -45,12 +56,12 @@ export class Claims {
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
-    for (const c of this.list()) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.list().filter(counts)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   /** Everyone's claimed added up, with two decimals. */
-  readonly total = computed(() => formatCents(this.list().reduce((s, c) => s + toCents(c.amount), 0)));
+  readonly total = computed(() => formatCents(this.list().filter(counts).reduce((s, c) => s + toCents(c.amount), 0)));
 
   /** What is due on a claim at its person's grade's rate, or n/a when the grade has no rate. */
   due(c: Claim, grade: string): string {
@@ -94,6 +105,17 @@ export class Claims {
   async edit(id: number, f: ClaimFields): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}`, { user, ...f }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Open, settle or void a claim; the store refuses a change its status does not allow. */
+  async changeStatus(id: number, action: ClaimAction): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action }),
+    );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }

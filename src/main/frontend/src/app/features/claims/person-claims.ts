@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, inject, input, signal } from '@angular/core';
-import { Claim, Claims } from './claims.service';
+import { Claim, ClaimAction, Claims } from './claims.service';
 import { AMOUNT_PATTERN } from './money';
 
 // A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
@@ -43,6 +43,15 @@ import { AMOUNT_PATTERN } from './money';
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
+          — <span data-testid="claim-status">{{ c.status }}</span>
+          @for (a of actions; track a.action) {
+            <button type="button" [attr.data-testid]="'claim-' + a.action" (click)="act(c, a.action)">
+              {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+            </button>
+          }
+          @if (actionError()?.id === c.id) {
+            <span role="alert" data-testid="claim-error">{{ actionError()?.message }}</span>
+          }
           <button type="button" data-testid="claim-edit" (click)="open(c)">
             Edit claim<span class="visually-hidden"> {{ c.amount }} on {{ c.date }}</span>
           </button>
@@ -77,6 +86,12 @@ export class PersonClaims {
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly actionError = signal<{ id: number; message: string } | null>(null);
+  protected readonly actions: readonly { action: ClaimAction; label: string }[] = [
+    { action: 'open', label: 'Open' },
+    { action: 'settle', label: 'Settle' },
+    { action: 'void', label: 'Void' },
+  ];
   protected readonly formLabel = computed(
     () => (this.editingId() === null ? 'Add a claim for ' : 'Edit a claim of ') + this.personName(),
   );
@@ -90,7 +105,21 @@ export class PersonClaims {
     this.error.set(null);
   }
 
+  protected async act(c: Claim, action: ClaimAction): Promise<void> {
+    this.actionError.set(null);
+    try {
+      await this.claims.changeStatus(c.id, action);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim status could not be changed.' });
+    }
+  }
+
   protected open(c: Claim): void {
+    this.actionError.set(null);
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
