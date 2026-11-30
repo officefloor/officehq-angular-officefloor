@@ -73,6 +73,22 @@ export class Claims {
     return Claims.frozen(c) || (c.stated && c.statedDue !== null);
   }
 
+  /**
+   * A period's due-total: the figures of the claims that count whose date falls in it (each already
+   * rounded, at its person's grade), skipping the ones that are n/a.
+   */
+  periodDueTotal(from: string, to: string, people: readonly { id: number; grade: string }[]): string {
+    const grades = new Map(people.map((p) => [p.id, p.grade]));
+    let sum = 0;
+    for (const c of this.list()) {
+      const grade = grades.get(c.personId);
+      if (grade === undefined || !counts(c) || c.date < from || c.date > to) continue;
+      const d = this.due(c, grade);
+      if (d !== 'n/a') sum += toCents(d);
+    }
+    return formatCents(sum);
+  }
+
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();

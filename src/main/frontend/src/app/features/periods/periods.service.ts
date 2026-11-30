@@ -1,0 +1,44 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+
+export interface Period {
+  /** Unique on the sheet. */
+  name: string;
+  /** yyyy-mm-dd, inclusive. */
+  from: string;
+  /** yyyy-mm-dd, inclusive. */
+  to: string;
+}
+
+/** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */
+@Injectable({ providedIn: 'root' })
+export class Periods {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+
+  readonly list = signal<Period[]>([]);
+
+  set(periods: Period[]): void {
+    this.list.set(periods);
+  }
+
+  /** The period whose dates contain a date (yyyy-mm-dd); undefined when none does. */
+  of(date: string): Period | undefined {
+    return this.list().find((p) => p.from <= date && date <= p.to);
+  }
+
+  /** Add a period. Rejects when the store refuses it (bad dates, a taken name, an overlap). */
+  async add(name: string, from: string, to: string): Promise<void> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const added = await firstValueFrom(
+      this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, { user, name, from, to }),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      this.list.update((l) => [...l, added].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)));
+    }
+  }
+}

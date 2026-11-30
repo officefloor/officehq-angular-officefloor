@@ -1,0 +1,13 @@
+# Add a period to a sheet (POST /api/sheets/{sheetId}/periods). A blank name, a name already on the
+# sheet (without regard to case), a from- or to-date that is not a date (yyyy-mm-dd), a to-date
+# before the from-date, or dates that share a day with another period are refused with 400.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriod
+  next: add
+add:
+  class: net.officefloor.hq.app.period.AddPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriodCreated
+  govern: [ transaction ]

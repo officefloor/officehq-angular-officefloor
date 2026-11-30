@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, inject, input, signal } from '@angular/core';
 import { Claim, ClaimAction, Claims } from './claims.service';
+import { Periods } from '../periods/periods.service';
 import { AMOUNT_PATTERN } from './money';
 
 // A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
@@ -42,6 +43,7 @@ import { AMOUNT_PATTERN } from './money';
           <span class="claim-number" aria-label="Claim number" data-testid="claim-number">{{ c.number ?? '' }}</span>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
+          — period <span data-testid="claim-period">{{ periods.of(c.date)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
@@ -78,6 +80,7 @@ import { AMOUNT_PATTERN } from './money';
 })
 export class PersonClaims {
   protected readonly claims = inject(Claims);
+  protected readonly periods = inject(Periods);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
   readonly personGrade = input.required<string>();

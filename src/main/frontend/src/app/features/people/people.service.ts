@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
+import { Period, Periods } from '../periods/periods.service';
 import { Rate, Rates } from '../rates/rates.service';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -39,6 +40,7 @@ export class People {
   private readonly session = inject(Session);
   private readonly claims = inject(Claims);
   private readonly rates = inject(Rates);
+  private readonly periods = inject(Periods);
   private request = 0;
 
   readonly list = signal<Person[]>([]);
@@ -47,18 +49,20 @@ export class People {
     return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
   }
 
-  /** Re-read the active sheet's people, their claims and its rates from the store; empties them until they arrive. */
+  /** Re-read the active sheet's people, their claims, its rates and its periods from the store; empties them until they arrive. */
   async reload(): Promise<void> {
     const token = ++this.request;
     this.list.set([]);
     this.claims.set([]);
     this.rates.set([]);
+    this.periods.set([]);
     const sheet = this.session.sheet();
     if (!sheet) return;
-    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[] }>(this.base(sheet.id)));
+    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[] }>(this.base(sheet.id)));
     if (token === this.request && this.session.sheet()?.id === sheet.id) {
       this.claims.set(res.claims);
       this.rates.set(res.rates);
+      this.periods.set(res.periods);
       this.list.set(res.people);
     }
   }

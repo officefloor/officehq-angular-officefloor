@@ -1,5 +1,5 @@
 # The people on a sheet, in the order they were added, with all their claims, newest first,
-# and the rate of each grade that has one (GET /api/sheets/{sheetId}/people).
+# the rate of each grade that has one, and the periods (GET /api/sheets/{sheetId}/people).
 respond:
   class: net.officefloor.hq.app.person.RespondWithPeople
   govern: [ readonly-transaction ]
