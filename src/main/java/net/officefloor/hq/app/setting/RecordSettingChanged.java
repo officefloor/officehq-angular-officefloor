@@ -103,6 +103,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.SCORE_LOG + " value=" + settings.scoreLog());
         }
+        if (settings.setMaxOpen()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.MAX_OPEN + " value=" + settings.maxOpen());
+        }
         if (settings.setPot()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.POT + " value=" + settings.pot());

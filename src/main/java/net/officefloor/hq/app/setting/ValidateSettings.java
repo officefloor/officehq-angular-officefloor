@@ -65,6 +65,8 @@ public class ValidateSettings {
         boolean setScoreHigh = keys.contains(SettingRepository.SCORE_HIGH);
         String scoreLog = request == null || request.scoreLog() == null ? "" : request.scoreLog().trim();
         boolean setScoreLog = keys.contains(SettingRepository.SCORE_LOG);
+        String maxOpen = request == null || request.maxOpen() == null ? "" : request.maxOpen().trim();
+        boolean setMaxOpen = keys.contains(SettingRepository.MAX_OPEN);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
         String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
@@ -157,6 +159,9 @@ public class ValidateSettings {
         }
         if (setScoreHigh && !scoreHigh.isEmpty() && !WHOLE.matcher(scoreHigh).matches()) {
             throw new InvalidSettingException("Enter a high score threshold as a whole number, or leave it blank for no bands.");
+        }
+        if (setMaxOpen && !maxOpen.isEmpty() && !DAYS.matcher(maxOpen).matches()) {
+            throw new InvalidSettingException("Enter a maximum of open claims as a whole number, or leave it blank for none.");
         }
         if (setScoreLog && !scoreLog.isEmpty() && !"on".equals(scoreLog)) {
             throw new InvalidSettingException("Enter the score log as on, or leave it blank for off.");
@@ -273,7 +278,8 @@ public class ValidateSettings {
                 setDefaultGrade, setDefaultGrade ? defaultGrade : null,
                 setScoreMid, setScoreMid ? (scoreMid.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreMid))) : null,
                 setScoreHigh, setScoreHigh ? (scoreHigh.isEmpty() ? "" : String.valueOf(Integer.parseInt(scoreHigh))) : null,
-                setScoreLog, setScoreLog ? scoreLog : null));
+                setScoreLog, setScoreLog ? scoreLog : null,
+                setMaxOpen, setMaxOpen ? (maxOpen.isEmpty() ? "" : String.valueOf(Integer.parseInt(maxOpen))) : null));
     }
 
     private static boolean isDate(String value) {

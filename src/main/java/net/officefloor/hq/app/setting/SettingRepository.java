@@ -57,6 +57,8 @@ public class SettingRepository {
     public static final String SCORE_HIGH = "score-high";
     /** While on (not dated), a change of the sheet's today writes each person's score on the day being left; blank for off. */
     public static final String SCORE_LOG = "score-log";
+    /** The most OPEN or PENDING claims a person may have (a whole number, not dated); blank for none. */
+    public static final String MAX_OPEN = "max-open";
 
     /** The kinds of proof there are. */
     public static final List<String> PROOF_KIND_NAMES = List.of("receipt", "photo");
@@ -553,6 +555,12 @@ public class SettingRepository {
     public String escalateAfter(String sheetId) {
         String v = setting(sheetId, ESCALATE_AFTER);
         return v == null ? "" : v;
+    }
+
+    /** The sheet's maximum of open claims per person, or null for none. */
+    public Integer maxOpen(String sheetId) {
+        String v = setting(sheetId, MAX_OPEN);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
     }
 
     /** The sheet's review SLA as set (whole days), or blank for none. */

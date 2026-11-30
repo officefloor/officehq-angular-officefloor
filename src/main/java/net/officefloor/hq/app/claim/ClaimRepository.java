@@ -52,6 +52,13 @@ public class ClaimRepository {
         return held != null && held >= cap ? cap : null;
     }
 
+    /** How many OPEN or PENDING claims the claim's person has, other than the claim itself. */
+    public int openOrPendingOf(Claim claim) {
+        Integer held = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND id <> ?"
+                + " AND status IN ('OPEN', 'PENDING')", Integer.class, claim.sheetId(), claim.personId(), claim.id());
+        return held == null ? 0 : held;
+    }
+
     /** Whether the sheet has been loaded (and so exists). */
     public boolean sheetExists(String sheetId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);

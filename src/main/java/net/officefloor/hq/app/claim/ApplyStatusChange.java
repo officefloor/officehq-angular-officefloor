@@ -84,6 +84,16 @@ public class ApplyStatusChange {
     }
 
     /** Whether opening the claim sends it to REVIEW: its due is above the review threshold in force on its date. */
+    /**
+     * The sheet's maximum of open claims per person when the claim's person already has that many OPEN
+     * or PENDING claims (other than the claim itself); null when the claim may be opened under it.
+     */
+    static Integer maxOpenReached(Claim claim, ClaimRepository repository, SettingRepository settings) {
+        Integer max = settings.maxOpen(claim.sheetId());
+        if (max == null) return null;
+        return repository.openOrPendingOf(claim) >= max ? max : null;
+    }
+
     static boolean goesToReview(Claim claim, ClaimRepository repository, SettingRepository settings) {
         BigDecimal threshold = settings.reviewThresholdOn(claim.sheetId(), claim.date());
         if (threshold == null) return false;
@@ -147,6 +157,12 @@ public class ApplyStatusChange {
             if (cap != null) {
                 throw new InvalidClaimException("This person already has " + cap + " open claim"
                         + (cap == 1 ? "" : "s") + " in this claim's period, its cap.");
+            }
+            // The sheet may cap the OPEN or PENDING claims each person has.
+            Integer max = maxOpenReached(claim, repository, settings);
+            if (max != null) {
+                throw new InvalidClaimException("This person already has " + max + " open claim"
+                        + (max == 1 ? "" : "s") + ", the sheet's maximum.");
             }
         }
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));

@@ -264,6 +264,17 @@ import { FigurePipe } from '../../core/figure';
           (focus)="scoreLogTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-score-log-current">{{ store.scoreLog() }}</strong></span>
+        <label for="setting-max-open">Maximum open claims: the most open or pending claims a person may have (blank for none)</label>
+        <input
+          id="setting-max-open"
+          data-testid="setting-max-open"
+          inputmode="numeric"
+          size="6"
+          [value]="maxOpen()"
+          (input)="maxOpen.set($any($event.target).value); maxOpenTouched.set(true); settingsError.set(null)"
+          (focus)="maxOpenTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-max-open-current">{{ store.maxOpen() }}</strong></span>
         <label for="setting-review-sla">Review SLA: days a claim may stay in review before it is late (blank for none)</label>
         <input
           id="setting-review-sla"
@@ -602,6 +613,8 @@ export class Settings {
   protected readonly scoreHighTouched = signal(false);
   protected readonly scoreLog = linkedSignal(() => this.store.scoreLog());
   protected readonly scoreLogTouched = signal(false);
+  protected readonly maxOpen = linkedSignal(() => this.store.maxOpen());
+  protected readonly maxOpenTouched = signal(false);
   protected readonly reviewSla = linkedSignal(() => this.store.reviewSla());
   protected readonly reviewSlaTouched = signal(false);
   protected readonly proofKinds = linkedSignal(() => this.store.proofKinds());
@@ -815,6 +828,14 @@ export class Settings {
       }
       change.scoreLog = log || null;
     }
+    if (this.maxOpenTouched()) {
+      const max = this.maxOpen().trim();
+      if (max && !DAYS.test(max)) {
+        this.settingsError.set('Enter a maximum of open claims as a whole number, or leave it blank for none.');
+        return;
+      }
+      change.maxOpen = max || null;
+    }
     if (this.reviewSlaTouched()) {
       const sla = this.reviewSla().trim();
       if (sla && !DAYS.test(sla)) {
@@ -907,7 +928,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !change.gradeClerkLimit && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.reviewSlaTouched() && !this.maxOpenTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -940,6 +961,7 @@ export class Settings {
       this.scoreHighTouched.set(false);
       this.scoreLogTouched.set(false);
       this.reviewSlaTouched.set(false);
+      this.maxOpenTouched.set(false);
       this.proofKindsTouched.set(false);
       this.defaultGradeTouched.set(false);
       this.capTouched.set(false);

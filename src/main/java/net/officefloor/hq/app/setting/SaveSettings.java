@@ -58,6 +58,9 @@ public class SaveSettings {
         if (settings.setScoreLog()) {
             repository.setSetting(settings.sheetId(), SettingRepository.SCORE_LOG, settings.scoreLog(), settings.by());
         }
+        if (settings.setMaxOpen()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.MAX_OPEN, settings.maxOpen(), settings.by());
+        }
         if (settings.setProofKinds()) {
             repository.setSetting(settings.sheetId(), SettingRepository.PROOF_KINDS, settings.proofKinds(), settings.by());
         }

@@ -51,6 +51,8 @@ interface SettingsResponse {
   scoreHigh?: string;
   /** 'on' while each person's score is logged when today changes; blank for off. */
   scoreLog?: string;
+  /** Whole number: the most OPEN or PENDING claims a person may have; blank for none. */
+  maxOpen?: string;
   /** Whole days a claim may stay in REVIEW before it is late; blank for none. */
   reviewSla?: string;
   /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. */
@@ -147,6 +149,8 @@ export interface SettingsChange {
   scoreHigh?: string | null;
   /** 'on'; null or blank for off. */
   scoreLog?: string | null;
+  /** Whole number; null or blank for none. */
+  maxOpen?: string | null;
   /** Whole days; null or blank for none. */
   reviewSla?: string | null;
   proofKinds?: string | null;
@@ -245,6 +249,8 @@ export class SettingsStore {
   readonly scoreHigh = signal<string>('');
   /** The score log as set: 'on', or blank for off. */
   readonly scoreLog = signal<string>('');
+  /** The maximum of open claims per person as set (a whole number); blank for none. */
+  readonly maxOpen = signal<string>('');
   /** The review SLA as set (whole days); blank for none. */
   readonly reviewSla = signal<string>('');
   readonly proofKinds = signal<string>('');
@@ -323,6 +329,7 @@ export class SettingsStore {
     this.scoreMid.set('');
     this.scoreHigh.set('');
     this.scoreLog.set('');
+    this.maxOpen.set('');
     this.reviewSla.set('');
     this.proofKinds.set('');
     this.defaultGrade.set('');
@@ -386,6 +393,7 @@ export class SettingsStore {
     if ('scoreMid' in change) keys.push('score-mid');
     if ('scoreHigh' in change) keys.push('score-high');
     if ('scoreLog' in change) keys.push('score-log');
+    if ('maxOpen' in change) keys.push('max-open');
     if ('reviewSla' in change) keys.push('review-sla');
     if ('proofKinds' in change) keys.push('proof-kinds');
     if ('defaultGrade' in change) keys.push('default-grade');
@@ -434,6 +442,7 @@ export class SettingsStore {
         scoreMid: change.scoreMid ?? null,
         scoreHigh: change.scoreHigh ?? null,
         scoreLog: change.scoreLog ?? null,
+        maxOpen: change.maxOpen ?? null,
         reviewSla: change.reviewSla ?? null,
         proofKinds: change.proofKinds ?? null,
         defaultGrade: change.defaultGrade ?? null,
@@ -468,6 +477,7 @@ export class SettingsStore {
     this.scoreMid.set(s.scoreMid ?? '');
     this.scoreHigh.set(s.scoreHigh ?? '');
     this.scoreLog.set(s.scoreLog ?? '');
+    this.maxOpen.set(s.maxOpen ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
     this.defaultGrade.set(s.defaultGrade ?? '');
