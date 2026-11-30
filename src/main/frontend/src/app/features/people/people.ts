@@ -194,6 +194,18 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+            — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+            <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>
+            <input
+              [id]="'person-alias-input-' + p.id"
+              type="text"
+              data-testid="person-alias-input"
+              [value]="aliasInputs()[p.id] ?? ''"
+              (input)="onAliasInput(p, $event)"
+            />
+            <button type="button" data-testid="person-alias-add" (click)="addAlias(p)">
+              Add alias<span class="visually-hidden"> to {{ p.name }}</span>
+            </button>
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
@@ -350,6 +362,10 @@ export class PeopleSection {
   protected readonly patronPicks = signal<Record<number, string>>({});
   /** The people whose patron has been sent and not yet answered. */
   private readonly patroning = new Set<number>();
+  /** The alias typed on each person's row, by id. */
+  protected readonly aliasInputs = signal<Record<number, string>>({});
+  /** The people whose alias has been sent and not yet answered. */
+  private readonly aliasing = new Set<number>();
   /** The retirement date typed on each person's row, by id. */
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people whose retirement has been sent and not yet answered. */
@@ -738,6 +754,37 @@ export class PeopleSection {
     }
   }
 
+  protected onAliasInput(p: Person, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.aliasInputs.update((d) => ({ ...d, [p.id]: value }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  protected async addAlias(p: Person): Promise<void> {
+    if (this.aliasing.has(p.id)) return; // a second press before the first has answered
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const alias = (this.aliasInputs()[p.id] ?? '').trim();
+    if (!alias) {
+      this.rowError.set({ id: p.id, message: 'Type an alias.' });
+      return;
+    }
+    this.aliasing.add(p.id);
+    try {
+      await this.people.addAlias(p.id, alias);
+      this.aliasInputs.update((d) => ({ ...d, [p.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The alias could not be added.' });
+    } finally {
+      this.aliasing.delete(p.id);
+    }
+  }
+
   protected patronNames(id: number): string {
     return (this.people.patrons().get(id) ?? []).map((o) => o.name).join(', ');
   }
@@ -856,6 +903,7 @@ export class PeopleSection {
     this.statementDates.set({});
     this.holdDates.set({});
     this.patronPicks.set({});
+    this.aliasInputs.set({});
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');

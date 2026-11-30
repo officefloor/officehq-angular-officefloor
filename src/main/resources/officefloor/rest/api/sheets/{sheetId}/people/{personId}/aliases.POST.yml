@@ -1,0 +1,13 @@
+# Give a person an alias (POST /api/sheets/{sheetId}/people/{personId}/aliases). A blank alias, or
+# one equal (ignoring case and surrounding spaces) to any name or alias on the sheet, is refused
+# with 400. The alias is stored trimmed. Responds with the person as stored.
+validate:
+  class: net.officefloor.hq.app.person.ValidateAlias
+  next: add
+add:
+  class: net.officefloor.hq.app.person.AddAlias
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

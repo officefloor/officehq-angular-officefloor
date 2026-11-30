@@ -37,6 +37,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
   contact: string | null;
+  /** The other names the person goes by, sorted as names are compared. */
+  aliases: string[];
 }
 
 /** A person on the sheet has named another person on it as their patron. */
@@ -285,6 +287,13 @@ export class People {
         to: to.trim() || null,
       }),
     );
+    this.replace(sheetId, person);
+  }
+
+  /** Give the person an alias; rejects when the store refuses it. */
+  async addAlias(id: number, alias: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const person = await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/aliases`, { user, alias }));
     this.replace(sheetId, person);
   }
 

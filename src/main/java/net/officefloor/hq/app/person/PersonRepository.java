@@ -27,7 +27,7 @@ public class PersonRepository {
                     rs.getLong("version"), rs.getInt("statement_count"), rs.getString("stated_total"),
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
-                    false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"));
+                    false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of());
 
     private final JdbcTemplate jdbc;
 
@@ -48,13 +48,31 @@ public class PersonRepository {
         Integer n = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?)) AND id <> ?",
                 Integer.class, sheetId, name, exceptId == null ? -1L : exceptId);
+        return (n != null && n > 0) || aliasInUse(sheetId, name);
+    }
+
+    /** Whether any person on the sheet has this alias, compared as names are. */
+    public boolean aliasInUse(String sheetId, String alias) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(TRIM(?))",
+                Integer.class, sheetId, alias);
         return n != null && n > 0;
     }
 
-    /** The person on the sheet with this name (ignoring case and surrounding spaces), when there is one. */
+    /** Give the person an alias (stored trimmed). */
+    public void addAlias(String sheetId, long personId, String alias) {
+        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", sheetId, personId,
+                alias.trim());
+    }
+
+    /**
+     * The person on the sheet with this name or alias (ignoring case and surrounding spaces), when
+     * there is one.
+     */
     public Optional<PersonResponse> findByName(String sheetId, String name) {
-        return withGrades(sheetId, jdbc.query(COLUMNS + " WHERE p.sheet_id = ? AND p.name_key = LOWER(TRIM(?))", ROW,
-                sheetId, name)).stream().findFirst();
+        return withGrades(sheetId, jdbc.query(COLUMNS + " WHERE p.sheet_id = ? AND (p.name_key = LOWER(TRIM(?))"
+                + " OR p.id IN (SELECT a.person_id FROM person_alias a WHERE a.sheet_id = p.sheet_id"
+                + " AND a.alias_key = LOWER(TRIM(?))))", ROW, sheetId, name, name)).stream().findFirst();
     }
 
     /** Whether another person on the sheet (other than {@code exceptId}, when given) has this contact. */
@@ -135,8 +153,14 @@ public class PersonRepository {
                             rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(),
                             rs.getDate("to_date") == null ? null : rs.getDate("to_date").toLocalDate().toString()));
                 }, sheetId);
+        Map<Long, List<String>> aliases = new HashMap<>();
+        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY person_id, alias_key, id",
+                rs -> {
+                    aliases.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(rs.getString("alias"));
+                }, sheetId);
         return found.stream()
-                .map(p -> p.with(grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of())))
+                .map(p -> p.with(grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()))
+                        .withAliases(aliases.getOrDefault(p.id(), List.of())))
                 .toList();
     }
 
