@@ -11,7 +11,8 @@ public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
             SheetRepository repository, net.officefloor.hq.app.Rollup rollup,
             net.officefloor.hq.app.period.PeriodRepository periods, net.officefloor.hq.app.claim.ClaimRepository claims,
-            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.Audit audit,
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
+            net.officefloor.hq.app.Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidSheetException::new);
         String id = sheetId == null ? "" : sheetId.trim();
@@ -42,7 +43,7 @@ public class SetSheetToday {
             // A new today closes every open claim editor: their locks are released.
             claims.unlockAll(id);
         }
-        autoClose(id, by, today, viewerRoles, periods, claims, people, audit);
+        autoClose(id, by, today, viewerRoles, periods, claims, people, pools, audit);
         rollup.record(id, by);
         sheet.set(SheetResponse.of(id, repository));
     }
@@ -53,7 +54,8 @@ public class SetSheetToday {
      */
     private static void autoClose(String id, String by, LocalDate today, net.officefloor.hq.app.setting.SettingRepository settings,
             net.officefloor.hq.app.period.PeriodRepository periods, net.officefloor.hq.app.claim.ClaimRepository claims,
-            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.Audit audit) throws InvalidSheetException {
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
+            net.officefloor.hq.app.Audit audit) throws InvalidSheetException {
         String grace = settings.graceDays(id);
         if (grace.isEmpty()) return;
         int days = Integer.parseInt(grace);
@@ -63,7 +65,7 @@ public class SetSheetToday {
                 .toList();
         for (var period : due) {
             try {
-                var closed = net.officefloor.hq.app.period.PeriodCloser.closeNow(period, by, periods, claims, people);
+                var closed = net.officefloor.hq.app.period.PeriodCloser.closeNow(period, by, periods, claims, people, pools);
                 audit.record(net.officefloor.hq.app.period.PeriodCloser.line(closed, by) + " auto=yes");
             } catch (net.officefloor.hq.app.period.InvalidPeriodException e) {
                 throw new InvalidSheetException(e.getMessage());

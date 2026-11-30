@@ -46,7 +46,8 @@ public record PoolResponse(long id, String name, String totalShare, boolean bala
     /**
      * The member's cut as it stood at the end of a period whose to-date is on or before the sheet's today
      * (the pool, its members, the pot and the holds as they were then, that day as the sheet's today);
-     * blank when there was none.
+     * blank when there was none. A closed (or soft-closed) period shows instead the cut fixed when it was
+     * closed, whatever its to-date (blank for a member added since), until it is reopened.
      */
     public record PeriodCut(String period, String cut) {
     }

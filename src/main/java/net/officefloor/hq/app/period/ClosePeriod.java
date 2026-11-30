@@ -11,8 +11,8 @@ import net.officefloor.plugin.variable.Val;
  */
 public class ClosePeriod {
     public void close(@Val ValidClose request, PeriodRepository repository, ClaimRepository claims,
-            net.officefloor.hq.app.person.PersonRepository people,
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
             Out<Period> closed) throws InvalidPeriodException {
-        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people, request.soft()));
+        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people, pools, request.soft()));
     }
 }

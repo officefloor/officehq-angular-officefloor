@@ -11,13 +11,15 @@ public final class PeriodCloser {
 
     /** Closes the open period now as the user, fixing its due-totals; the closed period. */
     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
-            net.officefloor.hq.app.person.PersonRepository people) throws InvalidPeriodException {
-        return closeNow(period, user, repository, claims, people, false);
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools)
+            throws InvalidPeriodException {
+        return closeNow(period, user, repository, claims, people, pools, false);
     }
 
-    /** Closes (soft when soft) the period now as the user, fixing its due-totals; the closed period. */
+    /** Closes (soft when soft) the period now as the user, fixing its due-totals and every pool member's cut; the closed period. */
     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
-            net.officefloor.hq.app.person.PersonRepository people, boolean soft) throws InvalidPeriodException {
+            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
+            boolean soft) throws InvalidPeriodException {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         var today = claims.today(period.sheetId());
         java.util.Map<Long, java.util.List<net.officefloor.hq.app.person.PersonHold>> holds = new java.util.HashMap<>();
@@ -43,6 +45,7 @@ public final class PeriodCloser {
         }
         perPerson.replaceAll((k, v) -> v.setScale(2));
         repository.fixPersonTotals(period, perPerson, carried);
+        pools.fixCuts(period.sheetId(), period.id());
         return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson,
                 soft, period.cap(), carried);
     }

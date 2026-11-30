@@ -118,14 +118,25 @@ public class PoolRepository {
         List<String> names = new ArrayList<>();
         List<Map<Long, Map<String, String>>> past = new ArrayList<>();
         List<Date> ends = new ArrayList<>();
-        jdbc.query("SELECT p.name, p.to_date FROM period p JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ?"
-                + " AND p.to_date <= COALESCE(CAST(? AS DATE), s.today)"
+        // a period closed (or soft-closed) by then shows the cuts fixed when it was closed, whatever its to-date
+        List<Long> fixedIds = new ArrayList<>();
+        jdbc.query("SELECT p.name, p.to_date, p.id, CASE WHEN p.closed AND EXISTS (SELECT 1 FROM period_pool_cut f"
+                + " WHERE f.period_id = p.id AND (CAST(? AS DATE) IS NULL OR f.made_on <= CAST(? AS DATE))) THEN 1 ELSE 0 END"
+                + " FROM period p JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ?"
+                + " AND (p.to_date <= COALESCE(CAST(? AS DATE), s.today) OR (p.closed AND EXISTS (SELECT 1 FROM period_pool_cut f"
+                + " WHERE f.period_id = p.id AND (CAST(? AS DATE) IS NULL OR f.made_on <= CAST(? AS DATE)))))"
                 + " AND (CAST(? AS DATE) IS NULL OR p.added_on <= CAST(? AS DATE)) ORDER BY p.from_date, p.id",
                 (RowCallbackHandler) rs -> {
                     names.add(rs.getString(1));
                     ends.add(rs.getDate(2));
-                }, sheetId, day, day, day);
-        for (Date end : ends) {
+                    fixedIds.add(rs.getInt(4) == 1 ? rs.getLong(3) : null);
+                }, day, day, sheetId, day, day, day, day, day);
+        for (int e = 0; e < ends.size(); e++) {
+            Date end = ends.get(e);
+            if (fixedIds.get(e) != null) {
+                past.add(fixedCuts(fixedIds.get(e)));
+                continue;
+            }
             Map<Long, Map<String, String>> cuts = new HashMap<>();
             for (PoolResponse p : build(sheetId, end, true)) {
                 Map<String, String> byMember = new HashMap<>();
@@ -148,6 +159,36 @@ public class PoolRepository {
             out.add(new PoolResponse(p.id(), p.name(), p.totalShare(), p.balanced(), members, p.crew()));
         }
         return out;
+    }
+
+    /** The cuts fixed for a closed period: by pool, then by member key. */
+    private Map<Long, Map<String, String>> fixedCuts(long periodId) {
+        Map<Long, Map<String, String>> cuts = new HashMap<>();
+        jdbc.query("SELECT pool_id, member_key, cut FROM period_pool_cut WHERE period_id = ?",
+                (RowCallbackHandler) rs -> cuts.computeIfAbsent(rs.getLong(1), k -> new HashMap<>())
+                        .put(rs.getString(2), rs.getString(3)), periodId);
+        return cuts;
+    }
+
+    /**
+     * Fixes every pool member's cut for the period as it stands now (the cut shown on the sheet's today),
+     * replacing any fixed before; the day is the sheet's today of the close.
+     */
+    public void fixCuts(String sheetId, long periodId) {
+        jdbc.update("DELETE FROM period_pool_cut WHERE period_id = ?", periodId);
+        Date today = jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+        if (today == null) today = Date.valueOf(LocalDate.now());
+        for (PoolResponse p : build(sheetId, null, false)) {
+            for (PoolResponse.Member m : p.members()) {
+                jdbc.update("INSERT INTO period_pool_cut (period_id, pool_id, member_key, cut, made_on) VALUES (?, ?, ?, ?, ?)",
+                        periodId, p.id(), memberKey(m), m.cut() == null ? "" : m.cut(), today);
+            }
+        }
+    }
+
+    /** Drops the cuts fixed for the period, so they are live again. */
+    public void unfixCuts(long periodId) {
+        jdbc.update("DELETE FROM period_pool_cut WHERE period_id = ?", periodId);
     }
 
     /** A member's key within its pool: the person, or the member pool. */
