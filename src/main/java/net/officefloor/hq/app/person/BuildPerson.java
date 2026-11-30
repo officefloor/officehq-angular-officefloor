@@ -16,7 +16,7 @@ public class BuildPerson {
         if (sheets.today(id).isEmpty()) {
             throw new SheetNotFoundException(id);
         }
-        if (people.nameInUse(id, request.name(), null)) {
+        if (people.nameTaken(id, request.name(), null)) {
             throw InvalidPersonException.nameInUse();
         }
         if (people.contactInUse(id, request.contact(), null)) {

@@ -279,7 +279,8 @@ export class Claims {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
     const figure = this.figureCents(c, grades);
     if (figure === null) return 'n/a';
-    const charged = figure + (isOpen(c) ? this.lateCents(c, figure, grades) : 0);
+    // a deferred claim is not overdue, so carries no late charge until it is due again
+    const charged = figure + (isOpen(c) && !this.deferred(c) ? this.lateCents(c, figure, grades) : 0);
     if (c.corrects !== null) return formatCents(charged); // a correction has no floor
     // the floor is applied last: the greater of the floor in force on the claim's date and figure plus charge
     return formatCents(Math.max(charged, toCents(this.settings.floorOn(c.date))));

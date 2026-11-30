@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, ElementRef, WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claim, ClaimAction, Claims, tagsOf } from './claims.service';
 import { Periods } from '../periods/periods.service';
@@ -12,6 +12,7 @@ import { Settings } from '../settings/settings.service';
 // the claims, newest first.
 @Component({
   selector: 'app-person-claims',
+  host: { '(document:pointerdown)': 'onPagePress($event)' },
   template: `
     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
     <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) }}</strong></p>
@@ -659,6 +660,15 @@ export class PersonClaims {
    *  so it saves nothing (and adds nothing) rather than adding the typed values as a new claim. */
   private refusedOpen = false;
 
+  private readonly host = inject(ElementRef<HTMLElement>);
+
+  /** A press anywhere outside these claims is a new action: a refused editor no longer waits for its save. */
+  protected onPagePress(e: Event): void {
+    if (this.refusedOpen && !(e.target instanceof Node && this.host.nativeElement.contains(e.target))) {
+      this.refusedOpen = false;
+    }
+  }
+
   private async lockAndFill(c: Claim): Promise<boolean> {
     this.refusedOpen = false;
     this.acting.add(c.id);
@@ -746,7 +756,11 @@ export class PersonClaims {
     if (this.opening) {
       this.busy.set(true);
       const opened = await this.opening.finally(() => this.busy.set(false));
-      if (!opened) return;
+      if (!opened) {
+        // this submit was the one meant for the refused editor: the next one adds as usual
+        this.refusedOpen = false;
+        return;
+      }
     }
     if (this.refusedOpen && this.editingId() === null) {
       // the refusal already shows on the claim (claim-error); nothing is saved

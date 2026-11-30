@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Give the person an alias. Aliases share the names' uniqueness: one equal (as names are compared)
- * to any name or alias on the sheet is refused.
+ * to any name or alias on the sheet, or on any sheet of its tree, is refused.
  */
 public class AddAlias {
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
@@ -23,8 +23,8 @@ public class AddAlias {
         if (!people.lock(id, pid)) {
             throw new PersonNotFoundException(id, personId);
         }
-        if (people.nameInUse(id, request.alias(), null)) {
-            throw new InvalidPersonException("That alias is already a name or alias on this sheet.");
+        if (people.nameTaken(id, request.alias(), null)) {
+            throw new InvalidPersonException("That alias is already a name or alias on this sheet or its tree.");
         }
         people.addAlias(id, pid, request.alias());
         PersonResponse stored = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));

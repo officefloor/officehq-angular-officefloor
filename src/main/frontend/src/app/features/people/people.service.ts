@@ -51,6 +51,8 @@ export interface Person {
   contact: string | null;
   /** The other names the person goes by, sorted as names are compared. */
   aliases: string[];
+  /** Whether their name or an alias is already a name or alias on another sheet of the tree. */
+  clashing: boolean;
 }
 
 /** A person on the sheet has named another person on it as their patron. */

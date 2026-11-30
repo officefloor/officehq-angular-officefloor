@@ -58,11 +58,11 @@ public class TransferPerson {
         sheets.ensure(to, user);
         // the other sheet's row is locked so its names and numbers cannot move under the transfer
         sheets.lock(to);
-        if (people.nameInUse(to, person.name(), null)) {
+        if (people.nameTaken(to, person.name(), null)) {
             throw new InvalidPersonException("The name " + person.name() + " is already on the sheet " + to + ".");
         }
         for (String alias : person.aliases()) {
-            if (people.nameInUse(to, alias, null)) {
+            if (people.nameTaken(to, alias, null)) {
                 throw new InvalidPersonException("The name " + alias + " is already on the sheet " + to + ".");
             }
         }

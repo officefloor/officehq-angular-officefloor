@@ -40,6 +40,10 @@ public class BuildQuickAdd {
             person = found.get();
             Retirement.refuse(people, id, person.id(), today);
         } else {
+            if (people.usedInTree(id, request.name())) {
+                throw new InvalidClaimException("The name " + request.name().trim()
+                        + " is already a name or alias in this sheet's tree.");
+            }
             Rollup.Snapshot before = rollup.take(id);
             person = people.add(id, request.name(), NEW_GRADE);
             audit.change("PERSON_ADDED", id, request.user(), "name=" + person.name(), "grade=" + person.grade());

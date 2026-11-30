@@ -7,23 +7,30 @@ package net.officefloor.hq.app.person;
  * the grade in force on the sheet's today; {@code grades} every grade recorded, the one from the
  * start first, then by from-date; {@code holds} every hold, in the order they were added;
  * {@code terms} the person's own terms in days (null: none); {@code contact} their contact (null: none);
- * {@code aliases} the other names they go by, sorted as names are compared.
+ * {@code aliases} the other names they go by, sorted as names are compared; {@code clashing} whether their name
+ * or an alias is already a name or alias on another sheet of the sheet's tree (its ancestors and descendants).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, String retiredFrom, boolean held, java.util.List<GradeFrom> grades,
         java.util.List<HoldFrom> holds, Integer terms, String contact,
-        java.util.List<String> aliases) {
+        java.util.List<String> aliases, boolean clashing) {
 
     /** This person with these recorded grades and holds. */
     public PersonResponse with(java.util.List<GradeFrom> grades, java.util.List<HoldFrom> holds) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                !holds.isEmpty(), grades, holds, terms, contact, aliases);
+                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing);
     }
 
     /** This person with these aliases. */
     public PersonResponse withAliases(java.util.List<String> aliases) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases);
+                held, grades, holds, terms, contact, aliases, clashing);
+    }
+
+    /** This person, clashing or not with a name or alias elsewhere in the sheet's tree. */
+    public PersonResponse withClashing(boolean clashing) {
+        return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+                held, grades, holds, terms, contact, aliases, clashing);
     }
 
     /**

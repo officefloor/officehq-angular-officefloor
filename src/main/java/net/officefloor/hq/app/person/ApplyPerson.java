@@ -23,8 +23,14 @@ public class ApplyPerson {
         if (request.version() != null && request.version() != stored.version()) {
             throw new PersonConflictException(stored);
         }
-        if (people.nameInUse(id, request.name(), pid)) {
+        if (people.nameTaken(id, request.name(), pid)) {
             throw InvalidPersonException.nameInUse();
+        }
+        // a person clashing with the sheet's tree may only be saved once nothing of theirs clashes any longer
+        for (String alias : stored.aliases()) {
+            if (people.usedInTree(id, alias)) {
+                throw new InvalidPersonException("The alias " + alias + " is already a name or alias in this sheet's tree.");
+            }
         }
         if (people.contactInUse(id, request.contact(), pid)) {
             throw InvalidPersonException.contactInUse();
