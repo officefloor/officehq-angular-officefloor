@@ -1,0 +1,64 @@
+{
+  "checkpoint": 230,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp230_pending-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "527a6c58c2a40d1d077ca917bc03af7f233ce619",
+  "reset_sha": "",
+  "preagent_sha": "7c32610c0adf006817e2df4a109a88117a91d1bd",
+  "prev_sha": "7c32610c0adf006817e2df4a109a88117a91d1bd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7472443999999998,
+    "input_tokens": 36,
+    "output_tokens": 8612,
+    "cache_read_tokens": 776102,
+    "cache_creation_tokens": 52455,
+    "num_turns": 18,
+    "duration_ms": 472174,
+    "duration_api_ms": 76504,
+    "model": "claude-opus-5-5",
+    "session_id": "cb85bb40-ab63-4ea9-825f-0247cbb84498",
+    "stop_reason": "success",
+    "result_text": "The pending SLA is in place, and all 4 tests in `bin/e2e` pass. I built it by copying the existing review SLA feature, which works the same way.\n\n**What a user sees**\n- **Settings:** a \"Pending SLA\" field in whole days, which is not dated. Leaving it blank means there is no SLA, and anything that isn't a whole number of 0 or more is refused with an error. Saving it writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=pending-sla value=<days>` to the audit file.\n- **Claims list:** a new \"Pending late\" column showing `yes` or `no`. A claim is late when it is PENDING and the day it last went to PENDING, plus the SLA, is before the sheet's today. That day is taken from the claim's status log, so a claim that goes back to PENDING starts counting again from the new day.\n- **Summary:** a \"Late pending\" row that counts those claims.\n\n**Where the changes are**\n- **Server** (`src/main/java/net/officefloor/hq/app/setting/`): a new `pending-sla` setting, added to the request and response, the check on saved values, the save itself and the audit record. No database change was needed because settings are already stored as key/value pairs.\n- **Front end:**\n  - the settings store and form (`settings-store.ts`, `settings.ts`)\n  - a `pendingDayOf` helper in `claims/claims-store.ts`\n  - the `pendingLate` check and its count in `summary/due-totals.ts`\n  - the new column in `claims/person-claims.ts` and the new row in `summary/summary.ts`\n\nI didn't touch the test, `bin/*`, `e2e/support/` or the instruction files.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7472443999999998,
+        "num_turns": 18,
+        "duration_ms": 472174,
+        "duration_api_ms": 76504,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp230.agent.jsonl",
+  "agent_diff_file": "cp230.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
