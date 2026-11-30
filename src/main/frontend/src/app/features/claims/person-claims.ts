@@ -233,6 +233,11 @@ import { FigurePipe } from '../../core/figure';
                   [attr.aria-label]="'Amount to split off claim of ' + c.amount + ' on ' + c.date" />
                 <button type="button" data-testid="claim-split" (click)="split(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date">Split</button>
+                <input data-testid="claim-settle-part-amount" inputmode="decimal" size="6" [value]="settlePartAmounts().get(c.id) ?? ''"
+                  (input)="setSettlePartAmount(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Amount to settle of claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-settle-part" (click)="settlePart(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Part-settle claim of ' + c.amount + ' on ' + c.date">Settle part</button>
                 <select data-testid="claim-proof-kind" (change)="setProofKind(c.id, $any($event.target).value)"
                   [attr.aria-label]="'Kind of proof to add to claim of ' + c.amount + ' on ' + c.date">
                   <option value="" [selected]="!proofKinds().get(c.id)">Kind: receipt (default)</option>
@@ -470,6 +475,35 @@ export class PersonClaims {
       if (!amount) throw new Error('Enter the amount to split off.');
       await this.store.split(claim.id, amount);
       this.setSplitAmount(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The amount typed to part-settle each claim, until the claim is part-settled. */
+  protected readonly settlePartAmounts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setSettlePartAmount(id: number, amount: string): void {
+    this.setRowError(id, null);
+    this.settlePartAmounts.update((amounts) => {
+      const next = new Map(amounts);
+      if (amount) next.set(id, amount);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  protected async settlePart(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const amount = (this.settlePartAmounts().get(claim.id) ?? '').trim();
+      if (!amount) throw new Error('Enter the amount to settle.');
+      await this.store.settlePart(claim.id, amount);
+      this.setSettlePartAmount(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

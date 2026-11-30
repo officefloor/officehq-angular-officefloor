@@ -542,6 +542,23 @@ export class ClaimsStore {
     }
   }
 
+  /**
+   * Part-settles an open claim: splits the amount off as {@link split} does and settles the new claim at once
+   * (PENDING when a clerk's settle is above the clerk limit); the store refuses the whole action otherwise.
+   */
+  async settlePart(id: number, amount: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const result = await this.send(
+      this.http.post<{ original: Claim; created: Claim }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/settle-part`,
+        { user, amount },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => [result.created, ...list.map((c) => (c.id === result.original.id ? result.original : c))]);
+    }
+  }
+
   /** Reminds an open or pending claim on the sheet's today, once per day; the store refuses any other. */
   async remind(id: number): Promise<void> {
     const { sheetId, user } = this.context();

@@ -14,6 +14,13 @@ import net.officefloor.plugin.variable.Val;
 public class ApplySplit {
     public void apply(@Val ValidSplit request, @Val Claim claim, ClaimRepository repository, SettingRepository settings,
             Out<SplitResponse> response) throws InvalidClaimException {
+        refuse(request, claim, repository, settings);
+        response.set(split(request, claim, repository));
+    }
+
+    /** Throws the refusal the split would be given, writing nothing. */
+    static void refuse(ValidSplit request, Claim claim, ClaimRepository repository, SettingRepository settings)
+            throws InvalidClaimException {
         if (claim.status() != ClaimStatus.OPEN) {
             throw new InvalidClaimException("Only an open claim can be split. This claim is "
                     + claim.status().name().toLowerCase() + ".");
@@ -28,6 +35,10 @@ public class ApplySplit {
         if (!settings.allows(claim.sheetId(), request.user(), "open")) {
             throw new InvalidClaimException(settings.refusal(claim.sheetId(), "open", "split a claim"));
         }
+    }
+
+    /** Splits the amount off the claim (every rule already checked): the claim kept and the new open claim. */
+    static SplitResponse split(ValidSplit request, Claim claim, ClaimRepository repository) throws InvalidClaimException {
         Claim kept = claim.withAmountUnbound(claim.amount().subtract(request.amount()));
         if (!repository.split(kept, claim.amount())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
@@ -39,6 +50,6 @@ public class ApplySplit {
         repository.updateStatus(created, ClaimStatus.DRAFT);
         repository.updateNumber(created);
         repository.log(created, request.user());
-        response.set(new SplitResponse(ClaimResponse.from(kept, repository), ClaimResponse.from(created, repository)));
+        return new SplitResponse(ClaimResponse.from(kept, repository), ClaimResponse.from(created, repository));
     }
 }
