@@ -1,0 +1,156 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index b4472f79..312792be 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,3 +1,4 @@
++import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, effect, inject, signal, untracked } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { GRADES, Grade, People, Person } from './people.service';
+@@ -122,8 +123,14 @@ export class PeopleSection {
+       if (id === null) await this.people.add(name, grade);
+       else await this.people.edit(id, name, grade);
+       this.reset();
+-    } catch {
+-      this.error.set(id === null ? 'The person could not be added.' : 'The person could not be saved.');
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
++          ? err.error
++          : null;
++      this.error.set(
++        refusal ?? (id === null ? 'The person could not be added.' : 'The person could not be saved.'),
++      );
+     } finally {
+       this.busy.set(false);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index d37efb32..7ec2123e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class ApplyPerson {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @Val PersonRequest request, PersonRepository people, Out<PersonResponse> person)
+-            throws PersonNotFoundException {
++            throws PersonNotFoundException, InvalidPersonException {
+         String id = sheetId.trim();
+         long pid;
+         try {
+@@ -15,6 +15,9 @@ public class ApplyPerson {
+         } catch (NumberFormatException e) {
+             throw new PersonNotFoundException(id, personId);
+         }
++        if (people.nameInUse(id, request.name(), pid)) {
++            throw InvalidPersonException.nameInUse();
++        }
+         person.set(people.update(id, pid, request.name(), request.grade())
+                 .orElseThrow(() -> new PersonNotFoundException(id, personId)));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index 8d9432ad..1520722e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -9,11 +9,14 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class BuildPerson {
+     public void build(@PathVariable("sheetId") String sheetId, @Val PersonRequest request,
+             SheetRepository sheets, PersonRepository people, Out<PersonResponse> person)
+-            throws SheetNotFoundException {
++            throws SheetNotFoundException, InvalidPersonException {
+         String id = sheetId.trim();
+         if (sheets.today(id).isEmpty()) {
+             throw new SheetNotFoundException(id);
+         }
++        if (people.nameInUse(id, request.name(), null)) {
++            throw InvalidPersonException.nameInUse();
++        }
+         person.set(people.add(id, request.name(), request.grade()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java b/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java
+index e6e86dbf..de306ea8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java
++++ b/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java
+@@ -1,8 +1,13 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** A person's name is empty, or their grade is not A, B or C. */
++/** A person's name is empty or already used on the sheet, or their grade is not A, B or C. */
+ public class InvalidPersonException extends Exception {
+     public InvalidPersonException(String message) {
+         super(message);
+     }
++
++    /** The name is already used by another person on the sheet. */
++    public static InvalidPersonException nameInUse() {
++        return new InvalidPersonException("That name is already used on this sheet.");
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 9fbb88a7..2beb700e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -27,6 +27,17 @@ public class PersonRepository {
+         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
+     }
+ 
++    /**
++     * Whether another person on the sheet (other than {@code exceptId}, when given) has this name,
++     * compared without regard to case and ignoring surrounding spaces.
++     */
++    public boolean nameInUse(String sheetId, String name, Long exceptId) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?)) AND id <> ?",
++                Integer.class, sheetId, name, exceptId == null ? -1L : exceptId);
++        return n != null && n > 0;
++    }
++
+     public PersonResponse add(String sheetId, String name, String grade) {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index b5952760..60bcc18d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -16,6 +16,6 @@ public class ValidatePerson {
+         if (request.grade() == null || !GRADES.contains(request.grade())) {
+             throw new InvalidPersonException("The grade must be A, B or C.");
+         }
+-        body.set(request);
++        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade()));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 00000000..fc58db1f
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,5 @@
++-- A person's name is unique on its sheet, compared without regard to case and ignoring surrounding
++-- spaces. Names are stored trimmed; name_key is the comparison form, unique per sheet.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(500) GENERATED ALWAYS AS (LOWER(name));
++ALTER TABLE person ADD CONSTRAINT person_sheet_name_unique UNIQUE (sheet_id, name_key);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 6ebdd7b7..8834e25c 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -1,5 +1,6 @@
+ # Add a person to a sheet (POST /api/sheets/{sheetId}/people). An empty name or a grade other than
+-# A, B or C is refused with 400.
++# A, B or C, or a name already used on the sheet (ignoring case and surrounding spaces), is
++# refused with 400. The name is stored trimmed.
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePerson
+   next: build
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index 5c7ed626..e073f70e 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -1,4 +1,5 @@
+-# Edit a person on a sheet (PUT /api/sheets/{sheetId}/people/{personId}). Validated as an add.
++# Edit a person on a sheet (PUT /api/sheets/{sheetId}/people/{personId}). Validated as an add;
++# a name used by another person on the sheet is refused with 400.
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePerson
+   next: apply
