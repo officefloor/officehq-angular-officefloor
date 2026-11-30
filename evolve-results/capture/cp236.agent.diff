@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index bc953d49..aa1fc63c 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -99,11 +99,12 @@ export function tagsOf(claim: Claim): string[] {
+ }
+ 
+ /**
+- * Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today.
+- * Until today reaches that date it counts in no total, is not overdue and cannot be settled.
++ * Whether the claim's deferral is in effect on the sheet's today: open (or settled while bound), with a deferred-until date after
++ * today, and no statement binding it. Until today reaches that date it counts in no total, is not overdue
++ * and cannot be settled; while a statement binds it the deferral waits until the binding ends.
+  */
+ export function isDeferred(claim: Claim, today: string | null): boolean {
+-  return claim.status === 'OPEN' && claim.deferredUntil !== null && today !== null && today < claim.deferredUntil;
++  return !claim.stated && (claim.status === 'OPEN' || claim.status === 'SETTLED') && claim.deferredUntil !== null && today !== null && today < claim.deferredUntil;
+ }
+ 
+ /** Whether the claim is a correction: its amount is below zero. */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 52cd228d..24c97425 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -404,11 +404,11 @@ export class PersonClaims {
+   /**
+    * Whether the row shows the claim as deferred: its deferred-until date is after the sheet's today.
+    * A deferral is shown even once the claim has left OPEN (voided while deferred); only an open one
+-   * is held out of the totals (isDeferred).
++   * is held out of the totals (isDeferred). A claim a statement binds is not shown deferred until unbound.
+    */
+   protected deferred(claim: Claim): boolean {
+     const today = this.session.today();
+-    return isDeferred(claim, today) || (claim.deferredUntil !== null && today !== null && today < claim.deferredUntil);
++    return isDeferred(claim, today) || (!claim.stated && claim.deferredUntil !== null && today !== null && today < claim.deferredUntil);
+   }
+ 
+   /** The date typed to settle each claim as of (blank: as it stands now), until the claim is settled. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 4d88a5b2..78661d5a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -13,7 +13,7 @@ import java.time.LocalDate;
+  * when it is created, from the terms in force on the day it is created (the sheet's today then): its
+  * person's own, else those of the grade they had that day, else the sheet's; it never moves.
+  * Deferred-until is the date an open claim was deferred to (null when never deferred): until the
+- * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
++ * sheet's today reaches it, and while no statement binds it, the claim counts in no total, is not overdue, cannot be settled and a
+  * statement leaves it unbound; from that day on it is an open claim like any other. Proofs is the number
+  * of proofs added to it. Split-from is the number of the open claim it was split off (null for any other).
+  * Late entry says it was added while the period its date falls in was soft-closed.
+@@ -48,7 +48,7 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
+                 bound ? due : null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, ref, tags, held);
+     }
+ 
+-    /** The claim deferred until the date; it keeps what a statement bound it to (a deferred claim counts in no total). */
++    /** The claim deferred until the date; it keeps what a statement bound it to (while bound it still counts; its deferral takes effect once unbound). */
+     Claim withDeferredUntil(LocalDate until) {
+         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                 corrects, dueBy, until, proofs, splitFrom, lateEntry, ref, tags, held);
+@@ -78,9 +78,15 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
+                 corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, ref, tags, to);
+     }
+ 
+-    /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today. */
++    /**
++     * Whether the claim's deferral is in effect on the sheet's today: open (or settled while a statement
++     * bound it), with a deferred-until date after today, and no statement binding it. A claim a statement
++     * binds stays in the totals, counts and can be settled while bound; its deferral takes effect only once
++     * the binding ends (the statement is cancelled, or the next statement leaves it unbound).
++     */
+     public boolean deferredOn(LocalDate today) {
+-        return status == ClaimStatus.OPEN && deferredUntil != null && today != null && deferredUntil.isAfter(today);
++        return !stated && (status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED)
++                && deferredUntil != null && today != null && deferredUntil.isAfter(today);
+     }
+ 
+     /** Whether the claim is a correction: its amount is below zero. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index fb1ee679..206defd4 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -762,6 +762,7 @@ public class PersonRepository {
+                 + " AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.id = s.claim_id AND c.person_id = ?)", t, sheetId, f, t, t);
+         jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+         combineStatements(sheetId, f, sheetId, t);
++        foldPeriodFigures(sheetId, f, t);
+         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
+                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms",
+                 "person_approver", "person_flag")) {
+@@ -775,6 +776,31 @@ public class PersonRepository {
+         addAlias(sheetId, t, from.name(), by);
+     }
+ 
++    /**
++     * Adds the merged person's figures fixed for the sheet's periods (due-totals and carried figures fixed
++     * when a period closed or soft-closed, and opening balances) to the other's, so the periods' totals keep
++     * them; the merged person's own rows are dropped.
++     */
++    private void foldPeriodFigures(String sheetId, long f, long t) {
++        String[][] tables = { { "period_person_total", "total" }, { "period_person_carried", "carried" },
++                { "period_person_opening", "amount" } };
++        String ofSheet = " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)";
++        for (String[] tc : tables) {
++            String table = tc[0], col = tc[1];
++            // add to the other's row where they have one for the period
++            jdbc.update("UPDATE " + table + " o SET " + col + " = " + col + " + (SELECT m." + col + " FROM " + table
++                    + " m WHERE m.period_id = o.period_id AND m.person_id = ?) WHERE o.person_id = ?"
++                    + " AND o.period_id IN (SELECT id FROM period WHERE sheet_id = ?)"
++                    + " AND EXISTS (SELECT 1 FROM " + table + " m WHERE m.period_id = o.period_id AND m.person_id = ?)",
++                    f, t, sheetId, f);
++            jdbc.update("DELETE FROM " + table + " m WHERE m.person_id = ?" + ofSheet
++                    + " AND EXISTS (SELECT 1 FROM " + table + " o WHERE o.period_id = m.period_id AND o.person_id = ?)",
++                    f, sheetId, t);
++            // otherwise the merged person's row becomes the other's
++            jdbc.update("UPDATE " + table + " SET person_id = ? WHERE person_id = ?" + ofSheet, t, f, sheetId);
++        }
++    }
++
+     /**
+      * Hands the merged person's crews to the other: crews they lead are led by the other (who then stops
+      * being a plain member there), and their memberships become the other's (dropped where the other leads
