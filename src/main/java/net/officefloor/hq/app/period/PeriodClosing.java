@@ -47,7 +47,7 @@ public final class PeriodClosing {
         Map<Long, List<net.officefloor.hq.app.person.HoldFrom>> held = new HashMap<>();
         for (PersonResponse p : people.list(id)) {
             grades.put(p.id(), p.grades());
-            held.put(p.id(), p.holds());
+            held.put(p.id(), p.liveHolds(sheets.today(id).map(Object::toString).orElse(null)));
         }
         Dues dues = new Dues(rates.list(id), settings.floors(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
         BigDecimal total = BigDecimal.ZERO.setScale(2);

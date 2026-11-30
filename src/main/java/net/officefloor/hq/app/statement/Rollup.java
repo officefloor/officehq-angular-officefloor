@@ -66,7 +66,7 @@ public class Rollup {
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             for (ClaimResponse c : all) {
-                if (c.personId() == p.id() && Dues.live(c, p.holds())) {
+                if (c.personId() == p.id() && Dues.live(c, p.liveHolds(today))) {
                     mine.add(c);
                     claimed = claimed.add(new BigDecimal(c.amount()));
                     if (today != null && Dues.open(c) && c.dueBy() != null && c.dueBy().compareTo(today) < 0) {

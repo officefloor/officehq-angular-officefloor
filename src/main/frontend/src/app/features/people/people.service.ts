@@ -101,8 +101,20 @@ export class People {
   );
 
   constructor() {
-    // The claims' live totals leave out the unbound open claims dated within a hold of their person.
-    effect(() => this.claims.holds.set(new Map(this.list().map((p) => [p.id, p.holds ?? []]))));
+    // The claims' live totals leave out the unbound open claims dated within a hold of their person — and,
+    // once the sheet's today reaches a person's retirement date, all of theirs, as a hold over every date would.
+    effect(() => {
+      const today = this.session.sheet()?.today ?? null;
+      this.claims.holds.set(
+        new Map(
+          this.list().map((p) => {
+            const holds = p.holds ?? [];
+            const retired = p.retiredFrom !== null && today !== null && today >= p.retiredFrom;
+            return [p.id, retired ? [...holds, { from: null, to: null }] : holds];
+          }),
+        ),
+      );
+    });
   }
 
   private base(sheetId: string): string {

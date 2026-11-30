@@ -17,4 +17,17 @@ public record PersonResponse(long id, String name, String grade, long version, i
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
                 !holds.isEmpty(), grades, holds, terms);
     }
+
+    /**
+     * The holds that keep this person's open, unbound claims out of the live totals on the sheet's today
+     * (yyyy-mm-dd): their own holds and, once today has reached their retirement date, one over every date.
+     */
+    public java.util.List<HoldFrom> liveHolds(String today) {
+        if (retiredFrom == null || today == null || today.compareTo(retiredFrom) < 0) {
+            return holds;
+        }
+        java.util.List<HoldFrom> all = new java.util.ArrayList<>(holds == null ? java.util.List.of() : holds);
+        all.add(new HoldFrom(null, null));
+        return all;
+    }
 }
