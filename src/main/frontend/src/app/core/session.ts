@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -19,6 +19,10 @@ export class Session {
   readonly sheet = signal<Sheet | null>(null);
   /** Counts sheet loads, so what is kept per sheet is re-read each time a sheet is (re-)loaded. */
   readonly loads = signal(0);
+  /** The date this screen shows the sheet as of (yyyy-mm-dd), or null for the sheet as it stands. While
+   *  set, every read is of the sheet as it stood at the end of that date (it stands in for the sheet's
+   *  today), and the store refuses every change. It belongs to this screen only. */
+  readonly asOf = signal<string | null>(null);
 
   signIn(name: string): void {
     this.user.set(name);
@@ -35,6 +39,21 @@ export class Session {
     );
     this.sheet.set(sheet);
     this.loads.update((n) => n + 1);
+  }
+
+  /** Show the active sheet as of a date (yyyy-mm-dd), re-read from the store. */
+  async setAsOf(date: string): Promise<void> {
+    const current = this.sheet();
+    if (!current) throw new Error('Load a sheet first.');
+    this.asOf.set(date);
+    await this.loadSheet(current.id);
+  }
+
+  /** Show the active sheet as it stands again, re-read from the store. */
+  async clearAsOf(): Promise<void> {
+    this.asOf.set(null);
+    const current = this.sheet();
+    if (current) await this.loadSheet(current.id);
   }
 
   /** Change the active sheet's today. Rejects when the store refuses the date. */
@@ -59,3 +78,11 @@ export class Session {
     if (this.sheet()?.id === sheet.id) this.sheet.set(sheet);
   }
 }
+
+/** Every request to the store from a screen showing an as-of date carries that date: reads are of the sheet
+ *  as it stood then, and every change is refused. */
+export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
+  const asOf = inject(Session).asOf();
+  if (asOf === null || !req.url.startsWith('/api/')) return next(req);
+  return next(req.clone({ setParams: { asOf } }));
+};

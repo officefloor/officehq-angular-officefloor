@@ -50,6 +50,24 @@ import { SummarySection } from '../summary/summary';
               Archive sheet
             </button>
           </p>
+          <form (submit)="setAsOf($event)" aria-label="As of">
+            <p>As of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
+            <label for="asof-date">Show the sheet as of</label>
+            <input
+              id="asof-date"
+              type="date"
+              data-testid="asof-date"
+              [value]="asOfInput()"
+              (input)="onAsOfInput($event)"
+            />
+            <button type="submit" data-testid="asof-set" [disabled]="loading()">Set as-of</button>
+            <button type="button" data-testid="asof-clear" [disabled]="loading()" (click)="clearAsOf()">
+              Clear as-of
+            </button>
+            @if (asOfError(); as err) {
+              <p role="alert" data-testid="asof-error">{{ err }}</p>
+            }
+          </form>
           <app-settings />
           <app-delegation />
           <app-rates />
@@ -85,6 +103,45 @@ export class Home {
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly todayInput = signal('');
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal<string | null>(null);
+
+  protected onAsOfInput(e: Event): void {
+    this.asOfInput.set((e.target as HTMLInputElement).value);
+    this.asOfError.set(null);
+  }
+
+  protected async setAsOf(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.loading()) return;
+    this.asOfError.set(null);
+    const date = this.asOfInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.asOfError.set('Pick a date (yyyy-mm-dd) to show the sheet as of.');
+      return;
+    }
+    this.loading.set(true);
+    try {
+      await this.session.setAsOf(date);
+    } catch {
+      this.asOfError.set('The sheet could not be shown as of that date.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async clearAsOf(): Promise<void> {
+    if (this.loading()) return;
+    this.asOfError.set(null);
+    this.loading.set(true);
+    try {
+      await this.session.clearAsOf();
+    } catch {
+      this.asOfError.set('The sheet could not be shown as it stands.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
 
   protected onNameInput(e: Event): void {
     this.nameInput.set((e.target as HTMLInputElement).value);
