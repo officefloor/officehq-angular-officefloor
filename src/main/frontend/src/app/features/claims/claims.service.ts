@@ -343,6 +343,25 @@ export class Claims {
    * open is left as it is. Answers how many were opened and how many refused; clears the ticks.
    */
   async bulkOpen(personOrder: readonly number[]): Promise<{ opened: number; refused: number }> {
+    const r = await this.bulkStatus(personOrder, 'open');
+    return { opened: r.done, refused: r.refused };
+  }
+
+  /**
+   * Settle every ticked claim, one at a time in list order, by the rules of settling one claim: a
+   * claim that goes to PENDING counts as settled, one the store refuses is left as it is. Answers how
+   * many were settled and how many refused; clears the ticks.
+   */
+  async bulkSettle(personOrder: readonly number[]): Promise<{ settled: number; refused: number }> {
+    const r = await this.bulkStatus(personOrder, 'settle');
+    return { settled: r.done, refused: r.refused };
+  }
+
+  /** Apply one status action to every ticked claim in list order; counts those done and refused. */
+  private async bulkStatus(
+    personOrder: readonly number[],
+    action: ClaimAction,
+  ): Promise<{ done: number; refused: number }> {
     const chosen = this.selected();
     const byPerson = this.byPerson();
     const ordered: number[] = [];
@@ -351,18 +370,18 @@ export class Claims {
     }
     // a ticked claim whose person is not in the order (should not happen) goes last
     for (const id of chosen) if (!ordered.includes(id)) ordered.push(id);
-    let opened = 0;
+    let done = 0;
     let refused = 0;
     for (const id of ordered) {
       try {
-        await this.changeStatus(id, 'open');
-        opened++;
+        await this.changeStatus(id, action);
+        done++;
       } catch {
         refused++;
       }
     }
     this.selected.set(new Set());
-    return { opened, refused };
+    return { done, refused };
   }
 
   async add(personId: number, f: ClaimFields): Promise<void> {

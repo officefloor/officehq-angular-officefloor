@@ -96,6 +96,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           </span>
         }
       </p>
+      <p>
+        <button type="button" data-testid="bulk-settle" [disabled]="bulkBusy()" (click)="bulkSettle()">
+          Settle selected claims
+        </button>
+        @if (bulkSettleResult(); as r) {
+          <span role="status">
+            Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
+            refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
       <ul aria-label="People on the sheet">
         @for (p of people.visible(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -236,6 +247,8 @@ export class PeopleSection {
 
   /** How many claims the last bulk open opened and refused; cleared while one runs. */
   protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
+  /** How many claims the last bulk settle settled and refused; cleared while one runs. */
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkBusy = signal(false);
 
   constructor() {
@@ -245,6 +258,7 @@ export class PeopleSection {
       untracked(() => {
         this.reset();
         this.bulkResult.set(null);
+        this.bulkSettleResult.set(null);
         this.quickError.set(null);
         this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
       });
@@ -258,6 +272,18 @@ export class PeopleSection {
     this.bulkResult.set(null);
     try {
       this.bulkResult.set(await this.claims.bulkOpen(this.people.list().map((p) => p.id)));
+    } finally {
+      this.bulkBusy.set(false);
+    }
+  }
+
+  /** Settle the ticked claims in list order: the people as listed, each person's claims newest first. */
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkBusy()) return;
+    this.bulkBusy.set(true);
+    this.bulkSettleResult.set(null);
+    try {
+      this.bulkSettleResult.set(await this.claims.bulkSettle(this.people.list().map((p) => p.id)));
     } finally {
       this.bulkBusy.set(false);
     }
