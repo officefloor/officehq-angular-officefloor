@@ -73,4 +73,23 @@ export class Periods {
       this.list.update((l) => [...l, added].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)));
     }
   }
+
+  /** Generate one period per calendar month from the from-date's month to the to-date's month,
+   *  leaving out months already named or overlapping a period. Resolves to how many were made;
+   *  rejects when the store refuses it (a to-date before the from-date). */
+  async generate(from: string, to: string): Promise<number> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const result = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/generate-periods`,
+        { user, from, to },
+      ),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      this.list.set(result.periods);
+    }
+    return result.made;
+  }
 }

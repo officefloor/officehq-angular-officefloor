@@ -38,6 +38,31 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <p role="alert" data-testid="period-form-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="generate($event)" aria-label="Generate monthly periods">
+        <label for="period-generate-from">Generate from</label>
+        <input
+          id="period-generate-from"
+          type="date"
+          data-testid="period-generate-from"
+          [value]="genFrom()"
+          (input)="onGenField($event, genFrom)"
+        />
+        <label for="period-generate-to">Generate to</label>
+        <input
+          id="period-generate-to"
+          type="date"
+          data-testid="period-generate-to"
+          [value]="genTo()"
+          (input)="onGenField($event, genTo)"
+        />
+        <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
+        @if (generated() !== null) {
+          <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span> periods.</p>
+        }
+        @if (genError(); as err) {
+          <p role="alert" data-testid="period-generate-error">{{ err }}</p>
+        }
+      </form>
       <ul aria-label="Periods of the sheet">
         @for (p of periods.list(); track p.name) {
           <li [attr.data-testid]="'period-row-' + p.name">
@@ -83,6 +108,11 @@ export class PeriodsSection {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly closing = signal<string | null>(null);
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  protected readonly generated = signal<number | null>(null);
+  protected readonly genError = signal<string | null>(null);
+  protected readonly generating = signal(false);
   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
 
   constructor() {
@@ -157,7 +187,45 @@ export class PeriodsSection {
     }
   }
 
+  protected onGenField(e: Event, field: WritableSignal<string>): void {
+    field.set((e.target as HTMLInputElement).value);
+    this.genError.set(null);
+  }
+
+  protected async generate(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const from = this.genFrom().trim();
+    const to = this.genTo().trim();
+    if ((from && !DATE.test(from)) || (to && !DATE.test(to))) {
+      this.genError.set('Pick a from-date and a to-date (yyyy-mm-dd).');
+      return;
+    }
+    if (from && to && to < from) {
+      this.genError.set('The to-date must be on or after the from-date.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generate(from, to));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.genError.set(refusal ?? 'The periods could not be generated.');
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
   private reset(): void {
+    this.genFrom.set('');
+    this.genTo.set('');
+    this.generated.set(null);
+    this.genError.set(null);
     this.name.set('');
     this.from.set('');
     this.to.set('');
