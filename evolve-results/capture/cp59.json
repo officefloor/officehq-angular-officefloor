@@ -1,0 +1,64 @@
+{
+  "checkpoint": 59,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp59_period-templates",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Periods can be generated: a from-date and a to-date and a button create one period per calendar\nmonth from the from-date's month to the to-date's month, each running from the first to the last\nday of its month (February ends on the 28th or 29th), named yyyy-mm, each written as PERIOD_ADDED.\nA month whose name is already a period, or whose days overlap a period on the sheet, is left out\nand the others are still made. Show how many were made. A to-date before the from-date is refused\nwith an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeriods can be generated: a from-date and a to-date and a button create one period per calendar\nmonth from the from-date's month to the to-date's month, each running from the first to the last\nday of its month (February ends on the 28th or 29th), named yyyy-mm, each written as PERIOD_ADDED.\nA month whose name is already a period, or whose days overlap a period on the sheet, is left out\nand the others are still made. Show how many were made. A to-date before the from-date is refused\nwith an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec6516daa754a25c4338dceed9ac2c302856317a",
+  "reset_sha": "",
+  "preagent_sha": "c91e2403d609d06c01cce725894d8046f8319609",
+  "prev_sha": "c91e2403d609d06c01cce725894d8046f8319609",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6280654,
+    "input_tokens": 30,
+    "output_tokens": 7861,
+    "cache_read_tokens": 551587,
+    "cache_creation_tokens": 45051,
+    "num_turns": 15,
+    "duration_ms": 305374,
+    "duration_api_ms": 70270,
+    "model": "claude-opus-5-5",
+    "session_id": "3184bdf0-5afd-4d3a-b3cf-7e968ee04ba2",
+    "stop_reason": "success",
+    "result_text": "Periods can now be generated month by month, and all 4 acceptance tests pass with `bin/e2e`.\n\n**How it works:** the Periods section has a new small form with a from-date, a to-date and a \"Generate monthly periods\" button.\n- It makes one period per calendar month, from the from-date's month to the to-date's month.\n- Each runs from the 1st to the last day of its month (February ends on the 28th or 29th) and is named `yyyy-mm`.\n- Each new period writes one `PERIOD_ADDED` line to the audit file, in the same format as adding a period by hand.\n- A month is skipped if its name is already a period (ignoring case) or its days overlap a period on the sheet; the other months are still made. In the main test, March is skipped because it overlaps the period P1.\n- The number made appears next to the button. It clears while a new generate runs, so two presses with the same result can still be told apart.\n- A to-date before the from-date is refused: an error shows and nothing is written. The screen checks this, and the server checks it again.\n\n**Where the changes are:**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/generate-periods`. It is set up in `src/main/resources/officefloor/rest/api/sheets/{sheetId}/generate-periods.POST.yml`, and its classes are in `src/main/java/net/officefloor/hq/app/period/`. It reuses the existing period storage and its name and overlap checks, and refuses viewers the same way the add-period endpoint does. No database change was needed.\n- **Front end:** a `generate` method in `periods.service.ts` and the new form in `periods.ts`.\n\n**Choices the request didn't cover:**\n- A blank from- or to-date takes the sheet's today. The test always fills both.\n- The count shows as plain text, e.g. \"Made 2 periods.\", even when it is 1.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6280654,
+        "num_turns": 15,
+        "duration_ms": 305374,
+        "duration_api_ms": 70270,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp59.agent.jsonl",
+  "agent_diff_file": "cp59.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
