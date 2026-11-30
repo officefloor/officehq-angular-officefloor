@@ -35,17 +35,27 @@ export class Periods {
 
   /** Close a period, fixing its due-total. Rejects when the store refuses it (already closed). */
   async close(name: string): Promise<void> {
+    await this.change(name, 'close');
+  }
+
+  /** Reopen a closed period, making its due-total live again. Rejects when the store refuses it
+   *  (not a steward, or not closed). */
+  async reopen(name: string): Promise<void> {
+    await this.change(name, 'reopen');
+  }
+
+  private async change(name: string, action: 'close' | 'reopen'): Promise<void> {
     const user = this.session.user();
     const sheet = this.session.sheet();
     if (!user || !sheet) throw new Error('Load a sheet first.');
-    const closed = await firstValueFrom(
+    const changed = await firstValueFrom(
       this.http.put<Period>(
-        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`,
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/${action}`,
         { user },
       ),
     );
     if (this.session.sheet()?.id === sheet.id) {
-      this.list.update((l) => l.map((p) => (p.name === closed.name ? closed : p)));
+      this.list.update((l) => l.map((p) => (p.name === changed.name ? changed : p)));
     }
   }
 

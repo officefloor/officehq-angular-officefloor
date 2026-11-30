@@ -57,6 +57,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             >
               Close
             </button>
+            <button
+              type="button"
+              data-testid="period-reopen"
+              [disabled]="closing() === p.name"
+              (click)="reopen(p.name)"
+            >
+              Reopen
+            </button>
             @if (rowError()?.name === p.name) {
               <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
             }
@@ -87,18 +95,26 @@ export class PeriodsSection {
     });
   }
 
-  protected async close(name: string): Promise<void> {
+  protected close(name: string): Promise<void> {
+    return this.act(name, 'close');
+  }
+
+  protected reopen(name: string): Promise<void> {
+    return this.act(name, 'reopen');
+  }
+
+  private async act(name: string, action: 'close' | 'reopen'): Promise<void> {
     if (this.closing()) return;
     this.rowError.set(null);
     this.closing.set(name);
     try {
-      await this.periods.close(name);
+      await (action === 'close' ? this.periods.close(name) : this.periods.reopen(name));
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
           ? err.error
           : null;
-      this.rowError.set({ name, message: refusal ?? 'The period could not be closed.' });
+      this.rowError.set({ name, message: refusal ?? (action === 'close' ? 'The period could not be closed.' : 'The period could not be reopened.') });
     } finally {
       this.closing.set(null);
     }

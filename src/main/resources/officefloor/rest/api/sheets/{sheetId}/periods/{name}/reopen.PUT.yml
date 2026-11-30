@@ -1,0 +1,12 @@
+# Reopen a closed period (PUT /api/sheets/{sheetId}/periods/{name}/reopen), making its due-total live
+# again. Only a steward may; anyone else, a period not on the sheet, or one not closed is refused with 400.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: reopen
+reopen:
+  class: net.officefloor.hq.app.period.ReopenPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

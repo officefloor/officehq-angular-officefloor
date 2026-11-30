@@ -68,6 +68,12 @@ public class PeriodRepository {
                 sheetId, name.toLowerCase(Locale.ROOT));
     }
 
+    /** Reopen a closed period: its due-total is live again. */
+    public void reopen(String sheetId, String name) {
+        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name_key = ?",
+                sheetId, name.toLowerCase(Locale.ROOT));
+    }
+
     /**
      * The name of a closed period on the sheet whose dates contain the date, or null. The period rows
      * containing the date are locked, so a claim change and a close of its period run one after the other.
