@@ -84,6 +84,9 @@ import { People } from '../people/people.service';
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
             </button>
           }
+          <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
+            Re-settle<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
           <input
             [id]="'claim-reject-reason-' + c.id"
@@ -218,6 +221,23 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be moved.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  protected async resettle(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.acting.add(c.id);
+    this.actionError.set(null);
+    try {
+      await this.claims.resettle(c.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be re-settled.' });
     } finally {
       this.acting.delete(c.id);
     }

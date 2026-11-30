@@ -415,6 +415,18 @@ export class Claims {
   }
 
   /**
+   * Re-settle a SETTLED claim (a steward only): it is frozen again at today's live figure. The store refuses
+   * any other user, any other status, and a claim in a closed period.
+   */
+  async resettle(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/resettle`, { user }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
    * Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses any other.
    * The claim keeps its number and date and loses any figure a statement bound it to.
    */
