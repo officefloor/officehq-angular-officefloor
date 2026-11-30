@@ -1,0 +1,469 @@
+diff --git a/src/main/frontend/src/app/features/consolidated/consolidated.ts b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+index a0574b4f..e76fbe42 100644
+--- a/src/main/frontend/src/app/features/consolidated/consolidated.ts
++++ b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+@@ -1,88 +1,10 @@
+-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+-import { Component, EnvironmentInjector, computed, createEnvironmentInjector, effect, inject, signal, untracked } from '@angular/core';
+-import { firstValueFrom } from 'rxjs';
+-import { asOfInterceptor } from '../../core/as-of-interceptor';
++import { Component, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { ClaimsStore } from '../claims/claims-store';
+-import { GRADES, Grade, PeopleStore, liveHolds } from '../people/people-store';
+-import { PeriodsStore } from '../periods/periods-store';
+-import { PoolsStore } from '../pools/pools-store';
+-import { RatesStore, fixed2 } from '../rates/rates-store';
+-import { SettingsStore } from '../settings/settings-store';
+-import { DueTotals, STATUSES, trimmedSum } from '../summary/due-totals';
++import { GRADES } from '../people/people-store';
++import { fixed2 } from '../rates/rates-store';
++import { STATUSES, trimmedSum } from '../summary/due-totals';
+ import { FigurePipe } from '../../core/figure';
+-
+-/** A sheet below the active one, as the store holds it. */
+-interface DescendantSheet {
+-  id: string;
+-  today: string;
+-}
+-
+-/** A sheet's figures as that sheet shows them: its people (each by its names), and each person's due and overdue figure in cents. */
+-interface SheetFigures {
+-  /** Per person: the name and aliases, as names are compared (trimmed, without regard to case). */
+-  people: string[][];
+-  /** Each person's due-total in cents (n/a left out), untrimmed. */
+-  due: bigint[];
+-  /** Each person's overdue-total in cents, untrimmed. */
+-  overdue: bigint[];
+-  /** Per grade: the due-totals of the people on it (retired people left out), in cents. */
+-  grades: Map<Grade, bigint>;
+-  /** Per status: how many claims have it. */
+-  statuses: Map<string, number>;
+-}
+-
+-/** No figures: the start of a sum. */
+-function emptyFigures(): SheetFigures {
+-  return {
+-    people: [], due: [], overdue: [],
+-    grades: new Map(GRADES.map((g) => [g, 0n])),
+-    statuses: new Map(STATUSES.map((s) => [s, 0])),
+-  };
+-}
+-
+-/** Adds one sheet's figures into a sum. */
+-function addInto(sum: SheetFigures, f: SheetFigures): void {
+-  sum.people.push(...f.people);
+-  sum.due.push(...f.due);
+-  sum.overdue.push(...f.overdue);
+-  for (const [g, c] of f.grades) sum.grades.set(g, (sum.grades.get(g) ?? 0n) + c);
+-  for (const [s, n] of f.statuses) sum.statuses.set(s, (sum.statuses.get(s) ?? 0) + n);
+-}
+-
+-/** A sheet's figures as its stores work them out. */
+-function figuresFrom(people: PeopleStore, totals: DueTotals): SheetFigures {
+-  return {
+-    people: people.people().map((p) => [p.name, ...(people.aliases().get(p.id) ?? [])].map(sameName)),
+-    due: [...totals.dueCents().values()],
+-    overdue: [...totals.overdue().values()].map((o) => o.cents),
+-    grades: new Map(totals.gradeDueCents()),
+-    statuses: new Map(totals.byStatus().map((s) => [s.status, s.count] as const)),
+-  };
+-}
+-
+-/** A name as names are compared: trimmed, without regard to case. */
+-function sameName(name: string): string {
+-  return name.trim().toLowerCase();
+-}
+-
+-/** How many people there are across the tree, counting as one those whose names or aliases match (transitively). */
+-function distinctPeople(people: readonly string[][]): number {
+-  const parent = people.map((_, i) => i);
+-  const find = (i: number): number => {
+-    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+-    return i;
+-  };
+-  const byName = new Map<string, number>();
+-  people.forEach((names, i) => {
+-    for (const n of names) {
+-      const j = byName.get(n);
+-      if (j === undefined) byName.set(n, i);
+-      else parent[find(i)] = find(j);
+-    }
+-  });
+-  return people.filter((_, i) => find(i) === i).length;
+-}
++import { TreeFigures, distinctPeople } from '../tree/tree-figures';
+ 
+ // The consolidated figures over the active sheet and all its descendants (its children — the sheets
+ // naming it as their parent — theirs, and so on). The due-total and overdue-total take every person's figure
+@@ -113,31 +35,14 @@ function distinctPeople(people: readonly string[][]): number {
+ export class Consolidated {
+   /** The signed-in user\'s locale: how figures are shown. */
+   protected readonly figLocale = inject(Session).locale;
+-  private readonly http = inject(HttpClient);
+-  private readonly injector = inject(EnvironmentInjector);
+-  private readonly session = inject(Session);
+-  private readonly people = inject(PeopleStore);
+-  private readonly claims = inject(ClaimsStore);
+-  private readonly totals = inject(DueTotals);
++  private readonly tree = inject(TreeFigures);
+ 
+   protected readonly grades = GRADES;
+   protected readonly statuses = STATUSES;
+ 
+-  /** The descendants' figures added up; null while they are being read. */
+-  private readonly below = signal<SheetFigures | null>(null);
+-  /** The active sheet's own figures as of the date, read while an as-of date is shown; null otherwise. */
+-  private readonly self = signal<SheetFigures | null>(null);
+-  /** Counts reads, so a slow answer for a sheet loaded before never overwrites a newer one. */
+-  private reads = 0;
+-
+   protected readonly figures = computed(() => {
+-    const below = this.below();
+-    if (below === null) return null;
+-    const self = this.self();
+-    if (self === null && this.session.asOf() !== null) return null;
+-    const sum = emptyFigures();
+-    addInto(sum, self ?? figuresFrom(this.people, this.totals));
+-    addInto(sum, below);
++    const sum = this.tree.figures();
++    if (sum === null) return null;
+     return {
+       people: distinctPeople(sum.people),
+       due: fixed2(trimmedSum(sum.due)),
+@@ -146,76 +51,4 @@ export class Consolidated {
+       statuses: sum.statuses,
+     };
+   });
+-
+-  constructor() {
+-    // re-read the descendants each time the sheet is (re)loaded, or shown as of another date
+-    effect(() => {
+-      const sheetId = this.session.sheetId();
+-      const asOf = this.session.asOf();
+-      this.claims.loaded();
+-      untracked(() => void this.read(sheetId, asOf));
+-    });
+-  }
+-
+-  private async read(sheetId: string | null, asOf: string | null): Promise<void> {
+-    const read = ++this.reads;
+-    this.below.set(null);
+-    this.self.set(null);
+-    if (!sheetId) return;
+-    try {
+-      // the screen's client asks for the tree as of the date shown, if any
+-      const sheets = await firstValueFrom(
+-        this.http.get<DescendantSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`),
+-      );
+-      const [self, ...all] = await Promise.all([
+-        asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf) : Promise.resolve(null),
+-        ...sheets.map((s) => this.figuresOf(s, asOf)),
+-      ]);
+-      const sum = emptyFigures();
+-      for (const f of all) addInto(sum, f);
+-      if (read === this.reads) {
+-        this.self.set(self);
+-        this.below.set(sum);
+-      }
+-    } catch {
+-      if (read === this.reads) this.below.set(null);
+-    }
+-  }
+-
+-  /**
+-   * A sheet's figures as that sheet shows them now, or as of the date (with that date as its today) when
+-   * one is given: read into stores of its own (with an HTTP client and session of its own) and worked out
+-   * the same way.
+-   */
+-  private async figuresOf(sheet: DescendantSheet, asOf: string | null): Promise<SheetFigures> {
+-    const injector = createEnvironmentInjector(
+-      [
+-        provideHttpClient(withInterceptors([asOfInterceptor])),
+-        Session, ClaimsStore, PoolsStore, PeopleStore, RatesStore, PeriodsStore, SettingsStore, DueTotals,
+-      ],
+-      this.injector,
+-    );
+-    try {
+-      const session = injector.get(Session);
+-      session.user.set(this.session.user());
+-      session.sheetId.set(sheet.id);
+-      session.sheetToday.set(asOf ?? sheet.today);
+-      session.asOf.set(asOf);
+-      const people = injector.get(PeopleStore);
+-      const claims = injector.get(ClaimsStore);
+-      await Promise.all([
+-        people.load(sheet.id),
+-        claims.load(sheet.id),
+-        injector.get(RatesStore).load(sheet.id),
+-        injector.get(PeriodsStore).load(sheet.id),
+-        injector.get(SettingsStore).load(sheet.id),
+-        injector.get(PoolsStore).load(sheet.id),
+-      ]);
+-      const today = session.today();
+-      claims.held.set(new Map(people.people().map((p) => [p.id, liveHolds(p, today)])));
+-      return figuresFrom(people, injector.get(DueTotals));
+-    } finally {
+-      injector.destroy();
+-    }
+-  }
+ }
+diff --git a/src/main/frontend/src/app/features/header/header-counters.ts b/src/main/frontend/src/app/features/header/header-counters.ts
+index d5e3a286..4ad271e5 100644
+--- a/src/main/frontend/src/app/features/header/header-counters.ts
++++ b/src/main/frontend/src/app/features/header/header-counters.ts
+@@ -5,6 +5,7 @@ import { FigurePipe } from '../../core/figure';
+ import { Session } from '../../core/session';
+ import { ClaimsStore } from '../claims/claims-store';
+ import { SettingsStore } from '../settings/settings-store';
++import { TreeFigures } from '../tree/tree-figures';
+ 
+ // The sheet's counters, shown at all times: people (retired included), claims per status, and the
+ // sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) and their crew total (blank when no one with their name leads a crew) and the due-totals of the people they watch, added up — each read from the same figures the summary and rollup show.
+@@ -43,6 +44,7 @@ export class HeaderCounters {
+   private readonly people = inject(PeopleStore);
+   protected readonly totals = inject(DueTotals);
+   private readonly claims = inject(ClaimsStore);
++  private readonly tree = inject(TreeFigures);
+   /** How many REVIEW claims are assigned to the signed-in user for review. */
+   protected readonly myReviews = computed(() => {
+     const me = this.session.user();
+@@ -63,10 +65,14 @@ export class HeaderCounters {
+     return this.settings.delegations().some((d) => d.user === me && d.from <= today && today <= d.to);
+   });
+ 
+-  /** The steward's dashboard: PENDING and REVIEW claims and overdue claims that count; null for anyone else. */
++  /**
++   * The steward's dashboard: PENDING and REVIEW claims and overdue claims that count, over the sheet and
++   * all its descendants (each as that sheet shows it); null for anyone else, or while the tree is being read.
++   */
+   protected readonly dash = computed(() => {
+     if (!this.isSteward()) return null;
+-    const count = (s: string) => this.totals.byStatus().find((b) => b.status === s)?.count ?? 0;
+-    return { pending: count('PENDING'), review: count('REVIEW'), overdue: this.totals.overdueTotals().count };
++    const tree = this.tree.figures();
++    if (tree === null) return null;
++    return { pending: tree.statuses.get('PENDING') ?? 0, review: tree.statuses.get('REVIEW') ?? 0, overdue: tree.overdueCount };
+   });
+ }
+diff --git a/src/main/frontend/src/app/features/tree/tree-figures.ts b/src/main/frontend/src/app/features/tree/tree-figures.ts
+new file mode 100644
+index 00000000..acde9828
+--- /dev/null
++++ b/src/main/frontend/src/app/features/tree/tree-figures.ts
+@@ -0,0 +1,196 @@
++import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
++import { EnvironmentInjector, Injectable, computed, createEnvironmentInjector, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { asOfInterceptor } from '../../core/as-of-interceptor';
++import { Session } from '../../core/session';
++import { ClaimsStore } from '../claims/claims-store';
++import { GRADES, Grade, PeopleStore, liveHolds } from '../people/people-store';
++import { PeriodsStore } from '../periods/periods-store';
++import { PoolsStore } from '../pools/pools-store';
++import { RatesStore } from '../rates/rates-store';
++import { SettingsStore } from '../settings/settings-store';
++import { DueTotals, STATUSES } from '../summary/due-totals';
++
++/** A sheet below the active one, as the store holds it. */
++interface DescendantSheet {
++  id: string;
++  today: string;
++}
++
++/** A sheet's figures as that sheet shows them: its people (each by its names), and each person's due and overdue figure in cents. */
++export interface SheetFigures {
++  /** Per person: the name and aliases, as names are compared (trimmed, without regard to case). */
++  people: string[][];
++  /** Each person's due-total in cents (n/a left out), untrimmed. */
++  due: bigint[];
++  /** Each person's overdue-total in cents, untrimmed. */
++  overdue: bigint[];
++  /** Per grade: the due-totals of the people on it (retired people left out), in cents. */
++  grades: Map<Grade, bigint>;
++  /** Per status: how many claims have it. */
++  statuses: Map<string, number>;
++  /** How many overdue claims count. */
++  overdueCount: number;
++}
++
++/** No figures: the start of a sum. */
++export function emptyFigures(): SheetFigures {
++  return {
++    people: [], due: [], overdue: [],
++    grades: new Map(GRADES.map((g) => [g, 0n])),
++    statuses: new Map(STATUSES.map((s) => [s, 0])),
++    overdueCount: 0,
++  };
++}
++
++/** Adds one sheet's figures into a sum. */
++export function addInto(sum: SheetFigures, f: SheetFigures): void {
++  sum.people.push(...f.people);
++  sum.due.push(...f.due);
++  sum.overdue.push(...f.overdue);
++  for (const [g, c] of f.grades) sum.grades.set(g, (sum.grades.get(g) ?? 0n) + c);
++  for (const [s, n] of f.statuses) sum.statuses.set(s, (sum.statuses.get(s) ?? 0) + n);
++  sum.overdueCount += f.overdueCount;
++}
++
++/** A sheet's figures as its stores work them out. */
++export function figuresFrom(people: PeopleStore, totals: DueTotals): SheetFigures {
++  return {
++    people: people.people().map((p) => [p.name, ...(people.aliases().get(p.id) ?? [])].map(sameName)),
++    due: [...totals.dueCents().values()],
++    overdue: [...totals.overdue().values()].map((o) => o.cents),
++    grades: new Map(totals.gradeDueCents()),
++    statuses: new Map(totals.byStatus().map((s) => [s.status, s.count] as const)),
++    overdueCount: totals.overdueTotals().count,
++  };
++}
++
++/** A name as names are compared: trimmed, without regard to case. */
++export function sameName(name: string): string {
++  return name.trim().toLowerCase();
++}
++
++/** How many people there are across the tree, counting as one those whose names or aliases match (transitively). */
++export function distinctPeople(people: readonly string[][]): number {
++  const parent = people.map((_, i) => i);
++  const find = (i: number): number => {
++    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
++    return i;
++  };
++  const byName = new Map<string, number>();
++  people.forEach((names, i) => {
++    for (const n of names) {
++      const j = byName.get(n);
++      if (j === undefined) byName.set(n, i);
++      else parent[find(i)] = find(j);
++    }
++  });
++  return people.filter((_, i) => find(i) === i).length;
++}
++
++/**
++ * The figures over the active sheet and all its descendants (its children — the sheets naming it as their
++ * parent — theirs, and so on), each sheet's figures as that sheet shows them, added up. While the screen
++ * shows the sheet as of a date, they are the figures as of that date: the tree as it stood at the end of
++ * that day and every sheet of it (the active one too, read afresh) as it stood then.
++ */
++@Injectable({ providedIn: 'root' })
++export class TreeFigures {
++  private readonly http = inject(HttpClient);
++  private readonly injector = inject(EnvironmentInjector);
++  private readonly session = inject(Session);
++  private readonly people = inject(PeopleStore);
++  private readonly claims = inject(ClaimsStore);
++  private readonly totals = inject(DueTotals);
++
++  /** The descendants' figures added up; null while they are being read. */
++  private readonly below = signal<SheetFigures | null>(null);
++  /** The active sheet's own figures as of the date, read while an as-of date is shown; null otherwise. */
++  private readonly self = signal<SheetFigures | null>(null);
++  /** Counts reads, so a slow answer for a sheet loaded before never overwrites a newer one. */
++  private reads = 0;
++
++  /** The figures of the active sheet and all its descendants, added up; null while they are being read. */
++  readonly figures = computed(() => {
++    const below = this.below();
++    if (below === null) return null;
++    const self = this.self();
++    if (self === null && this.session.asOf() !== null) return null;
++    const sum = emptyFigures();
++    addInto(sum, self ?? figuresFrom(this.people, this.totals));
++    addInto(sum, below);
++    return sum;
++  });
++
++  constructor() {
++    // re-read the descendants each time the sheet is (re)loaded, or shown as of another date
++    effect(() => {
++      const sheetId = this.session.sheetId();
++      const asOf = this.session.asOf();
++      this.claims.loaded();
++      untracked(() => void this.read(sheetId, asOf));
++    });
++  }
++
++  private async read(sheetId: string | null, asOf: string | null): Promise<void> {
++    const read = ++this.reads;
++    this.below.set(null);
++    this.self.set(null);
++    if (!sheetId) return;
++    try {
++      // the screen's client asks for the tree as of the date shown, if any
++      const sheets = await firstValueFrom(
++        this.http.get<DescendantSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`),
++      );
++      const [self, ...all] = await Promise.all([
++        asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf) : Promise.resolve(null),
++        ...sheets.map((s) => this.figuresOf(s, asOf)),
++      ]);
++      const sum = emptyFigures();
++      for (const f of all) addInto(sum, f);
++      if (read === this.reads) {
++        this.self.set(self);
++        this.below.set(sum);
++      }
++    } catch {
++      if (read === this.reads) this.below.set(null);
++    }
++  }
++
++  /**
++   * A sheet's figures as that sheet shows them now, or as of the date (with that date as its today) when
++   * one is given: read into stores of its own (with an HTTP client and session of its own) and worked out
++   * the same way.
++   */
++  private async figuresOf(sheet: DescendantSheet, asOf: string | null): Promise<SheetFigures> {
++    const injector = createEnvironmentInjector(
++      [
++        provideHttpClient(withInterceptors([asOfInterceptor])),
++        Session, ClaimsStore, PoolsStore, PeopleStore, RatesStore, PeriodsStore, SettingsStore, DueTotals,
++      ],
++      this.injector,
++    );
++    try {
++      const session = injector.get(Session);
++      session.user.set(this.session.user());
++      session.sheetId.set(sheet.id);
++      session.sheetToday.set(asOf ?? sheet.today);
++      session.asOf.set(asOf);
++      const people = injector.get(PeopleStore);
++      const claims = injector.get(ClaimsStore);
++      await Promise.all([
++        people.load(sheet.id),
++        claims.load(sheet.id),
++        injector.get(RatesStore).load(sheet.id),
++        injector.get(PeriodsStore).load(sheet.id),
++        injector.get(SettingsStore).load(sheet.id),
++        injector.get(PoolsStore).load(sheet.id),
++      ]);
++      const today = session.today();
++      claims.held.set(new Map(people.people().map((p) => [p.id, liveHolds(p, today)])));
++      return figuresFrom(people, injector.get(DueTotals));
++    } finally {
++      injector.destroy();
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index fc312d5a..b9440adb 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -109,11 +109,12 @@ public class PoolRepository {
+ 
+     /**
+      * As above, with the as-of date (null for none) standing in for the sheet's today in which dated
+-     * memberships and holds are in force.
++     * memberships and holds are in force; with a date, the sheet as it stood at the end of that day (only
++     * the pools, memberships, crews, retirements and holds made by then).
+      */
+     public List<PoolResponse> list(String sheetId, java.time.LocalDate asOf) {
+         Date day = asOf == null ? null : Date.valueOf(asOf);
+-        List<PoolResponse> now = build(sheetId, day, false);
++        List<PoolResponse> now = build(sheetId, day, day != null);
+         // each period whose to-date is on or before the sheet's today: the cuts as they stood at its end
+         List<String> names = new ArrayList<>();
+         List<Map<Long, Map<String, String>>> past = new ArrayList<>();

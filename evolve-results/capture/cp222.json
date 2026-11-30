@@ -1,0 +1,64 @@
+{
+  "checkpoint": 222,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp222_dashboard-over-tree",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The steward's dashboard counts are now over the sheet and all its descendants.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe steward's dashboard counts are now over the sheet and all its descendants.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "23c819c96ecb05ab225f25d1efd15defc0978a12",
+  "reset_sha": "",
+  "preagent_sha": "7b5458226b6a6a40e7f8959e9611d5bfa2bcc2b5",
+  "prev_sha": "7b5458226b6a6a40e7f8959e9611d5bfa2bcc2b5",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6379684,
+    "input_tokens": 96,
+    "output_tokens": 20645,
+    "cache_read_tokens": 2853542,
+    "cache_creation_tokens": 81747,
+    "num_turns": 49,
+    "duration_ms": 916564,
+    "duration_api_ms": 224757,
+    "model": "claude-opus-5-5",
+    "session_id": "28b9a7e9-ddab-467d-be19-8735a50db437",
+    "stop_reason": "success",
+    "result_text": "The steward's dashboard counts (Pending, In review, Overdue) now cover the sheet and all its descendants. All 4 tests in `e2e/specs/acceptance.spec.ts` pass with `bin/e2e`. After that run I only edited a code comment, so I didn't run it again.\n\n**What changed**\n- **Shared tree read** (new `features/tree/tree-figures.ts`): the consolidated panel already read the figures of every sheet below the current one and added them up. I moved that code into a shared service so the panel and the dashboard both use it. It now also adds up each sheet's overdue-claim count.\n- **Consolidated panel** (`consolidated.ts`): now gets its figures from that service. What it shows is unchanged.\n- **Dashboard** (`header-counters.ts`): Pending, In review and Overdue are summed over the sheet and its descendants. Non-stewards still see blanks. The counts are also blank for a moment while the other sheets are being read.\n\n**A separate server bug I had to fix:** scenario 3 failed on a person's pool share (`person-cut-total`), not on the dashboard. It failed the same way with the original dashboard code. When the screen shows a sheet as of a past date, the server counted holds placed after that date. In the test, a hold placed on 2026\u201105\u201113 dropped Ada's share to 0.00 on the 2026\u201103\u201120 view. The people list on the same screen already ignores such holds.\n\nThe fix is one line in `PoolRepository.list` (`PoolRepository.java:116`): with an as-of date, pools are built as the sheet stood at the end of that day. That mode already existed and was only used for past periods. It also leaves out pools, members, crews and retirements added after that date, not just holds. So other as-of pool views may show different numbers than before.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6379684,
+        "num_turns": 49,
+        "duration_ms": 916564,
+        "duration_api_ms": 224757,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp222.agent.jsonl",
+  "agent_diff_file": "cp222.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
