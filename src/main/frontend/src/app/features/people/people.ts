@@ -107,6 +107,9 @@ function csvField(v: string): string {
       <p>Open total <strong data-testid="rollup-open-total">{{ (totals.openTotal()) | figure: figLocale() }}</strong></p>
       <p>Overdue <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ (overdueTotals().total) | figure: figLocale() }}</strong></p>
+      <p>Due by age: 0–30 days <strong data-testid="rollup-aged-0-30">{{ (totals.agedTotals().d30) | figure: figLocale() }}</strong>,
+        31–60 days <strong data-testid="rollup-aged-31-60">{{ (totals.agedTotals().d60) | figure: figLocale() }}</strong>,
+        61+ days <strong data-testid="rollup-aged-61">{{ (totals.agedTotals().d61) | figure: figLocale() }}</strong></p>
       <p>Cut total <strong data-testid="rollup-cut-total">{{ (pools.sheetCutTotal()) | figure: figLocale() }}</strong></p>
       <label class="toggle">
         <input

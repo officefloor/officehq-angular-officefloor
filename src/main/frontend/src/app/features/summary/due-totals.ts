@@ -268,6 +268,19 @@ export class DueTotals {
     return map;
   });
 
+  /** Everyone's age buckets added up (not trimmed): the sheet's due by age, 0–30, 31–60 and 61+ days. */
+  readonly agedTotals = computed(() => {
+    let d30 = 0n;
+    let d60 = 0n;
+    let d61 = 0n;
+    for (const b of this.aged().values()) {
+      d30 += b.d30;
+      d60 += b.d60;
+      d61 += b.d61;
+    }
+    return { d30: fixed2(d30), d60: fixed2(d60), d61: fixed2(d61) };
+  });
+
   /**
    * The sheet's overdue count and overdue-total, over everyone on it (the total trimmed of the single
    * highest and lowest person's figure when there are three or more people).
