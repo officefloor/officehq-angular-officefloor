@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 99f3b168..74540cbd 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -510,22 +510,31 @@ export class Claims {
+   }
+ 
+   /**
+-   * A person's backing: the patrons' settled figures added up, over their SETTLED claims dated within the
+-   * 90 days up to and including the sheet's today, each at its frozen figure; 0.00 with none.
++   * A person's backing: over the patrons, each patron's figure (their settled figures added up, over their
++   * SETTLED claims dated within the 90 days up to and including the sheet's today, each at its frozen figure)
++   * times their share (hundredths of a percent) divided by 100, added up exactly and rounded half to even;
++   * 0.00 with none.
+    */
+-  backing(patrons: readonly { id: number }[]): string {
++  backing(patrons: readonly { person: { id: number }; share: number }[]): string {
+     const today = this.session.sheet()?.today;
+     if (!today) return formatCents(0);
+     const from = addDays(today, -89);
+-    let cents = 0;
++    let total = 0n; // ten-thousandths of a cent
+     for (const p of patrons) {
+-      for (const c of this.byPerson().get(p.id) ?? []) {
++      let cents = 0;
++      for (const c of this.byPerson().get(p.person.id) ?? []) {
+         if (c.status === 'SETTLED' && c.settledDue !== null && c.date >= from && c.date <= today) {
+           cents += toCents(c.settledDue);
+         }
+       }
++      total += BigInt(cents) * BigInt(p.share);
+     }
+-    return formatCents(cents);
++    const neg = total < 0n;
++    const abs = neg ? -total : total;
++    let q = abs / 10000n;
++    const r = (abs % 10000n) * 2n;
++    if (r > 10000n || (r === 10000n && q % 2n === 1n)) q += 1n;
++    return formatCents(Number(neg ? -q : q));
+   }
+ 
+   /** A tag's due-total: the due of the claims that count which carry it, of the people given, skipping n/a. */
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index e53ef2c1..07fbf797 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -48,6 +48,12 @@ export interface PatronLink {
+   patronId: number;
+ }
+ 
++/** A patron of a person with their share, in hundredths (10000 is 100.00). */
++export interface PatronShare {
++  person: Person;
++  share: number;
++}
++
+ /** A signed-in user watches a person on the sheet. */
+ export interface WatchLink {
+   personId: number;
+@@ -78,18 +84,32 @@ export class People {
+   readonly list = signal<Person[]>([]);
+   /** Every patron named on the sheet. */
+   readonly patronLinks = signal<PatronLink[]>([]);
+-  /** Each person's patrons by person id, sorted by name. */
++  /**
++   * Each person's patrons by person id, sorted by name, each with their share in hundredths: 100.00 split
++   * equally among the patrons in the order they were named, each share rounded half to even to two decimals,
++   * the remainder (100.00 less the shares added up) going to the first named.
++   */
+   readonly patrons = computed(() => {
+     const byId = new Map(this.list().map((p) => [p.id, p]));
+-    const out = new Map<number, Person[]>();
++    const named = new Map<number, Person[]>();
+     for (const link of this.patronLinks()) {
+       const patron = byId.get(link.patronId);
+       if (!patron) continue;
+-      const mine = out.get(link.personId) ?? [];
++      const mine = named.get(link.personId) ?? [];
+       mine.push(patron);
+-      out.set(link.personId, mine);
++      named.set(link.personId, mine);
++    }
++    const out = new Map<number, PatronShare[]>();
++    for (const [personId, mine] of named) {
++      const n = mine.length;
++      let each = Math.floor(10000 / n);
++      const r = (10000 % n) * 2;
++      if (r > n || (r === n && each % 2 === 1)) each += 1;
++      const shares = mine.map((person) => ({ person, share: each }));
++      shares[0].share += 10000 - each * n;
++      shares.sort((a, b) => (a.person.name < b.person.name ? -1 : a.person.name > b.person.name ? 1 : 0));
++      out.set(personId, shares);
+     }
+-    for (const mine of out.values()) mine.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+     return out;
+   });
+   /** Every watch on the sheet, in the order it was started. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f13e3bbd..67b68968 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,6 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { Claims } from '../claims/claims.service';
+ import { PersonClaims } from '../claims/person-claims';
++import { formatCents } from '../claims/money';
+ import { gradeOn } from './grades';
+ import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
+ 
+@@ -804,7 +805,7 @@ export class PeopleSection {
+   }
+ 
+   protected patronNames(id: number): string {
+-    return (this.people.patrons().get(id) ?? []).map((o) => o.name).join(', ');
++    return (this.people.patrons().get(id) ?? []).map((o) => `${o.person.name} ${formatCents(o.share)}`).join(', ');
+   }
+ 
+   protected onPatronPick(p: Person, e: Event): void {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 8095fbac..7e0dff13 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -261,9 +261,9 @@ public class PersonRepository {
+                 sheetId, personId, patronId);
+     }
+ 
+-    /** Every patron named on the sheet. */
++    /** Every patron named on the sheet, each person's in the order they were named. */
+     public List<PatronResponse> patrons(String sheetId) {
+-        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
++        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named, patron_id",
+                 (rs, n) -> new PatronResponse(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
+     }
+ 
+@@ -319,7 +319,7 @@ public class PersonRepository {
+         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+         addAlias(sheetId, intoId, name);
+         // the merged person's patrons become the other's
+-        for (Long patronId : jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ?",
++        for (Long patronId : jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named, patron_id",
+                 Long.class, sheetId, fromId)) {
+             if (patronId != intoId && !hasPatron(sheetId, intoId, patronId)) {
+                 addPatron(sheetId, intoId, patronId);
+@@ -330,7 +330,9 @@ public class PersonRepository {
+         for (Long personId : jdbc.queryForList("SELECT person_id FROM person_patron WHERE sheet_id = ? AND patron_id = ?",
+                 Long.class, sheetId, fromId)) {
+             if (personId != intoId && !hasPatron(sheetId, personId, intoId)) {
+-                addPatron(sheetId, personId, intoId);
++                // the other takes the merged person's place in the order the patrons were named
++                jdbc.update("UPDATE person_patron SET patron_id = ? WHERE sheet_id = ? AND person_id = ? AND patron_id = ?",
++                        intoId, sheetId, personId, fromId);
+             }
+         }
+         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheetId, fromId);
+diff --git a/src/main/resources/db/migration/V65__person_patron_named.sql b/src/main/resources/db/migration/V65__person_patron_named.sql
+new file mode 100644
+index 00000000..3e2a1116
+--- /dev/null
++++ b/src/main/resources/db/migration/V65__person_patron_named.sql
+@@ -0,0 +1,8 @@
++-- The order in which a person named their patrons: patron shares are split in this order, the
++-- remainder going to the first named. A new patron takes the next value.
++CREATE SEQUENCE person_patron_named_seq START WITH 1;
++ALTER TABLE person_patron ADD COLUMN named BIGINT;
++UPDATE person_patron SET named = patron_id;
++ALTER SEQUENCE person_patron_named_seq RESTART WITH 1000000000;
++ALTER TABLE person_patron ALTER COLUMN named SET DEFAULT NEXT VALUE FOR person_patron_named_seq;
++ALTER TABLE person_patron ALTER COLUMN named SET NOT NULL;
