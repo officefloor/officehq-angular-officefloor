@@ -257,7 +257,7 @@ function csvField(v: string): string {
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">Statement lines</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Flagged</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th><th scope="col">Statement lines</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Flagged</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of sorted(); track p.id) {
@@ -303,6 +303,7 @@ function csvField(v: string): string {
                 @if (shows('overdue-count')) { <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td> }
                 @if (shows('overdue-total')) { <td data-testid="person-overdue-total" class="num">{{ (overdueTotalOf(p)) | figure: figLocale() }}</td> }
                 <td data-testid="person-flag-shown">{{ flagShown(p) }}</td>
+                <td data-testid="person-approver">{{ p.approver ?? '' }}</td>
                 <td data-testid="person-watched">{{ store.watched().has(p.id) ? 'yes' : 'no' }}</td>
                 @if (shows('patrons')) { <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td> }
                 @if (shows('backing')) { <td data-testid="person-backing" class="num">{{ (backingOf(p)) | figure: figLocale() }}</td> }
@@ -386,6 +387,14 @@ function csvField(v: string): string {
                       (input)="setFlagInput(p.id, 'until', $any($event.target).value)" />
                     <button type="button" data-testid="person-flag" (click)="flag(p)"
                       [disabled]="flagging() === p.id" [attr.aria-label]="'Flag ' + p.name">Flag</button>
+                  </span>
+                  <span class="approver">
+                    <label class="sr-only" [attr.for]="'person-approver-input-' + p.id">Approver for {{ p.name }}</label>
+                    <input [id]="'person-approver-input-' + p.id" data-testid="person-approver-input" placeholder="approver"
+                      [value]="approverInputs().get(p.id) ?? ''"
+                      (input)="setApproverInput(p.id, $any($event.target).value)" />
+                    <button type="button" data-testid="person-approver-save" (click)="saveApprover(p)"
+                      [disabled]="settingApprover() === p.id" [attr.aria-label]="'Set approver of ' + p.name">Set approver</button>
                   </span>
                   <span class="alias">
                     <label class="sr-only" [attr.for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
@@ -609,6 +618,10 @@ export class People {
   protected readonly stating = signal<number | null>(null);
   /** The flag reason and until-date typed on each person's row (blank until: the sheet's today). */
   protected readonly flagInputs = signal<ReadonlyMap<number, { reason: string; until: string }>>(new Map());
+  /** The approver typed on each person's row. */
+  protected readonly approverInputs = signal<ReadonlyMap<number, string>>(new Map());
+  /** The person whose approver is being set. */
+  protected readonly settingApprover = signal<number | null>(null);
   /** The person being flagged. */
   protected readonly flagging = signal<number | null>(null);
   /** The person whose watch is being toggled. */
@@ -1109,6 +1122,30 @@ export class People {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The person could not be flagged.');
     } finally {
       this.flagging.set(null);
+    }
+  }
+
+  protected setApproverInput(id: number, value: string): void {
+    this.setRowError(id, null);
+    this.approverInputs.update((inputs) => new Map(inputs).set(id, value));
+  }
+
+  /** Sets the person's approver to the user typed on their row; a refusal shows on their row. */
+  protected async saveApprover(person: Person): Promise<void> {
+    if (this.settingApprover() === person.id) return;
+    this.setRowError(person.id, null);
+    this.settingApprover.set(person.id);
+    try {
+      await this.store.setApprover(person.id, (this.approverInputs().get(person.id) ?? '').trim());
+      this.approverInputs.update((all) => {
+        const next = new Map(all);
+        next.delete(person.id);
+        return next;
+      });
+    } catch (e) {
+      this.setRowError(person.id, e instanceof Error ? e.message : 'The approver could not be set.');
+    } finally {
+      this.settingApprover.set(null);
     }
   }
 

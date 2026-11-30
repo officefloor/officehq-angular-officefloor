@@ -92,6 +92,14 @@ public class ClaimRepository {
     }
 
     /** The sheet's today: the default date of a claim. */
+    /** Whether the user is the approver of the claim's person. */
+    public boolean isApprover(Claim claim, String user) {
+        if (user == null || user.isBlank()) return false;
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_approver WHERE sheet_id = ? AND person_id = ? AND user_name = ?",
+                Integer.class, claim.sheetId(), claim.personId(), user);
+        return n != null && n > 0;
+    }
+
     /** The reason of the person's flag while it is in force on the sheet's today (on or before its until-date); null otherwise. */
     public String flagInForce(String sheetId, long personId) {
         List<String> found = jdbc.queryForList("SELECT f.reason FROM person_flag f JOIN sheet s ON s.id = f.sheet_id"

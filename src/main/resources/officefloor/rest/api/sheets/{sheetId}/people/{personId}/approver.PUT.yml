@@ -1,0 +1,16 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/approver — sets the person's approver (blank clears it):
+# that user may approve or reject the person's pending claims as a steward may.
+validate:
+  class: net.officefloor.hq.app.person.ValidateApprover
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: set
+set:
+  class: net.officefloor.hq.app.person.SetApprover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson

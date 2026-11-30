@@ -84,6 +84,8 @@ export interface Person {
   flagReason?: string | null;
   /** The until-date (yyyy-mm-dd, inclusive) of the person's flag; blank for none (null where not worked out). */
   flagUntil?: string | null;
+  /** The user who may approve or reject the person's pending claims; blank for none (null where not worked out). */
+  approver?: string | null;
 }
 
 /** A person's tags, sorted; none for a person without. */
@@ -224,7 +226,7 @@ export class PeopleStore {
       this.people.update((list) => [
         ...list.map((p) => {
           const u = byId.get(p.id);
-          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin, snapshots: u.snapshots ?? p.snapshots, statementLines: u.statementLines ?? p.statementLines, flagReason: u.flagReason ?? p.flagReason, flagUntil: u.flagUntil ?? p.flagUntil } : p;
+          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin, snapshots: u.snapshots ?? p.snapshots, statementLines: u.statementLines ?? p.statementLines, flagReason: u.flagReason ?? p.flagReason, flagUntil: u.flagUntil ?? p.flagUntil, approver: u.approver ?? p.approver } : p;
         }),
         ...result.people,
       ]);
@@ -490,6 +492,15 @@ export class PeopleStore {
     this.replace(sheetId, person);
   }
 
+  /** Sets the person's approver (blank clears it): that user may approve or reject their pending claims. */
+  async setApprover(id: number, approver: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const person = await this.send(
+      this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/approver`, { user, approver }),
+    );
+    this.replace(sheetId, person);
+  }
+
   /** Takes a statement of the person: their due-total now (or as of the date, when one is given), binding their counting claims to their figures. */
   async statement(id: number, asOf = ''): Promise<void> {
     const { sheetId, user } = this.context();
@@ -520,7 +531,7 @@ export class PeopleStore {
 
   private replace(sheetId: string, person: Person): void {
     if (this.session.sheetId() === sheetId) {
-      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin, snapshots: person.snapshots ?? p.snapshots, statementLines: person.statementLines ?? p.statementLines, flagReason: person.flagReason ?? p.flagReason, flagUntil: person.flagUntil ?? p.flagUntil } : p)));
+      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin, snapshots: person.snapshots ?? p.snapshots, statementLines: person.statementLines ?? p.statementLines, flagReason: person.flagReason ?? p.flagReason, flagUntil: person.flagUntil ?? p.flagUntil, approver: person.approver ?? p.approver } : p)));
     }
   }
 

@@ -352,6 +352,24 @@ public class PersonRepository {
                 + " VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)", sheetId, personId, reason, until, by);
     }
 
+    /** Stores the person's approver, replacing any earlier one; blank clears it. */
+    public void setApprover(String sheetId, long personId, String approver, String by) {
+        if (approver == null || approver.isBlank()) {
+            jdbc.update("DELETE FROM person_approver WHERE sheet_id = ? AND person_id = ?", sheetId, personId);
+            return;
+        }
+        jdbc.update("MERGE INTO person_approver (sheet_id, person_id, user_name, set_by, set_at) KEY (sheet_id, person_id)"
+                + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)", sheetId, personId, approver, by);
+    }
+
+    /** The approvers of the sheet's people, by person id. */
+    public java.util.Map<Long, String> approvers(String sheetId) {
+        java.util.Map<Long, String> out = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, user_name FROM person_approver WHERE sheet_id = ?",
+                rs -> { out.put(rs.getLong(1), rs.getString(2)); }, sheetId);
+        return out;
+    }
+
     /** The flags of the sheet's people as stored, by person id, in force or not. */
     public java.util.Map<Long, PersonFlag> flags(String sheetId) {
         java.util.Map<Long, PersonFlag> out = new java.util.HashMap<>();

@@ -201,8 +201,9 @@ public class ApplyStatusChange {
             throw new InvalidClaimException("Only a steward can re-settle a settled claim.");
         }
         if (action == ClaimStatus.Action.APPROVE || action == ClaimStatus.Action.REJECT) {
-            if (!steward) {
-                throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase()
+            // The person's approver may approve or reject their pending claims as a steward may.
+            if (!steward && !repository.isApprover(claim, request.user())) {
+                throw new InvalidClaimException("Only a steward or the person's approver can " + action.name().toLowerCase()
                         + " a pending claim.");
             }
             if (action == ClaimStatus.Action.APPROVE && request.user().equals(claim.openedBy())) {
