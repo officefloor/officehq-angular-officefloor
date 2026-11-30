@@ -1,0 +1,64 @@
+{
+  "checkpoint": 27,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp27_patrons-and-backing",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a4fd52a2ff33ad6d7b62f193933b62936495fa05",
+  "reset_sha": "",
+  "preagent_sha": "6e0752f58bbea4f69b37bdea63891b7509ab7f44",
+  "prev_sha": "6e0752f58bbea4f69b37bdea63891b7509ab7f44",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7941886,
+    "input_tokens": 36,
+    "output_tokens": 9707,
+    "cache_read_tokens": 749603,
+    "cache_creation_tokens": 56248,
+    "num_turns": 19,
+    "duration_ms": 257288,
+    "duration_api_ms": 90866,
+    "model": "claude-opus-5-5",
+    "session_id": "6fb7f30b-665d-4fde-ae51-53ba9357d6ba",
+    "stop_reason": "success",
+    "result_text": "Patrons and backing are in, and all 4 Playwright tests in `bin/e2e` pass.\n\n**How it works:**\n- **Stored data:** a new migration, `V22__person_patron.sql`, adds a `person_patron` table. Its primary key on (person, patron) means no one can name the same patron twice.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/{personId}/patrons`, takes `{user, patronId}`. It refuses with a 400 if the patron is the person themselves, isn't on the sheet, or is already one of their patrons. A refusal writes nothing. When it goes through, it saves the link and writes `PATRON_ADDED \u2026 name=<name> patron=<patron name>` to the audit file. The sheet's people listing now also returns every patron link on the sheet.\n- **Front end:** each person's row now has:\n  - a patron picker and an add button, with the error element `person-patron-error`;\n  - `person-patrons`, which lists the patrons' names sorted and joined with \", \";\n  - `person-backing`, which adds up the patrons' due-totals, skips any that are n/a, and shows 0.00 when there are no patrons. It uses the same calculation as the sheet's due total.\n\n  The patron error clears when you change the picker, add again, or take another action on that row.\n\n**Decisions you may want to revisit:**\n- The picker leaves out the person themselves, so you can't choose yourself from the screen. The server still refuses it, but no error appears on the row for that case, because the option isn't offered.\n- People already named as patrons stay in the list. Picking one again gets refused, and the error shows on the row.\n- Links are stored by id, not name, so if someone is renamed, their new name shows wherever they're listed as a patron.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7941886,
+        "num_turns": 19,
+        "duration_ms": 257288,
+        "duration_api_ms": 90866,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp27.agent.jsonl",
+  "agent_diff_file": "cp27.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
