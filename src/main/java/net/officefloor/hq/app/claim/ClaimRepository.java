@@ -21,7 +21,8 @@ public class ClaimRepository {
             rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
             rs.getDate("claim_date").toLocalDate().toString(), rs.getString("note"), rs.getString("status"),
             (Integer) rs.getObject("claim_number", Integer.class),
-            rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString());
+            rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString(),
+            rs.getString("opened_by"));
 
     private final JdbcTemplate jdbc;
 
@@ -31,7 +32,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? "
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE sheet_id = ? "
                 + "ORDER BY id DESC", ROW, sheetId);
     }
 
@@ -49,7 +50,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
-                date.toString(), note, "DRAFT", null, null);
+                date.toString(), note, "DRAFT", null, null, null);
     }
 
     /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
@@ -59,13 +60,13 @@ public class ClaimRepository {
         if (n == 0) {
             return Optional.empty();
         }
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE id = ?", ROW, id)
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE id = ?", ROW, id)
                 .stream().findFirst();
     }
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? AND id = ?",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id).stream().findFirst();
     }
 
@@ -81,6 +82,11 @@ public class ClaimRepository {
         }
         return jdbc.update("UPDATE claim SET status = ? WHERE sheet_id = ? AND id = ? AND status IN (" + in + ")",
                 args) == 1;
+    }
+
+    /** Record who opened a claim. */
+    public void setOpenedBy(String sheetId, long id, String user) {
+        jdbc.update("UPDATE claim SET opened_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
     }
 
     /**

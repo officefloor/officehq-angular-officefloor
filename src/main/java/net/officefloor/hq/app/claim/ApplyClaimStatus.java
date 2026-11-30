@@ -24,6 +24,10 @@ public class ApplyClaimStatus {
             throw new ClaimNotFoundException(id, claimId);
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+        if ("SETTLED".equals(change.to()) && "OPEN".equals(current.status())
+                && change.user().equals(current.openedBy())) {
+            throw new InvalidClaimException("The user who opened a claim cannot settle it.");
+        }
         if (!claims.changeStatus(id, cid, change.from(), change.to())) {
             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
             throw new InvalidClaimException("A " + now + " claim cannot be made " + change.to() + ".");
@@ -32,6 +36,7 @@ public class ApplyClaimStatus {
         Integer number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
         if ("OPEN".equals(change.to())) {
             number = claims.assignNumber(id, cid);
+            claims.setOpenedBy(id, cid, change.user());
         } else if ("VOID".equals(change.to()) && number != null) {
             claims.clearNumber(id, cid);
         } else if ("SETTLED".equals(change.to())) {

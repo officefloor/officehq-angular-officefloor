@@ -18,6 +18,8 @@ export interface Claim {
   number: number | null;
   /** The due fixed when the claim was settled; null when not settled, or settled while its grade had no rate. */
   settledDue: string | null;
+  /** The signed-in user who opened the claim; null for a claim never opened. */
+  openedBy: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
