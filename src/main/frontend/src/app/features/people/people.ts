@@ -304,6 +304,20 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-patron-add" (click)="addPatron(p)">
               Add patron<span class="visually-hidden"> to {{ p.name }}</span>
             </button>
+            <label [attr.for]="'person-merge-into-' + p.id">Merge into</label>
+            <select
+              [id]="'person-merge-into-' + p.id"
+              data-testid="person-merge-into"
+              (change)="onMergePick(p, $event)"
+            >
+              <option value="" [selected]="!mergePicks()[p.id]">Pick a person</option>
+              @for (o of people.list(); track o.id) {
+                <option [value]="o.id" [selected]="mergePicks()[p.id] === '' + o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button type="button" data-testid="person-merge" (click)="merge(p)">
+              Merge<span class="visually-hidden"> {{ p.name }} into the person picked</span>
+            </button>
             @if (patronError()?.id === p.id) {
               <span role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</span>
             }
@@ -362,6 +376,10 @@ export class PeopleSection {
   protected readonly patronPicks = signal<Record<number, string>>({});
   /** The people whose patron has been sent and not yet answered. */
   private readonly patroning = new Set<number>();
+  /** The person picked on each person's row to merge them into (that person's id), by person id. */
+  protected readonly mergePicks = signal<Record<number, string>>({});
+  /** The people whose merge has been sent and not yet answered. */
+  private readonly merging = new Set<number>();
   /** The alias typed on each person's row, by id. */
   protected readonly aliasInputs = signal<Record<number, string>>({});
   /** The people whose alias has been sent and not yet answered. */
@@ -822,6 +840,37 @@ export class PeopleSection {
       this.patronError.set({ id: p.id, message: refusal ?? 'The patron could not be added.' });
     } finally {
       this.patroning.delete(p.id);
+    }
+  }
+
+  protected onMergePick(p: Person, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.mergePicks.update((d) => ({ ...d, [p.id]: value }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  protected async merge(p: Person): Promise<void> {
+    if (this.merging.has(p.id)) return; // a second press before the first has answered
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const pick = this.mergePicks()[p.id] ?? '';
+    if (!pick) {
+      this.rowError.set({ id: p.id, message: 'Pick a person to merge into.' });
+      return;
+    }
+    this.merging.add(p.id);
+    try {
+      await this.people.merge(p.id, Number(pick));
+      this.mergePicks.update((d) => ({ ...d, [p.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be merged.' });
+    } finally {
+      this.merging.delete(p.id);
     }
   }
 

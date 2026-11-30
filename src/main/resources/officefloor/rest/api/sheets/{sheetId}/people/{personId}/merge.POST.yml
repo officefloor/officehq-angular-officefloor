@@ -1,0 +1,14 @@
+# Merge a person into another (POST /api/sheets/{sheetId}/people/{personId}/merge), a steward only: anyone
+# else, the same person, or either of them retired, is refused with 400. The merged person's claims, name,
+# aliases, patrons and pool memberships go to the other and they leave the sheet. Responds with the person
+# merged into as stored now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateMerge
+  next: merge
+merge:
+  class: net.officefloor.hq.app.person.MergePerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

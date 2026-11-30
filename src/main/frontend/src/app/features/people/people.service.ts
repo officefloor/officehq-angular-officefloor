@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
 import { Period, Periods } from '../periods/periods.service';
+import { Pools } from '../pools/pools.service';
 import { Rate, Rates } from '../rates/rates.service';
 import { GradeFrom, HoldFrom } from './grades';
 
@@ -71,6 +72,7 @@ export class People {
   private readonly claims = inject(Claims);
   private readonly rates = inject(Rates);
   private readonly periods = inject(Periods);
+  private readonly pools = inject(Pools);
   private request = 0;
 
   readonly list = signal<Person[]>([]);
@@ -304,6 +306,17 @@ export class People {
       this.http.post<PatronLink>(`${this.base(sheetId)}/${id}/patrons`, { user, patronId }),
     );
     if (this.session.sheet()?.id === sheetId) this.patronLinks.update((l) => [...l, link]);
+  }
+
+  /**
+   * Merge the person into another (a steward only); rejects when the store refuses it. The merged person leaves
+   * the list and their claims, names, patrons and pool memberships go to the other, so the sheet is read again.
+   */
+  async merge(id: number, intoId: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/merge`, { user, intoId }));
+    if (this.session.sheet()?.id !== sheetId) return;
+    await Promise.all([this.reload(), this.pools.reload()]);
   }
 
   /** Start (true) or stop (false) watching the person as the signed-in user; rejects when the store refuses it. */

@@ -297,4 +297,69 @@ public class PersonRepository {
         return jdbc.query("SELECT person_id, watcher FROM person_watch WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> new WatchResponse(rs.getLong("person_id"), rs.getString("watcher")), sheetId);
     }
+
+    /**
+     * Merge a person into another on the sheet. The merged person's claims move to the other, keeping their numbers
+     * and dates, listed after the other's claims in the order they were added and losing any figure a statement bound;
+     * their name and aliases become aliases of the other; their patrons are added to the other's (never the other
+     * themselves, no repeats) and anyone naming them as patron names the other instead (no repeats); their pool
+     * memberships move to the other (shares added where the other is already a member) and their fixed period figures
+     * are added to the other's. Their statements, holds, watchers, grades and contact are dropped, and they leave the
+     * sheet.
+     */
+    public void merge(String sheetId, long fromId, long intoId) {
+        // claims: in the order they were added, each listed as the other's newest
+        for (Long claimId : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed, id",
+                Long.class, sheetId, fromId)) {
+            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                    + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ?", intoId, sheetId, claimId);
+        }
+        // name and aliases
+        String name = name(sheetId, fromId).orElseThrow();
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+        addAlias(sheetId, intoId, name);
+        // the merged person's patrons become the other's
+        for (Long patronId : jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ?",
+                Long.class, sheetId, fromId)) {
+            if (patronId != intoId && !hasPatron(sheetId, intoId, patronId)) {
+                addPatron(sheetId, intoId, patronId);
+            }
+        }
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        // anyone naming the merged person names the other instead
+        for (Long personId : jdbc.queryForList("SELECT person_id FROM person_patron WHERE sheet_id = ? AND patron_id = ?",
+                Long.class, sheetId, fromId)) {
+            if (personId != intoId && !hasPatron(sheetId, personId, intoId)) {
+                addPatron(sheetId, personId, intoId);
+            }
+        }
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheetId, fromId);
+        // pool memberships
+        for (Map<String, Object> m : jdbc.queryForList("SELECT id, pool_id, share FROM pool_member WHERE sheet_id = ? AND person_id = ?",
+                sheetId, fromId)) {
+            int added = jdbc.update("UPDATE pool_member SET share = share + ? WHERE sheet_id = ? AND pool_id = ? AND person_id = ?",
+                    m.get("share"), sheetId, m.get("pool_id"), intoId);
+            if (added > 0) {
+                jdbc.update("DELETE FROM pool_member WHERE id = ?", m.get("id"));
+            } else {
+                jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", intoId, m.get("id"));
+            }
+        }
+        // fixed period figures follow the claims
+        for (Map<String, Object> t : jdbc.queryForList("SELECT period_id, total FROM period_person_total WHERE person_id = ?", fromId)) {
+            int added = jdbc.update("UPDATE period_person_total SET total = total + ? WHERE period_id = ? AND person_id = ?",
+                    t.get("total"), t.get("period_id"), intoId);
+            if (added == 0) {
+                jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)",
+                        t.get("period_id"), intoId, t.get("total"));
+            }
+        }
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
+        // dropped: statements, holds, watchers, grades (and the person, with their contact)
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
+    }
 }
