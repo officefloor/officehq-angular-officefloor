@@ -59,8 +59,18 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           <p role="alert" data-testid="person-form-error">{{ err }}</p>
         }
       </form>
+      <p>
+        <input
+          id="show-retired"
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="people.showRetired()"
+          (change)="onShowRetired($event)"
+        />
+        <label for="show-retired">Show retired</label>
+      </p>
       <ul aria-label="People on the sheet">
-        @for (p of people.list(); track p.id) {
+        @for (p of people.visible(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ p.grade }}</span>
@@ -74,6 +84,21 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             </span>
             <button type="button" data-testid="person-statement" (click)="statement(p)">
               Take statement<span class="visually-hidden"> of {{ p.name }}</span>
+            </button>
+            <span>
+              Retired <span data-testid="person-retired">{{ p.retiredFrom === null ? 'no' : 'yes' }}</span>
+              from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+            </span>
+            <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
+            <input
+              [id]="'person-retire-date-' + p.id"
+              type="date"
+              data-testid="person-retire-date"
+              [value]="retireDates()[p.id] ?? ''"
+              (input)="onRetireDate(p, $event)"
+            />
+            <button type="button" data-testid="person-retire" (click)="retire(p)">
+              Retire<span class="visually-hidden"> {{ p.name }}</span>
             </button>
             @if (rowError()?.id === p.id) {
               <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
@@ -113,6 +138,10 @@ export class PeopleSection {
   protected readonly quickBusy = signal(false);
   /** The refusal of the last action taken on a person's row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  /** The retirement date typed on each person's row, by id. */
+  protected readonly retireDates = signal<Record<number, string>>({});
+  /** The people whose retirement has been sent and not yet answered. */
+  private readonly retiring = new Set<number>();
   /** The people whose statement has been sent and not yet answered. */
   private readonly stating = new Set<number>();
 
@@ -195,6 +224,34 @@ export class PeopleSection {
     }
   }
 
+  protected onShowRetired(e: Event): void {
+    this.people.showRetired.set((e.target as HTMLInputElement).checked);
+  }
+
+  protected onRetireDate(p: Person, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.retireDates.update((d) => ({ ...d, [p.id]: value }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+  }
+
+  protected async retire(p: Person): Promise<void> {
+    if (this.retiring.has(p.id)) return; // a second press before the first has answered
+    this.retiring.add(p.id);
+    this.rowError.set(null);
+    try {
+      await this.people.retire(p.id, this.retireDates()[p.id] ?? '');
+      this.retireDates.update((d) => ({ ...d, [p.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be retired.' });
+    } finally {
+      this.retiring.delete(p.id);
+    }
+  }
+
   protected open(p: Person): void {
     this.rowError.set(null);
     this.editingId.set(p.id);
@@ -251,6 +308,7 @@ export class PeopleSection {
 
   private reset(): void {
     this.rowError.set(null);
+    this.retireDates.set({});
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');

@@ -28,6 +28,7 @@ public class BuildClaim {
         String name = people.name(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         LocalDate date = request.date() == null ? today : request.date();
         ClosedPeriods.refuse(periods, id, date);
+        Retirement.refuse(people, id, pid, date);
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note());
         audit.change("CLAIM_ADDED", id, request.user(), "person=" + name, "amount=" + added.amount(),

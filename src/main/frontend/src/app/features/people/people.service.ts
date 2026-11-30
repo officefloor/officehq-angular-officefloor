@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
@@ -21,6 +21,8 @@ export interface Person {
   statedTotal: string | null;
   /** The last statement's date (yyyy-mm-dd); null before the first. */
   statementDate: string | null;
+  /** The date the person is retired from (yyyy-mm-dd); null when not retired. Set at all, they count as retired. */
+  retiredFrom: string | null;
 }
 
 /** A save refused because someone else saved the person since the editor loaded it. */
@@ -44,6 +46,12 @@ export class People {
   private request = 0;
 
   readonly list = signal<Person[]>([]);
+  /** Whether the list shows retired people: off when the screen opens, kept as it is across sheet loads. */
+  readonly showRetired = signal(false);
+  /** The people the list shows: everyone when retired people are shown, else those not retired. */
+  readonly visible = computed(() =>
+    this.showRetired() ? this.list() : this.list().filter((p) => p.retiredFrom === null),
+  );
 
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
@@ -120,6 +128,15 @@ export class People {
       this.claims.replaceOf(id, res.claims);
       this.replace(sheetId, res.person);
     }
+  }
+
+  /** Retire the person from a date (yyyy-mm-dd); a blank date takes the sheet's today. */
+  async retire(id: number, date: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const person = await firstValueFrom(
+      this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { user, date: date.trim() || null }),
+    );
+    this.replace(sheetId, person);
   }
 
   private replace(sheetId: string, person: Person): void {

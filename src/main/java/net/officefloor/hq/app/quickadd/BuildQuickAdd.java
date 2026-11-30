@@ -7,6 +7,7 @@ import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.claim.ClosedPeriods;
 import net.officefloor.hq.app.claim.InvalidClaimException;
+import net.officefloor.hq.app.claim.Retirement;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.PersonResponse;
@@ -35,6 +36,7 @@ public class BuildQuickAdd {
         PersonResponse person;
         if (found.isPresent()) {
             person = found.get();
+            Retirement.refuse(people, id, person.id(), today);
         } else {
             Rollup.Snapshot before = rollup.take(id);
             person = people.add(id, request.name(), NEW_GRADE);

@@ -1,0 +1,12 @@
+# Retire a person from a date (POST /api/sheets/{sheetId}/people/{personId}/retire); a blank date
+# takes the sheet's today. Responds with the person as stored now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateRetire
+  next: retire
+retire:
+  class: net.officefloor.hq.app.person.RetirePerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

@@ -33,6 +33,7 @@ public class ApplyClaim {
         }
         ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
         ClosedPeriods.refuse(periods, id, date);
+        Retirement.refuse(people, id, current.personId(), date);
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note())
                 .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
