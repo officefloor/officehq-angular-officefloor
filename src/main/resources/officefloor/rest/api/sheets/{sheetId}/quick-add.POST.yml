@@ -1,0 +1,14 @@
+# Quick-add a draft claim by name (POST /api/sheets/{sheetId}/quick-add): the amount, dated the
+# sheet's today with an empty note, for the person of that name (ignoring case and surrounding
+# spaces), who is created first with grade A when not on the sheet. The person and claim rules
+# apply (400); a refusal creates no person and writes nothing.
+validate:
+  class: net.officefloor.hq.app.quickadd.ValidateQuickAdd
+  next: build
+build:
+  class: net.officefloor.hq.app.quickadd.BuildQuickAdd
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.quickadd.RespondWithQuickAdd
+  govern: [ transaction ]

@@ -73,6 +73,23 @@ export class People {
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, person]);
   }
 
+  /**
+   * Quick-add a draft claim of this amount, dated the sheet's today, for the person of this name;
+   * the person is created first (grade A) when the sheet has no one of that name.
+   */
+  async quickAdd(name: string, amount: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ person: Person; created: boolean; claim: Claim }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/quick-add`,
+        { user, name, amount },
+      ),
+    );
+    if (this.session.sheet()?.id !== sheetId) return;
+    if (res.created) this.list.update((l) => [...l, res.person]);
+    this.claims.list.update((l) => [res.claim, ...l]);
+  }
+
   /** Save an edit of the person at the version its editor loaded; throws PersonConflict when it moved on. */
   async edit(id: number, name: string, grade: Grade, version: number): Promise<void> {
     const { user, sheetId } = this.context();

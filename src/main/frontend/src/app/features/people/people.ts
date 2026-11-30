@@ -14,6 +14,22 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
       <h2 id="people-heading">People</h2>
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
+      <form (submit)="quickAdd($event)" aria-label="Quick-add a claim">
+        <label for="quick-name">Name</label>
+        <input id="quick-name" data-testid="quick-name" [value]="quickName()" (input)="onQuickName($event)" />
+        <label for="quick-amount">Amount</label>
+        <input
+          id="quick-amount"
+          data-testid="quick-amount"
+          inputmode="decimal"
+          [value]="quickAmount()"
+          (input)="onQuickAmount($event)"
+        />
+        <button type="submit" data-testid="quick-submit" [disabled]="quickBusy()">Quick-add claim</button>
+        @if (quickError(); as err) {
+          <p role="alert" data-testid="quick-error">{{ err }}</p>
+        }
+      </form>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add a person' : 'Edit a person'">
         <label for="person-form-name">Name</label>
         <input
@@ -91,6 +107,10 @@ export class PeopleSection {
   private readonly editingVersion = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly quickName = signal('');
+  protected readonly quickAmount = signal('');
+  protected readonly quickError = signal<string | null>(null);
+  protected readonly quickBusy = signal(false);
   /** The refusal of the last action taken on a person's row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   /** The people whose statement has been sent and not yet answered. */
@@ -102,6 +122,7 @@ export class PeopleSection {
       this.session.loads();
       untracked(() => {
         this.reset();
+        this.quickError.set(null);
         this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
       });
     });
@@ -115,6 +136,46 @@ export class PeopleSection {
   protected onGrade(e: Event): void {
     this.grade.set((e.target as HTMLSelectElement).value as Grade);
     this.error.set(null);
+  }
+
+  protected onQuickName(e: Event): void {
+    this.quickName.set((e.target as HTMLInputElement).value);
+    this.quickError.set(null);
+  }
+
+  protected onQuickAmount(e: Event): void {
+    this.quickAmount.set((e.target as HTMLInputElement).value);
+    this.quickError.set(null);
+  }
+
+  protected async quickAdd(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.quickBusy()) return; // a second submit before the first has answered
+    this.quickError.set(null);
+    const name = this.quickName();
+    const amount = this.quickAmount();
+    if (!name.trim()) {
+      this.quickError.set('Type a name for the person.');
+      return;
+    }
+    if (!amount.trim()) {
+      this.quickError.set('Type an amount for the claim.');
+      return;
+    }
+    this.quickBusy.set(true);
+    try {
+      await this.people.quickAdd(name, amount);
+      this.quickName.set('');
+      this.quickAmount.set('');
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.quickError.set(refusal ?? 'The claim could not be quick-added.');
+    } finally {
+      this.quickBusy.set(false);
+    }
   }
 
   protected async statement(p: Person): Promise<void> {

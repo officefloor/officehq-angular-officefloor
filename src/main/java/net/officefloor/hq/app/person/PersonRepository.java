@@ -40,6 +40,12 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
+    /** The person on the sheet with this name (ignoring case and surrounding spaces), when there is one. */
+    public Optional<PersonResponse> findByName(String sheetId, String name) {
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date FROM person"
+                + " WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))", ROW, sheetId, name).stream().findFirst();
+    }
+
     /** Whether the sheet has a person with this id. */
     public boolean exists(String sheetId, long id) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id = ?",

@@ -1,0 +1,51 @@
+package net.officefloor.hq.app.quickadd;
+
+import java.time.LocalDate;
+import java.util.Optional;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.claim.ClosedPeriods;
+import net.officefloor.hq.app.claim.InvalidClaimException;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonResponse;
+import net.officefloor.hq.app.sheet.SheetNotFoundException;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.statement.Rollup;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * One change: every rule of the claim is checked before the person is created, so a refused
+ * quick-add stores nothing and audits nothing. A new person takes grade A; the claim is a draft
+ * dated the sheet's today with an empty note.
+ */
+public class BuildQuickAdd {
+    static final String NEW_GRADE = "A";
+
+    public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd request, SheetRepository sheets,
+            PersonRepository people, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
+            Out<QuickAddResponse> out) throws SheetNotFoundException, InvalidClaimException {
+        String id = sheetId.trim();
+        LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+        ClosedPeriods.refuse(periods, id, today);
+        Optional<PersonResponse> found = people.findByName(id, request.name());
+        PersonResponse person;
+        if (found.isPresent()) {
+            person = found.get();
+        } else {
+            Rollup.Snapshot before = rollup.take(id);
+            person = people.add(id, request.name(), NEW_GRADE);
+            audit.change("PERSON_ADDED", id, request.user(), "name=" + person.name(), "grade=" + person.grade());
+            rollup.record(id, request.user(), before);
+        }
+        Rollup.Snapshot before = rollup.take(id);
+        ClaimResponse claim = claims.add(id, person.id(), request.amount(), today, "");
+        audit.change("CLAIM_ADDED", id, request.user(), "person=" + person.name(), "amount=" + claim.amount(),
+                "date=" + claim.date());
+        rollup.record(id, request.user(), before);
+        out.set(new QuickAddResponse(person, found.isEmpty(), claim));
+    }
+}
