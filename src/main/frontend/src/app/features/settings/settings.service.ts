@@ -95,6 +95,8 @@ export interface SettingsChange {
   gradeTerms?: Record<string, string>;
   /** Grace days per grade being changed; blank: none. */
   gradeGrace?: Record<string, string>;
+  /** Proof threshold per grade being changed; blank: none (the sheet's threshold applies). */
+  gradeProofThreshold?: Record<string, string>;
   /** Blank: no cap. */
   cap?: string;
   /** Blank: no proof threshold. */
@@ -179,6 +181,15 @@ export class Settings {
   readonly cap = computed(() => this.valueOn('cap', this.today()));
   /** The proof threshold in force on the sheet's today; null when there is none or while being read. */
   readonly proofThreshold = computed(() => this.valueOn('proof-threshold', this.today()));
+  /** The proof threshold of each grade that has its own in force on the sheet's today, by grade. */
+  readonly gradeProofThreshold = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of ['A', 'B', 'C']) {
+      const v = this.valueOn(`proof-threshold-${g}`, this.today());
+      if (v !== null && v !== '') out[g] = v;
+    }
+    return out;
+  });
   /** The note threshold in force on the sheet's today; null when there is none or while being read. */
   readonly noteThreshold = computed(() => this.valueOn('note-threshold', this.today()));
 

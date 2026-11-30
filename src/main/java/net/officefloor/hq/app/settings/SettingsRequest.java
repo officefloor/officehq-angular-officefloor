@@ -15,9 +15,10 @@ import jakarta.validation.constraints.NotBlank;
  * The entry date is yyyy-mm-dd, blank for off: while set, it is the default date of a new claim.
  * The terms per grade are whole days by grade (A, B or C), blank for the sheet's terms.
  * The grace per grade (grace-A/B/C, dated) is whole days by grade, blank for none.
+ * The proof threshold per grade (proof-threshold-A/B/C, dated) has two decimals, by grade, blank for none (the sheet's).
  */
 public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap, String proofThreshold,
         String noteThreshold,
         java.util.Map<String, String> from, java.util.Map<String, String> permissions, String graceDays, String entryDate,
-        java.util.Map<String, String> gradeGrace) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold) {
 }

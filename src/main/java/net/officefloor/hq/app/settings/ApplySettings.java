@@ -58,6 +58,10 @@ public class ApplySettings {
             dated(id, request, SettingsRepository.PROOF_THRESHOLD,
                     request.proofThreshold() == null ? null : request.proofThreshold().toPlainString(), today, settings, audit);
         }
+        for (java.util.Map.Entry<String, java.util.Optional<java.math.BigDecimal>> e : request.gradeProofThreshold().entrySet()) {
+            dated(id, request, SettingsRepository.gradeProofThresholdKey(e.getKey()),
+                    e.getValue().map(java.math.BigDecimal::toPlainString).orElse(null), today, settings, audit);
+        }
         if (request.noteThresholdChanged()) {
             dated(id, request, SettingsRepository.NOTE_THRESHOLD,
                     request.noteThreshold() == null ? null : request.noteThreshold().toPlainString(), today, settings, audit);

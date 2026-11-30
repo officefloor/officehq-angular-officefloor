@@ -212,6 +212,25 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onFrom('proof-threshold', $event)"
           (focus)="onFocus('proofThreshold')"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank: none, the sheet's applies)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeProof()[g] ?? ''"
+            (input)="onGradeProof(g, $event)"
+            (focus)="onProofFocus(g)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            [value]="froms()['proof-threshold-' + g] ?? ''"
+            (input)="onProofFrom(g, $event)"
+            (focus)="onProofFocus(g)"
+          />
+        }
         <label for="setting-note-threshold">Note threshold (a claim due above this needs a note to be opened; blank: none)</label>
         <input
           id="setting-note-threshold"
@@ -326,6 +345,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(none)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Proof threshold for grade {{ g }} in force:
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ settings.gradeProofThreshold()[g] ?? '' }}</span>
+          @if (settings.gradeProofThreshold()[g] === undefined) {
+            <span>(none)</span>
+          }
+        </p>
+      }
       <p>
         Note threshold in force:
         <span data-testid="setting-note-threshold-current">{{ settings.noteThreshold() ?? '' }}</span>
@@ -412,6 +440,12 @@ export class SettingsSection {
   private readonly graceTouched = new Set<Grade>();
   /** The grade grace field last focused since the last save. */
   private focusedGrace: Grade | null = null;
+  /** The proof threshold typed in for each grade. */
+  protected readonly gradeProof = signal<Partial<Record<Grade, string>>>({});
+  /** The grades whose proof threshold was typed in since the last save. */
+  private readonly proofTouched = new Set<Grade>();
+  /** The grade proof threshold field last focused since the last save. */
+  private focusedProof: Grade | null = null;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
   protected readonly terms = signal('');
@@ -460,6 +494,9 @@ export class SettingsSection {
         this.gradeGrace.set({});
         this.graceTouched.clear();
         this.focusedGrace = null;
+        this.gradeProof.set({});
+        this.proofTouched.clear();
+        this.focusedProof = null;
         this.perms.set({});
         this.permsTouched.clear();
         this.focusedPerm = null;
@@ -476,6 +513,7 @@ export class SettingsSection {
   }
 
   protected onFocus(key: SettingKey): void {
+    this.focusedProof = null;
     this.focused = key;
     this.focusedGrade = null;
     this.focusedPerm = null;
@@ -483,6 +521,7 @@ export class SettingsSection {
   }
 
   protected onGradeFocus(grade: Grade): void {
+    this.focusedProof = null;
     this.focusedGrade = grade;
     this.focused = null;
     this.focusedPerm = null;
@@ -490,6 +529,7 @@ export class SettingsSection {
   }
 
   protected onGraceFocus(grade: Grade): void {
+    this.focusedProof = null;
     this.focusedGrace = grade;
     this.focused = null;
     this.focusedGrade = null;
@@ -497,10 +537,33 @@ export class SettingsSection {
   }
 
   protected onPermFocus(action: PermAction): void {
+    this.focusedProof = null;
     this.focusedPerm = action;
     this.focused = null;
     this.focusedGrade = null;
     this.focusedGrace = null;
+  }
+
+  protected onProofFocus(grade: Grade): void {
+    this.focusedProof = grade;
+    this.focused = null;
+    this.focusedGrade = null;
+    this.focusedGrace = null;
+    this.focusedPerm = null;
+  }
+
+  protected onGradeProof(grade: Grade, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeProof.update((t) => ({ ...t, [grade]: value }));
+    this.proofTouched.add(grade);
+    this.settingsError.set(null);
+  }
+
+  protected onProofFrom(grade: Grade, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.froms.update((f) => ({ ...f, [`proof-threshold-${grade}`]: value }));
+    this.proofTouched.add(grade);
+    this.settingsError.set(null);
   }
 
   protected onGradeGrace(grade: Grade, e: Event): void {
@@ -656,13 +719,14 @@ export class SettingsSection {
     // clerk limit and the policy date are saved when what is shown differs from what is in force (a field cleared
     // by filling it with nothing may report no typing); when neither does, the clerk limit is saved as shown
     // (blank: no limit).
-    if (this.touched.size === 0 && this.gradesTouched.size === 0 && this.permsTouched.size === 0 && this.graceTouched.size === 0) {
+    if (this.touched.size === 0 && this.gradesTouched.size === 0 && this.permsTouched.size === 0 && this.graceTouched.size === 0 && this.proofTouched.size === 0) {
       if (this.focused !== null) this.touched.add(this.focused);
       else if (this.focusedGrade !== null) this.gradesTouched.add(this.focusedGrade);
       else if (this.focusedPerm !== null) this.permsTouched.add(this.focusedPerm);
       else if (this.focusedGrace !== null) this.graceTouched.add(this.focusedGrace);
+      else if (this.focusedProof !== null) this.proofTouched.add(this.focusedProof);
     }
-    const typed = this.touched.size > 0 || this.gradesTouched.size > 0 || this.permsTouched.size > 0 || this.graceTouched.size > 0;
+    const typed = this.touched.size > 0 || this.gradesTouched.size > 0 || this.permsTouched.size > 0 || this.graceTouched.size > 0 || this.proofTouched.size > 0;
     const limitDiffers = this.limit().trim() !== (this.settings.clerkLimit() ?? '');
     const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
     const numberingDiffers = this.periodNumberingFrom().trim() !== (this.settings.periodNumberingFrom() ?? '');
@@ -770,6 +834,15 @@ export class SettingsSection {
       }
       change.proofThreshold = threshold;
     }
+    for (const g of GRADES) {
+      if (!this.proofTouched.has(g)) continue;
+      const threshold = (this.gradeProof()[g] ?? '').trim();
+      if (threshold && !AMOUNT_PATTERN.test(threshold)) {
+        this.settingsError.set(`The proof threshold of grade ${g} must be 0.00 or more with up to two decimals, or blank for none.`);
+        return;
+      }
+      change.gradeProofThreshold = { ...change.gradeProofThreshold, [g]: threshold };
+    }
     if (this.touched.has('noteThreshold')) {
       const threshold = this.noteThreshold().trim();
       if (threshold && !AMOUNT_PATTERN.test(threshold)) {
@@ -795,6 +868,7 @@ export class SettingsSection {
         .map((k) => DATED_KEYS[k] as string),
       ...Object.keys(change.gradeTerms ?? {}).map((g) => `terms-${g}`),
       ...Object.keys(change.gradeGrace ?? {}).map((g) => `grace-${g}`),
+      ...Object.keys(change.gradeProofThreshold ?? {}).map((g) => `proof-threshold-${g}`),
     ];
     for (const key of dated) {
       const date = (this.froms()[key] ?? '').trim();
@@ -815,6 +889,8 @@ export class SettingsSection {
       this.focusedGrade = null;
       this.graceTouched.clear();
       this.focusedGrace = null;
+      this.proofTouched.clear();
+      this.focusedProof = null;
       this.permsTouched.clear();
       this.focusedPerm = null;
     } catch (err: unknown) {

@@ -146,6 +146,14 @@ public class ClaimRepository {
         return settings.termsOn(sheetId, grades.isEmpty() ? null : grades.get(0), date.toString());
     }
 
+    /** The grade the person held on the date; null when none is recorded. */
+    public String gradeOn(String sheetId, long personId, LocalDate date) {
+        List<String> grades = jdbc.query("SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
+                + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> rs.getString("grade"), personId, Date.valueOf(date));
+        return grades.isEmpty() ? null : grades.get(0);
+    }
+
     /**
      * Whether another claim on the sheet (any but {@code except}; 0 for none) already carries the reference,
      * compared without regard to case.

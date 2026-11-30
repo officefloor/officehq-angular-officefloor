@@ -126,6 +126,11 @@ public class SettingsRepository {
         return "terms-" + grade;
     }
 
+    /** The key of a grade's own proof threshold. */
+    public static String gradeProofThresholdKey(String grade) {
+        return "proof-threshold-" + grade;
+    }
+
     /** The key of a grade's grace days. */
     public static String gradeGraceKey(String grade) {
         return "grace-" + grade;
@@ -357,6 +362,30 @@ public class SettingsRepository {
     /** The sheet's proof threshold in force on a date (yyyy-mm-dd); empty when there is none. */
     public Optional<BigDecimal> proofThresholdOn(String sheetId, String date) {
         return money(dated(sheetId, PROOF_THRESHOLD).on(date));
+    }
+
+    /**
+     * The proof threshold in force for a claim of the grade dated the date: the grade's own threshold in force on
+     * the date when one is set, else the sheet's; empty when there is none.
+     */
+    public Optional<BigDecimal> proofThresholdOn(String sheetId, String grade, String date) {
+        if (grade != null) {
+            Optional<BigDecimal> own = money(dated(sheetId, gradeProofThresholdKey(grade)).on(date));
+            if (own.isPresent()) {
+                return own;
+            }
+        }
+        return proofThresholdOn(sheetId, date);
+    }
+
+    /** The proof threshold of each grade that has its own in force on the sheet's today, by grade. */
+    public java.util.Map<String, String> gradeProofThreshold(String sheetId) {
+        String today = today(sheetId);
+        java.util.Map<String, String> out = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            money(dated(sheetId, gradeProofThresholdKey(g)).on(today)).ifPresent(v -> out.put(g, v.toPlainString()));
+        }
+        return out;
     }
 
     /** The sheet's note threshold in force on its today; empty when there is none. */
