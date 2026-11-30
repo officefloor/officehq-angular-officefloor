@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index f15fe01e..402684f2 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -131,6 +131,22 @@ export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold
+   );
+ }
+ 
++/** The hold that stands for a reached retirement (see liveHolds): it covers every date. */
++export const RETIRED_HOLD_FROM = '0000-01-01';
++
++/**
++ * Whether a claim counts in claimed (a person's claimed, the claimed-total): as countsLive, but a hold
++ * (its person's or its own) does not take it out; only a reached retirement does.
++ */
++export function countsClaimed(claim: Claim, held: ReadonlyMap<number, readonly Hold[]>, today: string | null): boolean {
++  if (isDeferred(claim, today)) return false;
++  const retired = (held.get(claim.personId) ?? []).filter((h) => h.from === RETIRED_HOLD_FROM && h.to === null);
++  return (
++    claim.status === 'SETTLED' ||
++    (isOpenStatus(claim.status) && (isBound(claim) || !heldOn(retired, claim.date)))
++  );
++}
++
+ /** A status log line: `<STATUS> by <user> on <date> due=<due>`. */
+ const LOG_LINE = /^(DRAFT|OPEN|PENDING|SETTLED|VOID|REVIEW) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
+ 
+@@ -374,15 +390,15 @@ export class ClaimsStore {
+   readonly held = signal<ReadonlyMap<number, readonly Hold[]>>(new Map());
+ 
+   /**
+-   * Each person's claimed, in cents: only open and settled claims count, and open claims dated within a hold do not
+-   * (unless bound by a statement); a claim that corrects another is left out.
++   * Each person's claimed, in cents: only open and settled claims count (a held one too; only a reached retirement
++   * leaves an unbound open claim out); a claim that corrects another is left out.
+    */
+   readonly claimedCents = computed(() => {
+     const map = new Map<number, number>();
+     const held = this.held();
+     const today = this.session.today();
+     for (const c of this.claims()) {
+-      if (countsLive(c, held, today) && c.corrects === null) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
++      if (countsClaimed(c, held, today) && c.corrects === null) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+     }
+     return map;
+   });
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index 466b5b3d..0c839b0a 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+ import { Injectable, effect, inject, signal } from '@angular/core';
+ import { Observable, firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+-import { Claim, ClaimsStore, Hold } from '../claims/claims-store';
++import { Claim, ClaimsStore, Hold, RETIRED_HOLD_FROM } from '../claims/claims-store';
+ import { PoolsStore } from '../pools/pools-store';
+ import { CrewsStore } from '../crews/crews-store';
+ 
+@@ -545,5 +545,5 @@ export class PeopleStore {
+ export function liveHolds(person: Person, today: string | null): Hold[] {
+   const holds = person.holds ?? [];
+   if (!person.retiredFrom || today === null || today < person.retiredFrom) return holds;
+-  return [...holds, { from: '0000-01-01', to: null }];
++  return [...holds, { from: RETIRED_HOLD_FROM, to: null }];
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 4442ad56..7d9a6ba6 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -178,9 +178,10 @@ public class Rollup {
+         BigDecimal overdue = ZERO;
+         boolean fixed = false;
+         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
++            // a held claim (by the person's hold or its own) still counts in claimed; only its due leaves the totals
++            if (claim.countsClaimed(Person.liveHolds(java.util.List.of(), person.retiredFrom(), today), today)
++                    && claim.corrects() == null) claimed = claimed.add(claim.amount());
+             if (!claim.countsLive(person.liveHolds(today), today)) continue;
+-            // a claim that corrects another is left out of claimed (its due still counts)
+-            if (claim.corrects() == null) claimed = claimed.add(claim.amount());
+             BigDecimal figure = claims.due(claim);
+             if (figure != null) due = due.add(figure);
+             // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 66bf2e8a..caf58433 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -112,6 +112,16 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
+                 || (status.isOpen() && (bound() || (!held && !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date))));
+     }
+ 
++    /**
++     * Whether the claim counts in claimed (a person's claimed, the claimed-total): as {@link #countsLive}, but
++     * a hold (the person's or the claim's own) does not take it out; only the holds given (a retirement's) do.
++     */
++    public boolean countsClaimed(java.util.List<net.officefloor.hq.app.person.PersonHold> holds, LocalDate today) {
++        if (deferredOn(today)) return false;
++        return status == ClaimStatus.SETTLED
++                || (status.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
++    }
++
+     /**
+      * Whether the claim counts in a period's due-total given the status it had at the end of the
+      * period's last day (null when it did not exist yet): as {@link #countsLive}, but by that status;
