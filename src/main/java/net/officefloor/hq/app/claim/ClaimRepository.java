@@ -125,6 +125,39 @@ public class ClaimRepository {
         return settings.businessDaysAfter(sheetId, date, termsOn(sheetId, personId, date));
     }
 
+    /**
+     * A holiday was added to the sheet: every claim not SETTLED or VOID whose due-by is on or after it has its due-by
+     * worked out again from its date, with the terms it was fixed with (the business days from its date to its
+     * due-by over the holidays before), over the holidays on the sheet now.
+     */
+    public void refixDueBy(String sheetId, LocalDate holiday) {
+        java.util.Set<String> now = new java.util.HashSet<>(settings.holidays(sheetId));
+        java.util.Set<String> before = new java.util.HashSet<>(now);
+        before.remove(holiday.toString());
+        record Due(long id, LocalDate date, LocalDate dueBy) {
+        }
+        List<Due> dues = jdbc.query("SELECT id, claim_date, due_by FROM claim WHERE sheet_id = ? "
+                + "AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
+                (rs, n) -> new Due(rs.getLong("id"), rs.getDate("claim_date").toLocalDate(),
+                        rs.getDate("due_by").toLocalDate()),
+                sheetId, Date.valueOf(holiday));
+        for (Due d : dues) {
+            int terms = 0;
+            for (LocalDate x = d.date().plusDays(1); !x.isAfter(d.dueBy()); x = x.plusDays(1)) {
+                java.time.DayOfWeek w = x.getDayOfWeek();
+                if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY
+                        && !before.contains(x.toString())) {
+                    terms++;
+                }
+            }
+            LocalDate fixed = net.officefloor.hq.app.settings.SettingsRepository.businessDaysAfter(now, d.date(), terms);
+            if (!fixed.equals(d.dueBy())) {
+                jdbc.update("UPDATE claim SET due_by = ? WHERE sheet_id = ? AND id = ?", Date.valueOf(fixed), sheetId,
+                        d.id());
+            }
+        }
+    }
+
     /** The due-by a claim dated the date would be fixed with for a person not yet on the sheet, of the grade. */
     public LocalDate dueByForNew(String sheetId, String grade, LocalDate date) {
         return settings.businessDaysAfter(sheetId, date, settings.termsOn(sheetId, grade, date.toString()));
