@@ -344,6 +344,44 @@ export class Claims {
     return sum;
   }
 
+  /**
+   * A person's settled and open due in cents: the figures of their claims that count toward the
+   * due-total (before the cap), split into SETTLED ones (at their frozen figures) and open (OPEN or
+   * PENDING) ones; n/a figures are skipped.
+   */
+  private personSplitCents(personId: number, grades: GradeHistory): { settled: number; open: number } {
+    let settled = 0;
+    let open = 0;
+    for (const c of this.byPerson().get(personId) ?? []) {
+      if (!this.live(c)) continue;
+      const d = this.due(c, grades);
+      if (d === 'n/a') continue;
+      if (c.status === 'SETTLED') settled += toCents(d);
+      else if (isOpen(c)) open += toCents(d);
+    }
+    return { settled, open };
+  }
+
+  /** A person's settled-total: the due of their SETTLED claims that count. */
+  settledTotal(personId: number, grades: GradeHistory): string {
+    return formatCents(this.personSplitCents(personId, grades).settled);
+  }
+
+  /** A person's open-total: the due of their OPEN and PENDING claims that count. */
+  openTotal(personId: number, grades: GradeHistory): string {
+    return formatCents(this.personSplitCents(personId, grades).open);
+  }
+
+  /** The sheet's settled-total: everyone's settled-total added up (not trimmed). */
+  sheetSettledTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).settled, 0));
+  }
+
+  /** The sheet's open-total: everyone's open-total added up (not trimmed). */
+  sheetOpenTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).open, 0));
+  }
+
   /** A person's due-total, or n/a when their grade has no rate in force today and no settled claim keeps a figure. */
   dueTotal(personId: number, grades: GradeHistory): string {
     const cents = this.personDueCents(personId, grades);

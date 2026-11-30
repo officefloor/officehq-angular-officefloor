@@ -14,6 +14,10 @@ import { People } from '../people/people.service';
   template: `
     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
     <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) }}</strong></p>
+    <p>
+      Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) }}</strong>,
+      open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) }}</strong>
+    </p>
     <ul aria-label="Due total by period">
       @for (period of periods.list(); track period.name) {
         <li>
