@@ -15,7 +15,7 @@ import { DueTotals, addDays } from '../summary/due-totals';
 import { PeriodsStore } from '../periods/periods-store';
 import { PoolsStore } from '../pools/pools-store';
 import { PersonPlans } from '../plans/person-plans';
-import { FigurePipe } from '../../core/figure';
+import { FigurePipe, formatFigure } from '../../core/figure';
 import { TreeExport } from '../tree/tree-export';
 
 const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
@@ -356,6 +356,8 @@ function csvField(v: string): string {
                     [disabled]="stating() === p.id" [attr.aria-label]="'Cancel last statement of ' + p.name">Cancel statement</button>
                   <button type="button" data-testid="person-export-statement" (click)="exportStatement(p)"
                     [attr.aria-label]="'Download statement of ' + p.name + ' as CSV'">Statement CSV</button>
+                  <button type="button" data-testid="person-export" (click)="exportPerson(p)"
+                    [attr.aria-label]="'Download row of ' + p.name + ' as CSV'">Row CSV</button>
                   <button type="button" data-testid="person-watch" (click)="watch(p)"
                     [disabled]="watching() === p.id" [attr.aria-pressed]="store.watched().has(p.id)"
                     [attr.aria-label]="(store.watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name">
@@ -934,6 +936,28 @@ export class People {
       );
     }
     this.download(lines, `statement-${this.session.sheetId() ?? 'sheet'}-${person.id}.csv`);
+  }
+
+  /**
+   * Downloads the person's row as CSV: a header line cell,value, then one line per cell with the
+   * value as the row shows it.
+   */
+  protected exportPerson(person: Person): void {
+    const loc = this.figLocale();
+    const cells: [string, string][] = [
+      ['person-name', this.shownName(person)],
+      ['person-grade', this.gradeToday(person)],
+      ['person-claimed', formatFigure(this.claims.claimed(person.id), loc)],
+      ['person-due-total', formatFigure(this.dueOf(person), loc)],
+      ['person-statement-count', String(person.statementCount)],
+      ['person-overdue-total', formatFigure(this.overdueTotalOf(person), loc)],
+      ['person-hold', person.held ? 'yes' : 'no'],
+      ['person-retired', person.retired ? 'yes' : 'no'],
+      ['person-aliases', this.aliasesOf(person)],
+      ['person-score', this.scoreOf(person)],
+    ];
+    const lines = ['cell,value', ...cells.map(([c, v]) => [c, v].map(csvField).join(','))];
+    this.download(lines, `person-${this.session.sheetId() ?? 'sheet'}-${person.id}.csv`);
   }
 
   /** Saves the lines, each ended by a line feed, as a CSV file of the given name. */
