@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { asOfInterceptor } from '../../core/as-of-interceptor';
 import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
-import { PeopleStore, liveHolds } from '../people/people-store';
+import { PeopleStore, liveHolds, nameWithGrade } from '../people/people-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { PoolsStore } from '../pools/pools-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
@@ -113,7 +113,7 @@ export class TreeSearch {
         .filter((p) => matches(p.name) || (aliases.get(p.id) ?? []).some(matches))
         .map((p) => {
           const d = due.get(p.id);
-          return `${sheet.id} ${p.name} ${d === undefined ? NA : fixed2(d)}`;
+          return `${sheet.id} ${nameWithGrade(p, day ?? '')} ${d === undefined ? NA : fixed2(d)}`;
         });
     } finally {
       injector.destroy();

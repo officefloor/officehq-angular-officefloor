@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { PeopleStore } from '../people/people-store';
+import { PeopleStore, nameWithGrade } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
 import { fixed2 } from '../rates/rates-store';
 import { FigurePipe } from '../../core/figure';
@@ -15,7 +15,7 @@ import { Crew, CrewsStore } from './crews-store';
     <div [attr.data-testid]="'crew-row-' + c.name" class="crew">
       <h3>{{ c.name }}</h3>
       <p>
-        Lead <strong data-testid="crew-lead">{{ c.leadName }}</strong>
+        Lead <strong data-testid="crew-lead">{{ leadShown() }}</strong>
         · Due total <strong data-testid="crew-due-total">{{ dueTotal() | figure: figLocale() }}</strong>
       </p>
       <ul [attr.aria-label]="'Members of ' + c.name">
@@ -55,7 +55,15 @@ export class CrewRow {
   protected readonly people = inject(PeopleStore);
   private readonly store = inject(CrewsStore);
   private readonly totals = inject(DueTotals);
+  private readonly session = inject(Session);
   protected readonly choice = signal('');
+
+  /** The lead's name with their grade in force on the sheet's today; the stored name when not listed. */
+  protected readonly leadShown = computed(() => {
+    const c = this.crew();
+    const lead = c.leadId === null ? undefined : this.people.people().find((p) => p.id === c.leadId);
+    return lead ? nameWithGrade(lead, this.session.today() ?? '') : c.leadName;
+  });
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 

@@ -6,7 +6,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
 import { ImportPeople } from './import-people';
-import { GRADES, Grade, PeopleStore, Person, PersonConflict, gradeOn, personTagsOf } from './people-store';
+import { GRADES, Grade, PeopleStore, Person, PersonConflict, gradeOn, nameWithGrade, personTagsOf } from './people-store';
 import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { DueTotals, addDays } from '../summary/due-totals';
@@ -262,7 +262,7 @@ function csvField(v: string): string {
                 <td><input type="checkbox" data-testid="person-select" [checked]="store.selected().has(p.id)"
                   (change)="store.select(p.id, $any($event.target).checked); bulkGradeError.set(null)"
                   [attr.aria-label]="'Select ' + p.name" /></td>
-                <td data-testid="person-name">{{ p.name }}</td>
+                <td data-testid="person-name">{{ shownName(p) }}</td>
                 @if (shows('aliases')) { <td data-testid="person-aliases">{{ aliasesOf(p) }}</td> }
                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
                 @if (shows('terms')) { <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td> }
@@ -831,12 +831,12 @@ export class People {
 
   /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   protected patronNamesOf(person: Person): string {
-    const byId = new Map(this.store.people().map((p) => [p.id, p.name]));
+    const byId = new Map(this.store.people().map((p) => [p.id, p]));
     return this.sharesOf(person)
-      .map((s) => ({ name: byId.get(s.id), share: s.share }))
-      .filter((s): s is { name: string; share: bigint } => s.name !== undefined)
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      .map((s) => `${s.name} ${fixed2(s.share)}`)
+      .map((s) => ({ patron: byId.get(s.id), share: s.share }))
+      .filter((s): s is { patron: Person; share: bigint } => s.patron !== undefined)
+      .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
+      .map((s) => `${this.shownName(s.patron)} ${fixed2(s.share)}`)
       .join(', ');
   }
 
@@ -1358,6 +1358,11 @@ export class People {
   /** The person's tags as shown: sorted, comma and space separated. */
   protected shownTags(person: Person): string {
     return personTagsOf(person).join(', ');
+  }
+
+  /** The person's name with their grade in force on the sheet's today. */
+  protected shownName(person: Person): string {
+    return nameWithGrade(person, this.session.today() ?? '');
   }
 
   /** The person's grade in force on the sheet's today. */

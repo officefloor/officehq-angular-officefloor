@@ -36,6 +36,11 @@ export function gradeOn(person: Person, date: string): Grade {
   return best?.grade ?? person.grade;
 }
 
+/** A person's name as the screen shows it: "<name> (<grade in force on the date>)". */
+export function nameWithGrade(person: Person, date: string): string {
+  return `${person.name} (${gradeOn(person, date)})`;
+}
+
 export interface Person {
   id: number;
   name: string;
