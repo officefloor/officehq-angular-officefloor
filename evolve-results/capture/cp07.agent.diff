@@ -1,0 +1,634 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 08cac71f..df67da15 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -2,7 +2,8 @@ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+-import { formatCents, toCents } from './money';
++import { Rates } from '../rates/rates.service';
++import { dueCents, formatCents, toCents } from './money';
+ 
+ export interface Claim {
+   id: number;
+@@ -26,6 +27,7 @@ export interface ClaimFields {
+ export class Claims {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly rates = inject(Rates);
+ 
+   readonly list = signal<Claim[]>([]);
+ 
+@@ -50,6 +52,29 @@ export class Claims {
+   /** Everyone's claimed added up, with two decimals. */
+   readonly total = computed(() => formatCents(this.list().reduce((s, c) => s + toCents(c.amount), 0)));
+ 
++  /** What is due on a claim at its person's grade's rate, or n/a when the grade has no rate. */
++  due(c: Claim, grade: string): string {
++    const rate = this.rates.byGrade().get(grade);
++    return rate === undefined ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
++  }
++
++  /** A person's claimed times their grade's rate, in cents, or null when the grade has no rate. */
++  private personDueCents(personId: number, grade: string): number | null {
++    const rate = this.rates.byGrade().get(grade);
++    return rate === undefined ? null : dueCents(this.claimedCents().get(personId) ?? 0, rate);
++  }
++
++  /** A person's due-total, or n/a when their grade has no rate. */
++  dueTotal(personId: number, grade: string): string {
++    const cents = this.personDueCents(personId, grade);
++    return cents === null ? 'n/a' : formatCents(cents);
++  }
++
++  /** Everyone's due-total added up, skipping the people whose grade has no rate. */
++  sheetDueTotal(people: readonly { id: number; grade: string }[]): string {
++    return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grade) ?? 0), 0));
++  }
++
+   claimed(personId: number): string {
+     return formatCents(this.claimedCents().get(personId) ?? 0);
+   }
+diff --git a/src/main/frontend/src/app/features/claims/money.ts b/src/main/frontend/src/app/features/claims/money.ts
+index 72aed37f..c4f1f514 100644
+--- a/src/main/frontend/src/app/features/claims/money.ts
++++ b/src/main/frontend/src/app/features/claims/money.ts
+@@ -13,3 +13,19 @@ export function formatCents(cents: number): string {
+ 
+ /** An amount the store accepts: 0.00 or more with up to two decimals. */
+ export const AMOUNT_PATTERN = /^\d{1,13}(\.\d{1,2})?$/;
++
++/** A rate the store accepts: a percent from 0.00 to 100.00 with up to two decimals. */
++export const RATE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
++
++/**
++ * What is due on an amount (whole cents) at a rate (a percent with two decimals): the amount times
++ * the rate divided by 100, in whole cents, rounded half up (a half rounds away from zero). Worked
++ * in integers, so it is exact: cents × hundredths-of-a-percent gives ten-thousandths of a cent.
++ */
++export function dueCents(cents: number, rate: string): number {
++  const n = BigInt(cents) * BigInt(toCents(rate));
++  const neg = n < 0n;
++  const abs = neg ? -n : n;
++  const q = (abs + 5000n) / 10000n;
++  return Number(neg ? -q : q);
++}
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index fde8aab3..a3f739f5 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -9,6 +9,7 @@ import { AMOUNT_PATTERN } from './money';
+   selector: 'app-person-claims',
+   template: `
+     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
++    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrade()) }}</strong></p>
+     <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
+       <label [for]="fid('amount')">Amount</label>
+       <input
+@@ -41,6 +42,7 @@ import { AMOUNT_PATTERN } from './money';
+           <span data-testid="claim-amount">{{ c.amount }}</span>
+           on <span data-testid="claim-date">{{ c.date }}</span>
+           <span data-testid="claim-note">{{ c.note }}</span>
++          — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
+           <button type="button" data-testid="claim-edit" (click)="open(c)">
+             Edit claim<span class="visually-hidden"> {{ c.amount }} on {{ c.date }}</span>
+           </button>
+@@ -66,6 +68,7 @@ export class PersonClaims {
+   protected readonly claims = inject(Claims);
+   readonly personId = input.required<number>();
+   readonly personName = input.required<string>();
++  readonly personGrade = input.required<string>();
+ 
+   protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
+   protected readonly amount = signal('');
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 6f77eb0c..c76090ce 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,11 +1,12 @@
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { PeopleSection } from '../people/people';
++import { RatesSection } from '../rates/rates';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [PeopleSection],
++  imports: [PeopleSection, RatesSection],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+@@ -37,6 +38,7 @@ import { PeopleSection } from '../people/people';
+             />
+             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
+           </form>
++          <app-rates />
+           <app-people />
+         } @else {
+           <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 1bef9df6..ad74e0dc 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { Claim, Claims } from '../claims/claims.service';
++import { Rate, Rates } from '../rates/rates.service';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
+@@ -19,6 +20,7 @@ export class People {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
+   private readonly claims = inject(Claims);
++  private readonly rates = inject(Rates);
+   private request = 0;
+ 
+   readonly list = signal<Person[]>([]);
+@@ -27,16 +29,18 @@ export class People {
+     return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
+   }
+ 
+-  /** Re-read the active sheet's people and their claims from the store; empties both until they arrive. */
++  /** Re-read the active sheet's people, their claims and its rates from the store; empties them until they arrive. */
+   async reload(): Promise<void> {
+     const token = ++this.request;
+     this.list.set([]);
+     this.claims.set([]);
++    this.rates.set([]);
+     const sheet = this.session.sheet();
+     if (!sheet) return;
+-    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[] }>(this.base(sheet.id)));
++    const res = await firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[] }>(this.base(sheet.id)));
+     if (token === this.request && this.session.sheet()?.id === sheet.id) {
+       this.claims.set(res.claims);
++      this.rates.set(res.rates);
+       this.list.set(res.people);
+     }
+   }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index af81bea1..b5ffb9f4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -13,6 +13,7 @@ import { GRADES, Grade, People, Person } from './people.service';
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
++      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
+       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add a person' : 'Edit a person'">
+         <label for="person-form-name">Name</label>
+         <input
+@@ -50,7 +51,7 @@ import { GRADES, Grade, People, Person } from './people.service';
+             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
+               Edit<span class="visually-hidden"> {{ p.name }}</span>
+             </button>
+-            <app-person-claims [personId]="p.id" [personName]="p.name" />
++            <app-person-claims [personId]="p.id" [personName]="p.name" [personGrade]="p.grade" />
+           </li>
+         }
+       </ul>
+diff --git a/src/main/frontend/src/app/features/rates/rates.service.ts b/src/main/frontend/src/app/features/rates/rates.service.ts
+new file mode 100644
+index 00000000..94526980
+--- /dev/null
++++ b/src/main/frontend/src/app/features/rates/rates.service.ts
+@@ -0,0 +1,42 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, computed, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++export interface Rate {
++  grade: string;
++  /** A percent with two decimals, e.g. "12.50". */
++  rate: string;
++}
++
++/** The rate of each grade on the active sheet; filled with the people when a sheet is loaded. */
++@Injectable({ providedIn: 'root' })
++export class Rates {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  readonly list = signal<Rate[]>([]);
++
++  /** Each grade's rate; a grade with no rate is absent. */
++  readonly byGrade = computed(() => new Map(this.list().map((r) => [r.grade, r.rate])));
++
++  set(rates: Rate[]): void {
++    this.list.set(rates);
++  }
++
++  /** Set a grade's rate. Rejects when the store refuses it. */
++  async save(grade: string, rate: string): Promise<void> {
++    const user = this.session.user();
++    const sheet = this.session.sheet();
++    if (!user || !sheet) throw new Error('Load a sheet first.');
++    const saved = await firstValueFrom(
++      this.http.put<Rate>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/rates/${encodeURIComponent(grade)}`,
++        { user, rate },
++      ),
++    );
++    if (this.session.sheet()?.id === sheet.id) {
++      this.list.update((l) => [...l.filter((r) => r.grade !== saved.grade), saved]);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+new file mode 100644
+index 00000000..6599e8c7
+--- /dev/null
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -0,0 +1,109 @@
++import { HttpErrorResponse } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { Session } from '../../core/session';
++import { RATE_PATTERN } from '../claims/money';
++import { GRADES, Grade } from '../people/people.service';
++import { Rates } from './rates.service';
++
++// The sheet's rate for each grade: a form that sets one, and each grade's current rate.
++@Component({
++  selector: 'app-rates',
++  template: `
++    <section aria-labelledby="rates-heading">
++      <h2 id="rates-heading">Rates</h2>
++      <form (submit)="submit($event)" aria-label="Set a rate">
++        <label for="rate-form-grade">Grade</label>
++        <select id="rate-form-grade" data-testid="rate-form-grade" (change)="onGrade($event)">
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === grade()">{{ g }}</option>
++          }
++        </select>
++        <label for="rate-form-pct">Rate (%)</label>
++        <input
++          id="rate-form-pct"
++          data-testid="rate-form-pct"
++          inputmode="decimal"
++          [value]="pct()"
++          (input)="onPct($event)"
++        />
++        <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="rate-form-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="Rate of each grade">
++        @for (g of grades; track g) {
++          <li>
++            Grade {{ g }}: <span [attr.data-testid]="'rate-current-' + g">{{ rates.byGrade().get(g) ?? 'n/a' }}</span>
++            @if (rates.byGrade().get(g); as r) {
++              <span [attr.data-testid]="'rate-row-' + g + '-start'">
++                (from the start: <span data-testid="rate-pct">{{ r }}</span>%)
++              </span>
++            }
++          </li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class RatesSection {
++  protected readonly rates = inject(Rates);
++  private readonly session = inject(Session);
++  protected readonly grades = GRADES;
++  protected readonly grade = signal<Grade>('A');
++  protected readonly pct = signal('');
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++
++  constructor() {
++    // A newly loaded sheet starts with an empty form.
++    effect(() => {
++      this.session.loads();
++      untracked(() => {
++        this.pct.set('');
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected onGrade(e: Event): void {
++    this.grade.set((e.target as HTMLSelectElement).value as Grade);
++    this.error.set(null);
++  }
++
++  protected onPct(e: Event): void {
++    this.pct.set((e.target as HTMLInputElement).value);
++    this.error.set(null);
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    this.error.set(null);
++    const grade = this.grade();
++    const pct = this.pct().trim();
++    if (!GRADES.includes(grade)) {
++      this.error.set('Pick a grade: A, B or C.');
++      return;
++    }
++    if (!pct) {
++      this.error.set('Type a rate (a percent) for the grade.');
++      return;
++    }
++    if (!RATE_PATTERN.test(pct) || Number(pct) > 100) {
++      this.error.set('The rate must be a percent from 0.00 to 100.00 with up to two decimals.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.rates.save(grade, pct);
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
++          ? err.error
++          : null;
++      this.error.set(refusal ?? 'The rate could not be set.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java b/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java
+index dc750c32..113f64d6 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PeopleResponse.java
+@@ -2,7 +2,11 @@ package net.officefloor.hq.app.person;
+ 
+ import java.util.List;
+ import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.rate.RateResponse;
+ 
+-/** The people on a sheet, in the order they were added, and all their claims, newest first. */
+-public record PeopleResponse(List<PersonResponse> people, List<ClaimResponse> claims) {
++/**
++ * The people on a sheet, in the order they were added, all their claims, newest first, and the
++ * sheet's rate for each grade that has one.
++ */
++public record PeopleResponse(List<PersonResponse> people, List<ClaimResponse> claims, List<RateResponse> rates) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+index 1fb11f1e..1bb96c59 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+@@ -1,13 +1,14 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.rate.RateRepository;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ public class RespondWithPeople {
+     public void respond(@PathVariable("sheetId") String sheetId, PersonRepository people, ClaimRepository claims,
+-            ObjectResponse<PeopleResponse> response) {
++            RateRepository rates, ObjectResponse<PeopleResponse> response) {
+         String id = sheetId.trim();
+-        response.send(new PeopleResponse(people.list(id), claims.list(id)));
++        response.send(new PeopleResponse(people.list(id), claims.list(id), rates.list(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+new file mode 100644
+index 00000000..b112d039
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+@@ -0,0 +1,21 @@
++package net.officefloor.hq.app.rate;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.SheetNotFoundException;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++public class ApplyRate {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val ValidRate request, SheetRepository sheets,
++            RateRepository rates, Audit audit, Out<RateResponse> rate) throws SheetNotFoundException {
++        String id = sheetId.trim();
++        if (sheets.today(id).isEmpty()) {
++            throw new SheetNotFoundException(id);
++        }
++        RateResponse set = rates.set(id, request.grade(), request.rate());
++        audit.change("RATE_SET", id, request.user(), "grade=" + set.grade(), "rate=" + set.rate());
++        rate.set(set);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/HandleInvalidRate.java b/src/main/java/net/officefloor/hq/app/rate/HandleInvalidRate.java
+new file mode 100644
+index 00000000..20e5f542
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/HandleInvalidRate.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.rate;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleInvalidRate {
++    public void handle(@Parameter InvalidRateException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/InvalidRateException.java b/src/main/java/net/officefloor/hq/app/rate/InvalidRateException.java
+new file mode 100644
+index 00000000..db6b5810
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/InvalidRateException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.rate;
++
++/** The grade is not A, B or C, or the rate is not a percent from 0.00 to 100.00. */
++public class InvalidRateException extends Exception {
++    public InvalidRateException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+new file mode 100644
+index 00000000..5aa1ba46
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.rate;
++
++import java.math.BigDecimal;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.core.RowMapper;
++import org.springframework.stereotype.Repository;
++
++/** Stores the rate of each grade on each sheet. */
++@Repository
++public class RateRepository {
++
++    private static final RowMapper<RateResponse> ROW = (rs, n) -> new RateResponse(rs.getString("grade"),
++            rs.getBigDecimal("rate").setScale(2).toPlainString());
++
++    private final JdbcTemplate jdbc;
++
++    public RateRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The sheet's rates, by grade; a grade with no rate is absent. */
++    public List<RateResponse> list(String sheetId) {
++        return jdbc.query("SELECT grade, rate FROM rate WHERE sheet_id = ? ORDER BY grade", ROW, sheetId);
++    }
++
++    /** Set (or replace) a grade's rate on the sheet. */
++    public RateResponse set(String sheetId, String grade, BigDecimal rate) {
++        jdbc.update("MERGE INTO rate (sheet_id, grade, rate) KEY (sheet_id, grade) VALUES (?, ?, ?)",
++                sheetId, grade, rate);
++        return new RateResponse(grade, rate.setScale(2).toPlainString());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRequest.java b/src/main/java/net/officefloor/hq/app/rate/RateRequest.java
+new file mode 100644
+index 00000000..998e3570
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.rate;
++
++import jakarta.validation.constraints.NotBlank;
++
++/** Body of setting a grade's rate: the signed-in user and the percent (up to two decimals). */
++public record RateRequest(@NotBlank String user, String rate) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateResponse.java b/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
+new file mode 100644
+index 00000000..34b5bb24
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.rate;
++
++/** A grade's rate as the screen shows it: a percent with two decimals, e.g. "12.50". */
++public record RateResponse(String grade, String rate) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RespondWithRate.java b/src/main/java/net/officefloor/hq/app/rate/RespondWithRate.java
+new file mode 100644
+index 00000000..c91951b6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RespondWithRate.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.rate;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithRate {
++    public void respond(@Val RateResponse rate, ObjectResponse<RateResponse> response) {
++        response.send(rate);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidRate.java b/src/main/java/net/officefloor/hq/app/rate/ValidRate.java
+new file mode 100644
+index 00000000..3ddb49cd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidRate.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.rate;
++
++import java.math.BigDecimal;
++
++/** A rate change that passed validation: who, which grade, and the percent with two decimals. */
++public record ValidRate(String user, String grade, BigDecimal rate) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+new file mode 100644
+index 00000000..be60e6cb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.rate;
++
++import jakarta.validation.Valid;
++import java.math.BigDecimal;
++import java.util.Set;
++import java.util.regex.Pattern;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++public class ValidateRate {
++    static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
++    private static final BigDecimal MAX = new BigDecimal("100");
++
++    public void validate(@PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
++            Out<ValidRate> body) throws InvalidRateException {
++        String g = grade == null ? "" : grade.trim();
++        if (!GRADES.contains(g)) {
++            throw new InvalidRateException("The grade must be A, B or C.");
++        }
++        String rate = request.rate() == null ? "" : request.rate().trim();
++        if (rate.isEmpty()) {
++            throw new InvalidRateException("A rate needs a percent.");
++        }
++        if (!PERCENT.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
++            throw new InvalidRateException("The rate must be a percent from 0.00 to 100.00 with up to two decimals.");
++        }
++        body.set(new ValidRate(request.user().trim(), g, new BigDecimal(rate).setScale(2)));
++    }
++}
+diff --git a/src/main/resources/db/migration/V6__rate.sql b/src/main/resources/db/migration/V6__rate.sql
+new file mode 100644
+index 00000000..2e4c2fa3
+--- /dev/null
++++ b/src/main/resources/db/migration/V6__rate.sql
+@@ -0,0 +1,7 @@
++-- The rate for each grade on a sheet: a percent with two decimals. A grade with no row has no rate.
++CREATE TABLE rate (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    grade VARCHAR(1) NOT NULL,
++    rate DECIMAL(5, 2) NOT NULL CHECK (rate >= 0 AND rate <= 100),
++    PRIMARY KEY (sheet_id, grade)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.rate.InvalidRateException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.rate.InvalidRateException.yml
+new file mode 100644
+index 00000000..87a5a07a
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.rate.InvalidRateException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.rate.HandleInvalidRate
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.GET.yml
+index 5e3aec77..408853b3 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.GET.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.GET.yml
+@@ -1,5 +1,5 @@
+-# The people on a sheet, in the order they were added, with all their claims, newest first
+-# (GET /api/sheets/{sheetId}/people).
++# The people on a sheet, in the order they were added, with all their claims, newest first,
++# and the rate of each grade that has one (GET /api/sheets/{sheetId}/people).
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPeople
+   govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
+new file mode 100644
+index 00000000..9fd2d639
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}.PUT.yml
+@@ -0,0 +1,13 @@
++# Set the rate for a grade on a sheet (PUT /api/sheets/{sheetId}/rates/{grade}). A grade other than
++# A, B or C, or a rate that is not a percent from 0.00 to 100.00 with up to two decimals, is
++# refused with 400. Replaces the grade's rate, if it had one.
++validate:
++  class: net.officefloor.hq.app.rate.ValidateRate
++  next: apply
++apply:
++  class: net.officefloor.hq.app.rate.ApplyRate
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.rate.RespondWithRate
++  govern: [ transaction ]
