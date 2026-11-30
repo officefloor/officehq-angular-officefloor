@@ -127,12 +127,13 @@ export class TreeFigures {
     effect(() => {
       const sheetId = this.session.sheetId();
       const asOf = this.session.asOf();
+      const preview = this.session.preview();
       this.claims.loaded();
-      untracked(() => void this.read(sheetId, asOf));
+      untracked(() => void this.read(sheetId, asOf, preview));
     });
   }
 
-  private async read(sheetId: string | null, asOf: string | null): Promise<void> {
+  private async read(sheetId: string | null, asOf: string | null, preview: string | null): Promise<void> {
     const read = ++this.reads;
     this.below.set(null);
     this.self.set(null);
@@ -143,8 +144,8 @@ export class TreeFigures {
         this.http.get<DescendantSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/descendants`),
       );
       const [self, ...all] = await Promise.all([
-        asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf) : Promise.resolve(null),
-        ...sheets.map((s) => this.figuresOf(s, asOf)),
+        asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf, preview) : Promise.resolve(null),
+        ...sheets.map((s) => this.figuresOf(s, asOf, preview)),
       ]);
       const sum = emptyFigures();
       for (const f of all) addInto(sum, f);
@@ -162,7 +163,7 @@ export class TreeFigures {
    * one is given: read into stores of its own (with an HTTP client and session of its own) and worked out
    * the same way.
    */
-  private async figuresOf(sheet: DescendantSheet, asOf: string | null): Promise<SheetFigures> {
+  private async figuresOf(sheet: DescendantSheet, asOf: string | null, preview: string | null): Promise<SheetFigures> {
     const injector = createEnvironmentInjector(
       [
         provideHttpClient(withInterceptors([asOfInterceptor])),
@@ -176,6 +177,7 @@ export class TreeFigures {
       session.sheetId.set(sheet.id);
       session.sheetToday.set(asOf ?? sheet.today);
       session.asOf.set(asOf);
+      session.preview.set(preview);
       const people = injector.get(PeopleStore);
       const claims = injector.get(ClaimsStore);
       await Promise.all([

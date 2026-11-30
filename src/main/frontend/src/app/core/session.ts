@@ -36,7 +36,15 @@ export class Session {
    * The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the sheet's
    * today. Use this — never the real clock — for dates.
    */
-  readonly today = computed(() => this.asOf() ?? this.sheetToday());
+  readonly today = computed(() => this.asOf() ?? this.preview() ?? this.sheetToday());
+  /**
+   * The preview date this screen shows the figures at (yyyy-mm-dd), or null for none. It belongs to this
+   * screen only: every figure is worked out over the sheet's current records as if the sheet's today were
+   * that date, while every change still goes by the sheet's real today (the store's own).
+   */
+  readonly preview = signal<string | null>(null);
+  /** The sheet's today as the screen's changes see it: the as-of date while one is set, never the preview date. */
+  readonly realToday = computed(() => this.asOf() ?? this.sheetToday());
   /** The number of the active sheet's last bulk-settle batch; null when there has been none. */
   readonly lastBatch = signal<number | null>(null);
   /** The signed-in user's locale on the active sheet: how figures are shown to them (en unless chosen). */
@@ -133,6 +141,17 @@ export class Session {
     const d = date.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new Error('Enter the as-of date as yyyy-mm-dd.');
     this.asOf.set(d);
+  }
+
+  /** Shows the figures as if the sheet's today were the date (yyyy-mm-dd), or as they are for null. */
+  setPreview(date: string | null): void {
+    if (date === null) {
+      this.preview.set(null);
+      return;
+    }
+    const d = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new Error('Enter the preview date as yyyy-mm-dd.');
+    this.preview.set(d);
   }
 
   /** Changes the active sheet's today. */

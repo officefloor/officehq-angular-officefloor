@@ -29,6 +29,7 @@ public class TakeStatement {
         boolean fixed = false;
         int bound = 0;
         List<ClaimResponse> after = new ArrayList<>();
+        var shares = claims.sharesOf(person.sheetId(), (java.time.LocalDate) null);
         for (Claim claim : claims.listOfPerson(person.sheetId(), person.id())) {
             Claim changed;
             if (claim.countsLive(person.liveHolds(today), today)) {
@@ -36,7 +37,12 @@ public class TakeStatement {
                 // The claim is bound to its due as shown, late charge included (a bound one keeps its bound due).
                 BigDecimal due = claims.due(claim);
                 if (figure != null) {
-                    total = total.add(due);
+                    // the claim's own person counts its due less the parts of those holding a share of it
+                    BigDecimal held = BigDecimal.ZERO;
+                    for (var share : shares.getOrDefault(claim.id(), List.of())) {
+                        held = held.add(ClaimRepository.part(due, new BigDecimal(share.share())));
+                    }
+                    total = total.add(due.subtract(held));
                 }
                 if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) {
                     fixed = true;
@@ -56,6 +62,20 @@ public class TakeStatement {
             }
             claims.updateStated(changed);
             after.add(ClaimResponse.from(changed, claims));
+        }
+        // a holder's part of each claim shared with them that counts
+        for (var entry : shares.entrySet()) {
+            for (var share : entry.getValue()) {
+                if (share.personId() != person.id()) continue;
+                Claim claim = claims.find(person.sheetId(), entry.getKey()).orElse(null);
+                if (claim == null) continue;
+                Person owner = people.find(person.sheetId(), claim.personId()).orElse(null);
+                if (owner == null || !claim.countsLive(owner.liveHolds(today), today)) continue;
+                BigDecimal due = claims.due(claim);
+                if (due == null) continue;
+                total = total.add(ClaimRepository.part(due, new BigDecimal(share.share())));
+                fixed = true;
+            }
         }
         String dueTotal = fixed || people.hasRateOn(person.sheetId(), person.grade(), today)
                 ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId()),

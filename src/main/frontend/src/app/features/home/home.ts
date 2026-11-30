@@ -101,6 +101,22 @@ function errorText(e: unknown, fallback: string): string {
           @if (asOfError(); as err) {
             <p role="alert" class="error" data-testid="asof-error">{{ err }}</p>
           }
+          <form (submit)="setPreview($event)" class="inline" aria-label="Preview date">
+            <span>Preview <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></span>
+            <label for="preview-date">Show the figures as if today were</label>
+            <input
+              id="preview-date"
+              type="date"
+              data-testid="preview-date"
+              [value]="previewInput()"
+              (input)="previewInput.set($any($event.target).value); previewError.set(null)"
+            />
+            <button type="submit" data-testid="preview-set">Set preview</button>
+            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
+          </form>
+          @if (previewError(); as err) {
+            <p role="alert" class="error" data-testid="preview-error">{{ err }}</p>
+          }
           <form (submit)="saveLocale($event)" class="inline" aria-label="Your locale">
             <span>Locale <strong data-testid="user-locale-current">{{ session.locale() }}</strong></span>
             <label for="user-locale">Show figures as</label>
@@ -201,6 +217,8 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal<string | null>(null);
   protected readonly cloneInput = signal('');
   /** The locale chosen in the select; follows the saved locale until changed. */
   protected readonly localeInput = linkedSignal(() => this.session.locale());
@@ -258,6 +276,23 @@ export class Home {
     this.asOfError.set(null);
     this.session.setAsOf(null);
     await this.reload('The sheet could not be loaded.');
+  }
+
+  /** Shows every figure as if the sheet's today were the typed date, on this screen only. */
+  protected setPreview(event: Event): void {
+    event.preventDefault();
+    this.previewError.set(null);
+    try {
+      this.session.setPreview(this.previewInput());
+    } catch (e) {
+      this.previewError.set(e instanceof Error ? e.message : 'Enter the preview date as yyyy-mm-dd.');
+    }
+  }
+
+  /** Shows the figures at the sheet's real today again. */
+  protected clearPreview(): void {
+    this.previewError.set(null);
+    this.session.setPreview(null);
   }
 
   private async reload(failure: string): Promise<void> {

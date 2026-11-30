@@ -915,10 +915,10 @@ export class PersonClaims {
         if (mine) this.fill(mine);
       });
     });
-    // A new today releases every lock: an open editor closes.
+    // A new today releases every lock: an open editor closes (a preview date is no new today).
     let today: string | null | undefined;
     effect(() => {
-      const now = this.session.today();
+      const now = this.session.realToday();
       untracked(() => {
         if (today !== undefined && today !== null && now !== today) {
           this.store.unlockedAll();
