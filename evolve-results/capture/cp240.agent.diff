@@ -1,0 +1,243 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index aa1fc63c..00e5f1a0 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -86,11 +86,24 @@ export function sharePartCents(due: bigint, share: string): bigint {
+   return neg ? -q : q;
+ }
+ 
+-/** The parts in cents of a claim's due held by those it is shared with, added up. */
+-export function sharedPartsCents(claim: Claim, due: bigint): bigint {
+-  let sum = 0n;
+-  for (const s of claim.shares ?? []) sum += sharePartCents(due, s.share);
+-  return sum;
++/**
++ * A holder's part in cents of a shared claim: a settled claim keeps its parts as frozen (its settled due
++ * times the share divided by 100, see sharePartCents); otherwise the claim's amount times the share divided
++ * by 100, times `rate` (hundredths of a percent: the rate, in force on the claim's date, of the holder's own
++ * grade in force on that date) divided by 100, rounded like the claim. Null when that grade has no rate (0.00).
++ */
++export function holderPartCents(claim: Claim, share: string, rate: bigint | null, halfUp: boolean): bigint | null {
++  if (claim.settledDue !== null) return sharePartCents(hundredths(claim.settledDue), share);
++  if (rate === null) return null;
++  // amount in cents * share in hundredths * rate in hundredths / 10^8, rounded once
++  const num = hundredths(claim.amount) * hundredths(share) * rate;
++  const neg = num < 0n;
++  const abs = neg ? -num : num;
++  const d = 100000000n;
++  let q = abs / d;
++  const r = abs % d;
++  if (r * 2n > d || (r * 2n === d && (halfUp || q % 2n === 1n))) q += 1n;
++  return neg ? -q : q;
+ }
+ 
+ /** A claim's tags, sorted; none for a claim without. */
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index a6e542f6..1cfeb9f1 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { Claim, ClaimsStore, LateTerms, claimDueCents, sharePartCents, sharedPartsCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, pendingDayOf, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
++import { Claim, ClaimsStore, LateTerms, claimDueCents, holderPartCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, pendingDayOf, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
+ import { GradesStore } from '../grades/grades-store';
+ import { Grade, PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
+ import { Period, PeriodsStore } from '../periods/periods-store';
+@@ -144,16 +144,24 @@ export class DueTotals {
+     // each holder's parts of the claims shared with them that count, by the claim's status
+     const persons = new Map(this.people.people().map((p) => [p.id, p]));
+     const parts = new Map<number, { settled: bigint; scored: bigint; open: bigint }>();
++    // each shared claim's parts held by others, added up, by claim id
++    const heldOf = new Map<number, bigint>();
+     for (const c of this.claims.claims()) {
+       if (!c.shares?.length || !countsLive(c, held, this.session.today())) continue;
+-      const owner = persons.get(c.personId);
+-      if (!owner) continue;
+-      const due = claimDueCents(c, this.rates.rateOn(gradeOn(owner, c.date), c.date, c), floor(c.date), late);
+-      if (due === null) continue;
++      if (!persons.has(c.personId)) continue;
++      const shared = new Map<number, bigint>();
+       for (const s of c.shares) {
+-        const part = sharePartCents(due, s.share);
+-        let b = parts.get(s.personId);
+-        if (!b) parts.set(s.personId, (b = { settled: 0n, scored: 0n, open: 0n }));
++        const holder = persons.get(s.personId);
++        const rate = holder ? this.rates.rateOn(gradeOn(holder, c.date), c.date, c) : null;
++        // a holder whose grade has no rate holds 0.00 of it
++        const part = holderPartCents(c, s.share, rate, late.halfUp(c));
++        if (part === null) continue;
++        shared.set(s.personId, (shared.get(s.personId) ?? 0n) + part);
++        heldOf.set(c.id, (heldOf.get(c.id) ?? 0n) + part);
++      }
++      for (const [personId, part] of shared) {
++        let b = parts.get(personId);
++        if (!b) parts.set(personId, (b = { settled: 0n, scored: 0n, open: 0n }));
+         if (c.status === 'SETTLED') {
+           b.settled += part;
+           if (!c.corrects) b.scored += part;
+@@ -174,7 +182,7 @@ export class DueTotals {
+         const grade = gradeOn(p, c.date);
+         const full = claimDueCents(c, this.rates.rateOn(grade, c.date, c), floor(c.date), late);
+         // the claim's own person counts its due less the parts of those holding a share of it
+-        const due = full === null ? null : full - sharedPartsCents(c, full);
++        const due = full === null ? null : full - (heldOf.get(c.id) ?? 0n);
+         if (due !== null) {
+           if (c.status === 'SETTLED') {
+             settled += due;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index e7dd584d..9d2f4731 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -304,7 +304,7 @@ public class Rollup {
+             if (!claim.countsLive(person.liveHolds(today), today)) continue;
+             BigDecimal figure = claims.due(claim);
+             // the claim's own person counts its due less the parts of those holding a share of it
+-            if (figure != null) due = due.add(figure.subtract(heldParts(figure, shares.get(claim.id()))));
++            if (figure != null) due = due.add(figure.subtract(claims.heldParts(claim, shares.get(claim.id()))));
+             // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today
+             if (figure != null && claim.status().isOpen() && claim.dueBy() != null && claims.overdueFrom(claim).isBefore(today)) {
+                 overdue = overdue.add(figure);
+@@ -323,9 +323,10 @@ public class Rollup {
+                 if (claim == null) continue;
+                 Person owner = people.find(sheetId, claim.personId()).orElse(null);
+                 if (owner == null || !claim.countsLive(owner.liveHolds(today), today)) continue;
+-                BigDecimal figure = claims.due(claim);
+-                if (figure == null) continue;
+-                due = due.add(ClaimRepository.part(figure, new BigDecimal(share.share())));
++                // their part at the rate of their own grade; none (0.00) when that grade has no rate
++                BigDecimal part = claims.holderPart(claim, share);
++                if (part == null) continue;
++                due = due.add(part);
+                 fixed = true;
+             }
+         }
+@@ -335,13 +336,6 @@ public class Rollup {
+                 overdue.setScale(2));
+     }
+ 
+-    /** The parts of a claim's due held by those it is shared with, added up. */
+-    private static BigDecimal heldParts(BigDecimal figure, List<net.officefloor.hq.app.claim.ClaimShare> shares) {
+-        BigDecimal sum = BigDecimal.ZERO;
+-        if (shares != null) for (var share : shares) sum = sum.add(ClaimRepository.part(figure, new BigDecimal(share.share())));
+-        return sum;
+-    }
+-
+     /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
+     private static BigDecimal trimmedSum(List<BigDecimal> figures) {
+         BigDecimal sum = ZERO;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 290ebc9c..61dbaa95 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -1179,4 +1179,34 @@ public class ClaimRepository {
+     public static BigDecimal part(BigDecimal due, BigDecimal share) {
+         return due.multiply(share).divide(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+     }
++
++    /**
++     * A holder's part of a shared claim: a settled claim keeps its parts as frozen (its settled due times
++     * the share divided by 100, see {@link #part}); otherwise the claim's amount times the share divided by
++     * 100, times the rate, in force on the claim's date, of the holder's own grade in force on that date,
++     * divided by 100, rounded like the claim. Null when the holder's grade has no rate then (a part of 0.00).
++     */
++    public BigDecimal holderPart(Claim claim, ClaimShare share) {
++        BigDecimal pct = new BigDecimal(share.share());
++        if (claim.settledDue() != null) return part(claim.settledDue(), pct);
++        List<String> grades = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
++                + " AND (g.from_date IS NULL OR g.from_date <= ?)"
++                + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class,
++                claim.sheetId(), share.personId(), Date.valueOf(claim.date()));
++        if (grades.isEmpty() || grades.get(0) == null) return null;
++        return net.officefloor.hq.app.rate.RateRepository.inForce(jdbc, claim.sheetId(), grades.get(0), claim.date(),
++                addedSeqOf(claim.sheetId(), claim.id()))
++                .map(rate -> claim.amount().multiply(pct).multiply(rate).movePointLeft(4).setScale(2, rounding(claim)))
++                .orElse(null);
++    }
++
++    /** The parts of the claim held by those it is shared with (see {@link #holderPart}), added up. */
++    public BigDecimal heldParts(Claim claim, List<ClaimShare> shares) {
++        BigDecimal sum = BigDecimal.ZERO;
++        if (shares != null) for (ClaimShare share : shares) {
++            BigDecimal part = holderPart(claim, share);
++            if (part != null) sum = sum.add(part);
++        }
++        return sum;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+index 6c626d42..67f169a8 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+@@ -6,17 +6,35 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Responds with the periods on the sheet, by from-date (as they stood on the as-of date, when given). */
++/** Responds with the periods on the sheet, by from-date (as they stood on the as-of date, when given: no locks, as a lock is not dated). */
+ public class ListPeriods {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
+-            PeriodRepository repository, ObjectResponse<List<PeriodResponse>> response) {
++            PeriodRepository repository,
++            net.officefloor.hq.app.claim.ClaimRepository claims, ObjectResponse<List<PeriodResponse>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+         var date = AsOfDate.parse(asOf);
+         var openings = repository.openingsOf(id);
+-        var locked = repository.lockedIds(id);
+-        var counts = repository.claimCountsOf(id);
+-        response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
++        var locked = date == null ? repository.lockedIds(id) : java.util.Set.<Long>of();
++        var periods = date == null ? repository.list(id) : repository.listAsOf(id, date);
++        // as of a date, the claims counted are those on the sheet then, as they stood then
++        var counts = date == null ? repository.claimCountsOf(id) : countsAsOf(periods, claims.listAsOf(id, date));
++        response.send(periods.stream()
+                 .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.id(), java.util.Map.of()), locked.contains(p.id()),
+                         counts.getOrDefault(p.id(), 0))).toList());
+     }
++
++    /** How many of the claims belong to each period (their due-by falls inside it), VOID and DELETED left out. */
++    private static java.util.Map<Long, Integer> countsAsOf(List<Period> periods,
++            List<net.officefloor.hq.app.claim.Claim> claims) {
++        java.util.Map<Long, Integer> counts = new java.util.HashMap<>();
++        for (Period p : periods) {
++            for (var c : claims) {
++                if (c.dueBy() == null || c.dueBy().isBefore(p.from()) || c.dueBy().isAfter(p.to())) continue;
++                String status = c.status().name();
++                if (status.equals("VOID") || status.equals("DELETED")) continue;
++                counts.merge(p.id(), 1, Integer::sum);
++            }
++        }
++        return counts;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index ad35af0d..ca54a8a5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -38,11 +38,7 @@ public class TakeStatement {
+                 BigDecimal due = claims.due(claim);
+                 if (figure != null) {
+                     // the claim's own person counts its due less the parts of those holding a share of it
+-                    BigDecimal held = BigDecimal.ZERO;
+-                    for (var share : shares.getOrDefault(claim.id(), List.of())) {
+-                        held = held.add(ClaimRepository.part(due, new BigDecimal(share.share())));
+-                    }
+-                    total = total.add(due.subtract(held));
++                    total = total.add(due.subtract(claims.heldParts(claim, shares.get(claim.id()))));
+                 }
+                 if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) {
+                     fixed = true;
+@@ -71,9 +67,10 @@ public class TakeStatement {
+                 if (claim == null) continue;
+                 Person owner = people.find(person.sheetId(), claim.personId()).orElse(null);
+                 if (owner == null || !claim.countsLive(owner.liveHolds(today), today)) continue;
+-                BigDecimal due = claims.due(claim);
+-                if (due == null) continue;
+-                total = total.add(ClaimRepository.part(due, new BigDecimal(share.share())));
++                // their part at the rate of their own grade; none (0.00) when that grade has no rate
++                BigDecimal part = claims.holderPart(claim, share);
++                if (part == null) continue;
++                total = total.add(part);
+                 fixed = true;
+             }
+         }
