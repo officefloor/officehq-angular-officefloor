@@ -85,13 +85,6 @@ export class PoolsStore {
     return totals;
   });
 
-  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
-  readonly sheetCutTotal = computed(() => {
-    let sum = 0n;
-    for (const v of this.cutHundredths().values()) sum += v;
-    return fixed2(sum);
-  });
-
   /** A person's cut total in hundredths. */
   cutCentsOf(personId: number): bigint {
     return this.cutHundredths().get(personId) ?? 0n;

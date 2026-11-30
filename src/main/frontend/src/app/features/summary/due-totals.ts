@@ -250,19 +250,23 @@ export class DueTotals {
     return [...cents.keys()].sort().map((month) => ({ month, due: fixed2(cents.get(month)!) }));
   });
 
-  /** Everyone's settled-total added up (not trimmed). */
-  readonly settledTotal = computed(() => {
-    let sum = 0n;
-    for (const s of this.splitCents().values()) sum += s.settled;
-    return fixed2(sum);
-  });
+  /** Each person's settled-total in cents. */
+  readonly settledCents = computed(() => [...this.splitCents().values()].map((s) => s.settled));
 
-  /** Everyone's open-total added up (not trimmed). */
-  readonly openTotal = computed(() => {
-    let sum = 0n;
-    for (const s of this.splitCents().values()) sum += s.open;
-    return fixed2(sum);
-  });
+  /** Each person's open-total in cents. */
+  readonly openCents = computed(() => [...this.splitCents().values()].map((s) => s.open));
+
+  /** Each person's cut total in cents (0 for one with no cut). */
+  readonly cutCents = computed(() => this.people.people().map((p) => this.pools.cutCentsOf(p.id)));
+
+  /** Everyone's settled-total added up; with three or more the single highest and single lowest are left out. */
+  readonly settledTotal = computed(() => fixed2(trimmedSum(this.settledCents())));
+
+  /** Everyone's open-total added up; with three or more the single highest and single lowest are left out. */
+  readonly openTotal = computed(() => fixed2(trimmedSum(this.openCents())));
+
+  /** Everyone's cut total added up; with three or more the single highest and single lowest are left out. */
+  readonly cutTotal = computed(() => fixed2(trimmedSum(this.cutCents())));
 
   /**
    * Everyone's due-total added up, skipping those that are n/a: the sheet's due-total. With three or

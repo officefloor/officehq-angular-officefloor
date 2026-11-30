@@ -7,7 +7,7 @@ import { FigurePipe } from '../../core/figure';
 import { TreeFigures, distinctPeople } from '../tree/tree-figures';
 
 // The consolidated figures over the active sheet and all its descendants (its children — the sheets
-// naming it as their parent — theirs, and so on). The due-total and overdue-total take every person's figure
+// naming it as their parent — theirs, and so on). The due-total, overdue-total, settled-total, open-total and cut total take every person's figure
 // over the whole tree, as each sheet shows it, and leave out the single highest and single lowest when three or
 // more have one; the people count counts once those whose names or aliases match (as names are compared). A sheet with no children shows its own figures. While the screen shows
 // the sheet as of a date, they are the figures as of that date: the tree as it stood at the end of that day
@@ -20,6 +20,9 @@ import { TreeFigures, distinctPeople } from '../tree/tree-figures';
       <span>Consolidated people <strong data-testid="consolidated-people-count">{{ figures()?.people ?? '' }}</strong></span>
       <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ (figures()?.due ?? '') | figure: figLocale() }}</strong></span>
       <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ (figures()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+      <span>Consolidated settled total <strong data-testid="consolidated-settled-total">{{ (figures()?.settled ?? '') | figure: figLocale() }}</strong></span>
+      <span>Consolidated open total <strong data-testid="consolidated-open-total">{{ (figures()?.open ?? '') | figure: figLocale() }}</strong></span>
+      <span>Consolidated cut total <strong data-testid="consolidated-cut-total">{{ (figures()?.cut ?? '') | figure: figLocale() }}</strong></span>
       @for (g of grades(); track g) {
         <span>Consolidated grade {{ g }} due total <strong [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (figures() ? (figures()!.grades.get(g) ?? '0.00') : '') | figure: figLocale() }}</strong></span>
       }
@@ -48,6 +51,9 @@ export class Consolidated {
       people: distinctPeople(sum.people),
       due: fixed2(trimmedSum(sum.due)),
       overdue: fixed2(trimmedSum(sum.overdue)),
+      settled: fixed2(trimmedSum(sum.settled)),
+      open: fixed2(trimmedSum(sum.open)),
+      cut: fixed2(trimmedSum(sum.cut)),
       grades: new Map([...sum.grades].map(([g, c]) => [g, fixed2(c)] as const)),
       statuses: sum.statuses,
     };

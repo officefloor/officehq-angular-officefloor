@@ -25,6 +25,12 @@ export interface SheetFigures {
   due: bigint[];
   /** Each person's overdue-total in cents, untrimmed. */
   overdue: bigint[];
+  /** Each person's settled-total in cents, untrimmed. */
+  settled: bigint[];
+  /** Each person's open-total in cents, untrimmed. */
+  open: bigint[];
+  /** Each person's cut total in cents, untrimmed. */
+  cut: bigint[];
   /** Per grade: the due-totals of the people on it (retired people left out), in cents. */
   grades: Map<Grade, bigint>;
   /** Per status: how many claims have it. */
@@ -36,7 +42,7 @@ export interface SheetFigures {
 /** No figures: the start of a sum. */
 export function emptyFigures(): SheetFigures {
   return {
-    people: [], due: [], overdue: [],
+    people: [], due: [], overdue: [], settled: [], open: [], cut: [],
     grades: new Map(GRADES.map((g) => [g, 0n])),
     statuses: new Map(STATUSES.map((s) => [s, 0])),
     overdueCount: 0,
@@ -48,6 +54,9 @@ export function addInto(sum: SheetFigures, f: SheetFigures): void {
   sum.people.push(...f.people);
   sum.due.push(...f.due);
   sum.overdue.push(...f.overdue);
+  sum.settled.push(...f.settled);
+  sum.open.push(...f.open);
+  sum.cut.push(...f.cut);
   for (const [g, c] of f.grades) sum.grades.set(g, (sum.grades.get(g) ?? 0n) + c);
   for (const [s, n] of f.statuses) sum.statuses.set(s, (sum.statuses.get(s) ?? 0) + n);
   sum.overdueCount += f.overdueCount;
@@ -59,6 +68,9 @@ export function figuresFrom(people: PeopleStore, totals: DueTotals): SheetFigure
     people: people.people().map((p) => [p.name, ...(people.aliases().get(p.id) ?? [])].map(sameName)),
     due: [...totals.dueCents().values()],
     overdue: [...totals.overdue().values()].map((o) => o.cents),
+    settled: totals.settledCents(),
+    open: totals.openCents(),
+    cut: totals.cutCents(),
     grades: new Map(totals.gradeDueCents()),
     statuses: new Map(totals.byStatus().map((s) => [s.status, s.count] as const)),
     overdueCount: totals.overdueTotals().count,
