@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/lookup — the sheet as the store holds it, in a list of one; empty when it was never loaded (never creates it).
+lookup:
+  class: net.officefloor.hq.app.sheet.LookupSheet
+  govern: [ readonly-transaction ]
