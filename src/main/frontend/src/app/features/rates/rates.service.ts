@@ -11,6 +11,21 @@ export interface Rate {
   from: string | null;
   /** The date (yyyy-mm-dd) it applies through; null when it has no end. */
   to?: string | null;
+  /** How many levels up the sheet's parents it comes from (1: the parent's); absent or 0 for the sheet's own. */
+  level?: number | null;
+}
+
+/** How many levels up the parents a grade with no rate in force on a date looks for one. */
+const PARENT_LEVELS = 3;
+
+/** The rate in force on a date among one sheet's rates of a grade (ordered by from-date, the one from the start first). */
+function inForce(rates: Rate[], date: string): string | undefined {
+  let found: Rate | undefined;
+  for (const r of rates) {
+    if (r.from === null || r.from <= date) found = r;
+  }
+  if (found?.to && found.to < date) return undefined;
+  return found?.rate;
 }
 
 /** Orders rates by grade, then from-date with the one from the start first. */
@@ -29,6 +44,22 @@ export class Rates {
   private readonly session = inject(Session);
 
   readonly list = signal<Rate[]>([]);
+  /** The rates of the sheet's parents up to three levels up, each marked with its level. */
+  readonly inherited = signal<Rate[]>([]);
+
+  /** The inherited rates by level, then grade, ordered as byGrade. */
+  private readonly inheritedByLevel = computed(() => {
+    const out = new Map<number, Map<string, Rate[]>>();
+    for (const r of [...this.inherited()].sort(byGradeThenFrom)) {
+      const level = r.level ?? 0;
+      let grades = out.get(level);
+      if (!grades) out.set(level, (grades = new Map()));
+      const l = grades.get(r.grade);
+      if (l) l.push(r);
+      else grades.set(r.grade, [r]);
+    }
+    return out;
+  });
 
   /** Each grade's rates, the one from the start first, then by from-date; a grade with none is absent. */
   readonly byGrade = computed(() => {
@@ -45,7 +76,9 @@ export class Rates {
   readonly current = computed(() => {
     const today = this.session.sheet()?.today ?? '';
     const out = new Map<string, string>();
-    for (const g of this.byGrade().keys()) {
+    const grades = new Set<string>(this.byGrade().keys());
+    for (const r of this.inherited()) grades.add(r.grade);
+    for (const g of grades) {
       const r = this.rateOn(g, today);
       if (r !== undefined) out.set(g, r);
     }
@@ -55,19 +88,25 @@ export class Rates {
   /**
    * The grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or
    * before it, else the one from the start; undefined when none applies, or when that one's
-   * to-date is before the date.
+   * to-date is before the date. When the sheet has none in force, its parent's, then the parent's
+   * parent, up to three levels up.
    */
   rateOn(grade: string, date: string): string | undefined {
-    let found: Rate | undefined;
-    for (const r of this.byGrade().get(grade) ?? []) {
-      if (r.from === null || r.from <= date) found = r;
+    const own = inForce(this.byGrade().get(grade) ?? [], date);
+    if (own !== undefined) return own;
+    for (let level = 1; level <= PARENT_LEVELS; level++) {
+      const r = inForce(this.inheritedByLevel().get(level)?.get(grade) ?? [], date);
+      if (r !== undefined) return r;
     }
-    if (found?.to && found.to < date) return undefined;
-    return found?.rate;
+    return undefined;
   }
 
   set(rates: Rate[]): void {
     this.list.set(rates);
+  }
+
+  setInherited(rates: Rate[]): void {
+    this.inherited.set(rates);
   }
 
   /** Set a grade's rate from a date (blank: from the start) through a date (blank: no end). Rejects when the store refuses it. */

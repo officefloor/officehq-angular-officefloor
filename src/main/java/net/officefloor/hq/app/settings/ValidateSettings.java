@@ -266,10 +266,28 @@ public class ValidateSettings {
                 pot = new BigDecimal(text).setScale(2);
             }
         }
+        boolean parentChanged = request.parent() != null;
+        String parent = null;
+        if (parentChanged) {
+            String text = request.parent().trim();
+            if (!text.isEmpty()) {
+                String self = sheetId.trim();
+                if (text.equals(self)) {
+                    throw new InvalidSettingException("A sheet cannot be its own parent.");
+                }
+                if (!viewerSettings.sheetExists(text)) {
+                    throw new InvalidSettingException("The parent must be a sheet that has been loaded.");
+                }
+                if (viewerSettings.isSelfOrAncestor(self, text)) {
+                    throw new InvalidSettingException("The parent cannot be a sheet that has this sheet as an ancestor.");
+                }
+                parent = text;
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
-                potChanged, pot));
+                potChanged, pot, parentChanged, parent));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

@@ -412,6 +412,40 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, sheetId);
     }
 
+    /** The id of the sheet's parent, not dated; empty when it has none. */
+    public Optional<String> parent(String sheetId) {
+        List<String> found = jdbc.queryForList("SELECT parent_id FROM sheet_parent WHERE child_id = ?", String.class,
+                sheetId);
+        return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
+    }
+
+    /** Name the sheet's parent; null: none. */
+    public void setParent(String sheetId, String parent) {
+        jdbc.update("DELETE FROM sheet_parent WHERE child_id = ?", sheetId);
+        if (parent != null) {
+            jdbc.update("INSERT INTO sheet_parent (child_id, parent_id) VALUES (?, ?)", sheetId, parent);
+        }
+    }
+
+    /** Whether a sheet of this id exists (has been loaded). */
+    public boolean sheetExists(String sheetId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return n != null && n > 0;
+    }
+
+    /** Whether the sheet is the other sheet or one of its ancestors (its parent, its parent's parent and so on). */
+    public boolean isSelfOrAncestor(String sheetId, String other) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String current = other;
+        while (current != null && seen.add(current)) {
+            if (current.equals(sheetId)) {
+                return true;
+            }
+            current = parent(current).orElse(null);
+        }
+        return false;
+    }
+
     /** The sheet's settings as the screen shows them. */
     public SettingsResponse settings(String sheetId) {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
@@ -423,7 +457,8 @@ public class SettingsRepository {
                 noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
                 entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId),
-                templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null));
+                templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null),
+                parent(sheetId).orElse(null));
     }
 
     /** The sheet's void reasons, in the order added. */

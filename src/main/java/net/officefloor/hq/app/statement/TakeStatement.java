@@ -72,7 +72,7 @@ public class TakeStatement {
         Map<Long, BigDecimal> bound = new HashMap<>();
         if (asOf == null || asOf.equals(today)) {
             date = today;
-            Dues dues = new Dues(rates.list(id), settings.floors(id), settings.late(id, today), claims.numberDates(id));
+            Dues dues = new Dues(rates.effective(id), settings.floors(id), settings.late(id, today), claims.numberDates(id));
             // a held person's open claims dated within a hold (and unbound) are left out: they count in no live figure
             List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.liveHolds(today.toString())))
                     .toList();

@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { Settings } from '../settings/settings.service';
 import { HeaderCounters } from '../header/header';
 import { PeopleSection } from '../people/people';
 import { PeriodsSection } from '../periods/periods';
@@ -54,6 +55,7 @@ import { PoolsSection } from '../pools/pools';
               Archive sheet
             </button>
           </p>
+          <p>Parent sheet <strong data-testid="sheet-parent">{{ settings.parent() ?? '' }}</strong></p>
           <form (submit)="setAsOf($event)" aria-label="As of">
             <p>As of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
             <label for="asof-date">Show the sheet as of</label>
@@ -105,6 +107,7 @@ import { PoolsSection } from '../pools/pools';
 })
 export class Home {
   protected readonly session = inject(Session);
+  protected readonly settings = inject(Settings);
   protected readonly nameInput = signal('');
   protected readonly sheetInput = signal('');
   protected readonly signinError = signal<string | null>(null);

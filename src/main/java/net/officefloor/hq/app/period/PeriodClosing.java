@@ -49,7 +49,7 @@ public final class PeriodClosing {
             grades.put(p.id(), p.grades());
             held.put(p.id(), p.liveHolds(sheets.today(id).map(Object::toString).orElse(null)));
         }
-        Dues dues = new Dues(rates.list(id), settings.floors(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
+        Dues dues = new Dues(rates.effective(id), settings.floors(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         Map<Long, BigDecimal> personTotals = new LinkedHashMap<>();
         for (Long personId : grades.keySet()) {

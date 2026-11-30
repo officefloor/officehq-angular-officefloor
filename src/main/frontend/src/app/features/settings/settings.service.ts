@@ -43,6 +43,8 @@ export interface SheetSettings {
   graceDays?: number | null;
   /** The pot (two decimals) shared out among the members of each balanced pool; null when there is none. */
   pot?: string | null;
+  /** The id of the sheet whose rates a grade with none in force falls back to; null when there is none. */
+  parent?: string | null;
   /** The delegations of the steward role, in the order made. */
   delegations?: Delegation[];
   /** The sheet's holidays (yyyy-mm-dd), earliest first. */
@@ -104,6 +106,8 @@ export interface SettingsChange {
   graceDays?: string;
   /** Blank: no pot. */
   pot?: string;
+  /** Blank: no parent sheet. */
+  parent?: string;
   /** Terms per grade being changed; blank: the grade uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
   /** Grace days per grade being changed; blank: none. */
@@ -151,6 +155,8 @@ export class Settings {
   readonly graceDays = signal<string | null>(null);
   /** The pot (two decimals); null when there is none or while being read. */
   readonly pot = signal<string | null>(null);
+  /** The parent sheet's id; null when there is none or while being read. */
+  readonly parent = signal<string | null>(null);
   /** The permission entries set, by action; an action left out keeps the standing rule. */
   readonly permissions = signal<Record<string, string>>({});
   /** The delegations of the steward role, in the order made. */
@@ -266,6 +272,7 @@ export class Settings {
     this.entryDate.set(s?.entryDate ?? null);
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.pot.set(s?.pot ?? null);
+    this.parent.set(s?.parent ?? null);
     this.permissions.set(s?.permissions ?? {});
     this.delegations.set(s?.delegations ?? []);
     this.holidays.set(s?.holidays ?? []);

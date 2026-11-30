@@ -52,7 +52,7 @@ public class SheetHistory {
 
     /** Keep the sheet as it stands now as the end of the given today. */
     public void keep(String sheetId, LocalDate today) {
-        State state = new State(people.list(sheetId), claims.list(sheetId), rates.list(sheetId),
+        State state = new State(people.list(sheetId), claims.list(sheetId), rates.effective(sheetId),
                 settings.history(sheetId), settings.policyDate(sheetId).map(Object::toString).orElse(null),
                 claims.numberDates(sheetId));
         jdbc.update("INSERT INTO sheet_history (sheet_id, today, state) VALUES (?, ?, ?)", sheetId,

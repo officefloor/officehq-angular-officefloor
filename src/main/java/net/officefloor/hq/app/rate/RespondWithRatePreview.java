@@ -26,14 +26,14 @@ public class RespondWithRatePreview {
             SheetRepository sheets, PersonRepository people, ClaimRepository claims, RateRepository rates,
             SettingsRepository settings, ObjectResponse<RatePreviewResponse> response) {
         String id = sheetId.trim();
-        List<RateResponse> current = rates.list(id);
+        List<RateResponse> current = rates.effective(id);
         List<RateResponse> candidate = new ArrayList<>();
         for (RateResponse r : current) {
-            if (!r.grade().equals(preview.grade())) {
+            if (r.depth() > 0 || !r.grade().equals(preview.grade())) {
                 candidate.add(r);
             }
         }
-        candidate.add(new RateResponse(preview.grade(), preview.rate().toPlainString(), null, null));
+        candidate.add(new RateResponse(preview.grade(), preview.rate().toPlainString(), null, null, null));
         var floors = settings.floors(id);
         var late = settings.late(id, sheets.today(id).orElse(null));
         var numbered = claims.numberDates(id);

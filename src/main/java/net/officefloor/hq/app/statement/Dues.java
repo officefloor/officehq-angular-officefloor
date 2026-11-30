@@ -216,11 +216,23 @@ public final class Dues {
         return (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
     }
 
-    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from on or before it, unless its to-date has passed; null when none applies. */
+    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from on or before it, unless its to-date has passed; when the sheet has none in force, its parent's, then the parent's parent, up to three levels up; null when none applies. */
     BigDecimal rateOn(String grade, String date) {
+        for (int level = 0; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS; level++) {
+            BigDecimal rate = rateOn(grade, date, level);
+            if (rate != null) {
+                return rate;
+            }
+        }
+        return null; // neither the sheet nor any parent up to three levels up has one in force
+    }
+
+    /** The grade's rate in force on a date from the sheet's own rates (level 0) or those of a parent that many levels up. */
+    private BigDecimal rateOn(String grade, String date, int level) {
         RateResponse found = null;
         for (RateResponse r : rates) { // by grade, then from-date with the one from the start first
-            if (grade != null && r.grade().equals(grade) && (r.from() == null || r.from().compareTo(date) <= 0)) {
+            if (r.depth() == level && grade != null && r.grade().equals(grade)
+                    && (r.from() == null || r.from().compareTo(date) <= 0)) {
                 found = r;
             }
         }

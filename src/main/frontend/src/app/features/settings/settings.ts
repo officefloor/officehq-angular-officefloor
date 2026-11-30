@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { AMOUNT_PATTERN, RATE_PATTERN } from '../claims/money';
-import { GRADES, Grade } from '../people/people.service';
+import { GRADES, Grade, People } from '../people/people.service';
 import { PERM_ACTIONS, PermAction, ROLES, Role, STANDING_PERMS, Settings, SettingsChange } from './settings.service';
 
 function refusal(err: unknown): string | null {
@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'cap' | 'proofThreshold' | 'noteThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'parent' | 'cap' | 'proofThreshold' | 'noteThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -187,6 +187,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onPot($event)"
           (focus)="onFocus('pot')"
         />
+        <label for="setting-parent">Parent sheet id (its rates are used for a grade with none in force here; blank: none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parent()"
+          (input)="onParent($event)"
+          (focus)="onFocus('parent')"
+        />
         <label for="setting-cap">Cap (a person's due-total is at most this; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -348,6 +356,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Parent sheet:
+        <span data-testid="setting-parent-current">{{ settings.parent() ?? '' }}</span>
+        @if (settings.parent() === null) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Cap in force:
         <span data-testid="setting-cap-current">{{ settings.cap() ?? '' }}</span>
         @if (settings.cap() === null) {
@@ -434,6 +449,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
 export class SettingsSection {
   protected readonly settings = inject(Settings);
   private readonly session = inject(Session);
+  private readonly people = inject(People);
   protected readonly roles = ROLES;
   protected readonly grades = GRADES;
   protected readonly permActions = PERM_ACTIONS;
@@ -471,6 +487,7 @@ export class SettingsSection {
   protected readonly entryDate = signal('');
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
+  protected readonly parent = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
@@ -502,6 +519,7 @@ export class SettingsSection {
         this.entryDate.set('');
         this.graceDays.set('');
         this.pot.set('');
+        this.parent.set('');
         this.cap.set('');
         this.proofThreshold.set('');
         this.noteThreshold.set('');
@@ -682,6 +700,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onParent(e: Event): void {
+    this.parent.set((e.target as HTMLInputElement).value);
+    this.touched.add('parent');
+    this.settingsError.set(null);
+  }
+
   protected onCap(e: Event): void {
     this.cap.set((e.target as HTMLInputElement).value);
     this.touched.add('cap');
@@ -762,7 +786,9 @@ export class SettingsSection {
     if (!typed && entryDiffers) this.touched.add('entryDate');
     const potDiffers = this.pot().trim() !== (this.settings.pot() ?? '');
     if (!typed && potDiffers) this.touched.add('pot');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers && !potDiffers)))) {
+    const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
+    if (!typed && parentDiffers) this.touched.add('parent');
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers && !potDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -852,6 +878,9 @@ export class SettingsSection {
       }
       change.pot = pot;
     }
+    if (this.touched.has('parent')) {
+      change.parent = this.parent().trim();
+    }
     if (this.touched.has('cap')) {
       const cap = this.cap().trim();
       if (cap && !AMOUNT_PATTERN.test(cap)) {
@@ -917,6 +946,8 @@ export class SettingsSection {
     this.busy.set(true);
     try {
       await this.settings.save(change);
+      // A new parent moves the rates that grades without their own fall back to: re-read them.
+      if (change.parent !== undefined) void this.people.reload().catch(() => undefined);
       this.touched.clear();
       this.focused = null;
       this.gradesTouched.clear();

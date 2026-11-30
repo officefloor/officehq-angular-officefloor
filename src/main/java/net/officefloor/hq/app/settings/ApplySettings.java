@@ -85,6 +85,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=pot",
                     "value=" + (request.pot() == null ? "" : request.pot().toPlainString()));
         }
+        if (request.parentChanged()) {
+            settings.setParent(id, request.parent());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=parent",
+                    "value=" + (request.parent() == null ? "" : request.parent()));
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }
