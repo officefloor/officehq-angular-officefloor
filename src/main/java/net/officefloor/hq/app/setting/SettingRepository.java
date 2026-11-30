@@ -48,6 +48,7 @@ public class SettingRepository {
 
     /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. Not dated. */
     public static final String PROOF_KINDS = "proof-kinds";
+    public static final String DEFAULT_GRADE = "default-grade";
 
     /** The kinds of proof there are. */
     public static final List<String> PROOF_KIND_NAMES = List.of("receipt", "photo");
@@ -534,6 +535,12 @@ public class SettingRepository {
     public String reviewSla(String sheetId) {
         String v = setting(sheetId, REVIEW_SLA);
         return v == null ? "" : v;
+    }
+
+    /** The grade a person gets when none is given (quick-add, a blank import grade): as set, A when blank. */
+    public String defaultGrade(String sheetId) {
+        String v = setting(sheetId, DEFAULT_GRADE);
+        return v == null || v.isEmpty() ? "A" : v;
     }
 
     /** The sheet's proof kinds as set (comma separated), or blank for none. */

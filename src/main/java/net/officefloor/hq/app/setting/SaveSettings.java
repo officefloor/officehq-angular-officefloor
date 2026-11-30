@@ -46,6 +46,9 @@ public class SaveSettings {
         if (settings.setReviewSla()) {
             repository.setSetting(settings.sheetId(), SettingRepository.REVIEW_SLA, settings.reviewSla(), settings.by());
         }
+        if (settings.setDefaultGrade()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.DEFAULT_GRADE, settings.defaultGrade(), settings.by());
+        }
         if (settings.setProofKinds()) {
             repository.setSetting(settings.sheetId(), SettingRepository.PROOF_KINDS, settings.proofKinds(), settings.by());
         }

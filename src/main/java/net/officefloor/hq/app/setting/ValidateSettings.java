@@ -55,6 +55,8 @@ public class ValidateSettings {
         boolean setReviewSla = keys.contains(SettingRepository.REVIEW_SLA);
         String kindsText = request == null || request.proofKinds() == null ? "" : request.proofKinds().trim();
         boolean setKinds = keys.contains(SettingRepository.PROOF_KINDS);
+        String defaultGrade = request == null || request.defaultGrade() == null ? "" : request.defaultGrade().trim();
+        boolean setDefaultGrade = keys.contains(SettingRepository.DEFAULT_GRADE);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
         String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
@@ -102,6 +104,9 @@ public class ValidateSettings {
         }
         if (setReview && !review.isEmpty() && !MONEY.matcher(review).matches()) {
             throw new InvalidSettingException("Enter a review threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
+        if (setDefaultGrade && !defaultGrade.isEmpty() && !SettingRepository.GRADES.contains(defaultGrade)) {
+            throw new InvalidSettingException("Choose a default grade of A, B or C, or leave it blank for A.");
         }
         if (setEntry && !entry.isEmpty() && !isDate(entry)) {
             throw new InvalidSettingException("Enter an entry date as yyyy-mm-dd, or leave it blank for off.");
@@ -236,7 +241,8 @@ public class ValidateSettings {
                 setReview, setReview && !review.isEmpty() ? new BigDecimal(review).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 setEscalate, setEscalate ? (escalate.isEmpty() ? "" : String.valueOf(Integer.parseInt(escalate))) : null,
                 setReviewSla, setReviewSla ? (reviewSla.isEmpty() ? "" : String.valueOf(Integer.parseInt(reviewSla))) : null,
-                setKinds, setKinds ? String.join(",", kinds) : null));
+                setKinds, setKinds ? String.join(",", kinds) : null,
+                setDefaultGrade, setDefaultGrade ? defaultGrade : null));
     }
 
     private static boolean isDate(String value) {

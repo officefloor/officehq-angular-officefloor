@@ -87,6 +87,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.ENTRY_DATE + " value=" + settings.entryDate());
         }
+        if (settings.setDefaultGrade()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.DEFAULT_GRADE + " value=" + settings.defaultGrade());
+        }
         if (settings.setPot()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.POT + " value=" + settings.pot());

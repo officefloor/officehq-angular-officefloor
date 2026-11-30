@@ -49,6 +49,8 @@ interface SettingsResponse {
   reviewSla?: string;
   /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. */
   proofKinds?: string;
+  /** The grade a new person gets from the quick-add or a blank import grade, as set; blank for A. */
+  defaultGrade?: string;
   /** Each grade's own terms in whole days, by grade; blank for a grade that uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
   /** Two decimals: the most a person's due-total may be; null for none. */
@@ -131,6 +133,8 @@ export interface SettingsChange {
   /** Whole days; null or blank for none. */
   reviewSla?: string | null;
   proofKinds?: string | null;
+  /** One of the grades; null or blank for A. */
+  defaultGrade?: string | null;
   cap?: string | null;
   /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
   proofThreshold?: string | null;
@@ -219,6 +223,8 @@ export class SettingsStore {
   /** The review SLA as set (whole days); blank for none. */
   readonly reviewSla = signal<string>('');
   readonly proofKinds = signal<string>('');
+  /** The default grade as set (one of the grades); blank for A. */
+  readonly defaultGrade = signal<string>('');
   /** Each grade's own terms in force on the sheet's today, by grade; blank for a grade that uses the sheet's terms. */
   readonly gradeTerms = computed(() => {
     const out: Record<string, string> = {};
@@ -283,6 +289,7 @@ export class SettingsStore {
     this.escalateAfter.set('');
     this.reviewSla.set('');
     this.proofKinds.set('');
+    this.defaultGrade.set('');
     this.roles.set([]);
     this.delegations.set([]);
     this.perms.set({});
@@ -341,6 +348,7 @@ export class SettingsStore {
     if ('escalateAfter' in change) keys.push('escalate-after');
     if ('reviewSla' in change) keys.push('review-sla');
     if ('proofKinds' in change) keys.push('proof-kinds');
+    if ('defaultGrade' in change) keys.push('default-grade');
     if ('cap' in change) keys.push('cap');
     if ('proofThreshold' in change) keys.push('proof-threshold');
     if ('noteThreshold' in change) keys.push('note-threshold');
@@ -380,6 +388,7 @@ export class SettingsStore {
         escalateAfter: change.escalateAfter ?? null,
         reviewSla: change.reviewSla ?? null,
         proofKinds: change.proofKinds ?? null,
+        defaultGrade: change.defaultGrade ?? null,
         cap: change.cap ?? null,
         proofThreshold: change.proofThreshold ?? null,
         noteThreshold: change.noteThreshold ?? null,
@@ -409,6 +418,7 @@ export class SettingsStore {
     this.escalateAfter.set(s.escalateAfter ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
+    this.defaultGrade.set(s.defaultGrade ?? '');
     this.roles.set(s.roles);
     this.delegations.set(s.delegations ?? []);
     this.perms.set(s.perms ?? {});

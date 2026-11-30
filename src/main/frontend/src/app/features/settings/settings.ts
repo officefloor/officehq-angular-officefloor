@@ -231,6 +231,16 @@ import { FigurePipe } from '../../core/figure';
           (focus)="proofKindsTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-proof-kinds-current">{{ store.proofKinds() }}</strong></span>
+        <label for="setting-default-grade">Default grade of a quick-added person or a blank import grade: A, B or C (blank for A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          size="4"
+          [value]="defaultGrade()"
+          (input)="defaultGrade.set($any($event.target).value); defaultGradeTouched.set(true); settingsError.set(null)"
+          (focus)="defaultGradeTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-default-grade-current">{{ store.defaultGrade() }}</strong></span>
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} after a claim's due-by (blank for none)</label>
           <input
@@ -534,6 +544,9 @@ export class Settings {
   protected readonly reviewSlaTouched = signal(false);
   protected readonly proofKinds = linkedSignal(() => this.store.proofKinds());
   protected readonly proofKindsTouched = signal(false);
+  /** Shows the default grade in force until edited; focusing the field marks it for the save. */
+  protected readonly defaultGrade = linkedSignal(() => this.store.defaultGrade());
+  protected readonly defaultGradeTouched = signal(false);
   /** Shows the cap in force until edited, so clearing it is a change. */
   protected readonly cap = linkedSignal(() => this.store.cap() ?? '');
   protected readonly capTouched = signal(false);
@@ -725,6 +738,14 @@ export class Settings {
       }
       change.proofKinds = kinds.join(',') || null;
     }
+    if (this.defaultGradeTouched()) {
+      const grade = this.defaultGrade().trim();
+      if (grade && !(GRADES as readonly string[]).includes(grade)) {
+        this.settingsError.set('Choose a default grade of A, B or C, or leave it blank for A.');
+        return;
+      }
+      change.defaultGrade = grade || null;
+    }
     if (this.capTouched()) {
       const cap = this.cap().trim();
       if (cap && !LIMIT.test(cap)) {
@@ -788,7 +809,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.defaultGradeTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -818,6 +839,7 @@ export class Settings {
       this.escalateTouched.set(false);
       this.reviewSlaTouched.set(false);
       this.proofKindsTouched.set(false);
+      this.defaultGradeTouched.set(false);
       this.capTouched.set(false);
       this.proofTouched.set(false);
       this.noteTouched.set(false);

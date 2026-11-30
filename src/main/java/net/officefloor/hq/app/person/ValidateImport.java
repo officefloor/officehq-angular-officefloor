@@ -35,7 +35,9 @@ public class ValidateImport {
             if (raw[i].isBlank()) continue;
             String at = "Line " + (i + 1) + ": ";
             String[] f = raw[i].split(",", 4);
-            PersonRequest line = new PersonRequest(user, f[0], f.length > 1 ? f[1] : "", null, "",
+            String grade = f.length > 1 ? f[1] : "";
+            if (grade.isBlank()) grade = viewerRoles.defaultGrade(id); // a blank grade takes the sheet's default
+            PersonRequest line = new PersonRequest(user, f[0], grade, null, "",
                     f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "");
             PersonRequest checked;
             try {
