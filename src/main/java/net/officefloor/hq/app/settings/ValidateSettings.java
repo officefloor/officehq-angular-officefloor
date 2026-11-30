@@ -146,8 +146,38 @@ public class ValidateSettings {
                 from.put(key, d);
             }
         }
+        java.util.SortedMap<String, String> permissions = new java.util.TreeMap<>(
+                java.util.Comparator.comparingInt(SettingsRepository.ACTIONS::indexOf));
+        if (request.permissions() != null) {
+            for (java.util.Map.Entry<String, String> e : request.permissions().entrySet()) {
+                String action = e.getKey() == null ? "" : e.getKey().trim();
+                if (!SettingsRepository.ACTIONS.contains(action)) {
+                    throw new InvalidSettingException(
+                            "Permissions can be set only for open, settle, void, reassign, close and reopen.");
+                }
+                if (e.getValue() == null) {
+                    continue;
+                }
+                String text = e.getValue().trim();
+                java.util.List<String> roles = new java.util.ArrayList<>();
+                if (!text.isEmpty()) {
+                    for (String part : text.split(",", -1)) {
+                        String role = part.trim();
+                        if (!SettingsRepository.CLERK.equals(role) && !SettingsRepository.STEWARD.equals(role)) {
+                            throw new InvalidSettingException("The roles that may " + action
+                                    + " must be clerk or steward, comma separated, or blank for the standing rule.");
+                        }
+                        if (!roles.contains(role)) {
+                            roles.add(role);
+                        }
+                    }
+                }
+                permissions.put(action, String.join(",", roles));
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
-                policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, from));
+                policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, from,
+                permissions));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

@@ -6,14 +6,15 @@ import java.math.BigDecimal;
  * A settings change that passed validation: who, whether the clerk limit changes and to what (null:
  * no limit), the new floor and the new terms (null: left as they are), and the terms per grade being
  * changed, by grade (an empty value: the grade uses the sheet's terms), and the from-date given for each
- * dated setting, by key.
+ * dated setting, by key, and the permission entries being changed, by action (blank: the standing rule).
  */
 public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct, boolean policyDateChanged, java.time.LocalDate policyDate,
         boolean periodNumberingFromChanged, java.time.LocalDate periodNumberingFrom,
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms,
         boolean capChanged, BigDecimal cap,
         boolean proofThresholdChanged, BigDecimal proofThreshold,
-        java.util.Map<String, java.time.LocalDate> from) {
+        java.util.Map<String, java.time.LocalDate> from,
+        java.util.SortedMap<String, String> permissions) {
 
     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

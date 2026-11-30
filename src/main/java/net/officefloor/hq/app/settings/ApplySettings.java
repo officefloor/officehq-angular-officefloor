@@ -54,6 +54,10 @@ public class ApplySettings {
             dated(id, request, SettingsRepository.PROOF_THRESHOLD,
                     request.proofThreshold() == null ? null : request.proofThreshold().toPlainString(), today, settings, audit);
         }
+        for (java.util.Map.Entry<String, String> e : request.permissions().entrySet()) {
+            settings.setPermission(id, e.getKey(), e.getValue());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=perm-" + e.getKey(), "value=" + e.getValue());
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

@@ -29,6 +29,16 @@ public class ApplyClaimStatus {
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         ClosedPeriods.refuse(periods, id, java.time.LocalDate.parse(current.date()));
+        String action = switch (change.event()) {
+            case "CLAIM_OPENED" -> "open";
+            case "CLAIM_SETTLED" -> "settle";
+            case "CLAIM_VOIDED" -> "void";
+            default -> null;
+        };
+        if (action != null && !settings.allowed(id, action, change.user())) {
+            throw new InvalidClaimException("Your role (" + settings.roleOf(id, change.user()) + ") may not "
+                    + action + " a claim on this sheet.");
+        }
         boolean steward = SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()));
         boolean settle = "CLAIM_SETTLED".equals(change.event()) && "OPEN".equals(current.status());
         boolean approve = "CLAIM_APPROVED".equals(change.event()) && "PENDING".equals(current.status());

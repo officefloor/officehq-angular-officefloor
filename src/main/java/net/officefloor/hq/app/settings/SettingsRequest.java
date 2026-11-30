@@ -9,8 +9,10 @@ import jakarta.validation.constraints.NotBlank;
  * yyyy-mm-dd, blank for off. From gives, by setting key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap),
  * the date (yyyy-mm-dd) a dated setting's value is recorded from; blank or left out: the sheet's today.
  * The proof threshold has two decimals, blank for none.
+ * Permissions gives, by action (open, settle, void, reassign, close, reopen), the roles that may take it,
+ * comma separated (clerk, steward); blank for the standing rule.
  * The terms per grade are whole days by grade (A, B or C), blank for the sheet's terms.
  */
 public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap, String proofThreshold,
-        java.util.Map<String, String> from) {
+        java.util.Map<String, String> from, java.util.Map<String, String> permissions) {
 }

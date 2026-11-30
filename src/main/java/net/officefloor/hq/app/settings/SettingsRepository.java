@@ -46,6 +46,51 @@ public class SettingsRepository {
         }
     }
 
+    /** The actions of the permission matrix, in the order they are shown and saved. */
+    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+
+    /** The roles that may take an action when its permission entry is blank (the standing rule). */
+    public static String standingRoles(String action) {
+        return switch (action) {
+            case "reassign", "reopen" -> STEWARD;
+            default -> CLERK + "," + STEWARD;
+        };
+    }
+
+    /** The permission entries set on the sheet, by action (comma separated roles); a blank one is left out. */
+    public java.util.Map<String, String> permissions(String sheetId) {
+        java.util.Map<String, String> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT action, roles FROM sheet_permission WHERE sheet_id = ?",
+                rs -> {
+                    out.put(rs.getString("action"), rs.getString("roles"));
+                }, sheetId);
+        return out;
+    }
+
+    /** Set an action's permission entry (comma separated roles); null or blank: the standing rule. */
+    public void setPermission(String sheetId, String action, String roles) {
+        jdbc.update("DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?", sheetId, action);
+        if (roles != null && !roles.isBlank()) {
+            jdbc.update("INSERT INTO sheet_permission (sheet_id, action, roles) VALUES (?, ?, ?)", sheetId, action,
+                    roles);
+        }
+    }
+
+    /** Whether the user's role may take the action on the sheet, by its permission entry or the standing rule. */
+    public boolean allowed(String sheetId, String action, String user) {
+        List<String> found = jdbc.queryForList(
+                "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?", String.class, sheetId, action);
+        String roles = found.isEmpty() || found.get(0) == null || found.get(0).isBlank() ? standingRoles(action)
+                : found.get(0);
+        String role = roleOf(sheetId, user);
+        for (String r : roles.split(",")) {
+            if (r.trim().equals(role)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The keys of the settings that are dated: each value is recorded from a from-date. */
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
@@ -238,6 +283,7 @@ public class SettingsRepository {
                 latePct(sheetId).toPlainString(), policyDate(sheetId).map(Object::toString).orElse(null),
                 periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId),
                 cap(sheetId).map(BigDecimal::toPlainString).orElse(null),
-                proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId));
+                proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
+                permissions(sheetId));
     }
 }

@@ -14,7 +14,7 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only). It keeps its number
+ * Move a DRAFT, OPEN or PENDING claim to another person on the sheet (by the roles the permission matrix allows; a steward unless set). It keeps its number
  * and date, loses any figure a statement bound it to, and is listed as its new person's newest claim;
  * CLAIM_REASSIGNED is written, then the rollup of the figures that moved.
  */
@@ -32,8 +32,9 @@ public class ApplyClaimReassign {
             throw new ClaimNotFoundException(id, claimId);
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
-        if (!SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()))) {
-            throw new InvalidClaimException("Only a steward can move a claim to another person.");
+        if (!settings.allowed(id, "reassign", change.user())) {
+            throw new InvalidClaimException("Your role (" + settings.roleOf(id, change.user())
+                    + ") may not move a claim to another person on this sheet.");
         }
         String to = people.name(id, change.personId())
                 .orElseThrow(() -> new InvalidClaimException("No such person on the sheet."));

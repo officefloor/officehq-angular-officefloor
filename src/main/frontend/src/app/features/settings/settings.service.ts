@@ -33,7 +33,23 @@ export interface SheetSettings {
   proofThreshold: string | null;
   /** Every value recorded for each dated setting, by key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap), oldest first. */
   history: Record<string, DatedValue[]>;
+  /** The permission entries set, by action (comma separated roles); an action left out keeps the standing rule. */
+  permissions?: Record<string, string>;
 }
+
+/** The actions of the permission matrix. */
+export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+export const PERM_ACTIONS: readonly PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+
+/** The roles that may take an action when its permission entry is blank. */
+export const STANDING_PERMS: Record<PermAction, string> = {
+  open: 'clerk,steward',
+  settle: 'clerk,steward',
+  void: 'clerk,steward',
+  reassign: 'steward',
+  close: 'clerk,steward',
+  reopen: 'steward',
+};
 
 /** A dated setting's value recorded from a date (yyyy-mm-dd); null: blank from then. */
 export interface DatedValue {
@@ -57,6 +73,8 @@ export interface SettingsChange {
   cap?: string;
   /** Blank: no proof threshold. */
   proofThreshold?: string;
+  /** The permission entries being changed, by action; blank: the standing rule. */
+  permissions?: Record<string, string>;
   /** The from-date of each dated setting being changed, by key; left out or blank: the sheet's today. */
   from?: Record<string, string>;
 }
@@ -84,6 +102,8 @@ export class Settings {
   readonly policyDate = signal<string | null>(null);
   /** The date period numbering runs from; null when off or while being read. */
   readonly periodNumberingFrom = signal<string | null>(null);
+  /** The permission entries set, by action; an action left out keeps the standing rule. */
+  readonly permissions = signal<Record<string, string>>({});
 
   private readonly today = computed(() => this.session.sheet()?.today ?? null);
 
@@ -159,6 +179,7 @@ export class Settings {
     this.history.set(s ? (s.history ?? {}) : null);
     this.policyDate.set(s?.policyDate ?? null);
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
+    this.permissions.set(s?.permissions ?? {});
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */

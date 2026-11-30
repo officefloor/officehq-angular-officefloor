@@ -3,7 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { AMOUNT_PATTERN, RATE_PATTERN } from '../claims/money';
 import { GRADES, Grade } from '../people/people.service';
-import { ROLES, Role, Settings, SettingsChange } from './settings.service';
+import { PERM_ACTIONS, PermAction, ROLES, Role, STANDING_PERMS, Settings, SettingsChange } from './settings.service';
 
 function refusal(err: unknown): string | null {
   return err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
@@ -175,6 +175,19 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onFrom('proof-threshold', $event)"
           (focus)="onFocus('proofThreshold')"
         />
+        <fieldset>
+          <legend>Permissions (roles that may take each action, comma separated: clerk, steward; blank: the standing rule)</legend>
+          @for (a of permActions; track a) {
+            <label [for]="'setting-perm-' + a">Who may {{ a }} (blank: {{ standingPerms[a] }})</label>
+            <input
+              [id]="'setting-perm-' + a"
+              [attr.data-testid]="'setting-perm-' + a"
+              [value]="perms()[a] ?? ''"
+              (input)="onPerm(a, $event)"
+              (focus)="onPermFocus(a)"
+            />
+          }
+        </fieldset>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -236,6 +249,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(none)</span>
         }
       </p>
+      @for (a of permActions; track a) {
+        <p>
+          Who may {{ a }}:
+          <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ settings.permissions()[a] ?? '' }}</span>
+          @if (!settings.permissions()[a]) {
+            <span>(standing rule: {{ standingPerms[a] }})</span>
+          }
+        </p>
+      }
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
@@ -273,6 +295,14 @@ export class SettingsSection {
   private readonly session = inject(Session);
   protected readonly roles = ROLES;
   protected readonly grades = GRADES;
+  protected readonly permActions = PERM_ACTIONS;
+  protected readonly standingPerms = STANDING_PERMS;
+  /** The permission entries typed in, by action. */
+  protected readonly perms = signal<Partial<Record<PermAction, string>>>({});
+  /** The actions whose permission entry was typed in since the last save. */
+  private readonly permsTouched = new Set<PermAction>();
+  /** The permission field last focused since the last save. */
+  private focusedPerm: PermAction | null = null;
   /** The terms typed in for each grade. */
   protected readonly gradeTerms = signal<Partial<Record<Grade, string>>>({});
   /** The grades whose terms were typed in since the last save. */
@@ -316,6 +346,9 @@ export class SettingsSection {
         this.gradeTerms.set({});
         this.gradesTouched.clear();
         this.focusedGrade = null;
+        this.perms.set({});
+        this.permsTouched.clear();
+        this.focusedPerm = null;
         this.touched.clear();
         this.focused = null;
         this.roleUser.set('');
@@ -329,11 +362,26 @@ export class SettingsSection {
   protected onFocus(key: SettingKey): void {
     this.focused = key;
     this.focusedGrade = null;
+    this.focusedPerm = null;
   }
 
   protected onGradeFocus(grade: Grade): void {
     this.focusedGrade = grade;
     this.focused = null;
+    this.focusedPerm = null;
+  }
+
+  protected onPermFocus(action: PermAction): void {
+    this.focusedPerm = action;
+    this.focused = null;
+    this.focusedGrade = null;
+  }
+
+  protected onPerm(action: PermAction, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.perms.update((p) => ({ ...p, [action]: value }));
+    this.permsTouched.add(action);
+    this.settingsError.set(null);
   }
 
   protected onGradeTerms(grade: Grade, e: Event): void {
@@ -426,11 +474,12 @@ export class SettingsSection {
     // clerk limit and the policy date are saved when what is shown differs from what is in force (a field cleared
     // by filling it with nothing may report no typing); when neither does, the clerk limit is saved as shown
     // (blank: no limit).
-    if (this.touched.size === 0 && this.gradesTouched.size === 0) {
+    if (this.touched.size === 0 && this.gradesTouched.size === 0 && this.permsTouched.size === 0) {
       if (this.focused !== null) this.touched.add(this.focused);
       else if (this.focusedGrade !== null) this.gradesTouched.add(this.focusedGrade);
+      else if (this.focusedPerm !== null) this.permsTouched.add(this.focusedPerm);
     }
-    const typed = this.touched.size > 0 || this.gradesTouched.size > 0;
+    const typed = this.touched.size > 0 || this.gradesTouched.size > 0 || this.permsTouched.size > 0;
     const limitDiffers = this.limit().trim() !== (this.settings.clerkLimit() ?? '');
     const policyDiffers = this.policyDate().trim() !== (this.settings.policyDate() ?? '');
     const numberingDiffers = this.periodNumberingFrom().trim() !== (this.settings.periodNumberingFrom() ?? '');
@@ -509,6 +558,15 @@ export class SettingsSection {
       }
       change.proofThreshold = threshold;
     }
+    for (const a of PERM_ACTIONS) {
+      if (!this.permsTouched.has(a)) continue;
+      const parts = (this.perms()[a] ?? '').trim() === '' ? [] : (this.perms()[a] ?? '').split(',').map((r) => r.trim());
+      if (parts.some((r) => !ROLES.includes(r as Role))) {
+        this.settingsError.set(`The roles that may ${a} must be clerk or steward, comma separated, or blank for the standing rule.`);
+        return;
+      }
+      change.permissions = { ...change.permissions, [a]: parts.filter((r, i) => parts.indexOf(r) === i).join(',') };
+    }
     // Each dated setting being saved goes with its from-date, when one was typed in.
     const from: Record<string, string> = {};
     const dated = [
@@ -534,6 +592,8 @@ export class SettingsSection {
       this.focused = null;
       this.gradesTouched.clear();
       this.focusedGrade = null;
+      this.permsTouched.clear();
+      this.focusedPerm = null;
     } catch (err: unknown) {
       this.settingsError.set(refusal(err) ?? 'The settings could not be saved.');
     } finally {

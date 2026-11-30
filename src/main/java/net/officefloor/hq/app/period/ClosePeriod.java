@@ -38,6 +38,10 @@ public class ClosePeriod {
         }
         PeriodResponse current = periods.lockByName(id, name)
                 .orElseThrow(() -> new InvalidPeriodException("There is no period named " + name.trim() + "."));
+        String user = request.user().trim();
+        if (!settings.allowed(id, "close", user)) {
+            throw new InvalidPeriodException("Your role (" + settings.roleOf(id, user) + ") may not close a period on this sheet.");
+        }
         if (current.closed()) {
             throw new InvalidPeriodException("The period " + current.name() + " is already closed.");
         }
