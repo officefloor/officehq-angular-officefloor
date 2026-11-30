@@ -1,0 +1,92 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index bdf2890a..6ca49aad 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -63,10 +63,10 @@ export function tagsOf(c: Claim): string[] {
+   return c.tags ? c.tags.split(',') : [];
+ }
+ 
+-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ 
+ /** A status change a claim's buttons ask for. */
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore';
+ 
+ /** Only open (OPEN or PENDING) and settled claims count toward claimed, due-total and the totals. */
+ export function counts(c: Claim): boolean {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 302a55e6..e8da6ff3 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -293,6 +293,8 @@ export class PersonClaims {
+     { action: 'void', label: 'Void' },
+     { action: 'approve', label: 'Approve' },
+     { action: 'reject', label: 'Reject' },
++    { action: 'delete', label: 'Delete' },
++    { action: 'restore', label: 'Restore' },
+   ];
+   /** The amount typed into each claim's own amount entry, by claim id. */
+   protected readonly inlineAmounts = signal<Readonly<Record<number, string>>>({});
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index f206a9ff..4d89f956 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -93,6 +93,14 @@ public class ApplyClaimStatus {
+                 throw new InvalidClaimException("The void reason " + change.reason() + " is not on the sheet's list.");
+             }
+         }
++        if ("CLAIM_RESTORED".equals(change.event()) && "DELETED".equals(current.status())) {
++            // a deleted claim may be restored only on the same sheet-today it was deleted
++            java.time.LocalDate today = sheets.today(id).orElse(null);
++            java.time.LocalDate deletedOn = lastOn(current, "DELETED");
++            if (today == null || !today.equals(deletedOn)) {
++                throw new InvalidClaimException("A DELETED claim can be restored only on the day it was deleted.");
++            }
++        }
+         boolean voidSettled = "CLAIM_VOIDED".equals(change.event()) && "SETTLED".equals(current.status());
+         if (voidSettled) {
+             // a SETTLED claim may be voided only by a steward, within 7 days of its settlement by the sheet's today
+@@ -165,9 +173,14 @@ public class ApplyClaimStatus {
+ 
+     /** The date a SETTLED claim was settled: that of the last SETTLED line of its status log; null when none. */
+     private static java.time.LocalDate settledOn(ClaimResponse c) {
++        return lastOn(c, "SETTLED");
++    }
++
++    /** The date of the last line of a claim's status log with the status; null when none. */
++    private static java.time.LocalDate lastOn(ClaimResponse c, String status) {
+         java.time.LocalDate on = null;
+         for (String line : c.log() == null ? List.<String>of() : c.log()) {
+-            if (line.startsWith("SETTLED by ")) {
++            if (line.startsWith(status + " by ")) {
+                 int at = line.lastIndexOf(" on ");
+                 if (at >= 0 && line.length() >= at + 14) {
+                     on = java.time.LocalDate.parse(line.substring(at + 4, at + 14));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
+index ea51ab05..be5ebd99 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
+@@ -37,6 +37,8 @@ public class ValidateClaimStatus {
+             }
+             yield new ClaimStatusChange(user, "OPEN", List.of("PENDING"), "CLAIM_REJECTED", reason);
+         }
++        case "delete" -> new ClaimStatusChange(user, "DELETED", List.of("DRAFT"), "CLAIM_DELETED");
++        case "restore" -> new ClaimStatusChange(user, "DRAFT", List.of("DELETED"), "CLAIM_RESTORED");
+         default -> throw new InvalidClaimException("Unknown claim action: " + action + ".");
+         });
+     }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+index a9267c5c..b34a7aed 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+@@ -5,7 +5,8 @@
+ # does not allow is refused with 400 and writes nothing. Settling or approving is also refused when the
+ # user opened the claim; approving when the user is not a steward. A clerk (not a steward) settling a
+ # claim whose due is above the sheet's clerk limit (a due of n/a is within any limit) sends it to
+-# PENDING instead.
++# PENDING instead. delete (DRAFT -> DELETED, which counts nowhere) and restore (DELETED -> DRAFT, only on the
++# sheet-today it was deleted, by its last DELETED log line).
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaimStatus
+   next: apply

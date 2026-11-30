@@ -1,0 +1,64 @@
+{
+  "checkpoint": 114,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp114_delete-and-restore-draft",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim can be deleted (a button on the claim; any other status, or a claim in a closed\nperiod, is refused with an error on the claim): its status becomes DELETED, it counts nowhere (not\nin any total, not in the status counts of the header or the summary), it cannot be edited, opened\nor voided, its log gains a DELETED line, and CLAIM_DELETED is written naming the claim. On the same\nsheet-today it was deleted, a restore button makes it a DRAFT again (CLAIM_RESTORED, a DRAFT line in\nthe log); on a later day the restore is refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim can be deleted (a button on the claim; any other status, or a claim in a closed\nperiod, is refused with an error on the claim): its status becomes DELETED, it counts nowhere (not\nin any total, not in the status counts of the header or the summary), it cannot be edited, opened\nor voided, its log gains a DELETED line, and CLAIM_DELETED is written naming the claim. On the same\nsheet-today it was deleted, a restore button makes it a DRAFT again (CLAIM_RESTORED, a DRAFT line in\nthe log); on a later day the restore is refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "282643957001814ffa87d206cd4ea72047b764ac",
+  "reset_sha": "",
+  "preagent_sha": "3259a4525ad3b25db989ae6c37678b9f639e7c2e",
+  "prev_sha": "3259a4525ad3b25db989ae6c37678b9f639e7c2e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7961399999999998,
+    "input_tokens": 38,
+    "output_tokens": 6654,
+    "cache_read_tokens": 917700,
+    "cache_creation_tokens": 59921,
+    "num_turns": 21,
+    "duration_ms": 336848,
+    "duration_api_ms": 66999,
+    "model": "claude-opus-5-5",
+    "session_id": "15bc2a2c-6b24-43fd-9362-68811d48dc9f",
+    "stop_reason": "success",
+    "result_text": "I've added delete and restore for DRAFT claims, and all 4 Playwright tests in `bin/e2e` pass. (I made the comment-only change to the endpoint's YAML after that run, so it didn't affect the result.)\n\nThe two actions go through the existing claim status endpoint, so they reuse its existing checks, logging and audit writing. No database change was needed: the status column already fits `DELETED`, and the date a claim was deleted is read from its log.\n\n**Server**\n- **Delete** (`claim/ValidateClaimStatus.java`): moves a claim from DRAFT to DELETED and writes `CLAIM_DELETED`. Any other status is refused with an error, and so is a claim in a closed period.\n- **Restore**: moves a claim from DELETED back to DRAFT and writes `CLAIM_RESTORED`. In `claim/ApplyClaimStatus.java` it is refused unless the sheet's today matches the date of the claim's last DELETED log line.\n- Each change adds a `DELETED` or `DRAFT` line to the claim's log.\n\n**What needed no new code**\n- **Totals:** a claim only counts toward totals when it is OPEN, PENDING or SETTLED, so a DELETED claim already counts nowhere.\n- **Status counts:** the header and summary count only the five named statuses, so DELETED doesn't appear in them.\n- **Edit, open, void:** these are only allowed from statuses a deleted claim can't have, so they are refused.\n\n**Front end**\n- Each claim now has **Delete** and **Restore** buttons (`claim-delete`, `claim-restore`). They use the same handling as the other status buttons, so a refusal shows on the claim's error element.\n- I added `DELETED` and the two new actions to the front end's status and action types.\n\n**Not changed:** adding a proof is only blocked for SETTLED and VOID claims, so a DELETED claim can still get one. The request didn't cover this and the tests don't check it; blocking it would be a one-line change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7961399999999998,
+        "num_turns": 21,
+        "duration_ms": 336848,
+        "duration_api_ms": 66999,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp114.agent.jsonl",
+  "agent_diff_file": "cp114.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
