@@ -1,0 +1,64 @@
+{
+  "checkpoint": 34,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp34_bulk-open",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Claims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "55278df3ce5bf48c5815b7dbcc91bda1813b0817",
+  "reset_sha": "",
+  "preagent_sha": "7660d4ba358197bf881662cadd4eb006edb1a827",
+  "prev_sha": "7660d4ba358197bf881662cadd4eb006edb1a827",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5733764,
+    "input_tokens": 32,
+    "output_tokens": 5643,
+    "cache_read_tokens": 532902,
+    "cache_creation_tokens": 44226,
+    "num_turns": 16,
+    "duration_ms": 230491,
+    "duration_api_ms": 61329,
+    "model": "claude-opus-5-5",
+    "session_id": "346af7ac-ec4f-4057-ba5d-9ce3113fa062",
+    "stop_reason": "success",
+    "result_text": "Bulk open is in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What you get:** each claim row has a checkbox, and above the people list there's an \"Open selected claims\" button. Pressing it opens the ticked claims in list order (people in list order, newest claim first for each) and then shows \"Opened N, refused M\". In the spec's main case, Ada's two claims are numbered 2 and 3. Ben's two are refused and left as they were: one was already open, the other is dated in a closed period. Each claim that opens writes the same audit records as opening it on its own (`CLAIM_OPENED`, then `ROLLUP` and `TOTALS`). A refused claim writes nothing.\n\n**How it works:** I made no server or database changes. The front end calls the existing single-claim open endpoint once per selected claim, one after another, in list order. So every rule for opening a single claim (it must be a draft, it can't be in a closed period, numbering) applies to bulk open too, and doing them one at a time makes the numbers follow list order.\n\n**Trade-off:** each claim is opened in its own transaction, not all in one. If a request fails partway (for example, the network drops), the claims already opened stay open. That matches the request (\"each that cannot is left as it is\"), but bulk open is not all-or-nothing.\n\n**Details:**\n- After a bulk open, the ticks are cleared.\n- Ticks and the last result are also cleared when a sheet is loaded or re-loaded.\n- The old count disappears while a bulk open is running, so two presses with the same result can be told apart.\n- Any refusal from the server counts as \"refused\", including a claim another user deleted in the meantime.\n\nThe changes are in `features/claims/claims.service.ts`, `features/claims/person-claims.ts` and `features/people/people.ts`, all under `src/main/frontend/src/app/`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5733764,
+        "num_turns": 16,
+        "duration_ms": 230491,
+        "duration_api_ms": 61329,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp34.agent.jsonl",
+  "agent_diff_file": "cp34.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
