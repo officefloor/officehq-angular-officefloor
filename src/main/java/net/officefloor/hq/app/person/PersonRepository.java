@@ -235,6 +235,18 @@ public class PersonRepository {
     }
 
     /**
+     * Makes every grade record of the person on one grade the other, whatever its from-date (a retroactive
+     * grade merge), logging each as recorded on the sheet's today.
+     */
+    public void regradeAll(String sheetId, long personId, String from, String into, String by) {
+        List<java.time.LocalDate> dates = jdbc.query("SELECT from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?"
+                + " AND grade = ? ORDER BY from_date NULLS FIRST", (rs, n) -> rs.getObject(1, java.time.LocalDate.class),
+                sheetId, personId, from);
+        for (java.time.LocalDate date : dates) recordGrade(sheetId, personId, into, date, by);
+        jdbc.update("UPDATE person SET grade = ? WHERE sheet_id = ? AND id = ? AND grade = ?", into, sheetId, personId, from);
+    }
+
+    /**
      * Reads the person and locks their row until the transaction ends, so two statements of the same
      * person are taken one after the other.
      */

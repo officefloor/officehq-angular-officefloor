@@ -33,6 +33,10 @@ public class MergeGrade {
         } catch (PersonConflictException ex) {
             throw new InvalidGradeException("Someone else changed a person on this grade: load the sheet again.");
         }
+        // the merge is retroactive: every grade record of theirs on the merged grade becomes the other
+        for (ValidGradeMerge.Edit edit : merge.edits()) {
+            repository.regradeAll(merge.sheetId(), edit.person().id(), merge.from(), merge.into(), merge.user());
+        }
         // then the figures the merge as a whole moved
         if (!changed.isEmpty()) rollup.recordSince(merge.sheetId(), merge.user(), before);
         result.set(new GradeMerged(merge.from(), merge.into(), changed.size(), changed));
