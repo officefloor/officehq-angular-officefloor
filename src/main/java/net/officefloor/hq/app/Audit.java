@@ -159,6 +159,30 @@ public class Audit {
         return out;
     }
 
+    /**
+     * The sheet's activity: for every user (by=) and every event (the line's first word) in the sheet's
+     * lines, one line "<user> <EVENT> <count>", sorted by user then event. Reads the file; writes nothing.
+     */
+    public List<String> activityFor(String sheet) {
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : linesFor(sheet, null)) {
+            String[] fields = line.split(" ");
+            if (fields.length == 0 || fields[0].isEmpty()) continue;
+            String by = null;
+            for (String f : fields) {
+                if (f.startsWith("by=")) {
+                    by = f.substring(3);
+                    break;
+                }
+            }
+            if (by == null || by.isEmpty()) continue;
+            counts.computeIfAbsent(by, k -> new java.util.TreeMap<>()).merge(fields[0], 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        return out;
+    }
+
     private static boolean aboutPerson(String line, String key) {
         Matcher m = PERSON_FIELD.matcher(line);
         while (m.find()) {

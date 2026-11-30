@@ -22,6 +22,7 @@ import { VoidReasons } from '../void-reasons/void-reasons';
 import { Notes } from '../notes/notes';
 import { NotesStore } from '../notes/notes-store';
 import { AuditViewer } from '../audit/audit-viewer';
+import { Activity } from '../audit/activity';
 import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
 import { Templates } from '../templates/templates';
 import { Pools } from '../pools/pools';
@@ -43,7 +44,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [TreeSearch, PlanGenerate, AuditViewer, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
+  imports: [TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
   template: `
     <app-header-counters />
     <app-consolidated />
@@ -142,6 +143,7 @@ function errorText(e: unknown, fallback: string): string {
         <app-crews />
         <app-summary />
         <app-audit-viewer />
+        <app-activity />
       } @else {
         <p data-testid="sheet-none">Load a sheet to begin.</p>
       }
