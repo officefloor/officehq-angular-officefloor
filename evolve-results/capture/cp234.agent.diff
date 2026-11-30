@@ -1,0 +1,164 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bb8f98a2..09f8b18c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -16,6 +16,7 @@ import { PeriodsStore } from '../periods/periods-store';
+ import { PoolsStore } from '../pools/pools-store';
+ import { PersonPlans } from '../plans/person-plans';
+ import { FigurePipe } from '../../core/figure';
++import { TreeExport } from '../tree/tree-export';
+ 
+ const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
+ type SortKey = (typeof SORT_KEYS)[number];
+@@ -134,6 +135,7 @@ function csvField(v: string): string {
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+       <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
+       <button type="button" data-testid="export-periods" (click)="exportPeriodsCsv()">Export period figures (CSV)</button>
++      <button type="button" data-testid="export-tree" (click)="exportTreeCsv()" [disabled]="exportingTree()">Export tree people (CSV)</button>
+       <div class="inline bulk">
+         <button type="button" data-testid="bulk-open" (click)="bulkOpen()" [disabled]="bulkOpening()">
+           Open selected claims ({{ claims.selected().size }})
+@@ -733,6 +735,9 @@ export class People {
+ 
+   protected readonly totals = inject(DueTotals);
+   private readonly dueCents = this.totals.dueCents;
++  private readonly treeExport = inject(TreeExport);
++  /** Whether the tree export is being read. */
++  protected readonly exportingTree = signal(false);
+ 
+   /** Each person's overdue claims that count: how many, and the sum in cents of their figures. */
+   protected readonly overdue = this.totals.overdue;
+@@ -819,6 +824,29 @@ export class People {
+     this.download(lines, `people-${this.session.sheetId() ?? 'sheet'}.csv`);
+   }
+ 
++  /**
++   * Downloads the people of the whole tree as CSV: sheet, name, the grade in force on that sheet's today
++   * and the due-total as that sheet shows it; this sheet's people first in list order, then the other
++   * sheets of the tree (its ancestors and descendants) by sheet id, each in its own list order.
++   */
++  protected async exportTreeCsv(): Promise<void> {
++    const sheetId = this.session.sheetId();
++    if (!sheetId || this.exportingTree()) return;
++    this.exportingTree.set(true);
++    try {
++      const lines = ['sheet,name,grade,due-total'];
++      for (const p of this.store.people()) {
++        lines.push([sheetId, p.name, this.gradeToday(p), this.dueOf(p)].map(csvField).join(','));
++      }
++      for (const l of await this.treeExport.otherSheets(sheetId)) {
++        lines.push([l.sheet, l.name, l.grade, l.due].map(csvField).join(','));
++      }
++      this.download(lines, `tree-${sheetId}.csv`);
++    } finally {
++      this.exportingTree.set(false);
++    }
++  }
++
+   /**
+    * Downloads every claim on the sheet as CSV: people in list order, retired people included, each
+    * person's claims oldest first, with the number, date, amount, due, status and period as shown.
+diff --git a/src/main/frontend/src/app/features/tree/tree-export.ts b/src/main/frontend/src/app/features/tree/tree-export.ts
+new file mode 100644
+index 00000000..60d8c310
+--- /dev/null
++++ b/src/main/frontend/src/app/features/tree/tree-export.ts
+@@ -0,0 +1,80 @@
++import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
++import { EnvironmentInjector, Injectable, createEnvironmentInjector, inject } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { asOfInterceptor } from '../../core/as-of-interceptor';
++import { Session } from '../../core/session';
++import { ClaimsStore } from '../claims/claims-store';
++import { PeopleStore, gradeOn, liveHolds } from '../people/people-store';
++import { PeriodsStore } from '../periods/periods-store';
++import { PoolsStore } from '../pools/pools-store';
++import { NA, RatesStore, fixed2 } from '../rates/rates-store';
++import { SettingsStore } from '../settings/settings-store';
++import { DueTotals } from '../summary/due-totals';
++
++/** Another sheet of the tree, as the store holds it. */
++interface TreeSheet {
++  id: string;
++  today: string;
++}
++
++/** A person as the tree export lists them: name, grade in force on the sheet's today, due-total as shown. */
++export interface TreePersonLine {
++  sheet: string;
++  name: string;
++  grade: string;
++  due: string;
++}
++
++/**
++ * Reads the people of the other sheets of the active sheet's tree (its ancestors and descendants, by
++ * sheet id), each sheet's people in its list order with their figures as that sheet shows them.
++ */
++@Injectable({ providedIn: 'root' })
++export class TreeExport {
++  private readonly http = inject(HttpClient);
++  private readonly injector = inject(EnvironmentInjector);
++  private readonly session = inject(Session);
++
++  /** The lines of the tree's other sheets, ordered by sheet id. */
++  async otherSheets(sheetId: string): Promise<TreePersonLine[]> {
++    const sheets = await firstValueFrom(this.http.get<TreeSheet[]>(`/api/sheets/${encodeURIComponent(sheetId)}/tree`));
++    const all = await Promise.all(sheets.map((s) => this.linesOf(s)));
++    return all.flat();
++  }
++
++  /** A sheet's people as that sheet shows them: read into stores of its own and worked out the same way. */
++  private async linesOf(sheet: TreeSheet): Promise<TreePersonLine[]> {
++    const injector = createEnvironmentInjector(
++      [
++        provideHttpClient(withInterceptors([asOfInterceptor])),
++        Session, ClaimsStore, PoolsStore, PeopleStore, RatesStore, PeriodsStore, SettingsStore, DueTotals,
++      ],
++      this.injector,
++    );
++    try {
++      const session = injector.get(Session);
++      session.user.set(this.session.user());
++      session.sheetId.set(sheet.id);
++      session.sheetToday.set(sheet.today);
++      const people = injector.get(PeopleStore);
++      const claims = injector.get(ClaimsStore);
++      await Promise.all([
++        people.load(sheet.id),
++        claims.load(sheet.id),
++        injector.get(RatesStore).load(sheet.id),
++        injector.get(PeriodsStore).load(sheet.id),
++        injector.get(SettingsStore).load(sheet.id),
++        injector.get(PoolsStore).load(sheet.id),
++      ]);
++      const today = session.today();
++      claims.held.set(new Map(people.people().map((p) => [p.id, liveHolds(p, today)])));
++      const due = injector.get(DueTotals).dueCents();
++      return people.people().map((p) => {
++        const cents = due.get(p.id);
++        return { sheet: sheet.id, name: p.name, grade: gradeOn(p, today ?? ''), due: cents === undefined ? NA : fixed2(cents) };
++      });
++    } finally {
++      injector.destroy();
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimWaived.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimWaived.java
+index a4a56c17..904345b2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimWaived.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimWaived.java
+@@ -3,9 +3,11 @@ package net.officefloor.hq.app.claim;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Records the waiver in the audit file, once every rule has let it through. */
++/** Records the waiver in the audit file, once every rule has let it through, then the figures it moved. */
+ public class RecordClaimWaived {
+-    public void record(@Val ValidWaive request, @Val ClaimResponse claim, ClaimRepository repository, Audit audit) {
++    public void record(@Val ValidWaive request, @Val ClaimResponse claim, ClaimRepository repository, Audit audit,
++            net.officefloor.hq.app.Rollup rollup) {
+         audit.record(ClaimAudit.line("CLAIM_WAIVED", request.sheetId(), request.user(), claim, claim.number(), repository));
++        rollup.record(request.sheetId(), request.user());
+     }
+ }

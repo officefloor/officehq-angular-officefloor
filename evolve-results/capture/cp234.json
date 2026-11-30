@@ -1,0 +1,64 @@
+{
+  "checkpoint": 234,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp234_tree-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "efe2b416148a150a76b8c8d24a5e1ef8dbd62882",
+  "reset_sha": "",
+  "preagent_sha": "34c7ae2c0ad0c4c9036ff19fe6e40f7ec63db735",
+  "prev_sha": "34c7ae2c0ad0c4c9036ff19fe6e40f7ec63db735",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8453574000000001,
+    "input_tokens": 48,
+    "output_tokens": 9134,
+    "cache_read_tokens": 999827,
+    "cache_creation_tokens": 57815,
+    "num_turns": 24,
+    "duration_ms": 599921,
+    "duration_api_ms": 91750,
+    "model": "claude-opus-5-5",
+    "session_id": "af8ff415-c47b-4658-abde-2a30a599cade",
+    "stop_reason": "success",
+    "result_text": "I added the tree export button, and all 4 Playwright tests pass with `bin/e2e`. To get there I also had to fix an existing backend bug, described below.\n\n**The export.** A new \"Export tree people (CSV)\" button (`data-testid=\"export-tree\"`) sits next to the other export buttons in `features/people/people.ts`. It downloads `tree-<sheetId>.csv`:\n- The header line is `sheet,name,grade,due-total`.\n- This sheet's people come first, in list order. Their grade and due-total are the ones on screen, `n/a` included.\n- Then come the other sheets of the tree (its ancestors and descendants), ordered by sheet id. The app already had an endpoint that lists these, so I didn't need a new one. Each sheet's people appear in its own list order, with the figures that sheet itself shows.\n- Retired people are included, the same as the existing people export.\n\nThe work for the other sheets is in a new file, `features/tree/tree-export.ts`. It loads each sheet into its own separate copy of the app's data stores and works out the figures the same way that sheet's own screen does, following the pattern of the existing `TreeFigures`. The button is disabled while the export is being read.\n\n**The backend fix.** Scenario 2, which doesn't use the export, failed at first. Waiving a claim wrote its `CLAIM_WAIVED` audit line but not the ROLLUP/TOTALS lines that should follow it. Every other change writes those lines, including the very similar deferral (`RecordClaimDeferred`). I added the missing call in `claim/RecordClaimWaived.java`. It goes beyond the change request, but the regression test couldn't pass without it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8453574000000001,
+        "num_turns": 24,
+        "duration_ms": 599921,
+        "duration_api_ms": 91750,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp234.agent.jsonl",
+  "agent_diff_file": "cp234.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
