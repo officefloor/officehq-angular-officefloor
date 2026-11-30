@@ -404,11 +404,11 @@ export class PersonClaims {
   /**
    * Whether the row shows the claim as deferred: its deferred-until date is after the sheet's today.
    * A deferral is shown even once the claim has left OPEN (voided while deferred); only an open one
-   * is held out of the totals (isDeferred).
+   * is held out of the totals (isDeferred). A claim a statement binds is not shown deferred until unbound.
    */
   protected deferred(claim: Claim): boolean {
     const today = this.session.today();
-    return isDeferred(claim, today) || (claim.deferredUntil !== null && today !== null && today < claim.deferredUntil);
+    return isDeferred(claim, today) || (!claim.stated && claim.deferredUntil !== null && today !== null && today < claim.deferredUntil);
   }
 
   /** The date typed to settle each claim as of (blank: as it stands now), until the claim is settled. */

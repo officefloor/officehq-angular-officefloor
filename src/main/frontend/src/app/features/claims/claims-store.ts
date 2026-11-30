@@ -99,11 +99,12 @@ export function tagsOf(claim: Claim): string[] {
 }
 
 /**
- * Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today.
- * Until today reaches that date it counts in no total, is not overdue and cannot be settled.
+ * Whether the claim's deferral is in effect on the sheet's today: open (or settled while bound), with a deferred-until date after
+ * today, and no statement binding it. Until today reaches that date it counts in no total, is not overdue
+ * and cannot be settled; while a statement binds it the deferral waits until the binding ends.
  */
 export function isDeferred(claim: Claim, today: string | null): boolean {
-  return claim.status === 'OPEN' && claim.deferredUntil !== null && today !== null && today < claim.deferredUntil;
+  return !claim.stated && (claim.status === 'OPEN' || claim.status === 'SETTLED') && claim.deferredUntil !== null && today !== null && today < claim.deferredUntil;
 }
 
 /** Whether the claim is a correction: its amount is below zero. */

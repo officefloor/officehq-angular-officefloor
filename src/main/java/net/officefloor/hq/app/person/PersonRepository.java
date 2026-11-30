@@ -762,6 +762,7 @@ public class PersonRepository {
                 + " AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.id = s.claim_id AND c.person_id = ?)", t, sheetId, f, t, t);
         jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         combineStatements(sheetId, f, sheetId, t);
+        foldPeriodFigures(sheetId, f, t);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
                 "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms",
                 "person_approver", "person_flag")) {
@@ -773,6 +774,31 @@ public class PersonRepository {
                 + " (SELECT today FROM sheet WHERE id = ?), position FROM person WHERE sheet_id = ? AND id = ?", sheetId, sheetId, f);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         addAlias(sheetId, t, from.name(), by);
+    }
+
+    /**
+     * Adds the merged person's figures fixed for the sheet's periods (due-totals and carried figures fixed
+     * when a period closed or soft-closed, and opening balances) to the other's, so the periods' totals keep
+     * them; the merged person's own rows are dropped.
+     */
+    private void foldPeriodFigures(String sheetId, long f, long t) {
+        String[][] tables = { { "period_person_total", "total" }, { "period_person_carried", "carried" },
+                { "period_person_opening", "amount" } };
+        String ofSheet = " AND period_id IN (SELECT id FROM period WHERE sheet_id = ?)";
+        for (String[] tc : tables) {
+            String table = tc[0], col = tc[1];
+            // add to the other's row where they have one for the period
+            jdbc.update("UPDATE " + table + " o SET " + col + " = " + col + " + (SELECT m." + col + " FROM " + table
+                    + " m WHERE m.period_id = o.period_id AND m.person_id = ?) WHERE o.person_id = ?"
+                    + " AND o.period_id IN (SELECT id FROM period WHERE sheet_id = ?)"
+                    + " AND EXISTS (SELECT 1 FROM " + table + " m WHERE m.period_id = o.period_id AND m.person_id = ?)",
+                    f, t, sheetId, f);
+            jdbc.update("DELETE FROM " + table + " m WHERE m.person_id = ?" + ofSheet
+                    + " AND EXISTS (SELECT 1 FROM " + table + " o WHERE o.period_id = m.period_id AND o.person_id = ?)",
+                    f, sheetId, t);
+            // otherwise the merged person's row becomes the other's
+            jdbc.update("UPDATE " + table + " SET person_id = ? WHERE person_id = ?" + ofSheet, t, f, sheetId);
+        }
     }
 
     /**

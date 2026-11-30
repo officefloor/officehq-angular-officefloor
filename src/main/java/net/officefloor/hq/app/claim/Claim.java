@@ -13,7 +13,7 @@ import java.time.LocalDate;
  * when it is created, from the terms in force on the day it is created (the sheet's today then): its
  * person's own, else those of the grade they had that day, else the sheet's; it never moves.
  * Deferred-until is the date an open claim was deferred to (null when never deferred): until the
- * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
+ * sheet's today reaches it, and while no statement binds it, the claim counts in no total, is not overdue, cannot be settled and a
  * statement leaves it unbound; from that day on it is an open claim like any other. Proofs is the number
  * of proofs added to it. Split-from is the number of the open claim it was split off (null for any other).
  * Late entry says it was added while the period its date falls in was soft-closed.
@@ -48,7 +48,7 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
                 bound ? due : null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, ref, tags, held);
     }
 
-    /** The claim deferred until the date; it keeps what a statement bound it to (a deferred claim counts in no total). */
+    /** The claim deferred until the date; it keeps what a statement bound it to (while bound it still counts; its deferral takes effect once unbound). */
     Claim withDeferredUntil(LocalDate until) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, until, proofs, splitFrom, lateEntry, ref, tags, held);
@@ -78,9 +78,15 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
                 corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry, ref, tags, to);
     }
 
-    /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today. */
+    /**
+     * Whether the claim's deferral is in effect on the sheet's today: open (or settled while a statement
+     * bound it), with a deferred-until date after today, and no statement binding it. A claim a statement
+     * binds stays in the totals, counts and can be settled while bound; its deferral takes effect only once
+     * the binding ends (the statement is cancelled, or the next statement leaves it unbound).
+     */
     public boolean deferredOn(LocalDate today) {
-        return status == ClaimStatus.OPEN && deferredUntil != null && today != null && deferredUntil.isAfter(today);
+        return !stated && (status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED)
+                && deferredUntil != null && today != null && deferredUntil.isAfter(today);
     }
 
     /** Whether the claim is a correction: its amount is below zero. */
