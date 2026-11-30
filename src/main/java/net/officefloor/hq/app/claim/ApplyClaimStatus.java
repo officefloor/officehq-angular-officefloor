@@ -69,6 +69,7 @@ public class ApplyClaimStatus {
             // an approved PENDING claim is bound by no statement: it is frozen at its live figure
             claims.freezeDue(id, cid, "CLAIM_APPROVED".equals(change.event()));
         }
+        claims.log(id, cid, change.user());
         ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         String name = people.name(id, changed.personId()).orElse("");
         List<String> fields = new ArrayList<>(

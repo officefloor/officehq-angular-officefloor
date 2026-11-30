@@ -47,6 +47,8 @@ public class BuildQuickAdd {
         ClaimResponse claim = claims.add(id, person.id(), request.amount(), today, "");
         audit.change("CLAIM_ADDED", id, request.user(), "person=" + person.name(), "amount=" + claim.amount(),
                 "date=" + claim.date());
+        claims.log(id, claim.id(), request.user());
+        claim = claims.find(id, claim.id()).orElse(claim);
         rollup.record(id, request.user(), before);
         out.set(new QuickAddResponse(person, found.isEmpty(), claim));
     }

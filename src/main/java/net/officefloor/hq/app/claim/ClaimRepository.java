@@ -25,7 +25,7 @@ public class ClaimRepository {
             rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString(),
             rs.getString("opened_by"), rs.getBoolean("stated"),
             rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString(),
-            rs.getString("corrects"), rs.getLong("listed"), rs.getDate("due_by").toLocalDate().toString());
+            rs.getString("corrects"), rs.getLong("listed"), rs.getDate("due_by").toLocalDate().toString(), List.of());
 
     private final JdbcTemplate jdbc;
 
@@ -35,8 +35,8 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE sheet_id = ? "
-                + "ORDER BY listed DESC", ROW, sheetId);
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE sheet_id = ? "
+                + "ORDER BY listed DESC", ROW, sheetId));
     }
 
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
@@ -86,8 +86,7 @@ public class ClaimRepository {
         if (n == 0) {
             return Optional.empty();
         }
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE id = ?", ROW, id)
-                .stream().findFirst();
+        return find(sheetId, id);
     }
 
     /** Whether the person has a SETTLED claim of the given number on the sheet (one a correction may correct). */
@@ -99,8 +98,8 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE sheet_id = ? AND id = ?",
-                ROW, sheetId, id).stream().findFirst();
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim WHERE sheet_id = ? AND id = ?",
+                ROW, sheetId, id)).stream().findFirst();
     }
 
     /** Move a claim to a status if it is now in one of the given statuses; false when it is not. */
@@ -269,8 +268,8 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim "
-                + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId);
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by FROM claim "
+                + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId));
     }
 
     /** Bind a claim to a figure (null: n/a), or leave it unbound when {@code stated} is false. */
@@ -287,5 +286,38 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
                 + "listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? "
                 + "AND status IN ('DRAFT', 'OPEN', 'PENDING')", personId, sheetId, id) == 1;
+    }
+
+    /**
+     * Write a line to a claim's status log: its status now, the user who changed it, the sheet's today and its due as
+     * computed now ("n/a" when none). Called in the transaction that made the change, after it.
+     */
+    public void log(String sheetId, long id, String user) {
+        ClaimResponse c = find(sheetId, id).orElse(null);
+        if (c == null) {
+            return;
+        }
+        BigDecimal due = due(sheetId, id);
+        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) "
+                + "SELECT ?, ?, ?, ?, today, ? FROM sheet WHERE id = ?", sheetId, id, c.status(), user,
+                due == null ? "n/a" : due.setScale(2).toPlainString(), sheetId);
+    }
+
+    /** The claims with their status logs, oldest line first. */
+    private List<ClaimResponse> withLogs(String sheetId, List<ClaimResponse> found) {
+        if (found.isEmpty()) {
+            return found;
+        }
+        java.util.Map<Long, List<String>> logs = new java.util.HashMap<>();
+        String sql = "SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ?"
+                + (found.size() == 1 ? " AND claim_id = ?" : "") + " ORDER BY id";
+        Object[] args = found.size() == 1 ? new Object[] { sheetId, found.get(0).id() } : new Object[] { sheetId };
+        jdbc.query(sql, rs -> {
+                    logs.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(rs.getString("status") + " by " + rs.getString("by_user") + " on "
+                                    + rs.getDate("log_date").toLocalDate() + " due=" + rs.getString("due"));
+                }, args);
+        return found.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of()))))
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     }
 }

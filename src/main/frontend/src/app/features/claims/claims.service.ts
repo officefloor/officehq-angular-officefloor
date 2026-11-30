@@ -32,6 +32,8 @@ export interface Claim {
   listed: number;
   /** The due-by (yyyy-mm-dd), fixed when the claim was created from the terms of its person's grade on its date. */
   dueBy: string;
+  /** The status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
+  log: string[];
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';

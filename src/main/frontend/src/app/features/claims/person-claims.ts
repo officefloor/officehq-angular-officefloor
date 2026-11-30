@@ -73,6 +73,11 @@ import { People } from '../people/people.service';
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+          <ol class="claim-log" aria-label="Status log">
+            @for (line of c.log ?? []; track $index) {
+              <li data-testid="claim-log-line">{{ line }}</li>
+            }
+          </ol>
           @for (a of actions; track a.action) {
             <button type="button" [attr.data-testid]="'claim-' + a.action" (click)="act(c, a.action)">
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>

@@ -34,7 +34,8 @@ public class BuildClaim {
         ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note(), request.corrects());
         audit.change("CLAIM_ADDED", id, request.user(), "person=" + name, "amount=" + added.amount(),
                 "date=" + added.date());
+        claims.log(id, added.id(), request.user());
         rollup.record(id, request.user(), before);
-        claim.set(added);
+        claim.set(claims.find(id, added.id()).orElse(added));
     }
 }
