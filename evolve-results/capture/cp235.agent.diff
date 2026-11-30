@@ -1,0 +1,283 @@
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index b0c5dc9f..ae4fb078 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -336,6 +336,26 @@ export class PeopleStore {
+     return result.changed;
+   }
+ 
++  /**
++   * Holds the selected people from the from-date (blank for the sheet's today) to the to-date (blank
++   * for none), each in list order exactly as the row's hold would; the number held.
++   */
++  async bulkHold(from: string, to: string): Promise<number> {
++    const { sheetId, user } = this.context();
++    const personIds = [...this.selected()];
++    const result = await this.send(
++      this.http.post<{ held: number; people: Person[] }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-hold`,
++        { user, personIds, from, to },
++      ),
++    );
++    if (this.session.sheetId() === sheetId) {
++      for (const person of result.people) this.replace(sheetId, person);
++      this.selected.set(new Set());
++    }
++    return result.held;
++  }
++
+   /**
+    * Retires the selected people from the date (blank for the sheet's today), each in list order
+    * exactly as the row's retire would; the number retired.
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 09f8b18c..7e92a7f9 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -243,6 +243,18 @@ function csvField(v: string): string {
+         </button>
+         <span role="status">@if (bulkRetired() !== null) {Retired }<strong data-testid="bulk-retired">{{ bulkRetired() ?? '' }}</strong></span>
+       </div>
++      <div class="inline bulk" role="group" aria-label="Hold selected people">
++        <label for="bulk-hold-from">Hold selected ({{ store.selected().size }}) from</label>
++        <input id="bulk-hold-from" type="date" data-testid="bulk-hold-from" [value]="bulkHoldFrom()"
++          (input)="bulkHoldFrom.set($any($event.target).value); bulkGradeError.set(null)" />
++        <label for="bulk-hold-to">to</label>
++        <input id="bulk-hold-to" type="date" data-testid="bulk-hold-to" [value]="bulkHoldTo()"
++          (input)="bulkHoldTo.set($any($event.target).value); bulkGradeError.set(null)" />
++        <button type="button" data-testid="bulk-hold" (click)="bulkHold()" [disabled]="bulkHolding()">
++          Hold
++        </button>
++        <span role="status">@if (bulkHeld() !== null) {Held }<strong data-testid="bulk-held">{{ bulkHeld() ?? '' }}</strong></span>
++      </div>
+       @if (bulkGradeError(); as err) {
+         <p role="alert" class="error" data-testid="person-error">{{ err }}</p>
+       }
+@@ -609,6 +621,13 @@ export class People {
+   protected readonly bulkRetiring = signal(false);
+   /** How many the last bulk retire retired; cleared while the next one runs. */
+   protected readonly bulkRetired = signal<number | null>(null);
++  /** The from-date (blank for the sheet's today) and to-date (blank for none) of the bulk hold. */
++  protected readonly bulkHoldFrom = signal('');
++  protected readonly bulkHoldTo = signal('');
++  /** Whether a bulk hold is in flight. */
++  protected readonly bulkHolding = signal(false);
++  /** How many the last bulk hold held; cleared while the next one runs. */
++  protected readonly bulkHeld = signal<number | null>(null);
+   /** Unretires the person on the sheet's today; a refusal (anyone not retired) shows on their row. */
+   protected async unretire(person: Person): Promise<void> {
+     if (this.retiring() === person.id) return;
+@@ -1083,6 +1102,22 @@ export class People {
+     }
+   }
+ 
++  /** Holds the selected people from the from-date to the to-date and shows how many were held. */
++  protected async bulkHold(): Promise<void> {
++    if (this.bulkHolding()) return;
++    this.bulkHeld.set(null);
++    this.bulkGradeError.set(null);
++    for (const id of this.store.selected()) this.setRowError(id, null);
++    this.bulkHolding.set(true);
++    try {
++      this.bulkHeld.set(await this.store.bulkHold(this.bulkHoldFrom().trim(), this.bulkHoldTo().trim()));
++    } catch (e) {
++      this.bulkGradeError.set(e instanceof Error ? e.message : 'The people could not be held.');
++    } finally {
++      this.bulkHolding.set(false);
++    }
++  }
++
+   /** Retires the selected people from the date and shows how many were retired. */
+   protected async bulkRetire(): Promise<void> {
+     if (this.bulkRetiring()) return;
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkHeld.java b/src/main/java/net/officefloor/hq/app/person/BulkHeld.java
+new file mode 100644
+index 00000000..2ddde99e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkHeld.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++
++/** The result of a bulk hold: how many people were held, and those people as stored now. */
++public record BulkHeld(int held, List<PersonResponse> people) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkHoldPeople.java b/src/main/java/net/officefloor/hq/app/person/BulkHoldPeople.java
+new file mode 100644
+index 00000000..3d166cf9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkHoldPeople.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.person;
++
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Holds each selected person, in list order, exactly as the row's hold would: the person's row is
++ * locked and re-read, the hold added, then its PERSON_HELD line and the figures it moved.
++ */
++public class BulkHoldPeople {
++    public void hold(@Val ValidBulkHold request, PersonRepository repository, Audit audit, Rollup rollup,
++            Out<BulkHeld> result) throws InvalidPersonException {
++        AddPersonHold add = new AddPersonHold();
++        RecordPersonHold record = new RecordPersonHold();
++        ValidHold hold = request.hold();
++        List<PersonResponse> held = new ArrayList<>();
++        for (Person selected : request.people()) {
++            Person person = repository.findForUpdate(hold.sheetId(), selected.id())
++                    .orElseThrow(() -> new InvalidPersonException("That person is not on this sheet."));
++            PersonResponse[] done = new PersonResponse[1];
++            add.hold(hold, person, repository, value -> done[0] = value);
++            record.record(hold, done[0], audit, rollup);
++            held.add(done[0]);
++        }
++        result.set(new BulkHeld(held.size(), held));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkHoldRequest.java b/src/main/java/net/officefloor/hq/app/person/BulkHoldRequest.java
+new file mode 100644
+index 00000000..acb6c762
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkHoldRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++
++/** Body of a bulk hold: the signed-in user, the selected people's ids, the from-date (blank for the sheet's today) and the to-date (blank for none). */
++public record BulkHoldRequest(String user, List<Long> personIds, String from, String to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithBulkHeld.java b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkHeld.java
+new file mode 100644
+index 00000000..eee4a1d8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkHeld.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with how many people were held, and those people. */
++public class RespondWithBulkHeld {
++    public void respond(@Val BulkHeld result, ObjectResponse<BulkHeld> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidBulkHold.java b/src/main/java/net/officefloor/hq/app/person/ValidBulkHold.java
+new file mode 100644
+index 00000000..33e8c5d5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidBulkHold.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++
++/** A checked bulk hold: the hold to give, and the people to hold in list order (the order they were added). */
++public record ValidBulkHold(ValidHold hold, List<Person> people) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateBulkHold.java b/src/main/java/net/officefloor/hq/app/person/ValidateBulkHold.java
+new file mode 100644
+index 00000000..bdb2f2f5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateBulkHold.java
+@@ -0,0 +1,73 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.setting.ViewerGuard;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Checks a bulk hold before anything is written, by the row hold's rules: a sheet not archived, a
++ * signed-in user, a loaded sheet, a from-date as yyyy-mm-dd (blank for the sheet's today), an optional
++ * to-date not before it, and at least one selected person, each on the sheet. Publishes the people in
++ * list order; none for a viewer, who holds no one.
++ */
++public class ValidateBulkHold {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody BulkHoldRequest request,
++            SettingRepository settings, PersonRepository repository, Out<ValidBulkHold> body)
++            throws InvalidPersonException {
++        if (settings.isArchived(sheetId)) {
++            throw new InvalidPersonException(ViewerGuard.ARCHIVED);
++        }
++        // A viewer changes no one: as with the other bulk actions, every selected person is refused and none counted.
++        boolean viewer = settings.isViewer(sheetId, request == null ? null : request.user());
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        String fromText = request == null || request.from() == null ? "" : request.from().trim();
++        String toText = request == null || request.to() == null ? "" : request.to().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidPersonException("Sign in first.");
++        }
++        if (id.isEmpty() || !repository.sheetExists(id)) {
++            throw new InvalidPersonException("Load the sheet first.");
++        }
++        LocalDate from = fromText.isEmpty() ? repository.today(id) : parse(fromText);
++        LocalDate to = toText.isEmpty() ? null : parse(toText);
++        if (to != null && to.isBefore(from)) {
++            throw new InvalidPersonException("The hold cannot end before it starts.");
++        }
++        LinkedHashSet<Long> ids = new LinkedHashSet<>();
++        if (request.personIds() != null) {
++            for (Long personId : request.personIds()) {
++                if (personId != null) ids.add(personId);
++            }
++        }
++        List<Person> people = new ArrayList<>();
++        for (long personId : ids) {
++            people.add(repository.find(id, personId)
++                    .orElseThrow(() -> new InvalidPersonException("That person is not on this sheet.")));
++        }
++        if (people.isEmpty()) {
++            throw new InvalidPersonException("Select the people to hold.");
++        }
++        Map<Long, Integer> order = repository.listOrder(id);
++        people.sort(Comparator.comparingInt((Person p) -> order.getOrDefault(p.id(), Integer.MAX_VALUE))
++                .thenComparingLong(Person::id));
++        body.set(new ValidBulkHold(new ValidHold(id, by, from, to), viewer ? List.of() : people));
++    }
++
++    private static LocalDate parse(String text) throws InvalidPersonException {
++        try {
++            return LocalDate.parse(text);
++        } catch (DateTimeParseException e) {
++            throw new InvalidPersonException("Enter the date as yyyy-mm-dd.");
++        }
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-hold.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-hold.POST.yml
+new file mode 100644
+index 00000000..bdaf51c4
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-hold.POST.yml
+@@ -0,0 +1,14 @@
++# POST /api/sheets/{sheetId}/bulk-hold — gives the selected people a hold together: from its from-date
++# (default the sheet's today) to its optional to-date. Each person, in list order (the order they were
++# added), is held exactly as the row's hold would.
++validate:
++  class: net.officefloor.hq.app.person.ValidateBulkHold
++  govern: [ transaction ]
++  next: hold
++# Holds each person in turn, recording its PERSON_HELD line (and the figures it moved) as it goes.
++hold:
++  class: net.officefloor.hq.app.person.BulkHoldPeople
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithBulkHeld
