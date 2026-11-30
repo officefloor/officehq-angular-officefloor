@@ -18,7 +18,7 @@ import net.officefloor.plugin.variable.Val;
  */
 public class TakeStatement {
     public void take(@Val Person person, @Val ValidStatement request, ClaimRepository claims, PersonRepository people,
-            net.officefloor.hq.app.setting.SettingRepository settings, StatementAsOf asOf, Out<Statement> statement)
+            net.officefloor.hq.app.setting.SettingRepository settings, net.officefloor.hq.app.pool.PoolRepository pools, StatementAsOf asOf, Out<Statement> statement)
             throws InvalidPersonException {
         if (request.asOf() != null) {
             takeAsOf(person, request.asOf(), claims, people, asOf, statement);
@@ -58,7 +58,8 @@ public class TakeStatement {
             after.add(ClaimResponse.from(changed, claims));
         }
         String dueTotal = fixed || people.hasRateOn(person.sheetId(), person.grade(), today)
-                ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId())).toPlainString()
+                ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId()),
+                        pools.cutTotals(person.sheetId(), null).get(person.id())).toPlainString()
                 : "n/a";
         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
                 person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags(), person.termsNow());

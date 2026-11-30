@@ -502,7 +502,19 @@ public class SettingRepository {
 
     /** The due-total capped at the cap (null for none); an n/a due-total (null) stays n/a. */
     public static BigDecimal capped(BigDecimal due, BigDecimal cap) {
-        return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap;
+        return capped(due, cap, null);
+    }
+
+    /**
+     * The due-total held to the cap less the person's cut total (null for none), not below 0.00: the cap
+     * covers the due-total and the cut total together. No cap (null) leaves it as is; n/a (null) stays n/a.
+     */
+    public static BigDecimal capped(BigDecimal due, BigDecimal cap, BigDecimal cutTotal) {
+        if (due == null || cap == null) return due;
+        BigDecimal room = cutTotal == null ? cap : cap.subtract(cutTotal);
+        if (room.signum() < 0) room = BigDecimal.ZERO;
+        room = room.setScale(2);
+        return due.compareTo(room) <= 0 ? due : room;
     }
 
     /** The sheet's floor in force on its today. */

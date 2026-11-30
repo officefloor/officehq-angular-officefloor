@@ -35,8 +35,11 @@ public class StatementAsOf {
     private final JdbcTemplate jdbc;
     private final ClaimRepository claims;
     private final SettingRepository settings;
+    private final net.officefloor.hq.app.pool.PoolRepository pools;
 
-    public StatementAsOf(JdbcTemplate jdbc, ClaimRepository claims, SettingRepository settings) {
+    public StatementAsOf(JdbcTemplate jdbc, ClaimRepository claims, SettingRepository settings,
+            net.officefloor.hq.app.pool.PoolRepository pools) {
+        this.pools = pools;
         this.jdbc = jdbc;
         this.claims = claims;
         this.settings = settings;
@@ -148,7 +151,8 @@ public class StatementAsOf {
         String capValue = settings.settingOnAsOf(sheetId, SettingRepository.CAP, date, date);
         BigDecimal cap = capValue == null || capValue.isEmpty() ? null : new BigDecimal(capValue).setScale(2);
         String dueTotal = fixed || figures.hasRateOn(grade, date)
-                ? SettingRepository.capped(total.setScale(2), cap).toPlainString()
+                ? SettingRepository.capped(total.setScale(2), cap,
+                        cap == null ? null : pools.cutTotals(sheetId, date).get(person.id())).toPlainString()
                 : "n/a";
         return new Result(dueTotal, bound);
     }

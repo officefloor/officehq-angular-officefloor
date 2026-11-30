@@ -92,6 +92,11 @@ export class PoolsStore {
     return fixed2(sum);
   });
 
+  /** A person's cut total in hundredths. */
+  cutCentsOf(personId: number): bigint {
+    return this.cutHundredths().get(personId) ?? 0n;
+  }
+
   /** A person's cut total, two decimals. */
   cutTotalOf(personId: number): string {
     return fixed2(this.cutHundredths().get(personId) ?? 0n);

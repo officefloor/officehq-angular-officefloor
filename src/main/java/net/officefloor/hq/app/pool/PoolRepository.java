@@ -193,6 +193,21 @@ public class PoolRepository {
     }
 
     /** A member's key within its pool: the person, or the member pool. */
+    /**
+     * Each person's cut total on the day (null: the sheet's today): their cuts across every pool they are in,
+     * a blank cut adding nothing; a person with no cut is absent.
+     */
+    public Map<Long, BigDecimal> cutTotals(String sheetId, java.time.LocalDate asOf) {
+        Map<Long, BigDecimal> totals = new HashMap<>();
+        for (PoolResponse p : build(sheetId, asOf == null ? null : Date.valueOf(asOf), asOf != null)) {
+            for (PoolResponse.Member m : p.members()) {
+                if (m.personId() == null || m.cut() == null || m.cut().isEmpty()) continue;
+                totals.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
+            }
+        }
+        return totals;
+    }
+
     private static String memberKey(PoolResponse.Member m) {
         return m.memberPoolId() != null ? "pool:" + m.memberPoolId() : "person:" + m.personId();
     }

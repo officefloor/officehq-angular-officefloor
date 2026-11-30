@@ -6,6 +6,7 @@ import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { Crew, CrewsStore } from '../crews/crews-store';
+import { PoolsStore } from '../pools/pools-store';
 
 /** Every status a claim may be counted under. */
 export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
@@ -58,6 +59,7 @@ export class DueTotals {
   private readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
   private readonly crews = inject(CrewsStore);
+  private readonly pools = inject(PoolsStore);
 
   /** The sheet's today and late percent: what a late charge follows; and how each claim rounds. */
   readonly late = computed<LateTerms>(() => {
@@ -87,7 +89,12 @@ export class DueTotals {
   readonly dueCents = computed(() => {
     const map = new Map<number, bigint>();
     const cap = this.settings.capCents();
-    for (const [id, total] of this.rawDueCents()) map.set(id, cap !== null && total > cap ? cap : total);
+    for (const [id, total] of this.rawDueCents()) {
+      // the cap covers the due-total and the cut total together: the due-total is held to the cap less the cut total, not below 0
+      let room = cap === null ? null : cap - this.pools.cutCentsOf(id);
+      if (room !== null && room < 0n) room = 0n;
+      map.set(id, room !== null && total > room ? room : total);
+    }
     return map;
   });
 
@@ -105,7 +112,7 @@ export class DueTotals {
     return sums;
   });
 
-  /** Each person's excess in cents: how far the sum of their figures is above the cap (0 otherwise, and for n/a). */
+  /** Each person's excess in cents: how far the sum of their figures is above the cap less their cut total (0 otherwise, and for n/a). */
   readonly excessCents = computed(() => {
     const map = new Map<number, bigint>();
     const capped = this.dueCents();

@@ -38,10 +38,12 @@ public class Rollup {
     private final ClaimRepository claims;
     private final Audit audit;
     private final SettingRepository settings;
+    private final net.officefloor.hq.app.pool.PoolRepository pools;
 
     public Rollup(JdbcTemplate jdbc, PersonRepository people, ClaimRepository claims, Audit audit,
-            SettingRepository settings) {
+            SettingRepository settings, net.officefloor.hq.app.pool.PoolRepository pools) {
         this.settings = settings;
+        this.pools = pools;
         this.jdbc = jdbc;
         this.people = people;
         this.claims = claims;
@@ -94,8 +96,9 @@ public class Rollup {
             if (!net.officefloor.hq.app.rate.RateRepository.fallbacksOf(jdbc, clone).contains(sheetId)) continue;
             var today = people.today(clone);
             BigDecimal cap = settings.cap(clone);
+            Map<Long, BigDecimal> cuts = cutTotals(clone, cap);
             for (Person person : people.list(clone)) {
-                Figures now = figures(clone, person, today, cap);
+                Figures now = figures(clone, person, today, cap, cuts);
                 jdbc.update("UPDATE rollup SET claimed = ?, due_total = ?, overdue_total = ? WHERE sheet_id = ? AND person_id = ?",
                         now.claimed(), now.due(), now.overdue(), clone, person.id());
             }
@@ -113,6 +116,7 @@ public class Rollup {
                 }, sheetId);
         var today = people.today(sheetId);
         BigDecimal cap = settings.cap(sheetId);
+        Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
         BigDecimal threshold = settings.alertThreshold(sheetId);
         List<String> alerts = new ArrayList<>();
         BigDecimal claimedBefore = ZERO, claimedAfter = ZERO;
@@ -126,7 +130,7 @@ public class Rollup {
             overduesBefore.add(f.overdue());
         }
         for (Person person : people.list(sheetId)) {
-            Figures now = figures(sheetId, person, today, cap);
+            Figures now = figures(sheetId, person, today, cap, cuts);
             claimedAfter = claimedAfter.add(now.claimed());
             if (now.due() != null) duesAfter.add(now.due());
             overduesAfter.add(now.overdue());
@@ -200,8 +204,9 @@ public class Rollup {
     public void snapshot(String sheetId, String user, java.time.LocalDate movedTo) {
         var today = people.today(sheetId);
         BigDecimal cap = settings.cap(sheetId);
+        Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
         for (Person person : people.list(sheetId)) {
-            BigDecimal due = figures(sheetId, person, today, cap).due();
+            BigDecimal due = figures(sheetId, person, today, cap, cuts).due();
             audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total=" + text(due));
             jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, left_on, due_total, moved_to) VALUES (?, ?, ?, ?, ?)",
                     sheetId, person.id(), today, due, movedTo);
@@ -234,10 +239,11 @@ public class Rollup {
         Map<Long, String> later = to == null ? null : snapshotsOn(sheetId, to);
         var today = people.today(sheetId);
         BigDecimal cap = settings.cap(sheetId);
+        Map<Long, BigDecimal> cuts = cutTotals(sheetId, cap);
         List<String> out = new ArrayList<>();
         for (Person person : people.list(sheetId)) {
             String now = later != null ? later.getOrDefault(person.id(), "")
-                    : text(figures(sheetId, person, today, cap).due());
+                    : text(figures(sheetId, person, today, cap, cuts).due());
             out.add((person.name() + " " + then.getOrDefault(person.id(), "") + " " + now).stripTrailing());
         }
         return out;
@@ -252,8 +258,17 @@ public class Rollup {
         return out;
     }
 
-    /** The person's claimed, due-total and overdue-total figures on the date. */
-    private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap) {
+    /** Each person's cut total on the sheet's today, by person id; only worked out while there is a cap. */
+    private Map<Long, BigDecimal> cutTotals(String sheetId, BigDecimal cap) {
+        return cap == null ? Map.of() : pools.cutTotals(sheetId, null);
+    }
+
+    /**
+     * The person's claimed, due-total and overdue-total figures on the date; the due-total held to the cap
+     * less their cut total (by person id).
+     */
+    private Figures figures(String sheetId, Person person, java.time.LocalDate today, BigDecimal cap,
+            Map<Long, BigDecimal> cuts) {
         BigDecimal claimed = ZERO;
         BigDecimal due = ZERO;
         BigDecimal overdue = ZERO;
@@ -293,7 +308,7 @@ public class Rollup {
         }
         return new Figures(claimed.setScale(2),
                 fixed || people.hasRateOn(sheetId, person.grade(), today)
-                        ? SettingRepository.capped(due.setScale(2), cap) : null,
+                        ? SettingRepository.capped(due.setScale(2), cap, cuts.get(person.id())) : null,
                 overdue.setScale(2));
     }
 
