@@ -1,0 +1,64 @@
+{
+  "checkpoint": 210,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp210_score-bands",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e60d9ce2471c224f9c8eed4663f64b22dd39f360",
+  "reset_sha": "",
+  "preagent_sha": "5f1484e38d8c8a721ef10724a31af589b541b100",
+  "prev_sha": "5f1484e38d8c8a721ef10724a31af589b541b100",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8734099999999999,
+    "input_tokens": 38,
+    "output_tokens": 9220,
+    "cache_read_tokens": 906610,
+    "cache_creation_tokens": 63442,
+    "num_turns": 20,
+    "duration_ms": 418099,
+    "duration_api_ms": 82077,
+    "model": "claude-opus-5-5",
+    "session_id": "45d1719e-c820-400a-84cb-5f9628d79183",
+    "stop_reason": "success",
+    "result_text": "I added the two score thresholds and the per-person band, and all 4 tests in `bin/e2e` pass.\n\n**What it does now**\n- **Settings:** the settings panel has two new fields, the mid and high score thresholds. Each is a whole number and applies from the moment it's saved (not dated). Saving one writes `SETTING_CHANGED \u2026 key=score-mid value=\u2026` or `key=score-high value=\u2026` to the audit file.\n- **Band:** each person's row has a new Band column (`person-band`) next to their score. While both thresholds are set it shows HIGH (score at or above high), MID (at or above mid) or LOW. If either threshold is blank it shows nothing.\n\n**Choices you may want to revisit**\n- **Negative thresholds are allowed.** Scores can go below zero (one test person reaches -5), so both thresholds accept a leading minus sign. Anything that isn't a whole number is refused with the usual settings error, both in the browser and on the server.\n- **No check that high is at least mid.** The request didn't ask for one. If high is set below mid, a score at or above high still shows HIGH.\n- **No database migration.** Settings are already stored as key/value rows, so the new keys fit in as they are.\n\n**Where the changes are**\n- **Server:** I followed the existing `escalate-after` setting through the settings files in `src/main/java/net/officefloor/hq/app/setting/`.\n- **Front end:** the settings form is in `settings.ts` and `settings-store.ts`. The band is worked out from the score already on screen by a new `bandOf()` in `people/people.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8734099999999999,
+        "num_turns": 20,
+        "duration_ms": 418099,
+        "duration_api_ms": 82077,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp210.agent.jsonl",
+  "agent_diff_file": "cp210.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
