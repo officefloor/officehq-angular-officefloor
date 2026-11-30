@@ -9,6 +9,6 @@ public class RecordPlanAdded {
     public void record(@Val ValidPlan request, @Val Person person, @Val Plan plan, Audit audit) {
         audit.record("PLAN_ADDED sheet=" + request.sheetId() + " by=" + request.user() + " name=" + person.name()
                 + " amount=" + plan.amount().toPlainString() + " start=" + plan.start() + (plan.day() != null ? " day=" + plan.day() : " every=" + plan.every())
-                + " end=" + plan.end());
+                + " end=" + plan.end() + (plan.target() != null ? " sheet=" + plan.target() : ""));
     }
 }

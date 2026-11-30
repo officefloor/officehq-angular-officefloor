@@ -11,10 +11,11 @@ import java.util.List;
  * day of the month (day; every is then null), up to the end; generated is how many claims it has made.
  * Pauses are its pauses in the order made: a plan date on or after a pause's from and before its to
  * (none while still paused) is skipped. Changes are its amount changes in the order made; amount is the
- * amount now (that of the last change).
+ * amount now (that of the last change). Target is the descendant sheet its claims are made on, for the
+ * person of the same name there (null for the plan's own sheet and person).
  */
 public record Plan(long id, String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every,
-        Integer day, LocalDate end, int generated, List<Pause> pauses, List<Change> changes) {
+        Integer day, LocalDate end, int generated, List<Pause> pauses, List<Change> changes, String target) {
 
     /** A change of the plan's amount, made on the sheet's today (on). */
     public record Change(LocalDate on, BigDecimal amount) {
@@ -26,7 +27,7 @@ public record Plan(long id, String sheetId, long personId, BigDecimal amount, Lo
      */
     public Plan withChanges(List<Change> list) {
         BigDecimal now = list.isEmpty() ? amount : list.get(list.size() - 1).amount();
-        return new Plan(id, sheetId, personId, now, start, every, day, end, generated, pauses, List.copyOf(list));
+        return new Plan(id, sheetId, personId, now, start, every, day, end, generated, pauses, List.copyOf(list), target);
     }
 
     /** A pause: from the day it was paused to the day it was resumed (null while still paused). */
@@ -37,7 +38,7 @@ public record Plan(long id, String sheetId, long personId, BigDecimal amount, Lo
     }
 
     public Plan withPauses(List<Pause> list) {
-        return new Plan(id, sheetId, personId, amount, start, every, day, end, generated, List.copyOf(list), changes);
+        return new Plan(id, sheetId, personId, amount, start, every, day, end, generated, List.copyOf(list), changes, target);
     }
 
     /** Whether the plan is paused now (its last pause has not been resumed). */

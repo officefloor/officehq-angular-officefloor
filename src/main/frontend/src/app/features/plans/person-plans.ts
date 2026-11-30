@@ -25,6 +25,9 @@ import { Session } from '../../core/session';
       <label [for]="ids.end">End</label>
       <input [id]="ids.end" data-testid="plan-form-end" size="10" placeholder="yyyy-mm-dd"
         [value]="end()" (input)="end.set($any($event.target).value); error.set(null)" />
+      <label [for]="ids.sheet">On sheet</label>
+      <input [id]="ids.sheet" data-testid="plan-form-sheet" size="12" placeholder="this sheet"
+        [value]="sheet()" (input)="sheet.set($any($event.target).value); error.set(null)" />
       <button type="submit" data-testid="plan-form-submit" [disabled]="busy()">Add plan</button>
     </form>
     @if (error(); as err) {
@@ -41,7 +44,8 @@ import { Session } from '../../core/session';
             } @else {
               every <span data-testid="plan-every">{{ p.every }}</span> days to
             }
-            <span data-testid="plan-end">{{ p.end }}</span>; made
+            <span data-testid="plan-end">{{ p.end }}</span>@if (p.sheet) {
+              on sheet <span data-testid="plan-sheet">{{ p.sheet }}</span>}; made
             <span data-testid="plan-generated">{{ p.generated }}</span>; next
             <span data-testid="plan-next-dates">{{ p.next.join(', ') }}</span>; paused
             <span data-testid="plan-paused">{{ p.paused ? 'yes' : 'no' }}</span>
@@ -89,6 +93,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheet = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   /** A refused pause or resume, shown on its plan's row. */
@@ -99,7 +104,7 @@ export class PersonPlans {
   private static next = 0;
   protected readonly ids = (() => {
     const n = PersonPlans.next++;
-    return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, day: `plan-day-${n}`, end: `plan-end-${n}`, change: `plan-change-${n}` };
+    return { amount: `plan-amount-${n}`, start: `plan-start-${n}`, every: `plan-every-${n}`, day: `plan-day-${n}`, end: `plan-end-${n}`, sheet: `plan-sheet-${n}`, change: `plan-change-${n}` };
   })();
 
   protected async pause(planId: number, paused: boolean): Promise<void> {
@@ -143,12 +148,13 @@ export class PersonPlans {
     this.rowError.set(null);
     this.busy.set(true);
     try {
-      await this.store.add(this.personId(), { amount: this.amount(), start: this.start(), every: this.every(), day: this.day(), end: this.end() });
+      await this.store.add(this.personId(), { amount: this.amount(), start: this.start(), every: this.every(), day: this.day(), end: this.end(), sheet: this.sheet() });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
       this.day.set('');
       this.end.set('');
+      this.sheet.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'The plan could not be added.');
     } finally {

@@ -9,6 +9,6 @@ public class AddPlan {
     public void add(@Val ValidPlan request, @Val Person person, PlanRepository repository, Out<Plan> plan) {
         repository.lockSheet(request.sheetId());
         plan.set(repository.insert(request.sheetId(), person.id(), request.amount(), request.start(), request.every(), request.day(),
-                request.end(), request.user()));
+                request.end(), request.target(), request.user()));
     }
 }

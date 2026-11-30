@@ -25,6 +25,8 @@ export interface Plan {
   paused: boolean;
   /** The plan's amount changes, oldest first, each as "<yyyy-mm-dd> amount=<amount>". */
   changes: string[];
+  /** The descendant sheet the plan's claims are made on (for the person of the same name there); null for this sheet. */
+  sheet: string | null;
 }
 
 export interface PlanFields {
@@ -34,6 +36,8 @@ export interface PlanFields {
   /** The day of the month (1 to 31), instead of every. */
   day: string;
   end: string;
+  /** A descendant sheet's id to make the claims on; blank for this sheet. */
+  sheet: string;
 }
 
 /** The plans on the active sheet, as the store holds them, in the order they were added. */

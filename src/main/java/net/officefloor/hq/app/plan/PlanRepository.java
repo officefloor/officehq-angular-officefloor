@@ -25,6 +25,10 @@ public class PlanRepository {
         this.jdbc = jdbc;
     }
 
+    JdbcTemplate jdbc() {
+        return jdbc;
+    }
+
     /** Whether the sheet has been loaded (and so exists). */
     public boolean sheetExists(String sheetId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
@@ -41,13 +45,13 @@ public class PlanRepository {
         }, sheetId);
     }
 
-    private static final String SELECT = "SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.month_day, p.end_date,"
+    private static final String SELECT = "SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.month_day, p.end_date, p.target_sheet,"
             + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id%s) FROM plan p"
             + " JOIN person r ON r.id = p.person_id AND r.sheet_id = p.sheet_id WHERE p.sheet_id = ?";
 
     private static final RowMapper<Plan> ROW = (rs, n) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3),
             rs.getBigDecimal(4).setScale(2), rs.getDate(5).toLocalDate(), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class),
-            rs.getDate(8).toLocalDate(), rs.getInt(9), List.of(), List.of());
+            rs.getDate(8).toLocalDate(), rs.getInt(10), List.of(), List.of(), rs.getString(9));
 
     /** The plans of the people on the sheet, in the order they were added. */
     public List<Plan> list(String sheetId) {
@@ -107,11 +111,11 @@ public class PlanRepository {
     }
 
     /** Adds the plan to the person, made on the sheet's today. */
-    public Plan insert(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day, LocalDate end, String by) {
+    public Plan insert(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day, LocalDate end, String target, String by) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date,"
-                    + " created_by, made_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
+                    + " created_by, made_on, target_sheet) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?), ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -122,9 +126,16 @@ public class PlanRepository {
             ps.setDate(7, Date.valueOf(end));
             ps.setString(8, by);
             ps.setString(9, sheetId);
+            ps.setString(10, target);
             return ps;
         }, keys);
         return find(sheetId, keys.getKey().longValue());
+    }
+
+    /** The id of the person on the sheet with exactly this name (compared without regard to case), or null when none. */
+    public Long personNamed(String sheetId, String name) {
+        return jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?) ORDER BY id", Long.class,
+                sheetId, name.strip()).stream().findFirst().orElse(null);
     }
 
     /** The plan dates the plan has made a claim for. */

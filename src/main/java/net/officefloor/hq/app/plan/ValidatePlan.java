@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Checks a plan to add before anything is written: not a viewer nor an archived sheet, a signed-in
  * user, a loaded sheet, an amount of zero or more with at most two decimals, a start date (blank for
- * the sheet's today), an interval of a whole number of days of at least 1 or (instead) a day of the month from 1 to 31, and an end date not before the start.
+ * the sheet's today), an interval of a whole number of days of at least 1 or (instead) a day of the month from 1 to 31, an end date not before the start, and
+ * (when given) a sheet that is one of this sheet's descendants.
  */
 public class ValidatePlan {
 
@@ -30,6 +31,7 @@ public class ValidatePlan {
         String start = request == null || request.start() == null ? "" : request.start().trim();
         String every = request == null || request.every() == null ? "" : request.every().trim();
         String day = request == null || request.day() == null ? "" : request.day().trim();
+        String sheet = request == null || request.sheet() == null ? "" : request.sheet().trim();
         String end = request == null || request.end() == null ? "" : request.end().trim();
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidPlanException("Sign in first.");
@@ -63,8 +65,12 @@ public class ValidatePlan {
         if (to.isBefore(from)) {
             throw new InvalidPlanException("The end date cannot be before the start date.");
         }
+        if (!sheet.isEmpty() && (sheet.equals(id) || !repository.sheetExists(sheet)
+                || !SettingRepository.ancestorsOf(repository.jdbc(), sheet, Integer.MAX_VALUE).contains(id))) {
+            throw new InvalidPlanException("The sheet must be one of this sheet's descendants.");
+        }
         body.set(new ValidPlan(id, by, new BigDecimal(amount).setScale(2), from, every.isEmpty() ? null : Integer.parseInt(every),
-                day.isEmpty() ? null : Integer.parseInt(day), to));
+                day.isEmpty() ? null : Integer.parseInt(day), to, sheet.isEmpty() ? null : sheet));
     }
 
     private static LocalDate date(String text, String refusal) throws InvalidPlanException {
