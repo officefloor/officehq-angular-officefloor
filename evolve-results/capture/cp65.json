@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "55d1b933910aa65982f9c7c839a491c8693996d3",
+  "reset_sha": "",
+  "preagent_sha": "4dbd21eb124e161f8a38604953801d317f965c85",
+  "prev_sha": "4dbd21eb124e161f8a38604953801d317f965c85",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8339516,
+    "input_tokens": 40,
+    "output_tokens": 7112,
+    "cache_read_tokens": 895598,
+    "cache_creation_tokens": 64054,
+    "num_turns": 20,
+    "duration_ms": 329595,
+    "duration_api_ms": 78908,
+    "model": "claude-opus-5-5",
+    "session_id": "c6ab0f82-222f-48db-a5fc-101c16fcba57",
+    "stop_reason": "success",
+    "result_text": "Stewards can now void a SETTLED claim within 7 days of its settlement. `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- Voiding a SETTLED claim is allowed only if the user is a steward, and the sheet's today is no more than 7 days after the claim's SETTLED date in its status log. Days 0\u20137 are allowed, so a claim settled on 03-10 can still be voided on 03-17, but not on 03-18.\n- A claim whose date falls in a closed period is refused by the check that was already there.\n- Any refusal shows the error on the claim, using the existing claim action error, and writes nothing to the store or the audit file.\n- After voiding, the claim keeps its number and frozen figure. The claim row and its `VOID` log line still show that figure, but it drops out of every total. The `CLAIM_VOIDED` record gets `reversed=<frozen figure>` at the end of the line, followed by the usual `ROLLUP`/`TOTALS` records.\n\n**What changed**\n- **Server:** in `ValidateClaimStatus.java`, the `void` action now also accepts SETTLED claims. `ApplyClaimStatus.java` applies the steward and 7-day rules and adds the `reversed=` field. I also updated the comment at the top of `status.PUT.yml` to describe the new rule.\n- **How the figure is worked out:** a VOID claim that has a settled figure stored now uses that figure, just like a SETTLED one. This is changed in three places that must agree: `ClaimRepository.due`, `Dues.java` on the server, and `Claims.frozen` in `claims.service.ts` on the front end.\n\nWithout that last change, a voided claim would show a recalculated figure instead of its frozen one. Scenario 3 tests exactly this case: Ben's claim shows 1.25 after his grade changed.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8339516,
+        "num_turns": 20,
+        "duration_ms": 329595,
+        "duration_api_ms": 78908,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
