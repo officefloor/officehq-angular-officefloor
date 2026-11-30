@@ -60,6 +60,15 @@ public class ApplyClaimStatus {
                         + " needs a proof before it can be " + (approve ? "approved" : "settled") + ".");
             }
         }
+        if ("CLAIM_OPENED".equals(change.event()) && (current.note() == null || current.note().isBlank())) {
+            // a claim above the note threshold in force on its date cannot be opened with an empty note
+            BigDecimal threshold = settings.noteThresholdOn(id, current.date()).orElse(null);
+            BigDecimal due = threshold == null ? null : claims.due(id, cid);
+            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                throw new InvalidClaimException("A claim whose due is above the note threshold of " + threshold
+                        + " needs a note before it can be opened.");
+            }
+        }
         boolean voidSettled = "CLAIM_VOIDED".equals(change.event()) && "SETTLED".equals(current.status());
         if (voidSettled) {
             // a SETTLED claim may be voided only by a steward, within 7 days of its settlement by the sheet's today

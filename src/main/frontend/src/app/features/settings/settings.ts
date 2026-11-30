@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'cap' | 'proofThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'graceDays' | 'cap' | 'proofThreshold' | 'noteThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -30,6 +30,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
   latePct: 'late-pct',
   cap: 'cap',
   proofThreshold: 'proof-threshold',
+  noteThreshold: 'note-threshold',
 };
 
 @Component({
@@ -184,6 +185,23 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onFrom('proof-threshold', $event)"
           (focus)="onFocus('proofThreshold')"
         />
+        <label for="setting-note-threshold">Note threshold (a claim due above this needs a note to be opened; blank: none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          [value]="noteThreshold()"
+          (input)="onNoteThreshold($event)"
+          (focus)="onFocus('noteThreshold')"
+        />
+        <label for="setting-note-threshold-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          [value]="froms()['note-threshold'] ?? ''"
+          (input)="onFrom('note-threshold', $event)"
+          (focus)="onFocus('noteThreshold')"
+        />
         <fieldset>
           <legend>Permissions (roles that may take each action, comma separated: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -265,6 +283,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(none)</span>
         }
       </p>
+      <p>
+        Note threshold in force:
+        <span data-testid="setting-note-threshold-current">{{ settings.noteThreshold() ?? '' }}</span>
+        @if (settings.noteThreshold() === null) {
+          <span>(none)</span>
+        }
+      </p>
       @for (a of permActions; track a) {
         <p>
           Who may {{ a }}:
@@ -334,6 +359,7 @@ export class SettingsSection {
   protected readonly graceDays = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
+  protected readonly noteThreshold = signal('');
   /** The from-date typed in for each dated setting, by its key (floor, late-pct, terms, terms-A, clerk-limit, cap). */
   protected readonly froms = signal<Record<string, string>>({});
   /** The settings typed in since the last save. */
@@ -360,6 +386,7 @@ export class SettingsSection {
         this.graceDays.set('');
         this.cap.set('');
         this.proofThreshold.set('');
+        this.noteThreshold.set('');
         this.froms.set({});
         this.gradeTerms.set({});
         this.gradesTouched.clear();
@@ -479,6 +506,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onNoteThreshold(e: Event): void {
+    this.noteThreshold.set((e.target as HTMLInputElement).value);
+    this.touched.add('noteThreshold');
+    this.settingsError.set(null);
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set(null);
@@ -591,6 +624,14 @@ export class SettingsSection {
         return;
       }
       change.proofThreshold = threshold;
+    }
+    if (this.touched.has('noteThreshold')) {
+      const threshold = this.noteThreshold().trim();
+      if (threshold && !AMOUNT_PATTERN.test(threshold)) {
+        this.settingsError.set('The note threshold must be 0.00 or more with up to two decimals, or blank for none.');
+        return;
+      }
+      change.noteThreshold = threshold;
     }
     for (const a of PERM_ACTIONS) {
       if (!this.permsTouched.has(a)) continue;

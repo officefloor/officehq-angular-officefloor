@@ -119,6 +119,7 @@ public class SettingsRepository {
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
+    public static final String NOTE_THRESHOLD = "note-threshold";
 
     /** The key of a grade's own terms. */
     public static String gradeTermsKey(String grade) {
@@ -309,6 +310,16 @@ public class SettingsRepository {
         return money(dated(sheetId, PROOF_THRESHOLD).on(date));
     }
 
+    /** The sheet's note threshold in force on its today; empty when there is none. */
+    public Optional<BigDecimal> noteThreshold(String sheetId) {
+        return money(dated(sheetId, NOTE_THRESHOLD).on(today(sheetId)));
+    }
+
+    /** The sheet's note threshold in force on a date (yyyy-mm-dd); empty when there is none. */
+    public Optional<BigDecimal> noteThresholdOn(String sheetId, String date) {
+        return money(dated(sheetId, NOTE_THRESHOLD).on(date));
+    }
+
     /** The sheet's settings as the screen shows them. */
     public SettingsResponse settings(String sheetId) {
         return new SettingsResponse(roles(sheetId), clerkLimit(sheetId).map(BigDecimal::toPlainString).orElse(null),
@@ -316,7 +327,8 @@ public class SettingsRepository {
                 latePct(sheetId).toPlainString(), policyDate(sheetId).map(Object::toString).orElse(null),
                 periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId),
                 cap(sheetId).map(BigDecimal::toPlainString).orElse(null),
-                proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
+                proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
+                noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId));
     }
 }

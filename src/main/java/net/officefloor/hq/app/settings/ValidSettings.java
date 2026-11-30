@@ -13,6 +13,7 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms,
         boolean capChanged, BigDecimal cap,
         boolean proofThresholdChanged, BigDecimal proofThreshold,
+        boolean noteThresholdChanged, BigDecimal noteThreshold,
         java.util.Map<String, java.time.LocalDate> from,
         java.util.SortedMap<String, String> permissions,
         boolean graceDaysChanged, Integer graceDays) {

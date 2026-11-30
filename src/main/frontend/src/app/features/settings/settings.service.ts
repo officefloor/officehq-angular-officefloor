@@ -31,6 +31,8 @@ export interface SheetSettings {
   cap: string | null;
   /** The proof threshold with two decimals; null when there is none. */
   proofThreshold: string | null;
+  /** The note threshold with two decimals; null when there is none. */
+  noteThreshold?: string | null;
   /** Every value recorded for each dated setting, by key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap), oldest first. */
   history: Record<string, DatedValue[]>;
   /** The permission entries set, by action (comma separated roles); an action left out keeps the standing rule. */
@@ -87,6 +89,8 @@ export interface SettingsChange {
   cap?: string;
   /** Blank: no proof threshold. */
   proofThreshold?: string;
+  /** Blank: no note threshold. */
+  noteThreshold?: string;
   /** The permission entries being changed, by action; blank: the standing rule. */
   permissions?: Record<string, string>;
   /** The from-date of each dated setting being changed, by key; left out or blank: the sheet's today. */
@@ -150,6 +154,8 @@ export class Settings {
   readonly cap = computed(() => this.valueOn('cap', this.today()));
   /** The proof threshold in force on the sheet's today; null when there is none or while being read. */
   readonly proofThreshold = computed(() => this.valueOn('proof-threshold', this.today()));
+  /** The note threshold in force on the sheet's today; null when there is none or while being read. */
+  readonly noteThreshold = computed(() => this.valueOn('note-threshold', this.today()));
 
   /** The floor in force on a date: the latest recorded on or before it, else the sheet's starting value. */
   floorOn(date: string | null): string {
