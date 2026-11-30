@@ -35,16 +35,30 @@ public class ApplyPerson {
         if (people.contactInUse(id, request.contact(), pid)) {
             throw InvalidPersonException.contactInUse();
         }
-        Rollup.Snapshot before = rollup.take(id);
-        if (!people.update(id, pid, request.name(), request.version())) {
+        if (!edit(id, pid, stored, request, people, sheets, audit, rollup)) {
             // saved by someone else between the check above and this write
             throw new PersonConflictException(people.find(id, pid)
                     .orElseThrow(() -> new PersonNotFoundException(id, personId)));
         }
+        PersonResponse edited = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
+        person.set(edited);
+    }
+
+    /**
+     * Save a checked edit of a stored person as the form does: name, grade (recorded from the from-date or the
+     * sheet's today when given or changed), terms and contact, audited PERSON_EDITED and rolled up. False when the
+     * stored person moved on past the request's version (nothing written).
+     */
+    static boolean edit(String id, long pid, PersonResponse stored, PersonRequest request, PersonRepository people,
+            SheetRepository sheets, Audit audit, Rollup rollup) {
+        Rollup.Snapshot before = rollup.take(id);
+        if (!people.update(id, pid, request.name(), request.version())) {
+            return false;
+        }
         // a save leaving the grade as the row showed it, with no from-date, records no grade
         if (request.gradeFrom() != null || !request.grade().equals(stored.grade())) {
             LocalDate from = request.gradeFrom() != null ? LocalDate.parse(request.gradeFrom())
-                    : sheets.today(id).orElseThrow(() -> new PersonNotFoundException(id, personId));
+                    : sheets.today(id).orElseThrow();
             people.setGrade(id, pid, request.grade(), from);
         }
         Integer terms = request.terms() == null ? null : Integer.valueOf(request.terms());
@@ -56,7 +70,7 @@ public class ApplyPerson {
         if (contactChanged) {
             people.setContact(id, pid, request.contact());
         }
-        PersonResponse edited = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
+        PersonResponse edited = people.find(id, pid).orElseThrow();
         java.util.List<String> fields = new java.util.ArrayList<>();
         fields.add("name=" + edited.name());
         fields.add("grade=" + edited.grade());
@@ -68,6 +82,6 @@ public class ApplyPerson {
         }
         audit.change("PERSON_EDITED", id, request.user().trim(), fields.toArray(String[]::new));
         rollup.record(id, request.user().trim(), before);
-        person.set(edited);
+        return true;
     }
 }

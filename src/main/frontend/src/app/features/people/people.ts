@@ -55,8 +55,11 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         <label for="import-people">People to import (name,grade,terms,contact per line)</label>
         <textarea id="import-people" data-testid="import-people" rows="3" [value]="importText()" (input)="onImportText($event)"></textarea>
         <button type="submit" data-testid="import-submit" [disabled]="importBusy()">Import people</button>
-        @if (importAdded() !== null) {
-          <p>Added <strong data-testid="import-added">{{ importAdded() }}</strong></p>
+        @if (importAdded(); as result) {
+          <p>
+            Added <strong data-testid="import-added">{{ result.added }}</strong>,
+            updated <strong data-testid="import-updated">{{ result.updated }}</strong>
+          </p>
         }
         @if (importError(); as err) {
           <p role="alert" data-testid="import-error">{{ err }}</p>
@@ -391,7 +394,7 @@ export class PeopleSection {
   protected readonly importError = signal<string | null>(null);
   protected readonly importBusy = signal(false);
   /** How many people the last import added; null while an import runs or before any. */
-  protected readonly importAdded = signal<number | null>(null);
+  protected readonly importAdded = signal<{ added: number; updated: number } | null>(null);
   protected readonly pasteText = signal('');
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasteBusy = signal(false);

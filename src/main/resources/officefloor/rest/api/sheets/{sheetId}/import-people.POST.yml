@@ -1,8 +1,10 @@
 # Import people (POST /api/sheets/{sheetId}/import-people): each non-blank line is name,grade,terms,contact
 # (terms and contact may be absent or blank). Every line is checked first by the person form's rules (name,
-# grade, terms, contact; a name or alias already on the sheet or its tree, or a contact already on the sheet),
-# and a name or contact repeated within the paste is refused too; when any line fails the import is refused
-# with 400 and nothing is added. Otherwise each person is added in order, audited PERSON_ADDED as the form does.
+# grade, terms, contact; a contact already on another person of the sheet), and a name or contact repeated within
+# the paste is refused too. A line whose name matches a person on the sheet (by name or alias) updates them as the
+# person form edits (grade from the sheet's today, terms and contact when given, audited PERSON_EDITED); any other
+# line adds a person (refused when its name is used in the sheet's tree), audited PERSON_ADDED. When any line fails
+# the import is refused with 400 and nothing is imported. Responds with how many were added and updated.
 validate:
   class: net.officefloor.hq.app.person.ValidateImportPeople
   next: build
