@@ -5,12 +5,13 @@ import { PeopleSection } from '../people/people';
 import { PeriodsSection } from '../periods/periods';
 import { RatesSection } from '../rates/rates';
 import { SettingsSection } from '../settings/settings';
+import { DelegationSection } from '../settings/delegation';
 import { SummarySection } from '../summary/summary';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, SummarySection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, SummarySection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -44,6 +45,7 @@ import { SummarySection } from '../summary/summary';
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
           <app-settings />
+          <app-delegation />
           <app-rates />
           <app-periods />
           <app-summary />

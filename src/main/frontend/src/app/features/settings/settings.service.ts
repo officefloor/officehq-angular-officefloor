@@ -37,6 +37,16 @@ export interface SheetSettings {
   permissions?: Record<string, string>;
   /** The grace days (whole days) before an open period closes itself; null when off. */
   graceDays?: number | null;
+  /** The delegations of the steward role, in the order made. */
+  delegations?: Delegation[];
+}
+
+/** A delegation of the steward role to a user, by a steward, for a from-date to a to-date (yyyy-mm-dd, inclusive). */
+export interface Delegation {
+  user: string;
+  by: string;
+  from: string;
+  to: string;
 }
 
 /** The actions of the permission matrix. */
@@ -110,6 +120,8 @@ export class Settings {
   readonly graceDays = signal<string | null>(null);
   /** The permission entries set, by action; an action left out keeps the standing rule. */
   readonly permissions = signal<Record<string, string>>({});
+  /** The delegations of the steward role, in the order made. */
+  readonly delegations = signal<Delegation[]>([]);
 
   private readonly today = computed(() => this.session.sheet()?.today ?? null);
 
@@ -187,12 +199,22 @@ export class Settings {
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.permissions.set(s?.permissions ?? {});
+    this.delegations.set(s?.delegations ?? []);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */
   async setRole(name: string, role: string): Promise<void> {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(this.http.post<SheetSettings>(`${this.base(sheetId)}/roles`, { user, name, role }));
+    if (this.session.sheet()?.id === sheetId) this.apply(res);
+  }
+
+  /** Delegate the steward role to a user for a from-date to a to-date (blank: the defaults). Rejects when the store refuses it. */
+  async delegate(name: string, from: string, to: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<SheetSettings>(`${this.base(sheetId)}/delegations`, { user, name, from, to }),
+    );
     if (this.session.sheet()?.id === sheetId) this.apply(res);
   }
 

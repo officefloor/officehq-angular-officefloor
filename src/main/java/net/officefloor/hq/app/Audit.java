@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Set;
+import net.officefloor.hq.app.settings.DelegationRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -22,9 +24,14 @@ import org.springframework.stereotype.Service;
 public class Audit {
 
     private final Path file;
+    private final DelegationRepository delegations;
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
+    /** The lines that only report figures: they never carry who a delegated steward acts for. */
+    private static final Set<String> FIGURES = Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, DelegationRepository delegations) {
         this.file = Path.of(path);
+        this.delegations = delegations;
     }
 
     /** Append one audit record. Tests assert the exact line(s) in the file. */
@@ -49,6 +56,10 @@ public class Audit {
         StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=").append(user);
         for (String field : fields) {
             line.append(' ').append(field);
+        }
+        if (!FIGURES.contains(event)) {
+            // a user acting as a steward by delegation: the change is made for the steward who delegated
+            delegations.delegatorOf(sheetId, user).ifPresent(by -> line.append(" for=").append(by));
         }
         record(line.toString());
     }

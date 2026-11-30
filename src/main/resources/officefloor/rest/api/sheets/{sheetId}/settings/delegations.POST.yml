@@ -1,0 +1,13 @@
+# Delegate the steward role (POST /api/sheets/{sheetId}/settings/delegations) to a user for a
+# from-date to a to-date, inclusive. Anyone but a steward, or a to-date before the from-date, is
+# refused with 400 and writes nothing. Responds with the settings.
+validate:
+  class: net.officefloor.hq.app.settings.ValidateDelegation
+  next: apply
+apply:
+  class: net.officefloor.hq.app.settings.ApplyDelegation
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.settings.RespondWithSettings
+  govern: [ transaction ]

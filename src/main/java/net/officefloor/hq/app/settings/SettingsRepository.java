@@ -20,9 +20,11 @@ public class SettingsRepository {
     public static final int DEFAULT_TERMS = 14;
 
     private final JdbcTemplate jdbc;
+    private final DelegationRepository delegations;
 
-    public SettingsRepository(JdbcTemplate jdbc) {
+    public SettingsRepository(JdbcTemplate jdbc, DelegationRepository delegations) {
         this.jdbc = jdbc;
+        this.delegations = delegations;
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -31,8 +33,20 @@ public class SettingsRepository {
                 (rs, n) -> new RoleResponse(rs.getString("user_name"), rs.getString("role")), sheetId);
     }
 
-    /** The user's role on the sheet: clerk unless assigned otherwise. */
+    /**
+     * The role the user acts in on the sheet: steward while a delegation of the steward role to the user
+     * holds the sheet's today, else the role assigned (clerk unless assigned otherwise).
+     */
     public String roleOf(String sheetId, String user) {
+        String assigned = assignedRole(sheetId, user);
+        if (!STEWARD.equals(assigned) && delegations.delegatorOf(sheetId, user).isPresent()) {
+            return STEWARD;
+        }
+        return assigned;
+    }
+
+    /** The user's assigned role on the sheet: clerk unless assigned otherwise (a delegation is not counted). */
+    public String assignedRole(String sheetId, String user) {
         List<String> found = jdbc.queryForList("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
                 String.class, sheetId, user);
         return found.isEmpty() ? CLERK : found.get(0);
@@ -297,6 +311,6 @@ public class SettingsRepository {
                 periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId),
                 cap(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
-                permissions(sheetId), graceDays(sheetId).orElse(null));
+                permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId));
     }
 }
