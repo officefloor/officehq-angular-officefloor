@@ -1,0 +1,68 @@
+{
+  "checkpoint": 232,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp232_grade-merge-retroactive",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    225
+  ],
+  "replaced_tests": [
+    "cp225_grade-merge.spec.ts::grade merge"
+  ],
+  "request": {
+    "spec": "A grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "40f1992d0d7250b1e931704403141047150f6d5b",
+  "reset_sha": "",
+  "preagent_sha": "adfeddd7d2267a4a9e9232a4bf1c1b4ebe5d9e96",
+  "prev_sha": "adfeddd7d2267a4a9e9232a4bf1c1b4ebe5d9e96",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.46980700000000003,
+    "input_tokens": 28,
+    "output_tokens": 4793,
+    "cache_read_tokens": 459455,
+    "cache_creation_tokens": 35243,
+    "num_turns": 14,
+    "duration_ms": 247817,
+    "duration_api_ms": 52104,
+    "model": "claude-opus-5-5",
+    "session_id": "46d85e62-1bd9-44fe-a118-9c441404c82a",
+    "stop_reason": "success",
+    "result_text": "A grade merge now applies to the past too, and the e2e test passes (all 4 tests).\n\n**What changed**\n- **`MergeGrade.java`**: after each moved person gets their usual person-form edit (with its `PERSON_EDITED`, `ROLLUP` and `TOTALS` lines), every grade record of theirs on the merged grade is switched to the other grade, whatever its from-date. The figures for the merge as a whole are recorded only after that, so the final `ROLLUP`/`TOTALS` lines show the full retroactive effect. That's the order the test expects (Ada's due goes 2.00 \u2192 4.00 \u2192 6.00).\n- **`PersonRepository.regradeAll(...)`**: the new method that does the switch. It goes through the normal `recordGrade` path, so each rewritten record is also added to `person_grade_log` dated the sheet's today. \"As of\" views for earlier dates still show the old grade; views from today on show the new one. It also updates `person.grade` (the grade the person was first given) when it was the merged grade.\n- **`grade-merges.POST.yml`**: updated the comment to say the merge is retroactive.\n\nI didn't change the database tables, the front end or the statement and frozen-figure logic. The tests cover frozen figures and figures bound by a statement staying unchanged, and they pass without extra code for those.\n\nThe response the merge sends back reads each person before the rewrite. That doesn't matter on screen because the page reloads the sheet afterwards, but anything else reading that response would see figures from before the change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.46980700000000003,
+        "num_turns": 14,
+        "duration_ms": 247817,
+        "duration_api_ms": 52104,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp232.agent.jsonl",
+  "agent_diff_file": "cp232.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
