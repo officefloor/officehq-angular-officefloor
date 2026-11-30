@@ -534,6 +534,18 @@ export class Claims {
     }
   }
 
+  /**
+   * Re-date an OPEN or PENDING claim (a steward only); the store refuses any other status or user, a date
+   * after the person's retirement, and a claim in a closed period or a new date inside one.
+   */
+  async redate(id: number, date: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/redate`, { user, date }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
   /** Add a proof to a claim; the store refuses a SETTLED or VOID claim, and a claim in a closed period. */
   async addProof(id: number): Promise<void> {
     const { user, sheetId } = this.context();

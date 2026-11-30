@@ -122,6 +122,17 @@ import { People } from '../people/people.service';
           <button type="button" data-testid="claim-defer" (click)="defer(c)">
             Defer<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
+          <label [for]="'claim-date-new-' + c.id">New date</label>
+          <input
+            [id]="'claim-date-new-' + c.id"
+            type="date"
+            data-testid="claim-date-new"
+            [value]="redates()[c.id] ?? ''"
+            (input)="onRedate($event, c)"
+          />
+          <button type="button" data-testid="claim-redate" (click)="redate(c)">
+            Re-date<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
           <input
             [id]="'claim-split-amount-' + c.id"
@@ -290,6 +301,37 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be deferred.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The new date typed for each claim, by claim id. */
+  protected readonly redates = signal<Readonly<Record<number, string>>>({});
+
+  protected onRedate(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.redates.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async redate(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const date = (this.redates()[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.actionError.set({ id: c.id, message: 'Pick the claim\'s new date (yyyy-mm-dd).' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.redate(c.id, date);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be re-dated.' });
     } finally {
       this.acting.delete(c.id);
     }

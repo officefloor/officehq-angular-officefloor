@@ -149,6 +149,15 @@ public class ClaimRepository {
         return jdbc.queryForObject("SELECT proofs FROM claim WHERE sheet_id = ? AND id = ?", Integer.class, sheetId, id);
     }
 
+    /**
+     * Give an OPEN or PENDING claim a new date; its due-by, number and any bound figure stay. False when it
+     * is in no such status.
+     */
+    public boolean redate(String sheetId, long id, LocalDate date) {
+        return jdbc.update("UPDATE claim SET claim_date = ? WHERE sheet_id = ? AND id = ? "
+                + "AND status IN ('OPEN', 'PENDING')", Date.valueOf(date), sheetId, id) == 1;
+    }
+
     /** Lock a claim's row for the rest of the transaction; false when the sheet has no such claim. */
     public boolean lock(String sheetId, long id) {
         return !jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND id = ? FOR UPDATE", Long.class,
