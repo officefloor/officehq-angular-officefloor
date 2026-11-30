@@ -24,6 +24,8 @@ export interface Period {
   soft: boolean;
   /** The most OPEN or PENDING claims one person may have in it; null for no cap. */
   cap: number | null;
+  /** Whether a steward has locked it: a locked period cannot be reopened. */
+  locked: boolean;
 }
 
 /** A date as yyyy-mm-dd. */
@@ -133,7 +135,17 @@ export class PeriodsStore {
     return this.change(id, 'reopen');
   }
 
-  private async change(id: number, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
+  /** Locks a period so it cannot be reopened; the store refuses all but a steward. */
+  lock(id: number): Promise<void> {
+    return this.change(id, 'lock');
+  }
+
+  /** Unlocks a locked period; the store refuses all but a steward. */
+  unlock(id: number): Promise<void> {
+    return this.change(id, 'unlock');
+  }
+
+  private async change(id: number, action: 'close' | 'soft-close' | 'reopen' | 'lock' | 'unlock'): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');

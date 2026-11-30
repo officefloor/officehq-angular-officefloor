@@ -36,6 +36,9 @@ public class ValidateReopen {
         if (!found.closed()) {
             throw new InvalidPeriodException("That period is not closed.");
         }
+        if (repository.isLocked(found.id())) {
+            throw new InvalidPeriodException("That period is locked.");
+        }
         reopen.set(new ValidReopen(by, found));
     }
 }

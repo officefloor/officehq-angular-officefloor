@@ -7,7 +7,7 @@ import org.springframework.http.ResponseEntity;
 
 /** Responds 201 with the period as added. */
 public class RespondWithPeriodCreated {
-    public void respond(@Val Period period, ObjectResponse<ResponseEntity<PeriodResponse>> response) {
-        response.send(new ResponseEntity<>(PeriodResponse.from(period), HttpStatus.CREATED));
+    public void respond(@Val Period period, PeriodRepository repository, ObjectResponse<ResponseEntity<PeriodResponse>> response) {
+        response.send(new ResponseEntity<>(PeriodResponse.from(period, repository.isLocked(period.id())), HttpStatus.CREATED));
     }
 }

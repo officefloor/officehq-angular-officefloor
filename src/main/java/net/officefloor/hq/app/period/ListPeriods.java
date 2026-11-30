@@ -13,7 +13,8 @@ public class ListPeriods {
         String id = sheetId == null ? "" : sheetId.trim();
         var date = AsOfDate.parse(asOf);
         var openings = repository.openingsOf(id);
+        var locked = repository.lockedIds(id);
         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
-                .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.id(), java.util.Map.of()))).toList());
+                .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.id(), java.util.Map.of()), locked.contains(p.id()))).toList());
     }
 }

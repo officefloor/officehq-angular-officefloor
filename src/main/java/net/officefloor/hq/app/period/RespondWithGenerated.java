@@ -7,6 +7,6 @@ import net.officefloor.web.ObjectResponse;
 public class RespondWithGenerated {
     public void respond(@Val GeneratedPeriods made, ObjectResponse<GenerateResponse> response) {
         response.send(new GenerateResponse(made.periods().size(),
-                made.periods().stream().map(PeriodResponse::from).toList()));
+                made.periods().stream().map(p -> PeriodResponse.from(p, false)).toList()));
     }
 }

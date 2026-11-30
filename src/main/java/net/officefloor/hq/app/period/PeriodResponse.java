@@ -5,20 +5,20 @@ package net.officefloor.hq.app.period;
  * and, when closed, the due-total fixed then (two decimals; null while open) and each person's
  * due-total for it fixed then, by person id (empty while open), each person's carried figure fixed then, whether a closed period is soft-closed, and its cap on
  * open claims per person (null for none), and each person's opening balance for it, by person id (counted in
- * the live carried figure while open).
+ * the live carried figure while open), and whether it is locked (a locked period cannot be reopened).
  */
 public record PeriodResponse(long id, String name, String from, String to, boolean closed, String closedTotal,
         java.util.Map<String, String> personTotals, boolean soft, Integer cap, java.util.Map<String, String> personCarried,
-        java.util.Map<String, String> personOpening) {
+        java.util.Map<String, String> personOpening, boolean locked) {
 
-    static PeriodResponse from(Period period) {
-        return from(period, java.util.Map.of());
+    static PeriodResponse from(Period period, boolean locked) {
+        return from(period, java.util.Map.of(), locked);
     }
 
-    static PeriodResponse from(Period period, java.util.Map<Long, java.math.BigDecimal> openings) {
+    static PeriodResponse from(Period period, java.util.Map<Long, java.math.BigDecimal> openings, boolean locked) {
         return new PeriodResponse(period.id(), period.name(), period.from().toString(), period.to().toString(),
                 period.closed(), period.closedTotal() == null ? null : period.closedTotal().setScale(2).toPlainString(),
-                figures(period.personTotals()), period.soft(), period.cap(), figures(period.personCarried()), figures(openings));
+                figures(period.personTotals()), period.soft(), period.cap(), figures(period.personCarried()), figures(openings), locked);
     }
 
     private static java.util.Map<String, String> figures(java.util.Map<Long, java.math.BigDecimal> fixed) {

@@ -100,7 +100,7 @@ import { PasteOpenings } from './paste-openings';
       @if (store.periods().length) {
         <table aria-label="Periods">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Actions</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Actions</th></tr>
           </thead>
           <tbody>
             @for (p of store.periods(); track p.id) {
@@ -112,6 +112,7 @@ import { PasteOpenings } from './paste-openings';
                 <td data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</td>
                 <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
                 <td class="num" data-testid="period-cap">{{ (p.cap ?? '') | figure: figLocale() }}</td>
+                <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
                 <td>
                   @if (!p.closed || p.soft) {
                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
@@ -121,6 +122,10 @@ import { PasteOpenings } from './paste-openings';
                     [attr.aria-label]="'Soft-close period ' + p.name">Soft close</button>
                   <button type="button" data-testid="period-reopen" (click)="reopen(p.id)" [disabled]="closing() === p.id"
                     [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
+                  <button type="button" data-testid="period-lock" (click)="lock(p.id)" [disabled]="closing() === p.id"
+                    [attr.aria-label]="'Lock period ' + p.name">Lock</button>
+                  <button type="button" data-testid="period-unlock" (click)="unlock(p.id)" [disabled]="closing() === p.id"
+                    [attr.aria-label]="'Unlock period ' + p.name">Unlock</button>
                   @if (rowErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="period-error">{{ err }}</p>
                   }
@@ -232,6 +237,14 @@ export class Periods {
 
   protected reopen(id: number): Promise<void> {
     return this.act(id, () => this.store.reopen(id));
+  }
+
+  protected lock(id: number): Promise<void> {
+    return this.act(id, () => this.store.lock(id));
+  }
+
+  protected unlock(id: number): Promise<void> {
+    return this.act(id, () => this.store.unlock(id));
   }
 
   private async act(id: number, action: () => Promise<void>): Promise<void> {

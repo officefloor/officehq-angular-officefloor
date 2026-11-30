@@ -236,4 +236,22 @@ public class PeriodRepository {
         if (reopened) logState(period.sheetId(), period.id());
         return reopened;
     }
+
+    /** The ids of the locked periods on the sheet. */
+    public java.util.Set<Long> lockedIds(String sheetId) {
+        return new java.util.HashSet<>(jdbc.queryForList("SELECT id FROM period WHERE sheet_id = ? AND locked",
+                Long.class, sheetId));
+    }
+
+    /** Whether the period is locked. */
+    public boolean isLocked(long periodId) {
+        return Boolean.TRUE.equals(jdbc.query("SELECT locked FROM period WHERE id = ?", (rs, n) -> rs.getBoolean(1),
+                periodId).stream().findFirst().orElse(false));
+    }
+
+    /** Locks or unlocks the period; false when it already was so. */
+    public boolean setLocked(Period period, boolean locked) {
+        return jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND id = ? AND locked = ?", locked,
+                period.sheetId(), period.id(), !locked) == 1;
+    }
 }
