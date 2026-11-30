@@ -5,7 +5,8 @@ import { RATE_PATTERN } from '../claims/money';
 import { GRADES, Grade } from '../people/people.service';
 import { Rates } from './rates.service';
 
-// The sheet's rate for each grade: a form that sets one, and each grade's current rate.
+// The sheet's rates for each grade: a form that sets one (optionally from a date), each grade's
+// rate in force on the sheet's today, and each of its rates by from-date.
 @Component({
   selector: 'app-rates',
   template: `
@@ -26,6 +27,14 @@ import { Rates } from './rates.service';
           [value]="pct()"
           (input)="onPct($event)"
         />
+        <label for="rate-form-from">From (blank: from the start)</label>
+        <input
+          id="rate-form-from"
+          data-testid="rate-form-from"
+          type="date"
+          [value]="from()"
+          (input)="onFrom($event)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -34,11 +43,17 @@ import { Rates } from './rates.service';
       <ul aria-label="Rate of each grade">
         @for (g of grades; track g) {
           <li>
-            Grade {{ g }}: <span [attr.data-testid]="'rate-current-' + g">{{ rates.byGrade().get(g) ?? 'n/a' }}</span>
-            @if (rates.byGrade().get(g); as r) {
-              <span [attr.data-testid]="'rate-row-' + g + '-start'">
-                (from the start: <span data-testid="rate-pct">{{ r }}</span>%)
-              </span>
+            Grade {{ g }}, in force today:
+            <span [attr.data-testid]="'rate-current-' + g">{{ rates.current().get(g) ?? 'n/a' }}</span>
+            @if (rates.byGrade().get(g); as list) {
+              <ul [attr.aria-label]="'Rates of grade ' + g">
+                @for (r of list; track r.from) {
+                  <li [attr.data-testid]="'rate-row-' + g + '-' + (r.from ?? 'start')">
+                    {{ r.from === null ? 'From the start' : 'From ' + r.from }}:
+                    <span data-testid="rate-pct">{{ r.rate }}</span>%
+                  </li>
+                }
+              </ul>
             }
           </li>
         }
@@ -52,6 +67,7 @@ export class RatesSection {
   protected readonly grades = GRADES;
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -61,6 +77,7 @@ export class RatesSection {
       this.session.loads();
       untracked(() => {
         this.pct.set('');
+        this.from.set('');
         this.error.set(null);
       });
     });
@@ -76,11 +93,17 @@ export class RatesSection {
     this.error.set(null);
   }
 
+  protected onFrom(e: Event): void {
+    this.from.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     this.error.set(null);
     const grade = this.grade();
     const pct = this.pct().trim();
+    const from = this.from().trim();
     if (!GRADES.includes(grade)) {
       this.error.set('Pick a grade: A, B or C.');
       return;
@@ -93,9 +116,13 @@ export class RatesSection {
       this.error.set('The rate must be a percent from 0.00 to 100.00 with up to two decimals.');
       return;
     }
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      this.error.set('The from-date must be a date (yyyy-mm-dd), or blank for from the start.');
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.rates.save(grade, pct);
+      await this.rates.save(grade, pct, from);
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error

@@ -2,6 +2,10 @@ package net.officefloor.hq.app.rate;
 
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.plugin.variable.Out;
@@ -12,6 +16,8 @@ public class ValidateRate {
     static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final BigDecimal MAX = new BigDecimal("100");
+    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+            .withResolverStyle(ResolverStyle.STRICT);
 
     public void validate(@PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
             Out<ValidRate> body) throws InvalidRateException {
@@ -26,6 +32,15 @@ public class ValidateRate {
         if (!PERCENT.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
             throw new InvalidRateException("The rate must be a percent from 0.00 to 100.00 with up to two decimals.");
         }
-        body.set(new ValidRate(request.user().trim(), g, new BigDecimal(rate).setScale(2)));
+        String fromText = request.from() == null ? "" : request.from().trim();
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
+            try {
+                from = LocalDate.parse(fromText, ISO);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("The from-date must be a date (yyyy-mm-dd), or blank for from the start.");
+            }
+        }
+        body.set(new ValidRate(request.user().trim(), g, new BigDecimal(rate).setScale(2), from));
     }
 }

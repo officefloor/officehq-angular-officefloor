@@ -100,12 +100,14 @@ public class ClaimRepository {
     }
 
     /**
-     * Fix a claim's due at its person's grade's current rate (half up, two decimals); left empty when
-     * the grade has no rate. Called once the claim's row is locked by the settling transaction.
+     * Fix a claim's due at the rate of its person's grade in force on the claim's date (half up, two decimals); left empty when
+     * no rate of the grade applies on that date. Called once the claim's row is locked by the settling transaction.
      */
     public void freezeDue(String sheetId, long id) {
         jdbc.update("UPDATE claim c SET settled_due = (SELECT ROUND(c.amount * r.rate / 100, 2) FROM person p "
-                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id) "
+                + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id "
+                + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
+                + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) "
                 + "WHERE c.sheet_id = ? AND c.id = ?", sheetId, id);
     }
 }

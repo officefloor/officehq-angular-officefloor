@@ -1,6 +1,7 @@
 # Set the rate for a grade on a sheet (PUT /api/sheets/{sheetId}/rates/{grade}). A grade other than
 # A, B or C, or a rate that is not a percent from 0.00 to 100.00 with up to two decimals, is
-# refused with 400. Replaces the grade's rate, if it had one.
+# refused with 400, as is a from-date that is not a date (yyyy-mm-dd). Replaces the grade's rate for
+# the same from-date (none: from the beginning of time), if it had one.
 validate:
   class: net.officefloor.hq.app.rate.ValidateRate
   next: apply

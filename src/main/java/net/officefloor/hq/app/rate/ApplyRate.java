@@ -14,8 +14,13 @@ public class ApplyRate {
         if (sheets.today(id).isEmpty()) {
             throw new SheetNotFoundException(id);
         }
-        RateResponse set = rates.set(id, request.grade(), request.rate());
-        audit.change("RATE_SET", id, request.user(), "grade=" + set.grade(), "rate=" + set.rate());
+        RateResponse set = rates.set(id, request.grade(), request.rate(), request.from());
+        if (set.from() == null) {
+            audit.change("RATE_SET", id, request.user(), "grade=" + set.grade(), "rate=" + set.rate());
+        } else {
+            audit.change("RATE_SET", id, request.user(), "grade=" + set.grade(), "rate=" + set.rate(),
+                    "from=" + set.from());
+        }
         rate.set(set);
     }
 }

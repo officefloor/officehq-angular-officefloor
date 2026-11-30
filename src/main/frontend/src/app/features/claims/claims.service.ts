@@ -74,21 +74,24 @@ export class Claims {
 
   /**
    * What is due on a claim: the figure fixed when it was settled, else its amount at its person's
-   * grade's rate, or n/a when the grade has no rate.
+   * grade's rate in force on the claim's date, or n/a when no rate of the grade applies then.
    */
   due(c: Claim, grade: string): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
-    const rate = this.rates.byGrade().get(grade);
+    const rate = this.rates.rateOn(grade, c.date);
     return rate === undefined ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
   }
 
-  /** A person's claimed times their grade's rate, in cents, or null when the grade has no rate. */
+  /**
+   * A person's claimed times their grade's rate in force on the sheet's today, in cents, or null when
+   * the grade has no rate in force then.
+   */
   private personDueCents(personId: number, grade: string): number | null {
-    const rate = this.rates.byGrade().get(grade);
+    const rate = this.rates.current().get(grade);
     return rate === undefined ? null : dueCents(this.claimedCents().get(personId) ?? 0, rate);
   }
 
-  /** A person's due-total, or n/a when their grade has no rate. */
+  /** A person's due-total, or n/a when their grade has no rate in force today. */
   dueTotal(personId: number, grade: string): string {
     const cents = this.personDueCents(personId, grade);
     return cents === null ? 'n/a' : formatCents(cents);
