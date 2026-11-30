@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 0fc4b3bf..1947d79c 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -204,7 +204,7 @@ export function countsAsOf(
+ /**
+  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
+  * otherwise its rate figure at the given rate (hundredths of a percent), with no floor (the floor is
+- * applied last, see claimDueCents); null when it has none.
++ * applied before the late charge, see claimDueCents); null when it has none.
+  */
+ export function figureCents(claim: Claim, rate: bigint | null, halfUp = false): bigint | null {
+   if (claim.settledDue !== null) return hundredths(claim.settledDue);
+@@ -298,16 +298,16 @@ function civilFromDays(z: number): string {
+ }
+ 
+ /**
+- * What the claim is due in cents: the greater of the floor in force on its date (in cents) and its
+- * figure plus its late charge, the floor applied last; a settled claim's figure is frozen, and a
++ * What the claim is due in cents: its figure raised to the floor in force on its date (in cents), plus
++ * the late charge worked out on that floored figure (the floor applied before the late charge); a settled claim's figure is frozen, and a
+  * correction takes no floor and no charge; null when it has no figure.
+  */
+ export function claimDueCents(claim: Claim, rate: bigint | null, floorCents: bigint, late: LateTerms): bigint | null {
+   const figure = figureCents(claim, rate, late.halfUp(claim));
+   // a bound claim's figure is its due as the statement showed it, late charge and floor included
+   if (figure === null || claim.settledDue !== null || isBound(claim) || isCorrection(claim)) return figure;
+-  const due = figure + lateCents(claim, figure, late);
+-  return due < floorCents ? floorCents : due;
++  const floored = figure < floorCents ? floorCents : figure;
++  return floored + lateCents(claim, floored, late);
+ }
+ 
+ function daysFromCivil(y: number, m: number, d: number): number {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 1bb5a7e6..e080b726 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -352,7 +352,7 @@ export class PersonClaims {
+   /**
+    * The claim's due with two decimals: fixed when it was settled, else the figure a statement bound
+    * it to, otherwise at the grade's rate in force on the claim's date, or n/a when no rate of the
+-   * grade applies on that date; an overdue claim's late charge is added on top, and the floor in force on its date applied last.
++   * grade applies on that date; the floor in force on its date is applied, and an overdue claim's late charge is added on top of the floored figure.
+    */
+   protected due(claim: Claim): string {
+     const cents = claimDueCents(claim, this.rates.rateOn(gradeOn(this.person(), claim.date), claim.date, claim), this.settings.floorCentsOn(claim.date), this.late());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 762eaa20..5c156b0c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -201,8 +201,8 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * What the claim is due now: the greater of the floor in force on its date and its figure (the rate
+-     * figure, or the figure a statement bound) plus its late charge, the floor applied last. A settled
++     * What the claim is due now: its figure raised to the floor in force on its date, plus the late charge
++     * worked out on that floored figure (the floor applied before the late charge). A settled
+      * claim's settled due is frozen as it was settled; a correction takes no floor and no late charge;
+      * null when it has no figure (n/a).
+      */
+@@ -212,7 +212,8 @@ public class ClaimRepository {
+         // A bound claim's figure is its due as the statement showed it, late charge and floor included.
+         if (claim.bound()) return figure;
+         if (claim.isCorrection()) return figure;
+-        return figure.add(lateCharge(claim, figure)).max(settings.floorOn(claim.sheetId(), claim.date()));
++        BigDecimal floored = figure.max(settings.floorOn(claim.sheetId(), claim.date()));
++        return floored.add(lateCharge(claim, floored));
+     }
+ 
+     /**
+@@ -792,7 +793,7 @@ public class ClaimRepository {
+      * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
+      * from-date is the latest on or before it; no from-date is the beginning of time; none after that rate's to-date): the amount
+      * times the rate divided by 100, rounded to whole cents as {@link #rounding} says (the rate figure, with no floor: {@link #due}
+-     * applies the floor last); null when no rate applies.
++     * applies the floor, before the late charge); null when no rate applies.
+      */
+     public BigDecimal currentDue(Claim claim) {
+         List<String> grades = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
+@@ -804,7 +805,7 @@ public class ClaimRepository {
+         return net.officefloor.hq.app.rate.RateRepository.inForce(jdbc, claim.sheetId(), grades.get(0), claim.date(),
+                 addedSeqOf(claim.sheetId(), claim.id()))
+                 .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
+-                // The floor is applied last, in due(), after the late charge.
++                // The floor is applied in due(), before the late charge.
+                 .orElse(null);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+index 8d43cb8a..d915ad1f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
++++ b/src/main/java/net/officefloor/hq/app/person/StatementAsOf.java
+@@ -206,7 +206,8 @@ public class StatementAsOf {
+             if (figure == null || claim.settledDue() != null || claim.bound() || claim.isCorrection()) return figure;
+             String floor = settings.settingOnAsOf(sheetId, SettingRepository.FLOOR, claim.date(), today);
+             BigDecimal min = new BigDecimal(floor == null || floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR : floor).setScale(2);
+-            return figure.add(lateCharge(claim, figure)).max(min);
++            BigDecimal floored = figure.max(min);
++            return floored.add(lateCharge(claim, floored));
+         }
+ 
+         private BigDecimal lateCharge(Claim claim, BigDecimal figure) {
