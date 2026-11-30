@@ -1,0 +1,12 @@
+# Add a holiday to the sheet (POST /api/sheets/{sheetId}/settings/holidays): a date already on the list,
+# or one that is not a date, is refused with 400 and writes nothing. Responds with the settings.
+validate:
+  class: net.officefloor.hq.app.settings.ValidateHoliday
+  next: apply
+apply:
+  class: net.officefloor.hq.app.settings.ApplyHoliday
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.settings.RespondWithSettings
+  govern: [ transaction ]

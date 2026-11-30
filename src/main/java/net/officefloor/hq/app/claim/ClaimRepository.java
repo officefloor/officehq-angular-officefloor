@@ -84,14 +84,15 @@ public class ClaimRepository {
         return find(sheetId, id).orElseThrow();
     }
 
-    /** The due-by a claim of the person dated the date would be fixed with were it added now: its date plus its terms. */
+    /** The due-by a claim of the person dated the date would be fixed with were it added now: its date plus its terms,
+     *  moved past any holiday on the sheet now. */
     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
-        return date.plusDays(termsOn(sheetId, personId, date));
+        return settings.pastHolidays(sheetId, date.plusDays(termsOn(sheetId, personId, date)));
     }
 
     /** The due-by a claim dated the date would be fixed with for a person not yet on the sheet, of the grade. */
     public LocalDate dueByForNew(String sheetId, String grade, LocalDate date) {
-        return date.plusDays(settings.termsOn(sheetId, grade, date.toString()));
+        return settings.pastHolidays(sheetId, date.plusDays(settings.termsOn(sheetId, grade, date.toString())));
     }
 
     /**

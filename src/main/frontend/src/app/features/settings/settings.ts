@@ -343,6 +343,19 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           </li>
         }
       </ul>
+      <form (submit)="addHoliday($event)" aria-label="Add a holiday">
+        <label for="holiday-date">Holiday</label>
+        <input id="holiday-date" type="date" data-testid="holiday-date" [value]="holidayDate()" (input)="onHolidayDate($event)" />
+        <button type="submit" data-testid="holiday-add" [disabled]="busy()">Add holiday</button>
+        @if (holidayError(); as err) {
+          <p role="alert" data-testid="holiday-error">{{ err }}</p>
+        }
+      </form>
+      <ul aria-label="Holidays (a due-by falling on one moves to the next day that is not)">
+        @for (h of settings.holidays(); track h) {
+          <li [attr.data-testid]="'holiday-row-' + h"><span data-testid="holiday-value">{{ h }}</span></li>
+        }
+      </ul>
     </section>
   `,
 })
@@ -386,6 +399,8 @@ export class SettingsSection {
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
   protected readonly roleError = signal<string | null>(null);
+  protected readonly holidayDate = signal('');
+  protected readonly holidayError = signal<string | null>(null);
   protected readonly busy = signal(false);
 
   constructor() {
@@ -417,6 +432,8 @@ export class SettingsSection {
         this.role.set('');
         this.settingsError.set(null);
         this.roleError.set(null);
+        this.holidayDate.set('');
+        this.holidayError.set(null);
       });
     });
   }
@@ -538,6 +555,30 @@ export class SettingsSection {
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set(null);
+  }
+
+  protected onHolidayDate(e: Event): void {
+    this.holidayDate.set((e.target as HTMLInputElement).value);
+    this.holidayError.set(null);
+  }
+
+  protected async addHoliday(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.holidayError.set(null);
+    const date = this.holidayDate().trim();
+    if (date && this.settings.holidays().includes(date)) {
+      this.holidayError.set(`The holiday ${date} is already on the list.`);
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.settings.addHoliday(date);
+    } catch (err: unknown) {
+      this.holidayError.set(refusal(err) ?? 'The holiday could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected onRole(e: Event): void {

@@ -348,6 +348,33 @@ public class SettingsRepository {
                 proofThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 noteThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId),
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
-                entryDate(sheetId).map(Object::toString).orElse(null));
+                entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId));
+    }
+
+    /** The sheet's holidays (yyyy-mm-dd), earliest first. */
+    public List<String> holidays(String sheetId) {
+        return jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ? ORDER BY holiday_date",
+                (rs, n) -> rs.getDate("holiday_date").toLocalDate().toString(), sheetId);
+    }
+
+    /** Add a holiday to the sheet: false (and nothing written) when the date is already on the list. */
+    public boolean addHoliday(String sheetId, java.time.LocalDate date) {
+        Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_holiday WHERE sheet_id = ? AND holiday_date = ?",
+                Integer.class, sheetId, java.sql.Date.valueOf(date));
+        if (found != null && found > 0) {
+            return false;
+        }
+        jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, java.sql.Date.valueOf(date));
+        return true;
+    }
+
+    /** The date itself when it is not a holiday on the sheet, else the next day after it that is not. */
+    public java.time.LocalDate pastHolidays(String sheetId, java.time.LocalDate date) {
+        java.util.Set<String> holidays = new java.util.HashSet<>(holidays(sheetId));
+        java.time.LocalDate d = date;
+        while (holidays.contains(d.toString())) {
+            d = d.plusDays(1);
+        }
+        return d;
     }
 }
