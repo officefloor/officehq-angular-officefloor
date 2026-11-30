@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 5ad3a943..80273912 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -18,6 +18,8 @@ export interface Claim {
+   number: number | null;
+   /** The due fixed when the claim was settled; null when not settled, or settled while its grade had no rate. */
+   settledDue: string | null;
++  /** The signed-in user who opened the claim; null for a claim never opened. */
++  openedBy: string | null;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index b8e4c228..bd1c5463 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -45,6 +45,7 @@ import { AMOUNT_PATTERN } from './money';
+           <span data-testid="claim-note">{{ c.note }}</span>
+           — due <span data-testid="claim-due">{{ claims.due(c, personGrade()) }}</span>
+           — <span data-testid="claim-status">{{ c.status }}</span>
++          — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+           @for (a of actions; track a.action) {
+             <button type="button" [attr.data-testid]="'claim-' + a.action" (click)="act(c, a.action)">
+               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index c9a581f9..3023fc92 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -24,6 +24,10 @@ public class ApplyClaimStatus {
+             throw new ClaimNotFoundException(id, claimId);
+         }
+         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
++        if ("SETTLED".equals(change.to()) && "OPEN".equals(current.status())
++                && change.user().equals(current.openedBy())) {
++            throw new InvalidClaimException("The user who opened a claim cannot settle it.");
++        }
+         if (!claims.changeStatus(id, cid, change.from(), change.to())) {
+             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
+             throw new InvalidClaimException("A " + now + " claim cannot be made " + change.to() + ".");
+@@ -32,6 +36,7 @@ public class ApplyClaimStatus {
+         Integer number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
+         if ("OPEN".equals(change.to())) {
+             number = claims.assignNumber(id, cid);
++            claims.setOpenedBy(id, cid, change.user());
+         } else if ("VOID".equals(change.to()) && number != null) {
+             claims.clearNumber(id, cid);
+         } else if ("SETTLED".equals(change.to())) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index d02aedc1..e6c121ab 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -21,7 +21,8 @@ public class ClaimRepository {
+             rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
+             rs.getDate("claim_date").toLocalDate().toString(), rs.getString("note"), rs.getString("status"),
+             (Integer) rs.getObject("claim_number", Integer.class),
+-            rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString());
++            rs.getBigDecimal("settled_due") == null ? null : rs.getBigDecimal("settled_due").setScale(2).toPlainString(),
++            rs.getString("opened_by"));
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -31,7 +32,7 @@ public class ClaimRepository {
+ 
+     /** Every claim on the sheet, newest first. */
+     public List<ClaimResponse> list(String sheetId) {
+-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? "
++        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE sheet_id = ? "
+                 + "ORDER BY id DESC", ROW, sheetId);
+     }
+ 
+@@ -49,7 +50,7 @@ public class ClaimRepository {
+             return ps;
+         }, keys);
+         return new ClaimResponse(keys.getKey().longValue(), personId, amount.setScale(2).toPlainString(),
+-                date.toString(), note, "DRAFT", null, null);
++                date.toString(), note, "DRAFT", null, null, null);
+     }
+ 
+     /** Change a claim's amount, date and note; empty when the sheet has no such claim. */
+@@ -59,13 +60,13 @@ public class ClaimRepository {
+         if (n == 0) {
+             return Optional.empty();
+         }
+-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE id = ?", ROW, id)
++        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE id = ?", ROW, id)
+                 .stream().findFirst();
+     }
+ 
+     /** A claim on the sheet; empty when there is none. */
+     public Optional<ClaimResponse> find(String sheetId, long id) {
+-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? AND id = ?",
++        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE sheet_id = ? AND id = ?",
+                 ROW, sheetId, id).stream().findFirst();
+     }
+ 
+@@ -83,6 +84,11 @@ public class ClaimRepository {
+                 args) == 1;
+     }
+ 
++    /** Record who opened a claim. */
++    public void setOpenedBy(String sheetId, long id, String user) {
++        jdbc.update("UPDATE claim SET opened_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
++    }
++
+     /**
+      * Give a claim the sheet's next number. Bumping the sheet's counter locks the sheet row until the
+      * transaction ends, so two claims opened at the same moment get different, consecutive numbers.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 0143ae34..d33e2ffc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -2,7 +2,8 @@ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen shows it: amount with two decimals, date as yyyy-mm-dd, status DRAFT, OPEN, SETTLED or VOID,
+  * number given when opened (null for a draft or a voided claim), settledDue the due fixed when it was settled
+- * (null when it is not settled, or was settled while its grade had no rate). */
++ * (null when it is not settled, or was settled while its grade had no rate), openedBy the user who opened it
++ * (null for a claim never opened). */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
+-        Integer number, String settledDue) {
++        Integer number, String settledDue, String openedBy) {
+ }
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 00000000..02526841
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,2 @@
++-- Who opened a claim: the signed-in user who opened it. NULL for a draft. That user cannot settle it.
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(255);
