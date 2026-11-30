@@ -1,0 +1,64 @@
+{
+  "checkpoint": 2,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp02_sheet-today",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7492be4c8e7ce51cf5dea89e35f2b3ebe589cb8b",
+  "reset_sha": "",
+  "preagent_sha": "86695dc6075ff438c5ee5417dd0ebb37ee2a2a74",
+  "prev_sha": "86695dc6075ff438c5ee5417dd0ebb37ee2a2a74",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4375374,
+    "input_tokens": 20,
+    "output_tokens": 7167,
+    "cache_read_tokens": 278987,
+    "cache_creation_tokens": 29790,
+    "num_turns": 11,
+    "duration_ms": 142908,
+    "duration_api_ms": 59575,
+    "model": "claude-opus-5-5",
+    "session_id": "0449b854-75de-4831-9f0e-277764e8e35d",
+    "stop_reason": "success",
+    "result_text": "I added the sheet's \"today\" date across the stored data, server and screen, and `bin/e2e` passes.\n\n- **Stored data:** a new migration, `V2__sheet_today.sql`, adds a required `today` date to each sheet. A new sheet gets the real date the first time its id is loaded. After that, only the sheet's today is used. That first load is the only place the app reads the real clock.\n- **Server:**\n  - Loading a sheet now returns its id and its today.\n  - A new endpoint, `PUT /api/sheets/{sheetId}/today`, changes the date. It accepts only real `yyyy-mm-dd` dates: an impossible one like 2023-02-29 is refused with a 400, and a sheet that was never loaded gets a 404.\n  - `SheetRepository.today(id)` is where any later date-dependent feature or default date should read today from.\n- **Screen:** under the sheet id it shows today (`sheet-today`), with a date input (`sheet-today-input`) and a save button (`sheet-today-save`). A refused or blank date shows the error in `sheet-error`, which clears when the input changes or the form is submitted again.\n\nTwo things to know:\n- The test only covers setting a valid date and seeing it after a reload. I didn't exercise the refusal and not-found paths; I only know the app starts with their error handlers in place.\n- No other feature reads a date yet; sheet loading is the only feature so far. So \"every decision uses the sheet's today\" currently means future features must use `SheetRepository.today` rather than the real clock.\n\nI didn't write an audit record for a change of today, because the spec doesn't expect one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4375374,
+        "num_turns": 11,
+        "duration_ms": 142908,
+        "duration_api_ms": 59575,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp02.agent.jsonl",
+  "agent_diff_file": "cp02.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
