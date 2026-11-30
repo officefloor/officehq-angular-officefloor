@@ -368,13 +368,30 @@ public class SettingsRepository {
         return true;
     }
 
-    /** The date itself when it is not a holiday on the sheet, else the next day after it that is not. */
-    public java.time.LocalDate pastHolidays(String sheetId, java.time.LocalDate date) {
-        java.util.Set<String> holidays = new java.util.HashSet<>(holidays(sheetId));
+    /**
+     * The terms-th business day after the date: counting forward from the day after it, skipping every Saturday,
+     * Sunday and holiday on the sheet now.
+     */
+    public java.time.LocalDate businessDaysAfter(String sheetId, java.time.LocalDate date, int terms) {
+        return businessDaysAfter(new java.util.HashSet<>(holidays(sheetId)), date, terms);
+    }
+
+    /** The terms-th business day after the date, skipping weekends and the given holidays (yyyy-mm-dd). */
+    public static java.time.LocalDate businessDaysAfter(java.util.Set<String> holidays, java.time.LocalDate date,
+            int terms) {
         java.time.LocalDate d = date;
-        while (holidays.contains(d.toString())) {
+        int counted = 0;
+        while (counted < terms) {
             d = d.plusDays(1);
+            if (isBusinessDay(holidays, d)) {
+                counted++;
+            }
         }
         return d;
+    }
+
+    private static boolean isBusinessDay(java.util.Set<String> holidays, java.time.LocalDate d) {
+        java.time.DayOfWeek w = d.getDayOfWeek();
+        return w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d.toString());
     }
 }

@@ -17,7 +17,7 @@ export interface SheetSettings {
   clerkLimit: string | null;
   /** The floor with two decimals: a claim's live due is at least this. */
   floor: string;
-  /** The terms in days: a claim's due-by is its date plus these. */
+  /** The terms in business days: a claim's due-by is the terms-th business day after its date (weekends and holidays skipped). */
   terms: number;
   /** The late percent with two decimals: an overdue claim gains it for every full 30 days past its due-by. */
   latePct: string;

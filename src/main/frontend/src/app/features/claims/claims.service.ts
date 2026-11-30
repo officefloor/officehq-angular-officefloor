@@ -30,7 +30,7 @@ export interface Claim {
   corrects: string | null;
   /** Where the claim stands in its person's list: the highest is listed first (newest, or the latest moved in). */
   listed: number;
-  /** The due-by (yyyy-mm-dd), fixed when the claim was created from the terms of its person's grade on its date. */
+  /** The due-by (yyyy-mm-dd), fixed when the claim was created: the terms-th business day after its date (weekends and the sheet's holidays skipped). */
   dueBy: string;
   /** The status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
   log: string[];

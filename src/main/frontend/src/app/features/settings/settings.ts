@@ -73,7 +73,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onFrom('floor', $event)"
           (focus)="onFocus('floor')"
         />
-        <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
+        <label for="setting-terms">Terms (business days from a claim's date to its due-by)</label>
         <input
           id="setting-terms"
           data-testid="setting-terms"
@@ -91,7 +91,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (focus)="onFocus('terms')"
         />
         @for (g of grades; track g) {
-          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank: the sheet's terms)</label>
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (business days; blank: the sheet's terms)</label>
           <input
             [id]="'setting-terms-' + g"
             [attr.data-testid]="'setting-terms-' + g"

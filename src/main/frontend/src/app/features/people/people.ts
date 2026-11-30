@@ -77,7 +77,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           [value]="gradeFrom()"
           (input)="onGradeFrom($event)"
         />
-        <label for="person-form-terms">Terms (days; blank: none)</label>
+        <label for="person-form-terms">Terms (business days; blank: none)</label>
         <input
           id="person-form-terms"
           data-testid="person-form-terms"
