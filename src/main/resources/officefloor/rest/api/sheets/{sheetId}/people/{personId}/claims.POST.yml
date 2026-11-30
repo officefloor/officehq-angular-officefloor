@@ -1,7 +1,8 @@
 # Add a claim to a person (POST /api/sheets/{sheetId}/people/{personId}/claims). An amount that is
 # missing or has more than two decimals, or a date that is not yyyy-mm-dd, is refused with 400. A
 # negative amount is a correction: refused unless `corrects` names, by number, a SETTLED claim of the
-# same person. A blank date takes the sheet's today; the note may be empty.
+# same person. A blank date takes the sheet's today; the note may be empty. The ref (trimmed; blank is
+# none) is refused with 400 when another claim on the sheet carries it, compared without regard to case.
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaim
   next: build

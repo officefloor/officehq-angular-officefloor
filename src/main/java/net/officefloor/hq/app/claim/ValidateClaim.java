@@ -17,7 +17,6 @@ public class ValidateClaim {
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
     static final int NOTE_MAX = 2000;
-
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimRequest request, Out<ValidClaim> body)
             throws InvalidClaimException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
@@ -36,6 +35,6 @@ public class ValidateClaim {
         if (note.length() > NOTE_MAX) {
             throw new InvalidClaimException("The note is too long.");
         }
-        body.set(new ValidClaim(request.user().trim(), amount, date, note, corrects));
+        body.set(new ValidClaim(request.user().trim(), amount, date, note, corrects, ClaimRefs.ref(request.ref())));
     }
 }

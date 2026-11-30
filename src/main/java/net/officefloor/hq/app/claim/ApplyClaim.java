@@ -38,8 +38,10 @@ public class ApplyClaim {
         ClosedPeriods.refuse(periods, id, current);
         Retirement.refuse(people, id, current.personId(), date);
         Corrections.refuse(claims, id, current.personId(), request.corrects());
+        ClaimRefs.refuseTakenRef(claims, id, request.ref(), cid);
         Rollup.Snapshot before = rollup.take(id);
-        ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note(), request.corrects())
+        ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note(), request.corrects(),
+                request.ref())
                 .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
         // saving the editor releases its lock
         claims.unlock(id, cid, request.user());

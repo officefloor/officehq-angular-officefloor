@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.claim.ClaimAmount;
 import net.officefloor.hq.app.claim.InvalidClaimException;
+import net.officefloor.hq.app.claim.ClaimRefs;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
@@ -34,6 +35,12 @@ public class ValidatePasteClaims {
                 continue;
             }
             lines.add(parse(i + 1, raw[i]));
+        }
+        java.util.Set<String> refs = new java.util.HashSet<>();
+        for (PasteLine line : lines) {
+            if (line.ref() != null && !refs.add(line.ref().toLowerCase(java.util.Locale.ROOT))) {
+                throw refused(line.line(), ClaimRefs.refUsed(line.ref()));
+            }
         }
         if (lines.isEmpty()) {
             throw new InvalidClaimException("Paste at least one line of name,amount,date,note.");
@@ -70,7 +77,19 @@ public class ValidatePasteClaims {
         if (note.length() > NOTE_MAX) {
             throw refused(n, "The note is too long.");
         }
-        return new PasteLine(n, name, amount, date, note);
+        String ref = null;
+        int hash = note.lastIndexOf(" #");
+        if (hash >= 0) {
+            try {
+                ref = ClaimRefs.ref(note.substring(hash + 2));
+            } catch (InvalidClaimException e) {
+                throw refused(n, e.getMessage());
+            }
+            if (ref != null) {
+                note = note.substring(0, hash).trim();
+            }
+        }
+        return new PasteLine(n, name, amount, date, note, ref);
     }
 
     static InvalidClaimException refused(int line, String message) {

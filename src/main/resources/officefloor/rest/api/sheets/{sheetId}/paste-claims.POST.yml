@@ -2,7 +2,8 @@
 # (the note may hold commas; a blank date takes the sheet's today; the note may be absent). Every line
 # is checked first by the claim form's rules, for a person on the sheet of that name (ignoring case and
 # surrounding spaces); when any line fails the paste is refused with 400 and nothing is added. Otherwise
-# a DRAFT claim is added per line, in order, each audited as CLAIM_ADDED.
+# a DRAFT claim is added per line, in order, each audited as CLAIM_ADDED. A note ending " #<ref>" gives
+# the claim that reference; a reference already on the sheet, or repeated in the paste, refuses the paste.
 validate:
   class: net.officefloor.hq.app.paste.ValidatePasteClaims
   next: build

@@ -30,10 +30,11 @@ public class BuildClaim {
         ClosedPeriods.refuse(periods, id, claims.dueByFor(id, pid, date));
         Retirement.refuse(people, id, pid, date);
         Corrections.refuse(claims, id, pid, request.corrects());
+        ClaimRefs.refuseTakenRef(claims, id, request.ref(), 0);
         Rollup.Snapshot before = rollup.take(id);
-        ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note(), request.corrects());
-        audit.change("CLAIM_ADDED", id, request.user(), "person=" + name, "amount=" + added.amount(),
-                "date=" + added.date());
+        ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note(), request.corrects(),
+                request.ref());
+        audit.change("CLAIM_ADDED", id, request.user(), ClaimRefs.addedFields(name, added));
         LateEntries.record(periods, claims, audit, id, request.user(), name, added);
         claims.log(id, added.id(), request.user());
         rollup.record(id, request.user(), before);

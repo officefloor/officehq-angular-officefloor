@@ -1,5 +1,5 @@
 # Edit a claim's amount, date and note (PUT /api/sheets/{sheetId}/claims/{claimId}). Validated as
-# an add; a blank date takes the sheet's today.
+# an add; a blank date takes the sheet's today. Its ref may be any not carried by another claim on the sheet.
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaim
   next: apply

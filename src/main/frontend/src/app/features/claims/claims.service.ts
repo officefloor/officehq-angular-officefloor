@@ -46,6 +46,8 @@ export interface Claim {
   lateEntry?: boolean;
   /** The last day (yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
   reminded?: string | null;
+  /** The claim's external reference, unique on the sheet without regard to case; null when none was given. */
+  ref?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -113,6 +115,8 @@ export interface ClaimFields {
   note: string;
   /** The number of the settled claim a correction corrects; blank for any other claim. */
   corrects: string;
+  /** The external reference; blank for none. */
+  ref: string;
 }
 
 /** The claims on the active sheet, newest first; filled with the people when a sheet is loaded. */

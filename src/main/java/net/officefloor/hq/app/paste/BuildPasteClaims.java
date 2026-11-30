@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimRefs;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.claim.LateEntries;
 import net.officefloor.hq.app.claim.ClosedPeriods;
@@ -41,6 +42,7 @@ public class BuildPasteClaims {
             try {
                 ClosedPeriods.refuse(periods, id, claims.dueByFor(id, person.id(), date));
                 Retirement.refuse(people, id, person.id(), date);
+                ClaimRefs.refuseTakenRef(claims, id, line.ref(), 0);
             } catch (InvalidClaimException e) {
                 throw ValidatePasteClaims.refused(line.line(), e.getMessage());
             }
@@ -49,9 +51,9 @@ public class BuildPasteClaims {
         List<ClaimResponse> added = new ArrayList<>();
         for (Checked c : checked) {
             Rollup.Snapshot before = rollup.take(id);
-            ClaimResponse claim = claims.add(id, c.person().id(), c.line().amount(), c.date(), c.line().note(), null);
-            audit.change("CLAIM_ADDED", id, request.user(), "person=" + c.person().name(),
-                    "amount=" + claim.amount(), "date=" + claim.date());
+            ClaimResponse claim = claims.add(id, c.person().id(), c.line().amount(), c.date(), c.line().note(), null,
+                    c.line().ref());
+            audit.change("CLAIM_ADDED", id, request.user(), ClaimRefs.addedFields(c.person().name(), claim));
             LateEntries.record(periods, claims, audit, id, request.user(), c.person().name(), claim);
             claims.log(id, claim.id(), request.user());
             rollup.record(id, request.user(), before);

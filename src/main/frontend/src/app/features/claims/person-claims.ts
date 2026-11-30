@@ -58,6 +58,8 @@ import { People } from '../people/people.service';
       />
       <label [for]="fid('note')">Note</label>
       <input [id]="fid('note')" data-testid="claim-form-note" [value]="note()" (input)="onField($event, note)" />
+      <label [for]="fid('ref')">Reference</label>
+      <input [id]="fid('ref')" data-testid="claim-form-ref" [value]="ref()" (input)="onField($event, ref)" />
       <label [for]="fid('corrects')">Corrects claim number</label>
       <input
         [id]="fid('corrects')"
@@ -88,6 +90,7 @@ import { People } from '../people/people.service';
           on <span data-testid="claim-date">{{ c.date }}</span>
           — period <span data-testid="claim-period">{{ periods.of(c.dueBy)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          — ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>
           — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
@@ -227,6 +230,7 @@ export class PersonClaims {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -353,7 +357,7 @@ export class PersonClaims {
     }
     this.acting.add(c.id);
     try {
-      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects });
+      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects, ref: c.ref ?? '' });
       this.inlineAmounts.update((r) => {
         const next = { ...r };
         delete next[c.id];
@@ -595,6 +599,7 @@ export class PersonClaims {
     set(this.date, c.date);
     set(this.note, c.note);
     set(this.corrects, c.corrects === null ? '' : String(c.corrects));
+    set(this.ref, c.ref ?? '');
     this.error.set(null);
   }
 
@@ -626,6 +631,7 @@ export class PersonClaims {
     const date = this.date().trim();
     const note = this.note();
     const corrects = this.corrects().trim();
+    const ref = this.ref().trim();
     if (!amount) {
       this.error.set('Type an amount for the claim.');
       return;
@@ -645,8 +651,8 @@ export class PersonClaims {
     const id = this.editingId();
     this.busy.set(true);
     try {
-      if (id === null) await this.claims.add(this.personId(), { amount, date, note, corrects });
-      else await this.claims.edit(id, { amount, date, note, corrects });
+      if (id === null) await this.claims.add(this.personId(), { amount, date, note, corrects, ref });
+      else await this.claims.edit(id, { amount, date, note, corrects, ref });
       this.reset();
     } catch (err: unknown) {
       const refusal =
@@ -665,6 +671,7 @@ export class PersonClaims {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set(null);
   }
 }
