@@ -6,6 +6,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyClaimStatus {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimStatusChange change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
-            Audit audit, Out<ClaimResponse> claim)
+            Audit audit, Rollup rollup, Out<ClaimResponse> claim)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -28,6 +29,7 @@ public class ApplyClaimStatus {
                 && change.user().equals(current.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
         }
+        Rollup.Snapshot before = rollup.take(id);
         if (!claims.changeStatus(id, cid, change.from(), change.to())) {
             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
             throw new InvalidClaimException("A " + now + " claim cannot be made " + change.to() + ".");
@@ -53,6 +55,7 @@ public class ApplyClaimStatus {
             fields.add("due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
         }
         audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
+        rollup.record(id, change.user(), before);
         claim.set(changed);
     }
 }

@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class TakeStatement {
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val StatementRequest request, SheetRepository sheets, PersonRepository people, ClaimRepository claims,
-            RateRepository rates, Audit audit, Out<StatementResponse> statement)
+            RateRepository rates, Audit audit, Rollup rollup, Out<StatementResponse> statement)
             throws SheetNotFoundException, PersonNotFoundException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -35,6 +35,7 @@ public class TakeStatement {
             throw new PersonNotFoundException(id, personId);
         }
         PersonResponse person = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
+        Rollup.Snapshot before = rollup.take(id);
         List<ClaimResponse> mine = claims.listOf(id, pid);
         Dues dues = new Dues(rates.list(id));
         BigDecimal total = dues.dueTotal(mine, person.grade(), today.toString());
@@ -50,6 +51,7 @@ public class TakeStatement {
         people.recordStatement(id, pid, dueTotal, today);
         audit.change("STATEMENT", id, request.user(), "name=" + person.name(), "due-total=" + dueTotal,
                 "claims=" + counted);
+        rollup.record(id, request.user(), before);
         statement.set(new StatementResponse(people.find(id, pid).orElseThrow(), claims.listOf(id, pid)));
     }
 }
