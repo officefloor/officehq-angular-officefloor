@@ -85,6 +85,13 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           [value]="terms()"
           (input)="onTerms($event)"
         />
+        <label for="person-form-contact">Contact (blank: none)</label>
+        <input
+          id="person-form-contact"
+          data-testid="person-form-contact"
+          [value]="contact()"
+          (input)="onContact($event)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -186,6 +193,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+            — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
@@ -318,6 +326,8 @@ export class PeopleSection {
   protected readonly gradeFrom = signal('');
   /** The person's own terms typed in (days); blank for none. */
   protected readonly terms = signal('');
+  /** The person's contact typed in; blank for none. */
+  protected readonly contact = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal(0);
@@ -506,6 +516,11 @@ export class PeopleSection {
 
   protected onTerms(e: Event): void {
     this.terms.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  protected onContact(e: Event): void {
+    this.contact.set((e.target as HTMLInputElement).value);
     this.error.set(null);
   }
 
@@ -772,6 +787,7 @@ export class PeopleSection {
     this.grade.set(this.gradeNow(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
+    this.contact.set(p.contact ?? '');
     this.error.set(null);
   }
 
@@ -787,6 +803,7 @@ export class PeopleSection {
     const grade = this.grade();
     const gradeFrom = this.gradeFrom();
     const terms = this.terms().trim();
+    const contact = this.contact().trim();
     if (!name.trim()) {
       this.error.set('Type a name for the person.');
       return;
@@ -802,8 +819,8 @@ export class PeopleSection {
     }
     this.busy.set(true);
     try {
-      if (id === null) await this.people.add(name, grade, terms);
-      else await this.people.edit(id, name, grade, gradeFrom, terms, this.editingVersion());
+      if (id === null) await this.people.add(name, grade, terms, contact);
+      else await this.people.edit(id, name, grade, gradeFrom, terms, contact, this.editingVersion());
       this.reset();
     } catch (err: unknown) {
       if (err instanceof PersonConflict) {
@@ -812,6 +829,7 @@ export class PeopleSection {
         this.name.set(err.current.name);
         this.grade.set(this.gradeNow(err.current));
         this.terms.set(err.current.terms === null || err.current.terms === undefined ? '' : String(err.current.terms));
+        this.contact.set(err.current.contact ?? '');
         this.error.set(err.message);
         return;
       }
@@ -843,6 +861,7 @@ export class PeopleSection {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set(null);
   }
 }

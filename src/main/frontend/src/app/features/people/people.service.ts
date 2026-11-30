@@ -35,6 +35,8 @@ export interface Person {
   /** The person's own terms (days): they fix the due-by of the person's new claims ahead of their grade's and
    *  the sheet's terms; null when they have none. */
   terms: number | null;
+  /** The person's contact, trimmed and lower-cased; null when they have none. */
+  contact: string | null;
 }
 
 /** A person on the sheet has named another person on it as their patron. */
@@ -146,10 +148,10 @@ export class People {
   }
 
   /** Add a person with their own terms (days; blank: none). */
-  async add(name: string, grade: Grade, terms: string): Promise<void> {
+  async add(name: string, grade: Grade, terms: string, contact: string): Promise<void> {
     const { user, sheetId } = this.context();
     const person = await firstValueFrom(
-      this.http.post<Person>(this.base(sheetId), { user, name, grade, terms: terms.trim() || null }),
+      this.http.post<Person>(this.base(sheetId), { user, name, grade, terms: terms.trim() || null, contact: contact.trim() || null }),
     );
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, person]);
   }
@@ -191,7 +193,7 @@ export class People {
    * Save an edit of the person at the version its editor loaded, recording the grade from a date
    * (blank: the sheet's today) and the person's own terms (blank: none); throws PersonConflict when it moved on.
    */
-  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, version: number): Promise<void> {
+  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, contact: string, version: number): Promise<void> {
     const { user, sheetId } = this.context();
     let person: Person;
     try {
@@ -203,6 +205,7 @@ export class People {
           version,
           gradeFrom: gradeFrom.trim() || null,
           terms: terms.trim() || null,
+          contact: contact.trim() || null,
         }),
       );
     } catch (err: unknown) {

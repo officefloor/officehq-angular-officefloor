@@ -26,6 +26,9 @@ public class ApplyPerson {
         if (people.nameInUse(id, request.name(), pid)) {
             throw InvalidPersonException.nameInUse();
         }
+        if (people.contactInUse(id, request.contact(), pid)) {
+            throw InvalidPersonException.contactInUse();
+        }
         Rollup.Snapshot before = rollup.take(id);
         if (!people.update(id, pid, request.name(), request.version())) {
             // saved by someone else between the check above and this write
@@ -43,13 +46,21 @@ public class ApplyPerson {
         if (termsChanged) {
             people.setTerms(id, pid, terms);
         }
-        PersonResponse edited = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
-        if (termsChanged) {
-            audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade(),
-                    "terms=" + (terms == null ? "" : terms));
-        } else {
-            audit.change("PERSON_EDITED", id, request.user().trim(), "name=" + edited.name(), "grade=" + edited.grade());
+        boolean contactChanged = !java.util.Objects.equals(request.contact(), stored.contact());
+        if (contactChanged) {
+            people.setContact(id, pid, request.contact());
         }
+        PersonResponse edited = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        fields.add("name=" + edited.name());
+        fields.add("grade=" + edited.grade());
+        if (termsChanged) {
+            fields.add("terms=" + (terms == null ? "" : terms));
+        }
+        if (contactChanged) {
+            fields.add("contact=" + (request.contact() == null ? "" : request.contact()));
+        }
+        audit.change("PERSON_EDITED", id, request.user().trim(), fields.toArray(String[]::new));
         rollup.record(id, request.user().trim(), before);
         person.set(edited);
     }

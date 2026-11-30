@@ -19,15 +19,26 @@ public class BuildPerson {
         if (people.nameInUse(id, request.name(), null)) {
             throw InvalidPersonException.nameInUse();
         }
+        if (people.contactInUse(id, request.contact(), null)) {
+            throw InvalidPersonException.contactInUse();
+        }
         Rollup.Snapshot before = rollup.take(id);
         Integer terms = request.terms() == null ? null : Integer.valueOf(request.terms());
         PersonResponse added = people.add(id, request.name(), request.grade(), terms);
-        if (terms == null) {
-            audit.change("PERSON_ADDED", id, request.user().trim(), "name=" + added.name(), "grade=" + added.grade());
-        } else {
-            audit.change("PERSON_ADDED", id, request.user().trim(), "name=" + added.name(), "grade=" + added.grade(),
-                    "terms=" + terms);
+        if (request.contact() != null) {
+            people.setContact(id, added.id(), request.contact());
+            added = people.find(id, added.id()).orElseThrow();
         }
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        fields.add("name=" + added.name());
+        fields.add("grade=" + added.grade());
+        if (terms != null) {
+            fields.add("terms=" + terms);
+        }
+        if (request.contact() != null) {
+            fields.add("contact=" + request.contact());
+        }
+        audit.change("PERSON_ADDED", id, request.user().trim(), fields.toArray(String[]::new));
         rollup.record(id, request.user().trim(), before);
         person.set(added);
     }

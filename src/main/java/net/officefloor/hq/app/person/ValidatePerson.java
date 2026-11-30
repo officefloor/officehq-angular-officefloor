@@ -39,6 +39,9 @@ public class ValidatePerson {
             }
             terms = String.valueOf(Integer.parseInt(terms));
         }
-        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms));
+        String contact = request.contact() == null || request.contact().isBlank() ? null
+                : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
+        body.set(new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms,
+                contact));
     }
 }
