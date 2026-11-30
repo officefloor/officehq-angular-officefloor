@@ -36,6 +36,11 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
+    /** Whether the grade is retired on the sheet. */
+    public boolean gradeRetired(String sheetId, String grade) {
+        return net.officefloor.hq.app.grade.GradeRepository.isRetired(jdbc, sheetId, grade);
+    }
+
     /** The people on the sheet, in list order (by position). */
     public List<Person> list(String sheetId) {
         List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY position, id", ROW,

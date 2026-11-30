@@ -2,6 +2,11 @@
 validate:
   class: net.officefloor.hq.app.person.ValidatePerson
   govern: [ transaction ]
+  next: retired
+# A retired grade cannot be chosen for a new person.
+retired:
+  class: net.officefloor.hq.app.person.RefuseRetiredGrade
+  govern: [ transaction ]
   next: add
 add:
   class: net.officefloor.hq.app.person.AddPerson

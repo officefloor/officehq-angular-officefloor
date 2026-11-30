@@ -36,7 +36,10 @@ public class ValidateImport {
             String at = "Line " + (i + 1) + ": ";
             String[] f = raw[i].split(",", 4);
             String grade = f.length > 1 ? f[1] : "";
-            if (grade.isBlank()) grade = viewerRoles.defaultGrade(id); // a blank grade takes the sheet's default
+            if (grade.isBlank()) { // a blank grade takes the sheet's default, falling back to A when it is retired
+                grade = viewerRoles.defaultGrade(id);
+                if (repository.gradeRetired(id, grade)) grade = "A";
+            }
             PersonRequest line = new PersonRequest(user, f[0], grade, null, "",
                     f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "");
             PersonRequest checked;
@@ -51,6 +54,12 @@ public class ValidateImport {
             }
             // a line whose name is a person's name or alias on the sheet updates that person
             Person match = repository.findByName(id, checked.name()).orElse(null);
+            // a retired grade cannot be chosen; a person already on it keeps it
+            try {
+                PersonChecks.refuseRetired(id, checked, match == null ? null : match.grade(), repository);
+            } catch (InvalidPersonException e) {
+                throw new InvalidPersonException(at + e.getMessage());
+            }
             if (match != null) {
                 if (!names.add(checked.name().toLowerCase(Locale.ROOT)) || !updated.add(match.id())
                         || repository.takenInTree(id, match.name(), match.id())) {

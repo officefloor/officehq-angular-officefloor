@@ -7,6 +7,11 @@ validate:
 load:
   class: net.officefloor.hq.app.person.LoadPerson
   govern: [ transaction ]
+  next: retired
+# A retired grade cannot be chosen in an edit; one the person keeps as it was is not a choice of it.
+retired:
+  class: net.officefloor.hq.app.person.RefuseRetiredGradeEdit
+  govern: [ transaction ]
   next: apply
 apply:
   class: net.officefloor.hq.app.person.ApplyPerson

@@ -42,6 +42,7 @@ public class ValidateBulkGrade {
                     person.version(), request.from(), person.terms() == null ? "" : person.terms().toString(),
                     person.contact()),
                     repository);
+            PersonChecks.refuseRetired(id, checked, person.grade(), repository);
             people.add(person);
         }
         if (people.isEmpty()) {

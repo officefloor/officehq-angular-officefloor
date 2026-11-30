@@ -25,7 +25,11 @@ public class ValidateQuickAdd {
         String amount = request == null ? null : request.amount();
         PersonRequest person;
         try {
-            person = PersonChecks.check(sheetId, new PersonRequest(user, name, viewerRoles.defaultGrade(sheetId == null ? "" : sheetId.trim()), null, null, null, null), people);
+            // a new person takes the sheet's default grade, falling back to A when that grade is retired
+            String id = sheetId == null ? "" : sheetId.trim();
+            String grade = viewerRoles.defaultGrade(id);
+            if (people.gradeRetired(id, grade)) grade = "A";
+            person = PersonChecks.check(sheetId, new PersonRequest(user, name, grade, null, null, null, null), people);
         } catch (InvalidPersonException e) {
             throw new InvalidClaimException(e.getMessage());
         }

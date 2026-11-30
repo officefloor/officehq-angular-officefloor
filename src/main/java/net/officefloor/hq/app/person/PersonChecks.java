@@ -66,4 +66,18 @@ public final class PersonChecks {
         }
         return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms, contact, tags, termsFrom);
     }
+
+    /**
+     * Refuses a retired grade: it cannot be chosen for a new person or in an edit. A person already on
+     * it (their grade in force, {@code kept}) keeps it when the edit leaves it as it was with no from-date.
+     */
+    public static void refuseRetired(String sheetId, PersonRequest checked, String kept, PersonRepository repository)
+            throws InvalidPersonException {
+        String grade = checked.grade();
+        boolean undated = checked.gradeFrom() == null || checked.gradeFrom().isEmpty();
+        if (undated && grade.equals(kept)) return;
+        if (repository.gradeRetired(sheetId.trim(), grade)) {
+            throw new InvalidPersonException("Grade " + grade + " is retired: choose another grade.");
+        }
+    }
 }

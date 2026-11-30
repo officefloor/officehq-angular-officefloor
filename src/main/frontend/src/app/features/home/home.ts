@@ -19,6 +19,8 @@ import { HolidaysStore } from '../holidays/holidays-store';
 import { PlanGenerate } from '../plans/plan-generate';
 import { PlansStore } from '../plans/plans-store';
 import { VoidReasons } from '../void-reasons/void-reasons';
+import { Grades } from '../grades/grades';
+import { GradesStore } from '../grades/grades-store';
 import { Notes } from '../notes/notes';
 import { NotesStore } from '../notes/notes-store';
 import { AuditViewer } from '../audit/audit-viewer';
@@ -47,7 +49,7 @@ function errorText(e: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Dups, SnapshotCompare, SheetCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Notes],
+  imports: [Dups, SnapshotCompare, SheetCompare, TreeSearch, PlanGenerate, AuditViewer, Activity, Consolidated, HeaderCounters, Crews, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons, Grades, Notes],
   template: `
     <app-header-counters />
     <app-consolidated />
@@ -134,6 +136,7 @@ function errorText(e: unknown, fallback: string): string {
         </section>
         <app-settings />
         <app-rates />
+        <app-grades />
         <app-holidays />
         <app-void-reasons />
         <app-notes />
@@ -184,6 +187,7 @@ export class Home {
   protected readonly settings = inject(SettingsStore);
   private readonly holidays = inject(HolidaysStore);
   private readonly voidReasons = inject(VoidReasonsStore);
+  private readonly grades = inject(GradesStore);
   private readonly notes = inject(NotesStore);
   private readonly templates = inject(TemplatesStore);
   private readonly pools = inject(PoolsStore);
@@ -231,7 +235,7 @@ export class Home {
   private async reloadAll(): Promise<void> {
     const sheetId = this.session.sheetId();
     if (!sheetId) return;
-    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId), this.voidReasons.load(sheetId), this.notes.load(sheetId), this.templates.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId), this.plans.load(sheetId)]);
+    await Promise.all([this.people.load(sheetId), this.claims.load(sheetId), this.rates.load(sheetId), this.periods.load(sheetId), this.settings.load(sheetId), this.holidays.load(sheetId), this.voidReasons.load(sheetId), this.grades.load(sheetId), this.notes.load(sheetId), this.templates.load(sheetId), this.pools.load(sheetId), this.crews.load(sheetId), this.plans.load(sheetId)]);
   }
 
   /** Shows the sheet as of the typed date, on this screen only. */
