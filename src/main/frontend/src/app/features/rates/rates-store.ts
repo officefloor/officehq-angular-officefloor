@@ -108,8 +108,9 @@ export class RatesStore {
   /** Every rate on the sheet, by grade and then from-date (no from-date first). */
   readonly rates = signal<Rate[]>([]);
   /**
-   * The rates set on each of the sheet's ancestors, parent first (up to three levels): a grade with no
-   * rate in force on the sheet on a date falls back on them in turn.
+   * The rates set on each of the sheet's ancestors, parent first (up to three levels), then, for a cloned
+   * sheet, on the sheet it was cloned from and its own fallbacks: a grade with no rate in force on the
+   * sheet on a date falls back on them in turn.
    */
   readonly inherited = signal<Rate[][]>([]);
   /** Each grade's rate in force on the sheet's today, in hundredths of a percent; absent when none is. */

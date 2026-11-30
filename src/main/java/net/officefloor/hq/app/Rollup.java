@@ -81,6 +81,27 @@ public class Rollup {
         record(sheetId, user, List.of(), true);
     }
 
+    /**
+     * After a change to the sheet's rates, brings the figures last reported on each clone that falls back on
+     * them through its source (see {@link net.officefloor.hq.app.rate.RateRepository#fallbacksOf}) up to where
+     * they now stand, writing no lines: the change is the source's, not the clone's, so the clone's next
+     * change reports only what that change moves. A sheet that reaches it through its own parents is left as is.
+     */
+    public void followSource(String sheetId) {
+        for (String clone : jdbc.queryForList("SELECT id FROM sheet WHERE cloned_from IS NOT NULL AND id <> ? ORDER BY id",
+                String.class, sheetId)) {
+            if (SettingRepository.ancestorsOf(jdbc, clone, SettingRepository.PARENT_LEVELS).contains(sheetId)) continue;
+            if (!net.officefloor.hq.app.rate.RateRepository.fallbacksOf(jdbc, clone).contains(sheetId)) continue;
+            var today = people.today(clone);
+            BigDecimal cap = settings.cap(clone);
+            for (Person person : people.list(clone)) {
+                Figures now = figures(clone, person, today, cap);
+                jdbc.update("UPDATE rollup SET claimed = ?, due_total = ?, overdue_total = ? WHERE sheet_id = ? AND person_id = ?",
+                        now.claimed(), now.due(), now.overdue(), clone, person.id());
+            }
+        }
+    }
+
     private void record(String sheetId, String user, List<Figures> departed, boolean always) {
         // Lock the sheet so concurrent changes report their figures one after the other.
         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);

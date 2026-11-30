@@ -20,6 +20,11 @@ public class RateRepository {
         this.jdbc = jdbc;
     }
 
+    /** The JDBC template the rates are read with. */
+    public JdbcTemplate jdbc() {
+        return jdbc;
+    }
+
     /** Whether the sheet has been loaded (and so exists). */
     public boolean sheetExists(String sheetId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
@@ -112,7 +117,8 @@ public class RateRepository {
 
     /**
      * The grade's rate in force on the date for the sheet: its own, else its parent's for that grade and
-     * date, then the parent's parent, up to {@link SettingRepository#PARENT_LEVELS} levels up.
+     * date, then the parent's parent, up to {@link SettingRepository#PARENT_LEVELS} levels up; then, for a
+     * cloned sheet, the sheet it was cloned from and so on (see {@link #fallbacksOf}).
      */
     public static java.util.Optional<java.math.BigDecimal> inForce(JdbcTemplate jdbc, String sheetId, String grade,
             java.time.LocalDate date) {
@@ -127,17 +133,54 @@ public class RateRepository {
             java.time.LocalDate date, Long claimSeq) {
         var own = ownInForce(jdbc, sheetId, grade, date, claimSeq);
         if (own.isPresent()) return own;
-        for (String ancestor : SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS)) {
+        for (String ancestor : fallbacksOf(jdbc, sheetId)) {
             var found = ownInForce(jdbc, ancestor, grade, date, claimSeq);
             if (found.isPresent()) return found;
         }
         return java.util.Optional.empty();
     }
 
-    /** The rates set on each of the sheet's ancestors, nearest first, up to the levels its rates fall back through. */
+    /** The sheet the sheet was cloned from; null when it was not cloned. */
+    public static String sourceOf(JdbcTemplate jdbc, String sheetId) {
+        List<String> found = jdbc.queryForList("SELECT cloned_from FROM sheet WHERE id = ?", String.class, sheetId);
+        return found.isEmpty() || found.get(0) == null || found.get(0).isBlank() ? null : found.get(0);
+    }
+
+    /**
+     * The sheets a grade with no rate in force on the sheet falls back on, in turn: its parent, the parent's
+     * parent, up to {@link SettingRepository#PARENT_LEVELS} levels up; then, for a cloned sheet, the sheet it
+     * was cloned from and that sheet's own fallbacks (its parents, then its source, and so on). Each once,
+     * the sheet itself never.
+     */
+    public static List<String> fallbacksOf(JdbcTemplate jdbc, String sheetId) {
+        return fallbacksOf(jdbc, sheetId, SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS));
+    }
+
+    /** As {@link #fallbacksOf(JdbcTemplate, String)}, with the sheet's parents given. */
+    public static List<String> fallbacksOf(JdbcTemplate jdbc, String sheetId, List<String> parents) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>(parents);
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        visited.add(sheetId);
+        String source = sourceOf(jdbc, sheetId);
+        while (source != null && visited.add(source)) {
+            out.add(source);
+            out.addAll(SettingRepository.ancestorsOf(jdbc, source, SettingRepository.PARENT_LEVELS));
+            source = sourceOf(jdbc, source);
+        }
+        out.remove(sheetId);
+        return new java.util.ArrayList<>(out);
+    }
+
+    /**
+     * The rates set on each sheet the sheet's rates fall back on, in turn (see {@link #fallbacksOf}).
+     */
     public List<List<Rate>> inherited(String sheetId) {
-        return SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS).stream()
-                .map(this::list).toList();
+        return fallbacksOf(jdbc, sheetId).stream().map(this::list).toList();
+    }
+
+    /** The rates set on each sheet a sheet with the given parents falls back on, in turn. */
+    public List<List<Rate>> inherited(String sheetId, List<String> parents) {
+        return fallbacksOf(jdbc, sheetId, parents).stream().map(this::list).toList();
     }
 
     /** The rates set on the sheet, by grade and then from-date (no from-date first). */

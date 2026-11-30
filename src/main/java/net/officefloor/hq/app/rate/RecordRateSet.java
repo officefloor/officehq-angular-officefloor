@@ -9,11 +9,12 @@ public class RecordRateSet {
         write(request.user(), rate, audit, rollup);
     }
 
-    /** Writes the RATE_SET record for a rate set by the user, then the rollup it moved. */
+    /** Writes the RATE_SET record for a rate set by the user, then the rollup it moved (and the figures of the clones that follow it). */
     static void write(String user, Rate rate, Audit audit, net.officefloor.hq.app.Rollup rollup) {
         audit.record("RATE_SET sheet=" + rate.sheetId() + " by=" + user + " grade=" + rate.grade()
                 + " rate=" + rate.pct().toPlainString() + (rate.from() == null ? "" : " from=" + rate.from())
                 + (rate.to() == null ? "" : " to=" + rate.to()));
         rollup.record(rate.sheetId(), user);
+        rollup.followSource(rate.sheetId());
     }
 }

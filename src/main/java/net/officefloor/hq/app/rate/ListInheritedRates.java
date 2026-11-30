@@ -9,8 +9,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
 /**
- * Responds with the rates set on each of the sheet's ancestors, nearest first (up to three levels): a
- * grade with no rate in force on the sheet falls back on them. An as-of view follows the parent the
+ * Responds with the rates set on each of the sheet's ancestors, nearest first (up to three levels), then,
+ * for a cloned sheet, on the sheet it was cloned from and that sheet's own fallbacks: a grade with no rate
+ * in force on the sheet falls back on them in turn. An as-of view follows the parent the
  * sheet had on the as-of date (none when it had none then), and gets the ancestors' rates as they stand
  * now (an ancestor's rates are not part of this sheet's history).
  */
@@ -25,14 +26,15 @@ public class ListInheritedRates {
         } else {
             String parent = settings.settingAsOf(id, SettingRepository.PARENT, date);
             parent = parent == null ? "" : parent.trim();
-            levels = new ArrayList<>();
+            List<String> parents = new ArrayList<>();
             if (!parent.isEmpty() && !parent.equals(id)) {
-                levels.add(repository.list(parent));
-                for (List<Rate> level : repository.inherited(parent)) {
-                    if (levels.size() >= SettingRepository.PARENT_LEVELS) break;
-                    levels.add(level);
+                parents.add(parent);
+                for (String a : SettingRepository.ancestorsOf(repository.jdbc(), parent, SettingRepository.PARENT_LEVELS - 1)) {
+                    if (a.equals(id)) break;
+                    parents.add(a);
                 }
             }
+            levels = repository.inherited(id, parents);
         }
         response.send(levels.stream()
                 .map(level -> level.stream().map(r -> RateResponse.from(r, repository.logOf(r.sheetId(), null))).toList()).toList());

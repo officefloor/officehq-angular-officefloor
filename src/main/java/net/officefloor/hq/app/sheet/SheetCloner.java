@@ -47,6 +47,7 @@ public class SheetCloner {
                         + " WHEN NOT MATCHED THEN INSERT (id, created_by, today) VALUES (v.id, v.created_by, v.today)",
                 to, by, Date.valueOf(today));
         if (created == 0) return false;
+        jdbc.update("UPDATE sheet SET cloned_from = ? WHERE id = ?", from, to);
 
         // the sheet's own rows: settings, roles, rates, holidays, void reasons, templates, notes (and their history)
         for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_setting_log", "sheet_setting_dated_log",

@@ -4,19 +4,13 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Records a part-settle once every rule has let it through: the split's lines (CLAIM_SPLIT, CLAIM_OPENED and
- * the figures it moved), then the settle's (CLAIM_SETTLED with its due, or CLAIM_PENDING; the watchers told;
+ * Records a part-settle once every rule has let it through: after the split's lines (written as it was
+ * made, see {@link ApplyPartSettle}), the settle's (CLAIM_SETTLED with its due, or CLAIM_PENDING; the watchers told;
  * the figures it moved).
  */
 public class RecordPartSettle {
     public void record(@Val ValidSplit request, @Val PartSettled result, ClaimRepository repository, Audit audit,
             net.officefloor.hq.app.Rollup rollup) {
-        SplitResponse split = result.split();
-        audit.record(ClaimAudit.line("CLAIM_SPLIT", request.sheetId(), request.user(), split.original(),
-                split.original().number(), repository) + " into=" + split.created().number());
-        audit.record(ClaimAudit.line("CLAIM_OPENED", request.sheetId(), request.user(), split.created(),
-                split.created().number(), repository));
-        rollup.record(request.sheetId(), request.user());
         ClaimResponse settled = result.settled();
         boolean pending = ClaimStatus.PENDING.name().equals(settled.status());
         String event = pending ? "CLAIM_PENDING" : ClaimStatus.Action.SETTLE.event;
