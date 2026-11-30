@@ -27,7 +27,7 @@ public class ClaimRepository {
             rs.getBigDecimal("stated_due") == null ? null : rs.getBigDecimal("stated_due").setScale(2).toPlainString(),
             rs.getString("corrects"), rs.getLong("listed"), rs.getDate("due_by").toLocalDate().toString(), List.of(),
             rs.getDate("defer_until") == null ? null : rs.getDate("defer_until").toLocalDate().toString(),
-            rs.getBoolean("deferred"), rs.getInt("proofs"), rs.getString("split_from"));
+            rs.getBoolean("deferred"), rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"));
 
     /**
      * Whether a claim is deferred now: OPEN, with a deferred-until date after its sheet's today. Worked in
@@ -47,7 +47,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
                 + "ORDER BY listed DESC", ROW, sheetId));
     }
 
@@ -104,6 +104,32 @@ public class ClaimRepository {
         return find(sheetId, id);
     }
 
+    /**
+     * Lock a draft for a user's editor: true when it is now held by that user (it was free, or theirs
+     * already); false when another user holds it or it is no longer a draft.
+     */
+    public boolean lock(String sheetId, long id, String user) {
+        return jdbc.update("UPDATE claim SET locked_by = ? WHERE sheet_id = ? AND id = ? AND status = 'DRAFT' "
+                + "AND (locked_by IS NULL OR locked_by = ?)", user, sheetId, id, user) == 1;
+    }
+
+    /** Release the lock the user holds on a claim (nothing when another user, or no one, holds it). */
+    public void unlock(String sheetId, long id, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND id = ? AND locked_by = ?", sheetId, id,
+                user);
+    }
+
+    /** Release every other lock the user holds on the sheet: one editor holds one claim. */
+    public void unlockOthers(String sheetId, long keep, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND id <> ? AND locked_by = ?", sheetId,
+                keep, user);
+    }
+
+    /** Release every lock on the sheet (its today changed). */
+    public void unlockAll(String sheetId) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL", sheetId);
+    }
+
     /** Whether the person has a SETTLED claim of the given number on the sheet (one a correction may correct). */
     public boolean settledOf(String sheetId, long personId, String number) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
@@ -113,7 +139,7 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id)).stream().findFirst();
     }
 
@@ -332,7 +358,7 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, " + DEFERRED + " FROM claim "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, " + DEFERRED + " FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId));
     }
 

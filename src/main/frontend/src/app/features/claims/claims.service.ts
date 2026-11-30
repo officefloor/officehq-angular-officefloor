@@ -40,6 +40,8 @@ export interface Claim {
   proofs: number;
   /** The number of the claim this one was split from; null for a claim not split off another. */
   splitFrom: string | null;
+  /** The user whose open editor locks the claim for everyone else; null when no editor holds it. */
+  lockedBy: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -516,6 +518,28 @@ export class Claims {
       this.http.post<Claim>(`${this.base(sheetId)}/people/${personId}/claims`, { user, ...f }),
     );
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [claim, ...l]);
+  }
+
+  /** Open a claim's editor: lock the claim for the signed-in user. Rejects when the store refuses it
+   *  (a viewer, a claim that cannot be edited, or one another user's editor holds). */
+  async lock(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/lock`, { user }));
+    if (this.session.sheet()?.id === sheetId) {
+      // one editor holds one claim: the store released any other this user held
+      this.list.update((l) =>
+        l.map((c) => (c.id === claim.id ? claim : c.lockedBy === user ? { ...c, lockedBy: null } : c)),
+      );
+    }
+  }
+
+  /** Cancel a claim's editor: release the signed-in user's lock on it. */
+  async unlock(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/unlock`, { user }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
   }
 
   async edit(id: number, f: ClaimFields): Promise<void> {

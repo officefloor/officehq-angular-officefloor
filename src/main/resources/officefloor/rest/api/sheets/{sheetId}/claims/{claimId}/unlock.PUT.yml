@@ -1,0 +1,11 @@
+# Cancel a claim's editor (PUT /api/sheets/{sheetId}/claims/{claimId}/unlock): releases the user's lock.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimUnlock
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimUnlock
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

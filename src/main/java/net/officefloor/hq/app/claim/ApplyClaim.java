@@ -31,6 +31,9 @@ public class ApplyClaim {
         if (!"DRAFT".equals(current.status())) {
             throw new InvalidClaimException(NOT_DRAFT);
         }
+        if (current.lockedBy() != null && !current.lockedBy().equals(request.user())) {
+            throw new InvalidClaimException("The claim is being edited by " + current.lockedBy() + ".");
+        }
         ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
         ClosedPeriods.refuse(periods, id, date);
         Retirement.refuse(people, id, current.personId(), date);
@@ -38,6 +41,9 @@ public class ApplyClaim {
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note(), request.corrects())
                 .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
+        // saving the editor releases its lock
+        claims.unlock(id, cid, request.user());
+        edited = claims.find(id, cid).orElse(edited);
         String name = people.name(id, edited.personId()).orElse("");
         // only a draft is edited, and a draft has no number
         audit.change("CLAIM_EDITED", id, request.user(), "person=" + name, "amount=" + edited.amount(),

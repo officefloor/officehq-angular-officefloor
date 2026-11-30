@@ -1,0 +1,14 @@
+# Open a claim's editor (PUT /api/sheets/{sheetId}/claims/{claimId}/lock): locks the claim for the user
+# until the editor is saved or cancelled or the sheet's today changes. A viewer, a claim that cannot be
+# edited (not a DRAFT, or in a closed period) or a claim another user's editor holds is refused with 400
+# and takes no lock.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimLock
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimLock
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

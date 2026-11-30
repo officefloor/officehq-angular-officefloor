@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, WritableSignal, computed, inject, input, signal } from '@angular/core';
+import { Component, WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Session } from '../../core/session';
 import { Claim, ClaimAction, Claims } from './claims.service';
 import { Periods } from '../periods/periods.service';
 import { CLAIM_AMOUNT_PATTERN } from './money';
@@ -165,7 +166,7 @@ import { People } from '../people/people.service';
             Edit claim<span class="visually-hidden"> {{ c.amount }} on {{ c.date }}</span>
           </button>
           @if (editingId() === c.id) {
-            <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
           }
         </li>
       }
@@ -221,12 +222,37 @@ export class PersonClaims {
     () => (this.editingId() === null ? 'Add a claim for ' : 'Edit a claim of ') + this.personName(),
   );
 
+  private readonly session = inject(Session);
+
+  constructor() {
+    // An editor this user left open (its claim is still locked to them) is open again once the sheet is re-loaded.
+    let restored = false;
+    effect(() => {
+      const list = this.list();
+      const user = this.session.user();
+      if (restored || list.length === 0) return;
+      restored = true;
+      const held = list.find((c) => c.status === 'DRAFT' && c.lockedBy !== null && c.lockedBy === user);
+      if (held) untracked(() => this.fill(held));
+    });
+    // A change of the sheet's today releases every editor's lock: the editor closes.
+    let today: string | undefined;
+    effect(() => {
+      const now = this.session.sheet()?.today;
+      if (today !== undefined && now !== today && untracked(() => this.editingId()) !== null) {
+        untracked(() => this.reset());
+      }
+      today = now;
+    });
+  }
+
   protected fid(field: string): string {
     return `claim-form-${field}-${this.personId()}`;
   }
 
   protected onField(e: Event, field: WritableSignal<string>): void {
     field.set((e.target as HTMLInputElement).value);
+    this.typed.add(field);
     this.error.set(null);
   }
 
@@ -430,26 +456,87 @@ export class PersonClaims {
     }
   }
 
-  protected open(c: Claim): void {
+  /** The edit button: lock the claim for this user and fill the form with it. A claim that cannot be
+   *  edited, one another user's editor holds, or a viewer's press is refused on the claim. */
+  protected open(c: Claim): Promise<boolean> {
+    if (this.acting.has(c.id)) return this.opening ?? Promise.resolve(false); // a second press before the first has answered
+    const opening = this.lockAndFill(c);
+    this.opening = opening;
+    void opening.finally(() => {
+      if (this.opening === opening) this.opening = null;
+    });
+    return opening;
+  }
+
+  /** The edit button's answer, while the store has not given it yet: a submit waits for it. */
+  private opening: Promise<boolean> | null = null;
+  /** The form fields typed into since the edit button was pressed: the claim's values do not overwrite them. */
+  private readonly typed = new Set<WritableSignal<string>>();
+
+  /** The last edit button pressed was refused: the submit that follows it was meant for that editor,
+   *  so it saves nothing (and adds nothing) rather than adding the typed values as a new claim. */
+  private refusedOpen = false;
+
+  private async lockAndFill(c: Claim): Promise<boolean> {
+    this.refusedOpen = false;
+    this.acting.add(c.id);
     this.actionError.set(null);
-    if (c.status !== 'DRAFT') {
-      // only a draft can be edited; an open claim is voided and added again instead
+    this.typed.clear();
+    try {
+      await this.claims.lock(c.id);
+      const fresh = this.list().find((x) => x.id === c.id) ?? c;
+      this.fill(fresh, this.typed);
+      return true;
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
       if (this.editingId() === c.id) this.reset();
-      this.actionError.set({ id: c.id, message: 'Only a DRAFT claim can be edited; void it and add a new one.' });
-      return;
+      this.refusedOpen = true;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be opened for editing.' });
+      return false;
+    } finally {
+      this.acting.delete(c.id);
     }
+  }
+
+  private fill(c: Claim, keep: ReadonlySet<WritableSignal<string>> = new Set()): void {
     this.editingId.set(c.id);
-    this.amount.set(c.amount);
-    this.date.set(c.date);
-    this.note.set(c.note);
-    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
+    const set = (field: WritableSignal<string>, value: string) => {
+      if (!keep.has(field)) field.set(value);
+    };
+    set(this.amount, c.amount);
+    set(this.date, c.date);
+    set(this.note, c.note);
+    set(this.corrects, c.corrects === null ? '' : String(c.corrects));
     this.error.set(null);
+  }
+
+  /** The cancel button: close the editor and release the claim's lock. */
+  protected cancel(): void {
+    this.refusedOpen = false;
+    const id = this.editingId();
+    this.reset();
+    if (id !== null) this.claims.unlock(id).catch(() => undefined);
   }
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     if (this.busy()) return; // a second submit before the first has answered
     this.error.set(null);
+    // an edit button still waiting on its lock: save into that editor once it is open, or not at all
+    if (this.opening) {
+      this.busy.set(true);
+      const opened = await this.opening.finally(() => this.busy.set(false));
+      if (!opened) return;
+    }
+    if (this.refusedOpen && this.editingId() === null) {
+      // the refusal already shows on the claim (claim-error); nothing is saved
+      this.refusedOpen = false;
+      return;
+    }
+    this.refusedOpen = false;
     const amount = this.amount().trim();
     const date = this.date().trim();
     const note = this.note();

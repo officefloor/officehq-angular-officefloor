@@ -22,6 +22,10 @@ public class ApplySheetToday {
         String id = sheetId.trim();
         String user = request.user().trim();
         Rollup.Snapshot before = rollup.take(id);
+        // a change of today releases every claim editor's lock on the sheet
+        if (!repository.today(id).map(today::equals).orElse(false)) {
+            claims.unlockAll(id);
+        }
         if (!repository.setToday(id, today)) {
             throw new SheetNotFoundException(id);
         }
