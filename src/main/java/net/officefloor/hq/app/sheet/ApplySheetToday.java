@@ -18,13 +18,17 @@ public class ApplySheetToday {
     public void apply(@PathVariable("sheetId") String sheetId, @Val LocalDate today,
             @Val SheetTodayRequest request, SheetRepository repository, PeriodRepository periods, PersonRepository people,
             ClaimRepository claims, RateRepository rates, SettingsRepository settings, Audit audit, Rollup rollup,
+            net.officefloor.hq.app.statement.SheetHistory history,
             Out<SheetResponse> sheet) throws SheetNotFoundException {
         String id = sheetId.trim();
         String user = request.user().trim();
         Rollup.Snapshot before = rollup.take(id);
         // a change of today releases every claim editor's lock on the sheet
-        if (!repository.today(id).map(today::equals).orElse(false)) {
+        java.util.Optional<LocalDate> was = repository.today(id);
+        if (!was.map(today::equals).orElse(false)) {
             claims.unlockAll(id);
+            // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it
+            was.ifPresent(end -> history.keep(id, end));
         }
         if (!repository.setToday(id, today)) {
             throw new SheetNotFoundException(id);

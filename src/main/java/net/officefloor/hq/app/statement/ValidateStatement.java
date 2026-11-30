@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateStatement {
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid StatementRequest request, Out<StatementRequest> body) throws ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
-        body.set(new StatementRequest(request.user().trim()));
+        body.set(new StatementRequest(request.user().trim(),
+                request.asOf() == null || request.asOf().isBlank() ? null : request.asOf().trim()));
     }
 }

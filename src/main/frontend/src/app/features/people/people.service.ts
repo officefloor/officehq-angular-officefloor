@@ -215,11 +215,15 @@ export class People {
     this.replace(sheetId, person);
   }
 
-  /** Take a statement of the person: binds their counting claims to their figures now. */
-  async statement(id: number): Promise<void> {
+  /** Take a statement of the person: binds their counting claims to their figures now, or as of a date
+   *  (yyyy-mm-dd) on or before the sheet's today; a blank date takes it now. */
+  async statement(id: number, asOf = ''): Promise<void> {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(
-      this.http.post<{ person: Person; claims: Claim[] }>(`${this.base(sheetId)}/${id}/statement`, { user }),
+      this.http.post<{ person: Person; claims: Claim[] }>(`${this.base(sheetId)}/${id}/statement`, {
+        user,
+        asOf: asOf.trim() || null,
+      }),
     );
     if (this.session.sheet()?.id === sheetId) {
       this.claims.replaceOf(id, res.claims);

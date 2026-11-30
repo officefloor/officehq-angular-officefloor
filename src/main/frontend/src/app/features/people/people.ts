@@ -140,6 +140,14 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               — last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span>
               on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
             </span>
+            <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
+            <input
+              [id]="'person-statement-asof-' + p.id"
+              type="date"
+              data-testid="person-statement-asof"
+              [value]="statementDates()[p.id] ?? ''"
+              (input)="onStatementDate(p, $event)"
+            />
             <button type="button" data-testid="person-statement" (click)="statement(p)">
               Take statement<span class="visually-hidden"> of {{ p.name }}</span>
             </button>
@@ -290,6 +298,8 @@ export class PeopleSection {
   private readonly watching = new Set<number>();
   /** The people whose statement has been sent and not yet answered. */
   private readonly stating = new Set<number>();
+  /** The statement as-of date typed on each person's row, by id (blank: the statement is taken now). */
+  protected readonly statementDates = signal<Record<number, string>>({});
 
   /** How many claims the last bulk open opened and refused; cleared while one runs. */
   protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
@@ -456,8 +466,10 @@ export class PeopleSection {
     this.stating.add(p.id);
     this.rowError.set(null);
     this.patronError.set(null);
+    const asOf = this.statementDates()[p.id] ?? '';
+    this.statementDates.update((d) => ({ ...d, [p.id]: '' }));
     try {
-      await this.people.statement(p.id);
+      await this.people.statement(p.id, asOf);
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
@@ -489,6 +501,13 @@ export class PeopleSection {
 
     protected onShowRetired(e: Event): void {
     this.people.showRetired.set((e.target as HTMLInputElement).checked);
+  }
+
+  protected onStatementDate(p: Person, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.statementDates.update((d) => ({ ...d, [p.id]: value }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
   }
 
   protected onRetireDate(p: Person, e: Event): void {
@@ -674,6 +693,7 @@ export class PeopleSection {
     this.rowError.set(null);
     this.patronError.set(null);
     this.retireDates.set({});
+    this.statementDates.set({});
     this.holdDates.set({});
     this.patronPicks.set({});
     this.editingId.set(null);
