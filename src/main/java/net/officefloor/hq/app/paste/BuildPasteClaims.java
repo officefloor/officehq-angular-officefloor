@@ -39,7 +39,7 @@ public class BuildPasteClaims {
                     .refused(line.line(), "no one named " + line.name() + " is on the sheet."));
             LocalDate date = line.date() == null ? today : line.date();
             try {
-                ClosedPeriods.refuse(periods, id, date);
+                ClosedPeriods.refuse(periods, id, claims.dueByFor(id, person.id(), date));
                 Retirement.refuse(people, id, person.id(), date);
             } catch (InvalidClaimException e) {
                 throw ValidatePasteClaims.refused(line.line(), e.getMessage());

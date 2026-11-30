@@ -27,7 +27,7 @@ public class BuildClaim {
         }
         String name = people.name(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         LocalDate date = request.date() == null ? settings.newClaimDate(id, today) : request.date();
-        ClosedPeriods.refuse(periods, id, date);
+        ClosedPeriods.refuse(periods, id, claims.dueByFor(id, pid, date));
         Retirement.refuse(people, id, pid, date);
         Corrections.refuse(claims, id, pid, request.corrects());
         Rollup.Snapshot before = rollup.take(id);

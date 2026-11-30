@@ -32,8 +32,9 @@ public class BuildQuickAdd {
             Out<QuickAddResponse> out) throws SheetNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         LocalDate today = settings.newClaimDate(id, sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id)));
-        ClosedPeriods.refuse(periods, id, today);
         Optional<PersonResponse> found = people.findByName(id, request.name());
+        ClosedPeriods.refuse(periods, id, found.isPresent() ? claims.dueByFor(id, found.get().id(), today)
+                : claims.dueByForNew(id, NEW_GRADE, today));
         PersonResponse person;
         if (found.isPresent()) {
             person = found.get();

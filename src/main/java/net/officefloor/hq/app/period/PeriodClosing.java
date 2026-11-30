@@ -57,8 +57,8 @@ public final class PeriodClosing {
         }
         for (ClaimResponse c : claims.list(id)) {
             List<GradeFrom> grade = grades.get(c.personId());
-            if (grade == null || !Dues.liveAt(c, held.get(c.personId()), current.to()) || c.date().compareTo(current.from()) < 0
-                    || c.date().compareTo(current.to()) > 0) {
+            if (grade == null || !Dues.liveAt(c, held.get(c.personId()), current.to()) || c.dueBy().compareTo(current.from()) < 0
+                    || c.dueBy().compareTo(current.to()) > 0) {
                 continue;
             }
             BigDecimal d = dues.due(c, grade);

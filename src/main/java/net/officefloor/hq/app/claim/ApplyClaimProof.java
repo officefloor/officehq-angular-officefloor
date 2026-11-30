@@ -30,7 +30,7 @@ public class ApplyClaimProof {
             throw new ClaimNotFoundException(id, claimId);
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
-        ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
+        ClosedPeriods.refuse(periods, id, current);
         // locks the claim row, and only while it is not SETTLED or VOID
         int proofs = claims.addProof(id, cid);
         if (proofs < 0) {

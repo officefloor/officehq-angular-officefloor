@@ -36,7 +36,7 @@ public class ApplyClaimResettle {
         if (!SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()))) {
             throw new InvalidClaimException("Only a steward can re-settle a claim.");
         }
-        ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
+        ClosedPeriods.refuse(periods, id, current);
         Rollup.Snapshot before = rollup.take(id);
         // locks the claim row, and only while it is still SETTLED
         if (!claims.changeStatus(id, cid, List.of("SETTLED"), "SETTLED")) {

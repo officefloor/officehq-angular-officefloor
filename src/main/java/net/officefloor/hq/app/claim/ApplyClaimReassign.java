@@ -41,7 +41,7 @@ public class ApplyClaimReassign {
         if (current.personId() == change.personId()) {
             throw new InvalidClaimException("The claim is already " + to + "'s.");
         }
-        ClosedPeriods.refuse(periods, id, java.time.LocalDate.parse(current.date()));
+        ClosedPeriods.refuse(periods, id, current);
         String from = people.name(id, current.personId()).orElse("");
         Rollup.Snapshot before = rollup.take(id);
         if (!claims.reassign(id, cid, change.personId())) {

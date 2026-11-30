@@ -82,7 +82,7 @@ import { People } from '../people/people.service';
           <span class="claim-number" aria-label="Claim number" data-testid="claim-number">{{ c.number ?? '' }}</span>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
-          — period <span data-testid="claim-period">{{ periods.of(c.date)?.name ?? '' }}</span>
+          — period <span data-testid="claim-period">{{ periods.of(c.dueBy)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>

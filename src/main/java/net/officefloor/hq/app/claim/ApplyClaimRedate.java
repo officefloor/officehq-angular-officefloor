@@ -3,8 +3,6 @@ package net.officefloor.hq.app.claim;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -18,10 +16,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Re-date an OPEN or PENDING claim (a steward only). Its due-by stays as it was fixed and a figure a
- * statement bound it to stays bound; its period follows the new date. With per-period numbering on, a claim
- * whose period changes takes the next number of its new period's sequence (its old number is never given
- * again). A date after the person's retirement, a claim in a closed period or a new date inside one is
- * refused. CLAIM_REDATED is written, then the rollup of any figures that moved.
+ * statement bound it to stays bound; as a claim belongs to the period its due-by falls in, its period (and so
+ * its number) stays as it was. A date after the person's retirement, or a claim whose due-by falls in a closed
+ * period, is refused. CLAIM_REDATED is written, then the rollup of any figures that moved.
  */
 public class ApplyClaimRedate {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -49,26 +46,15 @@ public class ApplyClaimRedate {
                     + current.status() + ".");
         }
         LocalDate old = LocalDate.parse(current.date());
-        ClosedPeriods.refuse(periods, id, old);
-        ClosedPeriods.refuse(periods, id, change.date());
+        ClosedPeriods.refuse(periods, id, current);
         Retirement.refuse(people, id, current.personId(), change.date());
         Rollup.Snapshot before = rollup.take(id);
         if (!claims.redate(id, cid, change.date())) {
             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
             throw new InvalidClaimException("A " + now + " claim cannot be re-dated.");
         }
+        // the due-by, and so the period and its number, are left as they were
         String number = current.number();
-        LocalDate from = settings.periodNumberingFrom(id).orElse(null);
-        if (number != null && from != null && !today.isBefore(from)) {
-            String was = periods.containing(id, old);
-            String now = periods.containing(id, change.date());
-            String wasKey = was == null ? null : was.toLowerCase(Locale.ROOT);
-            String nowKey = now == null ? null : now.toLowerCase(Locale.ROOT);
-            if (!Objects.equals(wasKey, nowKey)) {
-                number = now == null ? claims.assignPeriodNumber(id, cid, "x", "X")
-                        : claims.assignPeriodNumber(id, cid, "p:" + nowKey, now);
-            }
-        }
         ClaimResponse changed = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         String name = people.name(id, changed.personId()).orElse("");
         List<String> fields = new ArrayList<>(

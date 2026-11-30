@@ -34,8 +34,8 @@ public class ApplyClaim {
         if (current.lockedBy() != null && !current.lockedBy().equals(request.user())) {
             throw new InvalidClaimException("The claim is being edited by " + current.lockedBy() + ".");
         }
-        ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
-        ClosedPeriods.refuse(periods, id, date);
+        // an edit leaves the due-by as it was fixed, so the claim stays in the period it belongs to
+        ClosedPeriods.refuse(periods, id, current);
         Retirement.refuse(people, id, current.personId(), date);
         Corrections.refuse(claims, id, current.personId(), request.corrects());
         Rollup.Snapshot before = rollup.take(id);

@@ -8,7 +8,7 @@ import { Periods } from './periods.service';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The sheet's periods: a form that adds one (a name and its from and to dates, inclusive), and each
-// period with its due-total — the figures of the claims that count whose date falls in it.
+// period with its due-total — the figures of the claims that count whose due-by falls in it.
 @Component({
   selector: 'app-periods',
   template: `

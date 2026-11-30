@@ -64,7 +64,7 @@ public class ClaimRepository {
     /** Add a claim; corrects is the number of the claim a correction corrects, null for any other claim. */
     public ClaimResponse add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
             String corrects) {
-        LocalDate dueBy = date.plusDays(termsOn(sheetId, personId, date));
+        LocalDate dueBy = dueByFor(sheetId, personId, date);
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -81,6 +81,16 @@ public class ClaimRepository {
         }, keys);
         long id = keys.getKey().longValue();
         return find(sheetId, id).orElseThrow();
+    }
+
+    /** The due-by a claim of the person dated the date would be fixed with were it added now: its date plus its terms. */
+    public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
+        return date.plusDays(termsOn(sheetId, personId, date));
+    }
+
+    /** The due-by a claim dated the date would be fixed with for a person not yet on the sheet, of the grade. */
+    public LocalDate dueByForNew(String sheetId, String grade, LocalDate date) {
+        return date.plusDays(settings.termsOn(sheetId, grade, date.toString()));
     }
 
     /**

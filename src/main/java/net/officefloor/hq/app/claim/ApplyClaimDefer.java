@@ -31,7 +31,7 @@ public class ApplyClaimDefer {
             throw new ClaimNotFoundException(id, claimId);
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
-        ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
+        ClosedPeriods.refuse(periods, id, current);
         if (!change.until().isAfter(today)) {
             throw new InvalidClaimException("A claim can only be deferred to a date after " + today + ".");
         }

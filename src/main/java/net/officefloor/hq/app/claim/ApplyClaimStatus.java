@@ -29,7 +29,7 @@ public class ApplyClaimStatus {
             throw new ClaimNotFoundException(id, claimId);
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
-        ClosedPeriods.refuse(periods, id, java.time.LocalDate.parse(current.date()));
+        ClosedPeriods.refuse(periods, id, current);
         String action = switch (change.event()) {
             case "CLAIM_OPENED" -> "open";
             case "CLAIM_SETTLED" -> "settle";
@@ -104,7 +104,7 @@ public class ApplyClaimStatus {
             java.time.LocalDate today = sheets.today(id).orElse(null);
             java.time.LocalDate from = settings.periodNumberingFrom(id).orElse(null);
             if (from != null && today != null && !today.isBefore(from)) {
-                String period = periods.containing(id, java.time.LocalDate.parse(current.date()));
+                String period = periods.containing(id, java.time.LocalDate.parse(current.dueBy()));
                 number = period == null ? claims.assignPeriodNumber(id, cid, "x", "X")
                         : claims.assignPeriodNumber(id, cid, "p:" + period.toLowerCase(java.util.Locale.ROOT), period);
             } else {

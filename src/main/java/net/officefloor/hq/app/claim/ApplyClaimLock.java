@@ -29,7 +29,7 @@ public class ApplyClaimLock {
         if (!"DRAFT".equals(current.status())) {
             throw new InvalidClaimException(NOT_DRAFT);
         }
-        ClosedPeriods.refuse(periods, id, LocalDate.parse(current.date()));
+        ClosedPeriods.refuse(periods, id, current);
         if (!claims.lock(id, cid, lock.user())) {
             ClaimResponse now = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
             if (!"DRAFT".equals(now.status())) {

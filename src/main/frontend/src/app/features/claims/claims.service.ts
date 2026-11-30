@@ -173,13 +173,13 @@ export class Claims {
   }
 
   /**
-   * A person's live due-total for a period: the figures (as shown now) of their claims whose date falls in
+   * A person's live due-total for a period: the figures (as shown now) of their claims whose due-by falls in
    * it that count by the live rules at the status they had at the end of the period's last day (each already rounded, at their grade), skipping the ones that are n/a; in cents.
    */
   private personPeriodCents(personId: number, grades: GradeHistory, from: string, to: string): number {
     let sum = 0;
     for (const c of this.byPerson().get(personId) ?? []) {
-      if (c.date < from || c.date > to) continue;
+      if (c.dueBy < from || c.dueBy > to) continue;
       if (!this.liveAt(c, to)) continue;
       const d = this.due(c, grades);
       if (d !== 'n/a') sum += toCents(d);
