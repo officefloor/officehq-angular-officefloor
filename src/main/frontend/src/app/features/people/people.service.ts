@@ -215,6 +215,24 @@ export class People {
     this.replace(sheetId, person);
   }
 
+  /**
+   * Give each of these people, in list order, a grade from a date (blank: the sheet's today) as the
+   * person form would; the whole action is refused when any of it is. Returns how many were changed.
+   */
+  async bulkGrade(ids: number[], grade: Grade, from: string): Promise<number> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ changed: number; people: Person[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/bulk-grade`, {
+        user,
+        grade,
+        from: from.trim() || null,
+        personIds: ids,
+      }),
+    );
+    for (const person of res.people) this.replace(sheetId, person);
+    return res.changed;
+  }
+
   /** Take a statement of the person: binds their counting claims to their figures now, or as of a date
    *  (yyyy-mm-dd) on or before the sheet's today; a blank date takes it now. */
   async statement(id: number, asOf = ''): Promise<void> {

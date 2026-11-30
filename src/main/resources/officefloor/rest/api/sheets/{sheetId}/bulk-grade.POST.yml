@@ -1,0 +1,14 @@
+# Bulk grade (POST /api/sheets/{sheetId}/bulk-grade): give each selected person, in list order, a
+# grade from a date (blank: the sheet's today) exactly as the person form's save would, each audited
+# as PERSON_EDITED followed by its rollup lines. Refused with 400 (nothing written) on a bad grade or
+# date or no one selected, and 404 when a selected person is not on the sheet. Answers how many changed.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkGrade
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyBulkGrade
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkGraded
+  govern: [ transaction ]

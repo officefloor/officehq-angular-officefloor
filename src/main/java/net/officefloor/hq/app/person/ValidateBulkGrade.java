@@ -1,0 +1,40 @@
+package net.officefloor.hq.app.person;
+
+import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
+import net.officefloor.hq.app.settings.Viewers;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Checks a bulk grade before anything is written: a grade, a valid from-date and at least one person. */
+public class ValidateBulkGrade {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
+            @RequestBody @Valid BulkGradeRequest request, Out<BulkGradeRequest> body)
+            throws InvalidPersonException, ViewerRefusedException {
+        Viewers.refuse(viewerSettings, sheetId, request.user());
+        if (request.grade() == null || !ValidatePerson.GRADES.contains(request.grade())) {
+            throw new InvalidPersonException("The grade must be A, B or C.");
+        }
+        String from = request.from() == null || request.from().isBlank() ? null : request.from().trim();
+        if (from != null) {
+            try {
+                from = LocalDate.parse(from).toString();
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("The grade's from-date must be a date (yyyy-mm-dd).");
+            }
+        }
+        List<Long> ids = request.personIds() == null ? List.of()
+                : new ArrayList<>(new LinkedHashSet<>(request.personIds().stream().filter(java.util.Objects::nonNull).toList()));
+        if (ids.isEmpty()) {
+            throw new InvalidPersonException("Select at least one person to grade.");
+        }
+        body.set(new BulkGradeRequest(request.user().trim(), request.grade(), from, ids));
+    }
+}

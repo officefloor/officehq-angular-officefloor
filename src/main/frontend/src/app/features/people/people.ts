@@ -126,9 +126,40 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           </span>
         }
       </p>
+      <form (submit)="bulkGrade($event)" aria-label="Grade the selected people">
+        <label for="bulk-grade">Grade for selected people</label>
+        <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()" (change)="onBulkGrade($event)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">From</label>
+        <input
+          id="bulk-grade-from"
+          type="date"
+          data-testid="bulk-grade-from"
+          [value]="bulkGradeFrom()"
+          (input)="onBulkGradeFrom($event)"
+        />
+        <button type="submit" data-testid="bulk-grade-apply" [disabled]="bulkGradeBusy()">Grade selected people</button>
+        @if (bulkGraded() !== null) {
+          <span role="status">Changed <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
+        }
+        @if (bulkGradeError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       <ul aria-label="People on the sheet">
         @for (p of people.visible(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
+            <input
+              type="checkbox"
+              [id]="'person-select-' + p.id"
+              data-testid="person-select"
+              [checked]="selected().has(p.id)"
+              (change)="onSelect(p, $event)"
+            />
+            <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
@@ -306,6 +337,15 @@ export class PeopleSection {
   /** How many claims the last bulk settle settled and refused; cleared while one runs. */
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkBusy = signal(false);
+  /** The ids of the people ticked for a bulk grade. */
+  protected readonly selected = signal<ReadonlySet<number>>(new Set());
+  protected readonly bulkGradeValue = signal<Grade>('A');
+  /** The date the bulk grade applies from; blank takes the sheet's today. */
+  protected readonly bulkGradeFrom = signal('');
+  protected readonly bulkGradeBusy = signal(false);
+  /** How many people the last bulk grade changed; null while one runs or before any. */
+  protected readonly bulkGraded = signal<number | null>(null);
+  protected readonly bulkGradeError = signal<string | null>(null);
 
   constructor() {
     // Re-read the people each time a sheet is loaded (or re-loaded).
@@ -315,6 +355,9 @@ export class PeopleSection {
         this.reset();
         this.bulkResult.set(null);
         this.bulkSettleResult.set(null);
+        this.selected.set(new Set());
+        this.bulkGraded.set(null);
+        this.bulkGradeError.set(null);
         this.quickError.set(null);
         this.pasteError.set(null);
         this.pasteAdded.set(null);
@@ -344,6 +387,54 @@ export class PeopleSection {
       this.bulkSettleResult.set(await this.claims.bulkSettle(this.people.list().map((p) => p.id)));
     } finally {
       this.bulkBusy.set(false);
+    }
+  }
+
+  protected onSelect(p: Person, e: Event): void {
+    const checked = (e.target as HTMLInputElement).checked;
+    this.selected.update((s) => {
+      const next = new Set(s);
+      if (checked) next.add(p.id);
+      else next.delete(p.id);
+      return next;
+    });
+    this.bulkGradeError.set(null);
+  }
+
+  protected onBulkGrade(e: Event): void {
+    this.bulkGradeValue.set((e.target as HTMLSelectElement).value as Grade);
+    this.bulkGradeError.set(null);
+  }
+
+  protected onBulkGradeFrom(e: Event): void {
+    this.bulkGradeFrom.set((e.target as HTMLInputElement).value);
+    this.bulkGradeError.set(null);
+  }
+
+  /** Give the ticked people (those shown), in list order, the grade from the date; shows how many changed. */
+  protected async bulkGrade(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.bulkGradeBusy()) return;
+    this.bulkGradeBusy.set(true);
+    this.bulkGraded.set(null);
+    this.bulkGradeError.set(null);
+    try {
+      const picked = this.selected();
+      const ids = this.people.visible().filter((p) => picked.has(p.id)).map((p) => p.id);
+      if (ids.length === 0) {
+        this.bulkGradeError.set('Select at least one person to grade.');
+        return;
+      }
+      this.bulkGraded.set(await this.people.bulkGrade(ids, this.bulkGradeValue(), this.bulkGradeFrom()));
+      this.selected.set(new Set());
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.bulkGradeError.set(refusal ?? 'The selected people could not be graded.');
+    } finally {
+      this.bulkGradeBusy.set(false);
     }
   }
 
