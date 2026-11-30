@@ -1,0 +1,126 @@
+diff --git a/src/main/frontend/src/app/features/crews/crew-row.ts b/src/main/frontend/src/app/features/crews/crew-row.ts
+index ab3d54dd..1600c37e 100644
+--- a/src/main/frontend/src/app/features/crews/crew-row.ts
++++ b/src/main/frontend/src/app/features/crews/crew-row.ts
+@@ -1,5 +1,5 @@
+ import { Component, computed, inject, input, signal } from '@angular/core';
+-import { PeopleStore } from '../people/people-store';
++import { PeopleStore, nameWithGrade } from '../people/people-store';
+ import { DueTotals } from '../summary/due-totals';
+ import { fixed2 } from '../rates/rates-store';
+ import { FigurePipe } from '../../core/figure';
+@@ -15,7 +15,7 @@ import { Crew, CrewsStore } from './crews-store';
+     <div [attr.data-testid]="'crew-row-' + c.name" class="crew">
+       <h3>{{ c.name }}</h3>
+       <p>
+-        Lead <strong data-testid="crew-lead">{{ c.leadName }}</strong>
++        Lead <strong data-testid="crew-lead">{{ leadShown() }}</strong>
+         · Due total <strong data-testid="crew-due-total">{{ dueTotal() | figure: figLocale() }}</strong>
+       </p>
+       <ul [attr.aria-label]="'Members of ' + c.name">
+@@ -55,7 +55,15 @@ export class CrewRow {
+   protected readonly people = inject(PeopleStore);
+   private readonly store = inject(CrewsStore);
+   private readonly totals = inject(DueTotals);
++  private readonly session = inject(Session);
+   protected readonly choice = signal('');
++
++  /** The lead's name with their grade in force on the sheet's today; the stored name when not listed. */
++  protected readonly leadShown = computed(() => {
++    const c = this.crew();
++    const lead = c.leadId === null ? undefined : this.people.people().find((p) => p.id === c.leadId);
++    return lead ? nameWithGrade(lead, this.session.today() ?? '') : c.leadName;
++  });
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+ 
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index 0c839b0a..45c3a1f5 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -36,6 +36,11 @@ export function gradeOn(person: Person, date: string): Grade {
+   return best?.grade ?? person.grade;
+ }
+ 
++/** A person's name as the screen shows it: "<name> (<grade in force on the date>)". */
++export function nameWithGrade(person: Person, date: string): string {
++  return `${person.name} (${gradeOn(person, date)})`;
++}
++
+ export interface Person {
+   id: number;
+   name: string;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7974e26c..48d17127 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -6,7 +6,7 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
+ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from '../claims/paste-claims';
+ import { ImportPeople } from './import-people';
+-import { GRADES, Grade, PeopleStore, Person, PersonConflict, gradeOn, personTagsOf } from './people-store';
++import { GRADES, Grade, PeopleStore, Person, PersonConflict, gradeOn, nameWithGrade, personTagsOf } from './people-store';
+ import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+ import { DueTotals, addDays } from '../summary/due-totals';
+@@ -262,7 +262,7 @@ function csvField(v: string): string {
+                 <td><input type="checkbox" data-testid="person-select" [checked]="store.selected().has(p.id)"
+                   (change)="store.select(p.id, $any($event.target).checked); bulkGradeError.set(null)"
+                   [attr.aria-label]="'Select ' + p.name" /></td>
+-                <td data-testid="person-name">{{ p.name }}</td>
++                <td data-testid="person-name">{{ shownName(p) }}</td>
+                 @if (shows('aliases')) { <td data-testid="person-aliases">{{ aliasesOf(p) }}</td> }
+                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+                 @if (shows('terms')) { <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td> }
+@@ -831,12 +831,12 @@ export class People {
+ 
+   /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+   protected patronNamesOf(person: Person): string {
+-    const byId = new Map(this.store.people().map((p) => [p.id, p.name]));
++    const byId = new Map(this.store.people().map((p) => [p.id, p]));
+     return this.sharesOf(person)
+-      .map((s) => ({ name: byId.get(s.id), share: s.share }))
+-      .filter((s): s is { name: string; share: bigint } => s.name !== undefined)
+-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+-      .map((s) => `${s.name} ${fixed2(s.share)}`)
++      .map((s) => ({ patron: byId.get(s.id), share: s.share }))
++      .filter((s): s is { patron: Person; share: bigint } => s.patron !== undefined)
++      .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
++      .map((s) => `${this.shownName(s.patron)} ${fixed2(s.share)}`)
+       .join(', ');
+   }
+ 
+@@ -1360,6 +1360,11 @@ export class People {
+     return personTagsOf(person).join(', ');
+   }
+ 
++  /** The person's name with their grade in force on the sheet's today. */
++  protected shownName(person: Person): string {
++    return nameWithGrade(person, this.session.today() ?? '');
++  }
++
+   /** The person's grade in force on the sheet's today. */
+   protected gradeToday(person: Person): string {
+     return gradeOn(person, this.session.today() ?? '');
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+index a20a6451..8f0dafff 100644
+--- a/src/main/frontend/src/app/features/search/tree-search.ts
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
+ import { asOfInterceptor } from '../../core/as-of-interceptor';
+ import { Session } from '../../core/session';
+ import { ClaimsStore } from '../claims/claims-store';
+-import { PeopleStore, liveHolds } from '../people/people-store';
++import { PeopleStore, liveHolds, nameWithGrade } from '../people/people-store';
+ import { PeriodsStore } from '../periods/periods-store';
+ import { PoolsStore } from '../pools/pools-store';
+ import { NA, RatesStore, fixed2 } from '../rates/rates-store';
+@@ -113,7 +113,7 @@ export class TreeSearch {
+         .filter((p) => matches(p.name) || (aliases.get(p.id) ?? []).some(matches))
+         .map((p) => {
+           const d = due.get(p.id);
+-          return `${sheet.id} ${p.name} ${d === undefined ? NA : fixed2(d)}`;
++          return `${sheet.id} ${nameWithGrade(p, day ?? '')} ${d === undefined ? NA : fixed2(d)}`;
+         });
+     } finally {
+       injector.destroy();
