@@ -1,0 +1,214 @@
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 9207375c..e32002d5 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -11,8 +11,8 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class ClosePeriod {
+     public void close(@Val ValidClose request, PeriodRepository repository, ClaimRepository claims,
+-            net.officefloor.hq.app.person.PersonRepository people,
++            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
+             Out<Period> closed) throws InvalidPeriodException {
+-        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people, request.soft()));
++        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people, pools, request.soft()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index 96e3a43d..fb8fa110 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -11,13 +11,15 @@ public final class PeriodCloser {
+ 
+     /** Closes the open period now as the user, fixing its due-totals; the closed period. */
+     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
+-            net.officefloor.hq.app.person.PersonRepository people) throws InvalidPeriodException {
+-        return closeNow(period, user, repository, claims, people, false);
++            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools)
++            throws InvalidPeriodException {
++        return closeNow(period, user, repository, claims, people, pools, false);
+     }
+ 
+-    /** Closes (soft when soft) the period now as the user, fixing its due-totals; the closed period. */
++    /** Closes (soft when soft) the period now as the user, fixing its due-totals and every pool member's cut; the closed period. */
+     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
+-            net.officefloor.hq.app.person.PersonRepository people, boolean soft) throws InvalidPeriodException {
++            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
++            boolean soft) throws InvalidPeriodException {
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         var today = claims.today(period.sheetId());
+         java.util.Map<Long, java.util.List<net.officefloor.hq.app.person.PersonHold>> holds = new java.util.HashMap<>();
+@@ -43,6 +45,7 @@ public final class PeriodCloser {
+         }
+         perPerson.replaceAll((k, v) -> v.setScale(2));
+         repository.fixPersonTotals(period, perPerson, carried);
++        pools.fixCuts(period.sheetId(), period.id());
+         return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson,
+                 soft, period.cap(), carried);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+index 12571c43..a2fab3a0 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+@@ -3,14 +3,16 @@ package net.officefloor.hq.app.period;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Reopens the closed period: its fixed due-total is dropped, so its due-total is live again. */
++/** Reopens the closed period: its fixed due-total is dropped, so its due-total and its pool members' cuts are live again. */
+ public class ReopenPeriod {
+-    public void reopen(@Val ValidReopen request, PeriodRepository repository, Out<Period> reopened)
++    public void reopen(@Val ValidReopen request, PeriodRepository repository,
++            net.officefloor.hq.app.pool.PoolRepository pools, Out<Period> reopened)
+             throws InvalidPeriodException {
+         Period period = request.period();
+         if (!repository.reopen(period, request.user())) {
+             throw new InvalidPeriodException("That period is not closed.");
+         }
++        pools.unfixCuts(period.id());
+         reopened.set(new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index dd47ad4b..fc312d5a 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -118,14 +118,25 @@ public class PoolRepository {
+         List<String> names = new ArrayList<>();
+         List<Map<Long, Map<String, String>>> past = new ArrayList<>();
+         List<Date> ends = new ArrayList<>();
+-        jdbc.query("SELECT p.name, p.to_date FROM period p JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ?"
+-                + " AND p.to_date <= COALESCE(CAST(? AS DATE), s.today)"
++        // a period closed (or soft-closed) by then shows the cuts fixed when it was closed, whatever its to-date
++        List<Long> fixedIds = new ArrayList<>();
++        jdbc.query("SELECT p.name, p.to_date, p.id, CASE WHEN p.closed AND EXISTS (SELECT 1 FROM period_pool_cut f"
++                + " WHERE f.period_id = p.id AND (CAST(? AS DATE) IS NULL OR f.made_on <= CAST(? AS DATE))) THEN 1 ELSE 0 END"
++                + " FROM period p JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ?"
++                + " AND (p.to_date <= COALESCE(CAST(? AS DATE), s.today) OR (p.closed AND EXISTS (SELECT 1 FROM period_pool_cut f"
++                + " WHERE f.period_id = p.id AND (CAST(? AS DATE) IS NULL OR f.made_on <= CAST(? AS DATE)))))"
+                 + " AND (CAST(? AS DATE) IS NULL OR p.added_on <= CAST(? AS DATE)) ORDER BY p.from_date, p.id",
+                 (RowCallbackHandler) rs -> {
+                     names.add(rs.getString(1));
+                     ends.add(rs.getDate(2));
+-                }, sheetId, day, day, day);
+-        for (Date end : ends) {
++                    fixedIds.add(rs.getInt(4) == 1 ? rs.getLong(3) : null);
++                }, day, day, sheetId, day, day, day, day, day);
++        for (int e = 0; e < ends.size(); e++) {
++            Date end = ends.get(e);
++            if (fixedIds.get(e) != null) {
++                past.add(fixedCuts(fixedIds.get(e)));
++                continue;
++            }
+             Map<Long, Map<String, String>> cuts = new HashMap<>();
+             for (PoolResponse p : build(sheetId, end, true)) {
+                 Map<String, String> byMember = new HashMap<>();
+@@ -150,6 +161,36 @@ public class PoolRepository {
+         return out;
+     }
+ 
++    /** The cuts fixed for a closed period: by pool, then by member key. */
++    private Map<Long, Map<String, String>> fixedCuts(long periodId) {
++        Map<Long, Map<String, String>> cuts = new HashMap<>();
++        jdbc.query("SELECT pool_id, member_key, cut FROM period_pool_cut WHERE period_id = ?",
++                (RowCallbackHandler) rs -> cuts.computeIfAbsent(rs.getLong(1), k -> new HashMap<>())
++                        .put(rs.getString(2), rs.getString(3)), periodId);
++        return cuts;
++    }
++
++    /**
++     * Fixes every pool member's cut for the period as it stands now (the cut shown on the sheet's today),
++     * replacing any fixed before; the day is the sheet's today of the close.
++     */
++    public void fixCuts(String sheetId, long periodId) {
++        jdbc.update("DELETE FROM period_pool_cut WHERE period_id = ?", periodId);
++        Date today = jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
++        if (today == null) today = Date.valueOf(LocalDate.now());
++        for (PoolResponse p : build(sheetId, null, false)) {
++            for (PoolResponse.Member m : p.members()) {
++                jdbc.update("INSERT INTO period_pool_cut (period_id, pool_id, member_key, cut, made_on) VALUES (?, ?, ?, ?, ?)",
++                        periodId, p.id(), memberKey(m), m.cut() == null ? "" : m.cut(), today);
++            }
++        }
++    }
++
++    /** Drops the cuts fixed for the period, so they are live again. */
++    public void unfixCuts(long periodId) {
++        jdbc.update("DELETE FROM period_pool_cut WHERE period_id = ?", periodId);
++    }
++
+     /** A member's key within its pool: the person, or the member pool. */
+     private static String memberKey(PoolResponse.Member m) {
+         return m.memberPoolId() != null ? "pool:" + m.memberPoolId() : "person:" + m.personId();
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+index 4e0b453f..1953894c 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+@@ -46,7 +46,8 @@ public record PoolResponse(long id, String name, String totalShare, boolean bala
+     /**
+      * The member's cut as it stood at the end of a period whose to-date is on or before the sheet's today
+      * (the pool, its members, the pot and the holds as they were then, that day as the sheet's today);
+-     * blank when there was none.
++     * blank when there was none. A closed (or soft-closed) period shows instead the cut fixed when it was
++     * closed, whatever its to-date (blank for a member added since), until it is reopened.
+      */
+     public record PeriodCut(String period, String cut) {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 06cd7162..01d56c15 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -11,7 +11,8 @@ public class SetSheetToday {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles,
+             SheetRepository repository, net.officefloor.hq.app.Rollup rollup,
+             net.officefloor.hq.app.period.PeriodRepository periods, net.officefloor.hq.app.claim.ClaimRepository claims,
+-            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.Audit audit,
++            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
++            net.officefloor.hq.app.Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidSheetException::new);
+         String id = sheetId == null ? "" : sheetId.trim();
+@@ -42,7 +43,7 @@ public class SetSheetToday {
+             // A new today closes every open claim editor: their locks are released.
+             claims.unlockAll(id);
+         }
+-        autoClose(id, by, today, viewerRoles, periods, claims, people, audit);
++        autoClose(id, by, today, viewerRoles, periods, claims, people, pools, audit);
+         rollup.record(id, by);
+         sheet.set(SheetResponse.of(id, repository));
+     }
+@@ -53,7 +54,8 @@ public class SetSheetToday {
+      */
+     private static void autoClose(String id, String by, LocalDate today, net.officefloor.hq.app.setting.SettingRepository settings,
+             net.officefloor.hq.app.period.PeriodRepository periods, net.officefloor.hq.app.claim.ClaimRepository claims,
+-            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.Audit audit) throws InvalidSheetException {
++            net.officefloor.hq.app.person.PersonRepository people, net.officefloor.hq.app.pool.PoolRepository pools,
++            net.officefloor.hq.app.Audit audit) throws InvalidSheetException {
+         String grace = settings.graceDays(id);
+         if (grace.isEmpty()) return;
+         int days = Integer.parseInt(grace);
+@@ -63,7 +65,7 @@ public class SetSheetToday {
+                 .toList();
+         for (var period : due) {
+             try {
+-                var closed = net.officefloor.hq.app.period.PeriodCloser.closeNow(period, by, periods, claims, people);
++                var closed = net.officefloor.hq.app.period.PeriodCloser.closeNow(period, by, periods, claims, people, pools);
+                 audit.record(net.officefloor.hq.app.period.PeriodCloser.line(closed, by) + " auto=yes");
+             } catch (net.officefloor.hq.app.period.InvalidPeriodException e) {
+                 throw new InvalidSheetException(e.getMessage());
+diff --git a/src/main/resources/db/migration/V101__period_pool_cut.sql b/src/main/resources/db/migration/V101__period_pool_cut.sql
+new file mode 100644
+index 00000000..8c932963
+--- /dev/null
++++ b/src/main/resources/db/migration/V101__period_pool_cut.sql
+@@ -0,0 +1,11 @@
++-- Each pool member's cut for a closed (or soft-closed) period, fixed as it stood when the period was
++-- closed (blank when the member had no cut then), with the sheet's today of the close. The member is
++-- "person:<id>" or "pool:<id>". Dropped when the period is reopened, so the cuts are live again.
++CREATE TABLE period_pool_cut (
++    period_id  BIGINT        NOT NULL REFERENCES period (id),
++    pool_id    BIGINT        NOT NULL,
++    member_key VARCHAR(60)   NOT NULL,
++    cut        VARCHAR(30)   DEFAULT '' NOT NULL,
++    made_on    DATE          NOT NULL,
++    PRIMARY KEY (period_id, pool_id, member_key)
++);
