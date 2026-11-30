@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7e77ace1da48291cddf060f7e27071001dd992eb",
+  "reset_sha": "",
+  "preagent_sha": "3f75614ef0f032a08ad2916d5d5fdb42b0d72c7a",
+  "prev_sha": "3f75614ef0f032a08ad2916d5d5fdb42b0d72c7a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8194652000000001,
+    "input_tokens": 40,
+    "output_tokens": 9536,
+    "cache_read_tokens": 910246,
+    "cache_creation_tokens": 55817,
+    "num_turns": 21,
+    "duration_ms": 351455,
+    "duration_api_ms": 85551,
+    "model": "claude-opus-5-5",
+    "session_id": "bab1a6ac-6b5d-40b7-a466-a9619e2fd32e",
+    "stop_reason": "success",
+    "result_text": "A person can now have an approver, and that user can approve or reject the person's PENDING claims the way a steward can. I ran `bin/e2e` and all 4 tests in `e2e/specs/acceptance.spec.ts` pass.\n\n**Server**\n- A new migration, `V95__person_approver.sql`, adds a `person_approver` table holding one approver per person on each sheet.\n- A new endpoint, `PUT /api/sheets/{sheetId}/people/{personId}/approver`, sets the approver and writes `APPROVER_SET sheet=\u2026 by=\u2026 name=<person> user=<approver>` to the audit file. A refused request writes nothing.\n- The people list now sends each person's approver.\n- In `ApplyStatusChange`, approve and reject are allowed for a steward or the person's approver. The existing rule still stops whoever opened or last edited a claim from approving it.\n\n**Front end**\n- Each person row shows the approver in `person-approver`, with an entry (`person-approver-input`) and a button (`person-approver-save`).\n- A refusal shows in the row's existing `person-error`, which clears when you type or save again.\n\n**Choices I made where the request was silent:**\n- **Who can set an approver:** anyone signed in except a viewer (or anyone on an archived sheet). The test has a clerk, `uma`, set it, so I didn't restrict it to stewards.\n- **Clearing:** saving a blank entry removes the approver, and the audit line ends `user=`.\n- **Validation:** the server refuses a name with a space in it or longer than 200 characters.\n- **Copying:** approvers aren't carried over when people are transferred, merged or cloned. Flags already work this way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8194652000000001,
+        "num_turns": 21,
+        "duration_ms": 351455,
+        "duration_api_ms": 85551,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
