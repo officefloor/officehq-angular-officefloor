@@ -15,10 +15,13 @@ export class Session {
 
   readonly user = signal<string | null>(null);
   readonly sheet = signal<Sheet | null>(null);
+  /** Counts sheet loads, so what is kept per sheet is re-read each time a sheet is (re-)loaded. */
+  readonly loads = signal(0);
 
   signIn(name: string): void {
     this.user.set(name);
     this.sheet.set(null);
+    this.loads.update((n) => n + 1);
   }
 
   /** Load a sheet by id, re-read from the store. A never-used id starts an empty sheet. */
@@ -29,6 +32,7 @@ export class Session {
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { user }),
     );
     this.sheet.set(sheet);
+    this.loads.update((n) => n + 1);
   }
 
   /** Change the active sheet's today. Rejects when the store refuses the date. */

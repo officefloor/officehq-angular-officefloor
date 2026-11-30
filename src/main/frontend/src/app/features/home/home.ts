@@ -1,9 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { PeopleSection } from '../people/people';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
+  imports: [PeopleSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -35,6 +37,7 @@ import { Session } from '../../core/session';
             />
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
+          <app-people />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }

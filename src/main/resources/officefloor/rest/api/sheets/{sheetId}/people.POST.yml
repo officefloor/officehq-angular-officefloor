@@ -1,0 +1,12 @@
+# Add a person to a sheet (POST /api/sheets/{sheetId}/people). An empty name or a grade other than
+# A, B or C is refused with 400.
+validate:
+  class: net.officefloor.hq.app.person.ValidatePerson
+  next: build
+build:
+  class: net.officefloor.hq.app.person.BuildPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

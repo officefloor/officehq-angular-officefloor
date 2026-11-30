@@ -1,0 +1,11 @@
+# Edit a person on a sheet (PUT /api/sheets/{sheetId}/people/{personId}). Validated as an add.
+validate:
+  class: net.officefloor.hq.app.person.ValidatePerson
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

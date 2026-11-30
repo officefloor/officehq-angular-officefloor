@@ -1,0 +1,138 @@
+import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Session } from '../../core/session';
+import { GRADES, Grade, People, Person } from './people.service';
+
+// The people on the sheet: a form that adds a person or edits the one opened, and the list.
+@Component({
+  selector: 'app-people',
+  template: `
+    <section aria-labelledby="people-heading">
+      <h2 id="people-heading">People</h2>
+      <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add a person' : 'Edit a person'">
+        <label for="person-form-name">Name</label>
+        <input
+          id="person-form-name"
+          data-testid="person-form-name"
+          [value]="name()"
+          (input)="onName($event)"
+        />
+        <label for="person-form-grade">Grade</label>
+        <select
+          id="person-form-grade"
+          data-testid="person-form-grade"
+          [value]="grade()"
+          (change)="onGrade($event)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
+          {{ editingId() === null ? 'Add person' : 'Save person' }}
+        </button>
+        @if (editingId() !== null) {
+          <button type="button" data-testid="person-form-cancel" (click)="cancel()">Cancel</button>
+        }
+        @if (error(); as err) {
+          <p role="alert" data-testid="person-form-error">{{ err }}</p>
+        }
+      </form>
+      <ul aria-label="People on the sheet">
+        @for (p of people.list(); track p.id) {
+          <li [attr.data-testid]="'person-row-' + p.id">
+            <span data-testid="person-name">{{ p.name }}</span>
+            — grade <span data-testid="person-grade">{{ p.grade }}</span>
+            <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
+              Edit<span class="visually-hidden"> {{ p.name }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  `,
+  styles: `
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+  `,
+})
+export class PeopleSection {
+  protected readonly people = inject(People);
+  private readonly session = inject(Session);
+  protected readonly grades = GRADES;
+  protected readonly name = signal('');
+  protected readonly grade = signal<Grade>('A');
+  protected readonly editingId = signal<number | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly busy = signal(false);
+
+  constructor() {
+    // Re-read the people each time a sheet is loaded (or re-loaded).
+    effect(() => {
+      this.session.loads();
+      untracked(() => {
+        this.reset();
+        this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
+      });
+    });
+  }
+
+  protected onName(e: Event): void {
+    this.name.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  protected onGrade(e: Event): void {
+    this.grade.set((e.target as HTMLSelectElement).value as Grade);
+    this.error.set(null);
+  }
+
+  protected open(p: Person): void {
+    this.editingId.set(p.id);
+    this.name.set(p.name);
+    this.grade.set(p.grade);
+    this.error.set(null);
+  }
+
+  protected cancel(): void {
+    this.reset();
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    this.error.set(null);
+    const name = this.name();
+    const grade = this.grade();
+    if (!name.trim()) {
+      this.error.set('Type a name for the person.');
+      return;
+    }
+    if (!GRADES.includes(grade)) {
+      this.error.set('Pick a grade: A, B or C.');
+      return;
+    }
+    const id = this.editingId();
+    this.busy.set(true);
+    try {
+      if (id === null) await this.people.add(name, grade);
+      else await this.people.edit(id, name, grade);
+      this.reset();
+    } catch {
+      this.error.set(id === null ? 'The person could not be added.' : 'The person could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private reset(): void {
+    this.editingId.set(null);
+    this.name.set('');
+    this.grade.set('A');
+    this.error.set(null);
+  }
+}
