@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, ClaimsStore, Hold } from '../claims/claims-store';
+import { Claim, ClaimsStore, Hold, RETIRED_HOLD_FROM } from '../claims/claims-store';
 import { PoolsStore } from '../pools/pools-store';
 import { CrewsStore } from '../crews/crews-store';
 
@@ -545,5 +545,5 @@ export class PeopleStore {
 export function liveHolds(person: Person, today: string | null): Hold[] {
   const holds = person.holds ?? [];
   if (!person.retiredFrom || today === null || today < person.retiredFrom) return holds;
-  return [...holds, { from: '0000-01-01', to: null }];
+  return [...holds, { from: RETIRED_HOLD_FROM, to: null }];
 }

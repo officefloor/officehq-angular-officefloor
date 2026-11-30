@@ -178,9 +178,10 @@ public class Rollup {
         BigDecimal overdue = ZERO;
         boolean fixed = false;
         for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
+            // a held claim (by the person's hold or its own) still counts in claimed; only its due leaves the totals
+            if (claim.countsClaimed(Person.liveHolds(java.util.List.of(), person.retiredFrom(), today), today)
+                    && claim.corrects() == null) claimed = claimed.add(claim.amount());
             if (!claim.countsLive(person.liveHolds(today), today)) continue;
-            // a claim that corrects another is left out of claimed (its due still counts)
-            if (claim.corrects() == null) claimed = claimed.add(claim.amount());
             BigDecimal figure = claims.due(claim);
             if (figure != null) due = due.add(figure);
             // overdue: open or pending with its due-by (plus its grade's grace) before the sheet's today

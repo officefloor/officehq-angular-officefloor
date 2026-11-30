@@ -131,6 +131,22 @@ export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold
   );
 }
 
+/** The hold that stands for a reached retirement (see liveHolds): it covers every date. */
+export const RETIRED_HOLD_FROM = '0000-01-01';
+
+/**
+ * Whether a claim counts in claimed (a person's claimed, the claimed-total): as countsLive, but a hold
+ * (its person's or its own) does not take it out; only a reached retirement does.
+ */
+export function countsClaimed(claim: Claim, held: ReadonlyMap<number, readonly Hold[]>, today: string | null): boolean {
+  if (isDeferred(claim, today)) return false;
+  const retired = (held.get(claim.personId) ?? []).filter((h) => h.from === RETIRED_HOLD_FROM && h.to === null);
+  return (
+    claim.status === 'SETTLED' ||
+    (isOpenStatus(claim.status) && (isBound(claim) || !heldOn(retired, claim.date)))
+  );
+}
+
 /** A status log line: `<STATUS> by <user> on <date> due=<due>`. */
 const LOG_LINE = /^(DRAFT|OPEN|PENDING|SETTLED|VOID|REVIEW) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
 
@@ -374,15 +390,15 @@ export class ClaimsStore {
   readonly held = signal<ReadonlyMap<number, readonly Hold[]>>(new Map());
 
   /**
-   * Each person's claimed, in cents: only open and settled claims count, and open claims dated within a hold do not
-   * (unless bound by a statement); a claim that corrects another is left out.
+   * Each person's claimed, in cents: only open and settled claims count (a held one too; only a reached retirement
+   * leaves an unbound open claim out); a claim that corrects another is left out.
    */
   readonly claimedCents = computed(() => {
     const map = new Map<number, number>();
     const held = this.held();
     const today = this.session.today();
     for (const c of this.claims()) {
-      if (countsLive(c, held, today) && c.corrects === null) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+      if (countsClaimed(c, held, today) && c.corrects === null) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
     }
     return map;
   });

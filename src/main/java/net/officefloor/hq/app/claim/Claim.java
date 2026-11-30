@@ -113,6 +113,16 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
     }
 
     /**
+     * Whether the claim counts in claimed (a person's claimed, the claimed-total): as {@link #countsLive}, but
+     * a hold (the person's or the claim's own) does not take it out; only the holds given (a retirement's) do.
+     */
+    public boolean countsClaimed(java.util.List<net.officefloor.hq.app.person.PersonHold> holds, LocalDate today) {
+        if (deferredOn(today)) return false;
+        return status == ClaimStatus.SETTLED
+                || (status.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
+    }
+
+    /**
      * Whether the claim counts in a period's due-total given the status it had at the end of the
      * period's last day (null when it did not exist yet): as {@link #countsLive}, but by that status;
      * a claim deferred on the sheet's today, or one still open and dated within a hold, is still left out.
