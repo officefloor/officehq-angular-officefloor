@@ -1,0 +1,119 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 387eb85a..1a2342b4 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -243,16 +243,25 @@ export class Claims {
+   }
+ 
+   /**
+-   * The late charge on a claim's figure: the late percent of it for every full 30 days the sheet's today
+-   * is past the claim's due-by, rounded like a due. Never bound by a statement: it follows today.
++   * The late charge on a claim's figure: for each full 30 days the sheet's today is past the claim's due-by,
++   * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure,
++   * each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
++   * Never bound by a statement: it follows today.
+    */
+   private lateCents(c: Claim, figure: number): number {
+     const today = this.session.sheet()?.today;
+     if (!today || c.corrects !== null) return 0; // a correction carries no late charge
+-    const days = daysBetween(this.dueBy(c), today);
++    const dueBy = this.dueBy(c);
++    const days = daysBetween(dueBy, today);
+     const periods = days > 0 ? Math.floor(days / 30) : 0;
+-    if (periods === 0) return 0;
+-    return dueCents(figure * periods, this.settings.latePctOn(c.date), this.halfUp(c));
++    const halfUp = this.halfUp(c);
++    let total = 0;
++    for (let k = 1; k <= periods; k++) {
++      const pct = this.settings.latePctOn(addDays(dueBy, 30 * k));
++      if (toCents(pct) === 0) continue;
++      total += dueCents(figure, pct, halfUp);
++    }
++    return total;
+   }
+ 
+   /**
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index fd882676..fc54701d 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -108,7 +108,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+             (focus)="onGradeFocus(g)"
+           />
+         }
+-        <label for="setting-late-pct">Late percent (added to an overdue claim's due for every full 30 days)</label>
++        <label for="setting-late-pct">Late percent (for every full 30 days a claim is overdue, the percent in force on that boundary date is added)</label>
+         <input
+           id="setting-late-pct"
+           data-testid="setting-late-pct"
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index 257a2e1d..aa349129 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -221,7 +221,7 @@ public class SettingsRepository {
+         return money(dated(sheetId, LATE_PCT).on(today(sheetId))).orElse(DEFAULT_LATE_PCT);
+     }
+ 
+-    /** The sheet's late percent on each date: a claim's late charge is worked at the one in force on its date. */
++    /** The sheet's late percent on each date: each 30-day boundary of a claim's late charge is worked at the one in force on that boundary date. */
+     public java.util.function.Function<String, BigDecimal> latePcts(String sheetId) {
+         Dated d = dated(sheetId, LATE_PCT);
+         return date -> money(d.on(date)).orElse(DEFAULT_LATE_PCT);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 55b98c63..678b09d5 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -32,7 +32,7 @@ public final class Dues {
+             this(today, terms, pct, policy, null);
+         }
+ 
+-        /** The late percent in force on a claim's date (yyyy-mm-dd). */
++        /** The late percent in force on a date (yyyy-mm-dd), such as a late-charge boundary. */
+         public BigDecimal pctOn(String date) {
+             return pcts == null || date == null ? pct : pcts.apply(date);
+         }
+@@ -79,28 +79,32 @@ public final class Dues {
+     }
+ 
+     /**
+-     * The late charge on a figure of an OPEN claim of the given date: the late percent of the figure for
+-     * every full 30 days the claim is past its due-by (fixed when it was created), rounded by the claim's date against the
+-     * policy date (see {@link #rounding}), two decimals;
+-     * zero when it is not overdue by a full 30 days, and null when the figure is n/a.
++     * The late charge on a figure of an OPEN claim of the given date: for each full 30 days the claim is past its
++     * due-by (fixed when it was created), the late percent in force on that boundary date (the due-by plus 30, 60,
++     * 90 ... days) of the figure, each rounded by the claim's date against the policy date (see {@link #rounding}),
++     * two decimals, and the charges added up; a boundary whose percent is 0.00 adds nothing. Zero when it is not
++     * overdue by a full 30 days, and null when the figure is n/a.
+      */
+     public static BigDecimal lateCharge(BigDecimal figure, String date, String dueByDate, Late late) {
+         if (figure == null) {
+             return null;
+         }
+-        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+-        BigDecimal pct = late == null ? null : late.pctOn(date);
+-        if (late == null || late.today() == null || pct == null || pct.signum() == 0) {
+-            return zero;
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        if (late == null || late.today() == null || dueByDate == null) {
++            return total;
+         }
+         LocalDate dueBy = LocalDate.parse(dueByDate);
+         long days = ChronoUnit.DAYS.between(dueBy, LocalDate.parse(late.today()));
+         long periods = days > 0 ? days / 30 : 0;
+-        if (periods == 0) {
+-            return zero;
++        RoundingMode mode = rounding(date, late);
++        for (long k = 1; k <= periods; k++) {
++            BigDecimal pct = late.pctOn(dueBy.plusDays(30 * k).toString());
++            if (pct == null || pct.signum() == 0) {
++                continue;
++            }
++            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+         }
+-        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+-                .setScale(2, rounding(date, late));
++        return total;
+     }
+ 
+     /** A live figure raised to the floor; null (n/a) stays null. */
