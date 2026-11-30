@@ -2,6 +2,8 @@ package net.officefloor.hq.app.period;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Map;
 import net.officefloor.hq.app.Audit;
@@ -46,6 +48,10 @@ public class ClosePeriod {
         }
         Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
+        Map<Long, BigDecimal> personTotals = new LinkedHashMap<>();
+        for (Long personId : grades.keySet()) {
+            personTotals.put(personId, BigDecimal.ZERO.setScale(2));
+        }
         for (ClaimResponse c : claims.list(id)) {
             List<GradeFrom> grade = grades.get(c.personId());
             if (grade == null || !Dues.live(c, held.get(c.personId())) || c.date().compareTo(current.from()) < 0
@@ -55,11 +61,14 @@ public class ClosePeriod {
             BigDecimal d = dues.due(c, grade);
             if (d != null) {
                 total = total.add(d);
+                personTotals.merge(c.personId(), d, BigDecimal::add);
             }
         }
-        periods.close(id, current.name(), total);
+        periods.close(id, current.name(), total, personTotals);
         audit.change("PERIOD_CLOSED", id, request.user().trim(), "period=" + current.name(),
                 "total=" + total.toPlainString());
-        period.set(new PeriodResponse(current.name(), current.from(), current.to(), true, total.toPlainString()));
+        period.set(new PeriodResponse(current.name(), current.from(), current.to(), true, total.toPlainString(),
+                personTotals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new))));
     }
 }

@@ -3,7 +3,9 @@ package net.officefloor.hq.app.period;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,7 +19,8 @@ public class PeriodRepository {
     private static final RowMapper<PeriodResponse> ROW = (rs, n) -> new PeriodResponse(rs.getString("name"),
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
             rs.getBoolean("closed"),
-            rs.getBigDecimal("closed_total") == null ? null : rs.getBigDecimal("closed_total").setScale(2).toPlainString());
+            rs.getBigDecimal("closed_total") == null ? null : rs.getBigDecimal("closed_total").setScale(2).toPlainString(),
+            Map.of());
 
     private final JdbcTemplate jdbc;
 
@@ -27,8 +30,19 @@ public class PeriodRepository {
 
     /** The sheet's periods, by from-date. */
     public List<PeriodResponse> list(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date, id",
                 ROW, sheetId);
+        Map<String, Map<Long, String>> totals = new LinkedHashMap<>();
+        jdbc.query("SELECT p.name, t.person_id, t.total FROM period_person_total t JOIN period p ON p.id = t.period_id "
+                + "WHERE p.sheet_id = ? ORDER BY t.person_id", rs -> {
+                    totals.computeIfAbsent(rs.getString("name"), k -> new LinkedHashMap<>()).put(rs.getLong("person_id"),
+                            rs.getBigDecimal("total").setScale(2).toPlainString());
+                }, sheetId);
+        return found.stream().map(p -> withTotals(p, totals.getOrDefault(p.name(), Map.of()))).toList();
+    }
+
+    private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals) {
+        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals);
     }
 
     /** Lock the sheet's row so that periods are added to it one at a time. */
@@ -53,7 +67,7 @@ public class PeriodRepository {
     public PeriodResponse add(String sheetId, String name, LocalDate from, LocalDate to) {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId, name,
                 Date.valueOf(from), Date.valueOf(to));
-        return new PeriodResponse(name, from.toString(), to.toString(), false, null);
+        return new PeriodResponse(name, from.toString(), to.toString(), false, null, Map.of());
     }
 
     /** The sheet's period of a name (without regard to case), locked until the transaction ends; empty when none. */
@@ -70,14 +84,23 @@ public class PeriodRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Close a period, fixing its due-total. */
-    public void close(String sheetId, String name, BigDecimal total) {
+    /** Close a period, fixing its due-total and each person's due-total for it. */
+    public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
+        String key = name.toLowerCase(Locale.ROOT);
         jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name_key = ?", total,
-                sheetId, name.toLowerCase(Locale.ROOT));
+                sheetId, key);
+        jdbc.update("DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)",
+                sheetId, key);
+        for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet()) {
+            jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) "
+                    + "SELECT id, ?, ? FROM period WHERE sheet_id = ? AND name_key = ?", e.getKey(), e.getValue(), sheetId, key);
+        }
     }
 
     /** Reopen a closed period: its due-total is live again. */
     public void reopen(String sheetId, String name) {
+        jdbc.update("DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)",
+                sheetId, name.toLowerCase(Locale.ROOT));
         jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name_key = ?",
                 sheetId, name.toLowerCase(Locale.ROOT));
     }

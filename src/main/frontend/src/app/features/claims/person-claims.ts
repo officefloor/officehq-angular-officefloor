@@ -13,6 +13,16 @@ import { People } from '../people/people.service';
   template: `
     <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
     <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) }}</strong></p>
+    <ul aria-label="Due total by period">
+      @for (period of periods.list(); track period.name) {
+        <li>
+          {{ period.name }}:
+          <strong [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
+            claims.shownPersonPeriodDueTotal(period, { id: personId(), grades: personGrades() })
+          }}</strong>
+        </li>
+      }
+    </ul>
     <p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) }}</strong></p>
     <p>
       Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>

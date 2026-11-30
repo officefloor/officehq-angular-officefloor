@@ -14,6 +14,8 @@ export interface Period {
   closed: boolean;
   /** The due-total fixed when the period was closed; null while it is open. */
   closedTotal: string | null;
+  /** Each person's due-total for the period fixed when it was closed, by person id; empty while it is open. */
+  personTotals: Readonly<Record<string, string>>;
 }
 
 /** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */

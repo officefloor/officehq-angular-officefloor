@@ -128,27 +128,52 @@ export class Claims {
   }
 
   /**
-   * A period's due-total: the figures of the claims that count live whose date falls in it (each already
-   * rounded, at its person's grade), skipping the ones that are n/a.
+   * A person's live due-total for a period: the figures of their claims that count live whose date falls
+   * in it (each already rounded, at their grade), skipping the ones that are n/a; in cents.
    */
-  periodDueTotal(from: string, to: string, people: readonly { id: number; grades: GradeHistory }[]): string {
-    const grades = new Map(people.map((p) => [p.id, p.grades]));
+  private personPeriodCents(personId: number, grades: GradeHistory, from: string, to: string): number {
     let sum = 0;
-    for (const c of this.list()) {
-      const history = grades.get(c.personId);
-      if (history === undefined || !this.live(c) || c.date < from || c.date > to) continue;
-      const d = this.due(c, history);
+    for (const c of this.byPerson().get(personId) ?? []) {
+      if (!this.live(c) || c.date < from || c.date > to) continue;
+      const d = this.due(c, grades);
       if (d !== 'n/a') sum += toCents(d);
     }
-    return formatCents(sum);
+    return sum;
   }
 
-  /** A period's due-total as the screen shows it: the one fixed when it was closed, else worked live. */
+  /**
+   * A person's due-total for a period as the screen shows it: the one fixed when the period was closed
+   * (0.00 for a person added after that), else worked live.
+   */
+  shownPersonPeriodDueTotal(
+    p: { from: string; to: string; closed: boolean; personTotals?: Readonly<Record<string, string>> },
+    person: { id: number; grades: GradeHistory },
+  ): string {
+    return formatCents(this.shownPersonPeriodCents(p, person));
+  }
+
+  private shownPersonPeriodCents(
+    p: { from: string; to: string; closed: boolean; personTotals?: Readonly<Record<string, string>> },
+    person: { id: number; grades: GradeHistory },
+  ): number {
+    if (p.closed) return toCents(p.personTotals?.[String(person.id)] ?? '0.00');
+    return this.personPeriodCents(person.id, person.grades, p.from, p.to);
+  }
+
+  /** A period's due-total as the screen shows it: the sum of the people's figures for it. A period closed
+   *  before people's figures were kept shows the total fixed when it was closed. */
   shownPeriodDueTotal(
-    p: { from: string; to: string; closed: boolean; closedTotal: string | null },
+    p: {
+      from: string;
+      to: string;
+      closed: boolean;
+      closedTotal: string | null;
+      personTotals?: Readonly<Record<string, string>>;
+    },
     people: readonly { id: number; grades: GradeHistory }[],
   ): string {
-    return p.closed && p.closedTotal !== null ? p.closedTotal : this.periodDueTotal(p.from, p.to, people);
+    if (p.closed && p.closedTotal !== null && Object.keys(p.personTotals ?? {}).length === 0) return p.closedTotal;
+    return formatCents(people.reduce((s, person) => s + this.shownPersonPeriodCents(p, person), 0));
   }
 
   /** Each person's claimed, in cents. */

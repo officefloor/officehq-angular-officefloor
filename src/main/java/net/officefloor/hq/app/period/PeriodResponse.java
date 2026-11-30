@@ -1,8 +1,12 @@
 package net.officefloor.hq.app.period;
 
+import java.util.Map;
+
 /**
  * A period as the screen shows it: its name and its from and to dates (yyyy-mm-dd), both inclusive,
- * whether it is closed, and the due-total fixed when it was closed (null while open).
+ * whether it is closed, the due-total fixed when it was closed (null while open), and each person's
+ * due-total for it fixed when it was closed, by person id (empty while open).
  */
-public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal) {
+public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+        Map<Long, String> personTotals) {
 }
