@@ -32,7 +32,7 @@ public final class Dues {
             this(today, terms, pct, policy, null);
         }
 
-        /** The late percent in force on a claim's date (yyyy-mm-dd). */
+        /** The late percent in force on a date (yyyy-mm-dd), such as a late-charge boundary. */
         public BigDecimal pctOn(String date) {
             return pcts == null || date == null ? pct : pcts.apply(date);
         }
@@ -79,28 +79,32 @@ public final class Dues {
     }
 
     /**
-     * The late charge on a figure of an OPEN claim of the given date: the late percent of the figure for
-     * every full 30 days the claim is past its due-by (fixed when it was created), rounded by the claim's date against the
-     * policy date (see {@link #rounding}), two decimals;
-     * zero when it is not overdue by a full 30 days, and null when the figure is n/a.
+     * The late charge on a figure of an OPEN claim of the given date: for each full 30 days the claim is past its
+     * due-by (fixed when it was created), the late percent in force on that boundary date (the due-by plus 30, 60,
+     * 90 ... days) of the figure, each rounded by the claim's date against the policy date (see {@link #rounding}),
+     * two decimals, and the charges added up; a boundary whose percent is 0.00 adds nothing. Zero when it is not
+     * overdue by a full 30 days, and null when the figure is n/a.
      */
     public static BigDecimal lateCharge(BigDecimal figure, String date, String dueByDate, Late late) {
         if (figure == null) {
             return null;
         }
-        BigDecimal zero = BigDecimal.ZERO.setScale(2);
-        BigDecimal pct = late == null ? null : late.pctOn(date);
-        if (late == null || late.today() == null || pct == null || pct.signum() == 0) {
-            return zero;
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        if (late == null || late.today() == null || dueByDate == null) {
+            return total;
         }
         LocalDate dueBy = LocalDate.parse(dueByDate);
         long days = ChronoUnit.DAYS.between(dueBy, LocalDate.parse(late.today()));
         long periods = days > 0 ? days / 30 : 0;
-        if (periods == 0) {
-            return zero;
+        RoundingMode mode = rounding(date, late);
+        for (long k = 1; k <= periods; k++) {
+            BigDecimal pct = late.pctOn(dueBy.plusDays(30 * k).toString());
+            if (pct == null || pct.signum() == 0) {
+                continue;
+            }
+            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
         }
-        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, rounding(date, late));
+        return total;
     }
 
     /** A live figure raised to the floor; null (n/a) stays null. */

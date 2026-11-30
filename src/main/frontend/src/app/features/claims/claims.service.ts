@@ -243,16 +243,25 @@ export class Claims {
   }
 
   /**
-   * The late charge on a claim's figure: the late percent of it for every full 30 days the sheet's today
-   * is past the claim's due-by, rounded like a due. Never bound by a statement: it follows today.
+   * The late charge on a claim's figure: for each full 30 days the sheet's today is past the claim's due-by,
+   * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure,
+   * each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
+   * Never bound by a statement: it follows today.
    */
   private lateCents(c: Claim, figure: number): number {
     const today = this.session.sheet()?.today;
     if (!today || c.corrects !== null) return 0; // a correction carries no late charge
-    const days = daysBetween(this.dueBy(c), today);
+    const dueBy = this.dueBy(c);
+    const days = daysBetween(dueBy, today);
     const periods = days > 0 ? Math.floor(days / 30) : 0;
-    if (periods === 0) return 0;
-    return dueCents(figure * periods, this.settings.latePctOn(c.date), this.halfUp(c));
+    const halfUp = this.halfUp(c);
+    let total = 0;
+    for (let k = 1; k <= periods; k++) {
+      const pct = this.settings.latePctOn(addDays(dueBy, 30 * k));
+      if (toCents(pct) === 0) continue;
+      total += dueCents(figure, pct, halfUp);
+    }
+    return total;
   }
 
   /**

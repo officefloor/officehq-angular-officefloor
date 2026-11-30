@@ -108,7 +108,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
             (focus)="onGradeFocus(g)"
           />
         }
-        <label for="setting-late-pct">Late percent (added to an overdue claim's due for every full 30 days)</label>
+        <label for="setting-late-pct">Late percent (for every full 30 days a claim is overdue, the percent in force on that boundary date is added)</label>
         <input
           id="setting-late-pct"
           data-testid="setting-late-pct"

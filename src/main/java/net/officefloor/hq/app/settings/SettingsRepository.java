@@ -221,7 +221,7 @@ public class SettingsRepository {
         return money(dated(sheetId, LATE_PCT).on(today(sheetId))).orElse(DEFAULT_LATE_PCT);
     }
 
-    /** The sheet's late percent on each date: a claim's late charge is worked at the one in force on its date. */
+    /** The sheet's late percent on each date: each 30-day boundary of a claim's late charge is worked at the one in force on that boundary date. */
     public java.util.function.Function<String, BigDecimal> latePcts(String sheetId) {
         Dated d = dated(sheetId, LATE_PCT);
         return date -> money(d.on(date)).orElse(DEFAULT_LATE_PCT);
