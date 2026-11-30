@@ -1,0 +1,64 @@
+{
+  "checkpoint": 41,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp41_header-counters",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6f507c4a176ea4cbfad89952ac20d21b4795ad26",
+  "reset_sha": "",
+  "preagent_sha": "8581e074ac68ecf12ab12f8128a33d33d7c8690b",
+  "prev_sha": "8581e074ac68ecf12ab12f8128a33d33d7c8690b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3608902,
+    "input_tokens": 22,
+    "output_tokens": 3294,
+    "cache_read_tokens": 302131,
+    "cache_creation_tokens": 29312,
+    "num_turns": 11,
+    "duration_ms": 209736,
+    "duration_api_ms": 37811,
+    "model": "claude-opus-5-5",
+    "session_id": "b7e2a88d-f178-4752-bb6e-b4e8c388e684",
+    "stop_reason": "success",
+    "result_text": "The header with counters is in, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What changed (front end only):**\n- **New `features/header/header.ts`:** a header that shows the number of people, the claim count for each status (DRAFT, OPEN, PENDING, SETTLED, VOID), the due-total and the overdue-total.\n- **`features/home/home.ts`:** the header sits at the top of the screen whenever a sheet is loaded, so it is always visible, with nothing to scroll to or switch on.\n- **`features/summary/summary.ts`:** the list of statuses is now exported so the header and the summary use the same one.\n\nThe counters stay in step with the figures they repeat because they're worked out from the same data:\n- **People:** counts everyone on the sheet, so retired people are included even when the \"show retired\" box is off.\n- **Status counts:** use the same logic as the summary's status table.\n- **Totals:** use the same sheet-wide calculations as the rollup's due-total and overdue-total.\n\nThe server, the stored data and the audit records did not change. The data was already there, and the test expects no new audit records.\n\nThe status-counting logic now appears twice, once in the summary and once in the header. If you'd like, I can move it into one shared place.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3608902,
+        "num_turns": 11,
+        "duration_ms": 209736,
+        "duration_api_ms": 37811,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp41.agent.jsonl",
+  "agent_diff_file": "cp41.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
