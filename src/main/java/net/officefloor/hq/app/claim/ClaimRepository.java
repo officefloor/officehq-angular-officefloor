@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
@@ -100,14 +101,17 @@ public class ClaimRepository {
     }
 
     /**
-     * Fix a claim's due at the rate of its person's grade in force on the claim's date (half up, two decimals); left empty when
-     * no rate of the grade applies on that date. Called once the claim's row is locked by the settling transaction.
+     * Fix a claim's due at the rate of its person's grade in force on the claim's date (half to even, two decimals); left empty
+     * when no rate of the grade applies on that date. Called once the claim's row is locked by the settling transaction.
      */
     public void freezeDue(String sheetId, long id) {
-        jdbc.update("UPDATE claim c SET settled_due = (SELECT ROUND(c.amount * r.rate / 100, 2) FROM person p "
+        List<BigDecimal> products = jdbc.query("SELECT (SELECT c.amount * r.rate FROM person p "
                 + "JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = c.person_id "
                 + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
-                + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) "
-                + "WHERE c.sheet_id = ? AND c.id = ?", sheetId, id);
+                + "ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) AS product "
+                + "FROM claim c WHERE c.sheet_id = ? AND c.id = ?", (rs, n) -> rs.getBigDecimal("product"), sheetId, id);
+        BigDecimal product = products.isEmpty() ? null : products.get(0);
+        BigDecimal due = product == null ? null : product.movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
 }

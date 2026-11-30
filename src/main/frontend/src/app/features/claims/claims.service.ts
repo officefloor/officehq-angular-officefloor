@@ -83,21 +83,28 @@ export class Claims {
   }
 
   /**
-   * A person's claimed times their grade's rate in force on the sheet's today, in cents, or null when
-   * the grade has no rate in force then.
+   * A person's due-total in cents: the sum of the figures of their claims that count (each already
+   * rounded). Null (n/a) when their grade has no rate in force today, unless a settled claim keeps a
+   * figure; then it is the sum of the figures there are.
    */
   private personDueCents(personId: number, grade: string): number | null {
-    const rate = this.rates.current().get(grade);
-    return rate === undefined ? null : dueCents(this.claimedCents().get(personId) ?? 0, rate);
+    const mine = (this.byPerson().get(personId) ?? []).filter(counts);
+    if (!this.rates.current().has(grade) && !mine.some(Claims.frozen)) return null;
+    let sum = 0;
+    for (const c of mine) {
+      const d = this.due(c, grade);
+      if (d !== 'n/a') sum += toCents(d);
+    }
+    return sum;
   }
 
-  /** A person's due-total, or n/a when their grade has no rate in force today. */
+  /** A person's due-total, or n/a when their grade has no rate in force today and no settled claim keeps a figure. */
   dueTotal(personId: number, grade: string): string {
     const cents = this.personDueCents(personId, grade);
     return cents === null ? 'n/a' : formatCents(cents);
   }
 
-  /** Everyone's due-total added up, skipping the people whose grade has no rate. */
+  /** Everyone's due-total added up, skipping the people whose due-total is n/a. */
   sheetDueTotal(people: readonly { id: number; grade: string }[]): string {
     return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grade) ?? 0), 0));
   }
