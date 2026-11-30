@@ -44,6 +44,12 @@ import { SummarySection } from '../summary/summary';
             />
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
+          <p>
+            Archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+            <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">
+              Archive sheet
+            </button>
+          </p>
           <app-settings />
           <app-delegation />
           <app-rates />
@@ -109,6 +115,19 @@ export class Home {
       await this.session.setToday(today);
     } catch {
       this.sheetError.set('Today could not be changed.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async archive(): Promise<void> {
+    if (this.loading()) return; // a second press before the first has answered
+    this.sheetError.set(null);
+    this.loading.set(true);
+    try {
+      await this.session.archive();
+    } catch {
+      this.sheetError.set('The sheet could not be archived.');
     } finally {
       this.loading.set(false);
     }

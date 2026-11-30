@@ -27,6 +27,12 @@ public class SettingsRepository {
         this.delegations = delegations;
     }
 
+    /** Whether the sheet is archived: an archived sheet refuses every change. */
+    public boolean archived(String sheetId) {
+        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId);
+        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
+    }
+
     /** The roles assigned on the sheet, by user name. */
     public List<RoleResponse> roles(String sheetId) {
         return jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",

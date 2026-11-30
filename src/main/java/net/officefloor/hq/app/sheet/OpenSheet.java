@@ -10,6 +10,6 @@ public class OpenSheet {
         String id = sheetId.trim();
         repository.ensure(id, request.user().trim());
         String today = repository.today(id).orElseThrow(() -> new SheetNotFoundException(id)).toString();
-        sheet.set(new SheetResponse(id, today));
+        sheet.set(new SheetResponse(id, today, repository.archived(id)));
     }
 }
