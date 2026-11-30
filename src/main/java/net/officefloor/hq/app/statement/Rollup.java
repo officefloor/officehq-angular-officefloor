@@ -59,8 +59,8 @@ public class Rollup {
         List<ClaimResponse> all = claims.list(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> dueFigures = new ArrayList<>();
+        List<BigDecimal> overdueFigures = new ArrayList<>();
         for (PersonResponse p : people.list(sheetId)) {
             List<ClaimResponse> mine = new ArrayList<>();
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
@@ -79,15 +79,27 @@ public class Rollup {
             }
             BigDecimal due = today == null ? null : Dues.capped(dues.dueTotal(mine, p.grades(), today), cap);
             claimedTotal = claimedTotal.add(claimed);
-            overdueTotal = overdueTotal.add(overdue);
+            overdueFigures.add(overdue);
             if (due != null) {
-                dueTotal = dueTotal.add(due);
+                dueFigures.add(due);
             }
             figures.put(p.id(), new Figures(p.name(), claimed.toPlainString(),
                     due == null ? "n/a" : due.toPlainString(), overdue.toPlainString()));
         }
-        return new Snapshot(figures, claimedTotal.toPlainString(), dueTotal.toPlainString(),
-                overdueTotal.toPlainString());
+        return new Snapshot(figures, claimedTotal.toPlainString(), trimmedSum(dueFigures).toPlainString(),
+                trimmedSum(overdueFigures).toPlainString());
+    }
+
+    /** The figures added up, leaving out the single highest and lowest when there are three or more. */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : figures) {
+            sum = sum.add(f);
+        }
+        if (figures.size() >= 3) {
+            sum = sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
+        }
+        return sum.setScale(2);
     }
 
     /** Record the figures that moved since {@code before}, by the given user. */

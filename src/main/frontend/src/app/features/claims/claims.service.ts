@@ -384,14 +384,30 @@ export class Claims {
     return people.reduce((s, p) => s + this.personOverdue(p.id, p.grades).count, 0);
   }
 
-  /** The due of the sheet's overdue claims that count. */
+  /**
+   * The sheet's overdue-total: everyone's overdue-total added up, trimmed (the single highest and
+   * lowest left out when three or more people have one).
+   */
   sheetOverdueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
-    return formatCents(people.reduce((s, p) => s + this.personOverdue(p.id, p.grades).cents, 0));
+    return formatCents(trimmedSum(people.map((p) => this.personOverdue(p.id, p.grades).cents)));
   }
 
-  /** Everyone's due-total added up, skipping the people whose due-total is n/a. */
+  /** Everyone's due-total added up, skipping the people whose due-total is n/a (untrimmed: backing). */
   sheetDueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
     return formatCents(people.reduce((s, p) => s + (this.personDueCents(p.id, p.grades) ?? 0), 0));
+  }
+
+  /**
+   * The sheet's due-total: everyone's due-total added up, skipping n/a, trimmed (the single highest
+   * and lowest left out when three or more people have a figure).
+   */
+  sheetTrimmedDueTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+    const figures: number[] = [];
+    for (const p of people) {
+      const d = this.personDueCents(p.id, p.grades);
+      if (d !== null && d !== undefined) figures.push(d);
+    }
+    return formatCents(trimmedSum(figures));
   }
 
   claimed(personId: number): string {
@@ -570,4 +586,10 @@ export class Claims {
     if (!user || !sheet) throw new Error('Load a sheet first.');
     return { user, sheetId: sheet.id };
   }
+}
+
+/** The figures added up, leaving out the single highest and lowest when there are three or more. */
+function trimmedSum(figures: readonly number[]): number {
+  const sum = figures.reduce((s, f) => s + f, 0);
+  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
 }

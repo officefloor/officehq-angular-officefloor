@@ -16,7 +16,7 @@ import { STATUSES } from '../summary/summary';
           {{ s.status }} <strong [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</strong>
         }
       </p>
-      <p>Due total <strong data-testid="header-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
+      <p>Due total <strong data-testid="header-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
       <p>Overdue total <strong data-testid="header-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong></p>
     </header>
   `,

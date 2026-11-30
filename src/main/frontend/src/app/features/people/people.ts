@@ -14,7 +14,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
-      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetDueTotal(people.list()) }}</strong></p>
+      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
       <p>
         Overdue <strong data-testid="rollup-overdue-count">{{ claims.sheetOverdueCount(people.list()) }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong>
