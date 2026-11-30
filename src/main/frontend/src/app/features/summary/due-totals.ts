@@ -1,7 +1,7 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claim, ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, reviewDayOf, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
-import { PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
+import { GRADES, Grade, PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -89,6 +89,20 @@ export class DueTotals {
     const cap = this.settings.capCents();
     for (const [id, total] of this.rawDueCents()) map.set(id, cap !== null && total > cap ? cap : total);
     return map;
+  });
+
+  /** Per grade: the due-totals in cents of the people on it today (retired people left out, n/a skipped) added up. */
+  readonly gradeDueCents = computed(() => {
+    const today = this.session.today() ?? '';
+    const due = this.dueCents();
+    const sums = new Map<Grade, bigint>(GRADES.map((g) => [g, 0n]));
+    for (const p of this.people.people()) {
+      if (p.retired) continue;
+      const g = gradeOn(p, today);
+      if (!sums.has(g)) continue;
+      sums.set(g, sums.get(g)! + (due.get(p.id) ?? 0n));
+    }
+    return sums;
   });
 
   /** Each person's excess in cents: how far the sum of their figures is above the cap (0 otherwise, and for n/a). */

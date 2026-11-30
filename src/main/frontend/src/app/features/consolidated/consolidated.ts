@@ -4,12 +4,12 @@ import { firstValueFrom } from 'rxjs';
 import { asOfInterceptor } from '../../core/as-of-interceptor';
 import { Session } from '../../core/session';
 import { ClaimsStore } from '../claims/claims-store';
-import { PeopleStore, liveHolds } from '../people/people-store';
+import { GRADES, Grade, PeopleStore, liveHolds } from '../people/people-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { PoolsStore } from '../pools/pools-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
-import { DueTotals } from '../summary/due-totals';
+import { DueTotals, STATUSES } from '../summary/due-totals';
 import { FigurePipe } from '../../core/figure';
 
 /** A sheet below the active one, as the store holds it. */
@@ -23,6 +23,39 @@ interface SheetFigures {
   people: number;
   due: bigint;
   overdue: bigint;
+  /** Per grade: the due-totals of the people on it (retired people left out), in cents. */
+  grades: Map<Grade, bigint>;
+  /** Per status: how many claims have it. */
+  statuses: Map<string, number>;
+}
+
+/** No figures: the start of a sum. */
+function emptyFigures(): SheetFigures {
+  return {
+    people: 0, due: 0n, overdue: 0n,
+    grades: new Map(GRADES.map((g) => [g, 0n])),
+    statuses: new Map(STATUSES.map((s) => [s, 0])),
+  };
+}
+
+/** Adds one sheet's figures into a sum. */
+function addInto(sum: SheetFigures, f: SheetFigures): void {
+  sum.people += f.people;
+  sum.due += f.due;
+  sum.overdue += f.overdue;
+  for (const [g, c] of f.grades) sum.grades.set(g, (sum.grades.get(g) ?? 0n) + c);
+  for (const [s, n] of f.statuses) sum.statuses.set(s, (sum.statuses.get(s) ?? 0) + n);
+}
+
+/** A sheet's figures as its stores work them out. */
+function figuresFrom(people: PeopleStore, totals: DueTotals): SheetFigures {
+  return {
+    people: people.people().length,
+    due: cents(totals.dueTotal()),
+    overdue: cents(totals.overdueTotals().total),
+    grades: new Map(totals.gradeDueCents()),
+    statuses: new Map(totals.byStatus().map((s) => [s.status, s.count] as const)),
+  };
 }
 
 /** Cents from a figure with two decimals. */
@@ -46,6 +79,12 @@ function cents(figure: string): bigint {
       <span>Consolidated people <strong data-testid="consolidated-people-count">{{ figures()?.people ?? '' }}</strong></span>
       <span>Consolidated due total <strong data-testid="consolidated-due-total">{{ (figures()?.due ?? '') | figure: figLocale() }}</strong></span>
       <span>Consolidated overdue total <strong data-testid="consolidated-overdue-total">{{ (figures()?.overdue ?? '') | figure: figLocale() }}</strong></span>
+      @for (g of grades; track g) {
+        <span>Consolidated grade {{ g }} due total <strong [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (figures()?.grades?.get(g) ?? '') | figure: figLocale() }}</strong></span>
+      }
+      @for (s of statuses; track s) {
+        <span>Consolidated {{ s }} claims <strong [attr.data-testid]="'consolidated-status-' + s + '-count'">{{ figures()?.statuses?.get(s) ?? '' }}</strong></span>
+      }
     </section>
   `,
   styles: `
@@ -62,6 +101,9 @@ export class Consolidated {
   private readonly claims = inject(ClaimsStore);
   private readonly totals = inject(DueTotals);
 
+  protected readonly grades = GRADES;
+  protected readonly statuses = STATUSES;
+
   /** The descendants' figures added up; null while they are being read. */
   private readonly below = signal<SheetFigures | null>(null);
   /** The active sheet's own figures as of the date, read while an as-of date is shown; null otherwise. */
@@ -74,10 +116,16 @@ export class Consolidated {
     if (below === null) return null;
     const self = this.self();
     if (self === null && this.session.asOf() !== null) return null;
-    const people = (self ? self.people : this.people.people().length) + below.people;
-    const due = (self ? self.due : cents(this.totals.dueTotal())) + below.due;
-    const overdue = (self ? self.overdue : cents(this.totals.overdueTotals().total)) + below.overdue;
-    return { people, due: fixed2(due), overdue: fixed2(overdue) };
+    const sum = emptyFigures();
+    addInto(sum, self ?? figuresFrom(this.people, this.totals));
+    addInto(sum, below);
+    return {
+      people: sum.people,
+      due: fixed2(sum.due),
+      overdue: fixed2(sum.overdue),
+      grades: new Map([...sum.grades].map(([g, c]) => [g, fixed2(c)] as const)),
+      statuses: sum.statuses,
+    };
   });
 
   constructor() {
@@ -104,12 +152,8 @@ export class Consolidated {
         asOf !== null ? this.figuresOf({ id: sheetId, today: asOf }, asOf) : Promise.resolve(null),
         ...sheets.map((s) => this.figuresOf(s, asOf)),
       ]);
-      const sum: SheetFigures = { people: 0, due: 0n, overdue: 0n };
-      for (const f of all) {
-        sum.people += f.people;
-        sum.due += f.due;
-        sum.overdue += f.overdue;
-      }
+      const sum = emptyFigures();
+      for (const f of all) addInto(sum, f);
       if (read === this.reads) {
         this.self.set(self);
         this.below.set(sum);
@@ -150,12 +194,7 @@ export class Consolidated {
       ]);
       const today = session.today();
       claims.held.set(new Map(people.people().map((p) => [p.id, liveHolds(p, today)])));
-      const totals = injector.get(DueTotals);
-      return {
-        people: people.people().length,
-        due: cents(totals.dueTotal()),
-        overdue: cents(totals.overdueTotals().total),
-      };
+      return figuresFrom(people, injector.get(DueTotals));
     } finally {
       injector.destroy();
     }
