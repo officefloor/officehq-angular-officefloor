@@ -1,0 +1,149 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 324eaba2..df12852b 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -220,28 +220,29 @@ export class Claims {
+   /**
+    * What is due on a claim: the figure fixed when it was settled, else the figure its person's last
+    * statement bound it to, else its amount at the rate in force on the claim's date of the grade its
+-   * person held on that date, raised to the sheet's floor, or n/a when no rate of that grade applies then.
++   * person held on that date, with an open overdue claim's late charge on top, then raised to the floor
++   * in force on its date (a correction has neither), or n/a when no rate of that grade applies then.
+    */
+   due(c: Claim, grades: GradeHistory): string {
+     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
+     const figure = this.figureCents(c, grades);
+     if (figure === null) return 'n/a';
+-    return formatCents(figure + (isOpen(c) ? this.lateCents(c, figure) : 0));
++    const charged = figure + (isOpen(c) ? this.lateCents(c, figure) : 0);
++    if (c.corrects !== null) return formatCents(charged); // a correction has no floor
++    // the floor is applied last: the greater of the floor in force on the claim's date and figure plus charge
++    return formatCents(Math.max(charged, toCents(this.settings.floorOn(c.date))));
+   }
+ 
+   /**
+    * The figure under a claim's due (the one a statement binds), in cents: the figure its person's last
+-   * statement bound it to, else its live figure raised to the floor; null (n/a) when there is none.
++   * statement bound it to, else its live figure (not floored); null (n/a) when there is none.
+    */
+   private figureCents(c: Claim, grades: GradeHistory): number | null {
+     if (bound(c)) return c.statedDue === null ? null : toCents(c.statedDue);
+     const grade = gradeOn(grades, c.date);
+     const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date);
+     if (rate === undefined) return null;
+-    const due = dueCents(toCents(c.amount), rate, this.halfUp(c));
+-    if (c.corrects !== null) return due; // a correction has no floor
+-    const floor = toCents(this.settings.floorOn(c.date)); // the floor in force on the claim's date
+-    return Math.max(due, floor);
++    return dueCents(toCents(c.amount), rate, this.halfUp(c)); // not floored: the floor is applied last, in due()
+   }
+ 
+   /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index b1df5686..f24f2aae 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -204,7 +204,7 @@ public class ClaimRepository {
+ 
+     /**
+      * Fix a claim's due: its figure (the one its last statement bound it to, else its amount at the rate of the grade its person held on its date, in
+-     * force on its date, half to even, two decimals, raised to the floor) with the late charge it has now added on top; left
++     * force on its date, half to even, two decimals) with the late charge it has now added on top, raised last to the floor; left
+      * empty when the figure is n/a. Called once the claim's row is locked by the settling transaction.
+      */
+     public void freezeDue(String sheetId, long id) {
+@@ -223,7 +223,8 @@ public class ClaimRepository {
+         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
+         // a correction carries no late charge
+         BigDecimal due = figure == null || c.corrects() != null ? figure
+-                : figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)));
++                : Dues.floored(figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId))),
++                        floorOn(sheetId, c));
+         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+     }
+ 
+@@ -235,9 +236,9 @@ public class ClaimRepository {
+         return liveFigure(sheetId, c);
+     }
+ 
+-    /** A claim's live figure: its amount at its rate, raised to the floor (a correction's is not); null when n/a. */
++    /** A claim's live figure: its amount at its rate (not floored: the floor is applied last to the due); null when n/a. */
+     private BigDecimal liveFigure(String sheetId, ClaimResponse c) {
+-        return rateDue(sheetId, c.id(), c.corrects() == null, Dues.rounding(roundingDate(sheetId, c), late(sheetId)));
++        return rateDue(sheetId, c.id(), false, Dues.rounding(roundingDate(sheetId, c), late(sheetId)));
+     }
+ 
+     /** The date a claim rounds by: its own, or for a correction that of the claim it corrects. */
+@@ -281,10 +282,17 @@ public class ClaimRepository {
+             return new BigDecimal(c.settledDue());
+         }
+         BigDecimal figure = figure(sheetId, c);
+-        if (figure == null || !Dues.open(c) || c.corrects() != null) {
+-            return figure; // a correction carries no late charge
++        if (figure == null || c.corrects() != null) {
++            return figure; // a correction carries no floor and no late charge
+         }
+-        return figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)));
++        BigDecimal charged = Dues.open(c) ? figure.add(Dues.lateCharge(figure, c.date(), c.dueBy(), late(sheetId)))
++                : figure;
++        return Dues.floored(charged, floorOn(sheetId, c));
++    }
++
++    /** The floor in force on a claim's date. */
++    private BigDecimal floorOn(String sheetId, ClaimResponse c) {
++        return settings.floors(sheetId).apply(c.date());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 678b09d5..63216417 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -13,7 +13,7 @@ import net.officefloor.hq.app.rate.RateResponse;
+ /**
+  * The figures the screen shows for a person's claims, worked the same way: a settled claim's fixed
+  * due, else the figure its last statement bound it to, else its amount at the rate in force
+- * on its date of the grade its person held on that date (rounded by its date against the policy date, two decimals) but never below the sheet's floor; null (n/a) when there is none.
++ * on its date of the grade its person held on that date (rounded by its date against the policy date, two decimals), with any late charge, and then never below the floor; null (n/a) when there is none.
+  */
+ public final class Dues {
+ 
+@@ -194,22 +194,24 @@ public final class Dues {
+ 
+     /**
+      * What is due on a claim as the screen shows it: a settled claim's fixed due, else its figure (the
+-     * bound one, else the live one) with the late charge of an open overdue claim added on top.
++     * bound one, else the live one) with the late charge of an open overdue claim added on top, raised last to the
++     * floor in force on its date (a correction has neither floor nor charge).
+      */
+     public BigDecimal due(ClaimResponse c, List<GradeFrom> grades) {
+         if ("SETTLED".equals(c.status()) && c.settledDue() != null) {
+             return new BigDecimal(c.settledDue());
+         }
+         BigDecimal figure = figure(c, grades);
+-        if (figure == null || !open(c) || c.corrects() != null) {
+-            return figure; // a correction carries no late charge
++        if (figure == null || c.corrects() != null) {
++            return figure; // a correction carries no floor and no late charge
+         }
+-        return figure.add(lateCharge(figure, c.date(), c.dueBy(), late));
++        BigDecimal charged = open(c) ? figure.add(lateCharge(figure, c.date(), c.dueBy(), late)) : figure;
++        return floored(charged, floor.apply(c.date()));
+     }
+ 
+     /**
+      * The figure under a claim's due, which a statement binds: the figure its last statement bound it to,
+-     * else its amount at its grade's rate in force on its date raised to the floor (a correction's is not); null when n/a. A
++     * else its amount at its grade's rate in force on its date (not floored: the floor is applied last); null when n/a. A
+      * settled claim's fixed due stands in for it.
+      */
+     public BigDecimal figure(ClaimResponse c, List<GradeFrom> grades) {
+@@ -225,7 +227,7 @@ public final class Dues {
+         }
+         BigDecimal rounded = new BigDecimal(c.amount()).multiply(rate).movePointLeft(2)
+                 .setScale(2, rounding(roundingDate(c), late));
+-        return c.corrects() != null ? rounded : floored(rounded, floor.apply(c.date())); // a correction has no floor
++        return rounded; // the floor is applied last, in due()
+     }
+ 
+     /**
