@@ -104,6 +104,7 @@ import { Settings } from '../settings/settings.service';
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
+          — batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>

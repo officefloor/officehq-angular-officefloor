@@ -15,28 +15,29 @@ package net.officefloor.hq.app.claim;
  * (null when no editor holds it), and lateEntry whether it was added while its period was soft-closed, and reminded the last day (yyyy-mm-dd) a reminder was
  * written for it (null when never reminded), and ref its external reference, unique on the sheet without regard to case (null
  * when none was given), and tags its tags, sorted and comma separated ("a,b"; null when none), and comments its comments,
- * oldest first: "<user> on <date>: <text>". */
+ * oldest first: "<user> on <date>: <text>", and batch the number of the bulk settle batch that settled it
+ * (null when settled one at a time or never settled). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
         boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags, String voidReason,
-        java.util.List<String> comments) {
+        java.util.List<String> comments, Integer batch) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch);
     }
 
     /** This claim with its comments, oldest first: "<user> on <date>: <text>". */
     public ClaimResponse withComments(java.util.List<String> comments) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch);
     }
 
     /** This claim taken at another status (to judge whether it counted then). */
     public ClaimResponse withStatus(String status) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch);
     }
 }

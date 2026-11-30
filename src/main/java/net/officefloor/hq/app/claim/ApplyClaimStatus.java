@@ -21,6 +21,7 @@ public class ApplyClaimStatus {
             Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings, Out<ClaimResponse> claim)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
+        String batchKey = change.batch();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
         long cid;
         try {
@@ -130,6 +131,10 @@ public class ApplyClaimStatus {
         } else if ("SETTLED".equals(change.to())) {
             // an approved PENDING claim is bound by no statement: it is frozen at its live figure
             claims.freezeDue(id, cid, "CLAIM_APPROVED".equals(change.event()));
+        }
+        if (settle) {
+            // settled (or sent to PENDING) by a bulk settle: it joins that batch; one at a time: in none
+            claims.setBatch(id, cid, batchKey);
         }
         if ("CLAIM_VOIDED".equals(change.event())) {
             claims.setVoidReason(id, cid, change.reason());

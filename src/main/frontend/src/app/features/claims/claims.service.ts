@@ -54,6 +54,15 @@ export interface Claim {
   voidReason?: string | null;
   /** The claim's comments, oldest first: "<user> on <date>: <text>". */
   comments?: string[];
+  /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never settled. */
+  batch?: number | null;
+}
+
+/** A fresh key for one bulk settle: every claim it settles joins the same batch. */
+function batchKey(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** A claim's tags as a list, sorted. */
@@ -150,6 +159,11 @@ export class Claims {
     return [...all].sort();
   });
   /** Every calendar month (yyyy-mm) that any claim on the sheet is dated in, in order. */
+  /** The number of the sheet's last bulk settle batch; null when there has been none. */
+  readonly lastBatch = computed(() =>
+    this.list().reduce<number | null>((m, c) => (c.batch != null && (m === null || c.batch > m) ? c.batch : m), null),
+  );
+
   readonly usedMonths = computed(() => [...new Set(this.list().map((c) => c.date.slice(0, 7)))].sort());
   /** Each person's holds, by person id: their open claims dated within one, unbound, count in no live total. */
   readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
@@ -603,7 +617,7 @@ export class Claims {
    * many were settled and how many refused; clears the ticks.
    */
   async bulkSettle(personOrder: readonly number[]): Promise<{ settled: number; refused: number }> {
-    const r = await this.bulkStatus(personOrder, 'settle');
+    const r = await this.bulkStatus(personOrder, 'settle', batchKey());
     return { settled: r.done, refused: r.refused };
   }
 
@@ -631,13 +645,14 @@ export class Claims {
   private async bulkStatus(
     personOrder: readonly number[],
     action: ClaimAction,
+    batch?: string,
   ): Promise<{ done: number; refused: number }> {
     const ordered = this.selectedInOrder(personOrder);
     let done = 0;
     let refused = 0;
     for (const id of ordered) {
       try {
-        await this.changeStatus(id, action);
+        await this.changeStatus(id, action, undefined, batch);
         done++;
       } catch {
         refused++;
@@ -702,10 +717,10 @@ export class Claims {
    * Open, settle, void (with a reason chosen from the sheet's list, while it has any), approve or reject (with a reason) a claim; the store refuses a change its status
    * does not allow.
    */
-  async changeStatus(id: number, action: ClaimAction, reason?: string): Promise<void> {
+  async changeStatus(id: number, action: ClaimAction, reason?: string, batch?: string): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(
-      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action, reason }),
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action, reason, batch }),
     );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));

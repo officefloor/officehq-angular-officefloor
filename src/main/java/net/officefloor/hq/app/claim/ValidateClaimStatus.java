@@ -17,7 +17,13 @@ public class ValidateClaimStatus {
         String user = request.user().trim();
         body.set(switch (action) {
         case "open" -> new ClaimStatusChange(user, "OPEN", List.of("DRAFT"), "CLAIM_OPENED");
-        case "settle" -> new ClaimStatusChange(user, "SETTLED", List.of("OPEN"), "CLAIM_SETTLED");
+        case "settle" -> {
+            String batch = request.batch() == null || request.batch().trim().isEmpty() ? null : request.batch().trim();
+            if (batch != null && batch.length() > 64) {
+                throw new InvalidClaimException("A bulk settle key is at most 64 characters.");
+            }
+            yield new ClaimStatusChange(user, "SETTLED", List.of("OPEN"), "CLAIM_SETTLED", null, batch);
+        }
         case "void" -> {
             // the reason chosen from the sheet's void reasons (null: none chosen); checked against the list on apply
             String reason = request.reason() == null || request.reason().trim().isEmpty() ? null : request.reason().trim();

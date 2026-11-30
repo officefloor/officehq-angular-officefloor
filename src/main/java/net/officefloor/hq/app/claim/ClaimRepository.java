@@ -30,7 +30,8 @@ public class ClaimRepository {
             rs.getBoolean("deferred"), rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
             rs.getBoolean("late_entry"),
             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
-            rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"), List.of());
+            rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"), List.of(),
+            (Integer) rs.getObject("settle_batch", Integer.class));
 
     /**
      * Whether a claim is deferred now: OPEN, with a deferred-until date after its sheet's today. Worked in
@@ -50,7 +51,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
                 + "ORDER BY listed DESC", ROW, sheetId));
     }
 
@@ -252,8 +253,30 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id)).stream().findFirst();
+    }
+
+    /**
+     * Put a settled claim in a bulk settle batch: the one the key was given to on the sheet, else the sheet's next
+     * batch. The sheet row is locked first, so batches are numbered one at a time. A null key leaves the claim in no
+     * batch (settled one at a time). Answers the batch number, or null.
+     */
+    public Integer setBatch(String sheetId, long id, String key) {
+        if (key == null) {
+            jdbc.update("UPDATE claim SET settle_batch = NULL, batch_key = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+            return null;
+        }
+        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", String.class, sheetId);
+        List<Integer> same = jdbc.queryForList("SELECT settle_batch FROM claim WHERE sheet_id = ? AND batch_key = ? "
+                + "AND settle_batch IS NOT NULL", Integer.class, sheetId, key);
+        Integer batch = same.isEmpty()
+                ? jdbc.queryForObject("SELECT COALESCE(MAX(settle_batch), 0) + 1 FROM claim WHERE sheet_id = ?",
+                        Integer.class, sheetId)
+                : same.get(0);
+        jdbc.update("UPDATE claim SET settle_batch = ?, batch_key = ? WHERE sheet_id = ? AND id = ?", batch, key,
+                sheetId, id);
+        return batch;
     }
 
     /** Keep the reason a claim was voided with (null: none given). */
@@ -505,7 +528,7 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, " + DEFERRED + " FROM claim "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, " + DEFERRED + " FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId));
     }
 

@@ -123,6 +123,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         <button type="button" data-testid="bulk-settle" [disabled]="bulkBusy()" (click)="bulkSettle()">
           Settle selected claims
         </button>
+        Last batch <strong data-testid="bulk-settle-batch">{{ claims.lastBatch() ?? '' }}</strong>
         @if (bulkSettleResult(); as r) {
           <span role="status">
             Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
