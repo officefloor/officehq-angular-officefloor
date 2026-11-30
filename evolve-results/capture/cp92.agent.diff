@@ -1,0 +1,59 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index b38a69e1..8a5a736f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -45,6 +45,8 @@ public class ApplyClaim {
+                 .orElseThrow(() -> new InvalidClaimException(NOT_DRAFT));
+         // saving the editor releases its lock
+         claims.unlock(id, cid, request.user());
++        // the last editor, like the opener, may not settle or approve the claim
++        claims.setEditedBy(id, cid, request.user());
+         edited = claims.find(id, cid).orElse(edited);
+         String name = people.name(id, edited.personId()).orElse("");
+         // only a draft is edited, and a draft has no number
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index b4207d3b..0cd0de62 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -47,6 +47,10 @@ public class ApplyClaimStatus {
+             throw new InvalidClaimException("The user who opened a claim cannot "
+                     + (approve ? "approve" : "settle") + " it.");
+         }
++        if ((settle || approve) && claims.editedBy(id, cid).filter(change.user()::equals).isPresent()) {
++            throw new InvalidClaimException("The user who last edited a claim cannot "
++                    + (approve ? "approve" : "settle") + " it.");
++        }
+         if (settle && current.deferred()) {
+             throw new InvalidClaimException("A claim deferred until " + current.deferUntil()
+                     + " cannot be settled before then.");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 08f4b6ed..dae604a7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -284,6 +284,17 @@ public class ClaimRepository {
+     }
+ 
+     /** Record who opened a claim. */
++    public void setEditedBy(String sheetId, long id, String user) {
++        jdbc.update("UPDATE claim SET edited_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
++    }
++
++    /** The user who last edited the claim, if any. */
++    public java.util.Optional<String> editedBy(String sheetId, long id) {
++        return jdbc.query("SELECT edited_by FROM claim WHERE sheet_id = ? AND id = ?",
++                (rs, n) -> rs.getString("edited_by"), sheetId, id).stream()
++                .filter(java.util.Objects::nonNull).findFirst();
++    }
++
+     public void setOpenedBy(String sheetId, long id, String user) {
+         jdbc.update("UPDATE claim SET opened_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
+     }
+diff --git a/src/main/resources/db/migration/V57__claim_edited_by.sql b/src/main/resources/db/migration/V57__claim_edited_by.sql
+new file mode 100644
+index 00000000..b141fe02
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__claim_edited_by.sql
+@@ -0,0 +1,3 @@
++-- Who last edited a claim (through the claim form or the row's amount entry). NULL when never edited.
++-- Like its opener, that user cannot settle or approve it.
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(255);
