@@ -35,6 +35,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="paste($event)" aria-label="Paste claims">
+        <label for="paste-claims">Claims to paste (name,amount,date,note per line)</label>
+        <textarea id="paste-claims" data-testid="paste-claims" rows="3" [value]="pasteText()" (input)="onPasteText($event)"></textarea>
+        <button type="submit" data-testid="paste-submit" [disabled]="pasteBusy()">Paste claims</button>
+        @if (pasteAdded() !== null) {
+          <p>Added <strong data-testid="paste-added">{{ pasteAdded() }}</strong></p>
+        }
+        @if (pasteError(); as err) {
+          <p role="alert" data-testid="paste-error">{{ err }}</p>
+        }
+      </form>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add a person' : 'Edit a person'">
         <label for="person-form-name">Name</label>
         <input
@@ -226,6 +237,11 @@ export class PeopleSection {
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
   protected readonly quickBusy = signal(false);
+  protected readonly pasteText = signal('');
+  protected readonly pasteError = signal<string | null>(null);
+  protected readonly pasteBusy = signal(false);
+  /** How many claims the last paste added; null while a paste runs or before any. */
+  protected readonly pasteAdded = signal<number | null>(null);
   /** The refusal of the last action taken on a person's row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   /** The refusal of the last patron added on a person's row. */
@@ -260,6 +276,8 @@ export class PeopleSection {
         this.bulkResult.set(null);
         this.bulkSettleResult.set(null);
         this.quickError.set(null);
+        this.pasteError.set(null);
+        this.pasteAdded.set(null);
         this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
       });
     });
@@ -365,6 +383,36 @@ export class PeopleSection {
       this.quickError.set(refusal ?? 'The claim could not be quick-added.');
     } finally {
       this.quickBusy.set(false);
+    }
+  }
+
+  protected onPasteText(e: Event): void {
+    this.pasteText.set((e.target as HTMLTextAreaElement).value);
+    this.pasteError.set(null);
+  }
+
+  protected async paste(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.pasteBusy()) return; // a second submit before the first has answered
+    this.pasteError.set(null);
+    this.pasteAdded.set(null);
+    const text = this.pasteText();
+    if (!text.trim()) {
+      this.pasteError.set('Paste at least one line of name,amount,date,note.');
+      return;
+    }
+    this.pasteBusy.set(true);
+    try {
+      this.pasteAdded.set(await this.people.pasteClaims(text));
+      this.pasteText.set('');
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.pasteError.set(refusal ?? 'The claims could not be pasted.');
+    } finally {
+      this.pasteBusy.set(false);
     }
   }
 

@@ -137,6 +137,22 @@ export class People {
   }
 
   /**
+   * Paste claims, one line each of name,amount,date,note, as DRAFT claims for the named people;
+   * every line is checked first and the whole paste is refused when any fails. Returns how many were added.
+   */
+  async pasteClaims(text: string): Promise<number> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ added: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/paste-claims`,
+        { user, text },
+      ),
+    );
+    if (this.session.sheet()?.id === sheetId) this.claims.list.update((l) => [...[...res.claims].reverse(), ...l]);
+    return res.added;
+  }
+
+  /**
    * Save an edit of the person at the version its editor loaded, recording the grade from a date
    * (blank: the sheet's today); throws PersonConflict when it moved on.
    */

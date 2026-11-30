@@ -1,0 +1,15 @@
+# Paste claims (POST /api/sheets/{sheetId}/paste-claims): each non-blank line is name,amount,date,note
+# (the note may hold commas; a blank date takes the sheet's today; the note may be absent). Every line
+# is checked first by the claim form's rules, for a person on the sheet of that name (ignoring case and
+# surrounding spaces); when any line fails the paste is refused with 400 and nothing is added. Otherwise
+# a DRAFT claim is added per line, in order, each audited as CLAIM_ADDED.
+validate:
+  class: net.officefloor.hq.app.paste.ValidatePasteClaims
+  next: build
+build:
+  class: net.officefloor.hq.app.paste.BuildPasteClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.paste.RespondWithPasteClaims
+  govern: [ transaction ]
