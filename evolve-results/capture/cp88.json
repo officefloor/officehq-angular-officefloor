@@ -1,0 +1,68 @@
+{
+  "checkpoint": 88,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp88_compound-late-charge",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    27
+  ],
+  "replaced_tests": [
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2"
+  ],
+  "request": {
+    "spec": "The late charge now compounds: the charge for each 30-day boundary is the late percent in force\non that boundary date of the claim's figure plus the charges of the boundaries before it, each\nrounded like the claim as before, then added up. A claim settled with its charge keeps the frozen\nfigure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe late charge now compounds: the charge for each 30-day boundary is the late percent in force\non that boundary date of the claim's figure plus the charges of the boundaries before it, each\nrounded like the claim as before, then added up. A claim settled with its charge keeps the frozen\nfigure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "be4f42db8bf2d73f610a91fbf901f7fdef2b8085",
+  "reset_sha": "",
+  "preagent_sha": "e4f50267d7a344173be7b8e796e8256d6981d3ac",
+  "prev_sha": "e4f50267d7a344173be7b8e796e8256d6981d3ac",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3461424,
+    "input_tokens": 22,
+    "output_tokens": 2442,
+    "cache_read_tokens": 316672,
+    "cache_creation_tokens": 29235,
+    "num_turns": 11,
+    "duration_ms": 350869,
+    "duration_api_ms": 29381,
+    "model": "claude-opus-5-5",
+    "session_id": "dbab1d43-0e20-486a-81e4-6e4705e63b0c",
+    "stop_reason": "success",
+    "result_text": "The late charge now compounds, and all 4 tests in the e2e suite pass (`bin/e2e`).\n\nFor each 30-day boundary, the charge is the late percent in force on that date applied to the claim's figure plus the charges from the earlier boundaries. Each charge is rounded the same way as before, and the charges are then added up. The app calculates the charge in two places, and I changed both in the same way:\n\n- **Server:** `src/main/java/net/officefloor/hq/app/statement/Dues.java:120`. This feeds the audit records, statements and roll-ups.\n- **Front end:** `src/main/frontend/src/app/features/claims/claims.service.ts:287`. This is what shows the due amounts on screen.\n\nThe comments describing the rule in both files are updated to match.\n\nI didn't change anything for settled claims: they already keep the figure frozen when they were settled, and the test confirms that.\n\nAs a check against the first test: 200.00 at 10% is a figure of 20.00. Three boundaries charge 2.00, 2.20 and 2.42, for a due of 26.62, which is what the test expects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3461424,
+        "num_turns": 11,
+        "duration_ms": 350869,
+        "duration_api_ms": 29381,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp88.agent.jsonl",
+  "agent_diff_file": "cp88.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

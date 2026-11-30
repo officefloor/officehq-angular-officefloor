@@ -1,0 +1,46 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 1317f434..10f198f8 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -269,8 +269,8 @@ export class Claims {
+ 
+   /**
+    * The late charge on a claim's figure: for each full 30 days the sheet's today is past the claim's due-by,
+-   * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure,
+-   * each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
++   * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure
++   * plus the charges of the boundaries before it (compounding), each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
+    * Never bound by a statement: it follows today.
+    */
+   private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
+@@ -284,7 +284,7 @@ export class Claims {
+     for (let k = 1; k <= periods; k++) {
+       const pct = this.settings.latePctOn(addDays(dueBy, 30 * k));
+       if (toCents(pct) === 0) continue;
+-      total += dueCents(figure, pct, halfUp);
++      total += dueCents(figure + total, pct, halfUp);
+     }
+     return total;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index f54d8256..e7b8b1cb 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -96,7 +96,7 @@ public final class Dues {
+     /**
+      * The late charge on a figure of an OPEN claim of the given date: for each full 30 days the claim is past its
+      * due-by (fixed when it was created), the late percent in force on that boundary date (the due-by plus 30, 60,
+-     * 90 ... days) of the figure, each rounded by the claim's date against the policy date (see {@link #rounding}),
++     * 90 ... days) of the figure plus the charges of the boundaries before it (compounding), each rounded by the claim's date against the policy date (see {@link #rounding}),
+      * two decimals, and the charges added up; a boundary whose percent is 0.00 adds nothing. Zero when it is not
+      * overdue by a full 30 days, and null when the figure is n/a.
+      */
+@@ -117,7 +117,7 @@ public final class Dues {
+             if (pct == null || pct.signum() == 0) {
+                 continue;
+             }
+-            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
++            total = total.add(figure.add(total).multiply(pct).movePointLeft(2).setScale(2, mode));
+         }
+         return total;
+     }
