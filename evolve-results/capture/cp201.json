@@ -1,0 +1,64 @@
+{
+  "checkpoint": 201,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp201_consolidated-grades",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "721a01d955c0d792f69f44cd5bbde894f4421e4a",
+  "reset_sha": "",
+  "preagent_sha": "4c3692c92f6929cad768c6e6e00a4cfe63697cb5",
+  "prev_sha": "4c3692c92f6929cad768c6e6e00a4cfe63697cb5",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4383626,
+    "input_tokens": 24,
+    "output_tokens": 5209,
+    "cache_read_tokens": 365433,
+    "cache_creation_tokens": 32625,
+    "num_turns": 12,
+    "duration_ms": 342791,
+    "duration_api_ms": 47796,
+    "model": "claude-opus-5-5",
+    "session_id": "4a870de3-3cc7-4692-bb03-3c703d6850c7",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now show, for each grade, the due-totals added up across the whole tree, and for each status, how many claims are in it across the tree. All 4 acceptance tests pass in `bin/e2e`.\n\n- **Per grade** (`consolidated-grade-<A|B|C>-due-total`): this adds up the due-totals of the people on that grade on every sheet in the tree, leaving out retired people. Within each sheet it's the same figure that sheet's own summary shows for the grade. All three grades always appear, with 0.00 when nobody is on a grade.\n- **Per status** (`consolidated-status-<DRAFT|OPEN|PENDING|SETTLED|VOID|REVIEW>-count`): this counts the claims in each status across all the sheets in the tree.\n- **As-of dates:** the new figures follow the existing rules, so when the screen shows the sheet as of a date, they are the figures as of that date.\n\nOnly the front end changed. The consolidated figures were already worked out in the browser, so the stored data and the server needed nothing new.\n\n- **`features/summary/due-totals.ts`**: a new `gradeDueCents` holds each grade's total for one sheet.\n- **`features/consolidated/consolidated.ts`**: each sheet's figures now include its grade totals and status counts, and the per-sheet adding up is in shared helpers. The template shows the new values.\n\nThe sheet's own summary still has its own copy of the per-grade calculation; I left that screen untouched.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4383626,
+        "num_turns": 12,
+        "duration_ms": 342791,
+        "duration_api_ms": 47796,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp201.agent.jsonl",
+  "agent_diff_file": "cp201.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
