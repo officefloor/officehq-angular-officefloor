@@ -3,6 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claims } from '../claims/claims.service';
 import { PersonClaims } from '../claims/person-claims';
+import { formatCents } from '../claims/money';
 import { gradeOn } from './grades';
 import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
 
@@ -804,7 +805,7 @@ export class PeopleSection {
   }
 
   protected patronNames(id: number): string {
-    return (this.people.patrons().get(id) ?? []).map((o) => o.name).join(', ');
+    return (this.people.patrons().get(id) ?? []).map((o) => `${o.person.name} ${formatCents(o.share)}`).join(', ');
   }
 
   protected onPatronPick(p: Person, e: Event): void {

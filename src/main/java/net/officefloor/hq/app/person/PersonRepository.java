@@ -261,9 +261,9 @@ public class PersonRepository {
                 sheetId, personId, patronId);
     }
 
-    /** Every patron named on the sheet. */
+    /** Every patron named on the sheet, each person's in the order they were named. */
     public List<PatronResponse> patrons(String sheetId) {
-        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
+        return jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named, patron_id",
                 (rs, n) -> new PatronResponse(rs.getLong("person_id"), rs.getLong("patron_id")), sheetId);
     }
 
@@ -319,7 +319,7 @@ public class PersonRepository {
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
         addAlias(sheetId, intoId, name);
         // the merged person's patrons become the other's
-        for (Long patronId : jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ?",
+        for (Long patronId : jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named, patron_id",
                 Long.class, sheetId, fromId)) {
             if (patronId != intoId && !hasPatron(sheetId, intoId, patronId)) {
                 addPatron(sheetId, intoId, patronId);
@@ -330,7 +330,9 @@ public class PersonRepository {
         for (Long personId : jdbc.queryForList("SELECT person_id FROM person_patron WHERE sheet_id = ? AND patron_id = ?",
                 Long.class, sheetId, fromId)) {
             if (personId != intoId && !hasPatron(sheetId, personId, intoId)) {
-                addPatron(sheetId, personId, intoId);
+                // the other takes the merged person's place in the order the patrons were named
+                jdbc.update("UPDATE person_patron SET patron_id = ? WHERE sheet_id = ? AND person_id = ? AND patron_id = ?",
+                        intoId, sheetId, personId, fromId);
             }
         }
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND patron_id = ?", sheetId, fromId);

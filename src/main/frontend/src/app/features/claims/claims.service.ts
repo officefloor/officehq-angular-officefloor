@@ -510,22 +510,31 @@ export class Claims {
   }
 
   /**
-   * A person's backing: the patrons' settled figures added up, over their SETTLED claims dated within the
-   * 90 days up to and including the sheet's today, each at its frozen figure; 0.00 with none.
+   * A person's backing: over the patrons, each patron's figure (their settled figures added up, over their
+   * SETTLED claims dated within the 90 days up to and including the sheet's today, each at its frozen figure)
+   * times their share (hundredths of a percent) divided by 100, added up exactly and rounded half to even;
+   * 0.00 with none.
    */
-  backing(patrons: readonly { id: number }[]): string {
+  backing(patrons: readonly { person: { id: number }; share: number }[]): string {
     const today = this.session.sheet()?.today;
     if (!today) return formatCents(0);
     const from = addDays(today, -89);
-    let cents = 0;
+    let total = 0n; // ten-thousandths of a cent
     for (const p of patrons) {
-      for (const c of this.byPerson().get(p.id) ?? []) {
+      let cents = 0;
+      for (const c of this.byPerson().get(p.person.id) ?? []) {
         if (c.status === 'SETTLED' && c.settledDue !== null && c.date >= from && c.date <= today) {
           cents += toCents(c.settledDue);
         }
       }
+      total += BigInt(cents) * BigInt(p.share);
     }
-    return formatCents(cents);
+    const neg = total < 0n;
+    const abs = neg ? -total : total;
+    let q = abs / 10000n;
+    const r = (abs % 10000n) * 2n;
+    if (r > 10000n || (r === 10000n && q % 2n === 1n)) q += 1n;
+    return formatCents(Number(neg ? -q : q));
   }
 
   /** A tag's due-total: the due of the claims that count which carry it, of the people given, skipping n/a. */

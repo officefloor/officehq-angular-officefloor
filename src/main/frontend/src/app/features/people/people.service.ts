@@ -48,6 +48,12 @@ export interface PatronLink {
   patronId: number;
 }
 
+/** A patron of a person with their share, in hundredths (10000 is 100.00). */
+export interface PatronShare {
+  person: Person;
+  share: number;
+}
+
 /** A signed-in user watches a person on the sheet. */
 export interface WatchLink {
   personId: number;
@@ -78,18 +84,32 @@ export class People {
   readonly list = signal<Person[]>([]);
   /** Every patron named on the sheet. */
   readonly patronLinks = signal<PatronLink[]>([]);
-  /** Each person's patrons by person id, sorted by name. */
+  /**
+   * Each person's patrons by person id, sorted by name, each with their share in hundredths: 100.00 split
+   * equally among the patrons in the order they were named, each share rounded half to even to two decimals,
+   * the remainder (100.00 less the shares added up) going to the first named.
+   */
   readonly patrons = computed(() => {
     const byId = new Map(this.list().map((p) => [p.id, p]));
-    const out = new Map<number, Person[]>();
+    const named = new Map<number, Person[]>();
     for (const link of this.patronLinks()) {
       const patron = byId.get(link.patronId);
       if (!patron) continue;
-      const mine = out.get(link.personId) ?? [];
+      const mine = named.get(link.personId) ?? [];
       mine.push(patron);
-      out.set(link.personId, mine);
+      named.set(link.personId, mine);
     }
-    for (const mine of out.values()) mine.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const out = new Map<number, PatronShare[]>();
+    for (const [personId, mine] of named) {
+      const n = mine.length;
+      let each = Math.floor(10000 / n);
+      const r = (10000 % n) * 2;
+      if (r > n || (r === n && each % 2 === 1)) each += 1;
+      const shares = mine.map((person) => ({ person, share: each }));
+      shares[0].share += 10000 - each * n;
+      shares.sort((a, b) => (a.person.name < b.person.name ? -1 : a.person.name > b.person.name ? 1 : 0));
+      out.set(personId, shares);
+    }
     return out;
   });
   /** Every watch on the sheet, in the order it was started. */
