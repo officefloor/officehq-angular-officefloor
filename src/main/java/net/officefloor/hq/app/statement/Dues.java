@@ -22,9 +22,19 @@ public final class Dues {
      * days and its late percent; and the policy date in force (its setting, else today) that decides how a
      * claim's live figures round.
      */
-    public record Late(String today, int terms, BigDecimal pct, String policy) {
+    public record Late(String today, int terms, BigDecimal pct, String policy,
+            java.util.function.Function<String, BigDecimal> pcts) {
         public Late(String today, int terms, BigDecimal pct) {
-            this(today, terms, pct, today);
+            this(today, terms, pct, today, null);
+        }
+
+        public Late(String today, int terms, BigDecimal pct, String policy) {
+            this(today, terms, pct, policy, null);
+        }
+
+        /** The late percent in force on a claim's date (yyyy-mm-dd). */
+        public BigDecimal pctOn(String date) {
+            return pcts == null || date == null ? pct : pcts.apply(date);
         }
     }
 
@@ -39,12 +49,18 @@ public final class Dues {
     }
 
     private final List<RateResponse> rates;
-    private final BigDecimal floor;
+    /** The floor in force on a date (yyyy-mm-dd). */
+    private final java.util.function.Function<String, BigDecimal> floor;
     private final Late late;
     /** The date of each opened claim on the sheet, by number: a correction rounds by its corrected claim's. */
     private final Map<String, String> numbered;
 
     public Dues(List<RateResponse> rates, BigDecimal floor, Late late, Map<String, String> numbered) {
+        this(rates, d -> floor, late, numbered);
+    }
+
+    public Dues(List<RateResponse> rates, java.util.function.Function<String, BigDecimal> floor, Late late,
+            Map<String, String> numbered) {
         this.rates = rates;
         this.floor = floor;
         this.late = late;
@@ -73,7 +89,8 @@ public final class Dues {
             return null;
         }
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
-        if (late == null || late.today() == null || late.pct() == null || late.pct().signum() == 0) {
+        BigDecimal pct = late == null ? null : late.pctOn(date);
+        if (late == null || late.today() == null || pct == null || pct.signum() == 0) {
             return zero;
         }
         LocalDate dueBy = LocalDate.parse(dueByDate);
@@ -82,7 +99,7 @@ public final class Dues {
         if (periods == 0) {
             return zero;
         }
-        return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
                 .setScale(2, rounding(date, late));
     }
 
@@ -171,7 +188,7 @@ public final class Dues {
         }
         BigDecimal rounded = new BigDecimal(c.amount()).multiply(rate).movePointLeft(2)
                 .setScale(2, rounding(roundingDate(c), late));
-        return c.corrects() != null ? rounded : floored(rounded, floor); // a correction has no floor
+        return c.corrects() != null ? rounded : floored(rounded, floor.apply(c.date())); // a correction has no floor
     }
 
     /**

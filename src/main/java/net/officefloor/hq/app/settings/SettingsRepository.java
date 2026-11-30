@@ -46,78 +46,138 @@ public class SettingsRepository {
         }
     }
 
-    /** The sheet's clerk limit; empty when there is none. */
-    public Optional<BigDecimal> clerkLimit(String sheetId) {
-        List<BigDecimal> found = jdbc.query("SELECT clerk_limit FROM sheet WHERE id = ?",
-                (rs, n) -> rs.getBigDecimal("clerk_limit"), sheetId);
-        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).setScale(2));
+    /** The keys of the settings that are dated: each value is recorded from a from-date. */
+    public static final String FLOOR = "floor";
+    public static final String TERMS = "terms";
+    public static final String LATE_PCT = "late-pct";
+    public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String CAP = "cap";
+
+    /** The key of a grade's own terms. */
+    public static String gradeTermsKey(String grade) {
+        return "terms-" + grade;
     }
 
-    /** Set the sheet's clerk limit (null: no limit). */
-    public void setClerkLimit(String sheetId, BigDecimal limit) {
-        jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, sheetId);
+    /** The sheet's starting value of a dated setting, in force before every from-date; null: none. */
+    public static String startOf(String key) {
+        return switch (key) {
+            case FLOOR -> DEFAULT_FLOOR.toPlainString();
+            case TERMS -> String.valueOf(DEFAULT_TERMS);
+            case LATE_PCT -> DEFAULT_LATE_PCT.toPlainString();
+            default -> null;
+        };
     }
 
-    /** The sheet's floor: a claim's live due is at least this (two decimals). */
-    public BigDecimal floor(String sheetId) {
-        List<BigDecimal> found = jdbc.query("SELECT floor FROM sheet WHERE id = ?",
-                (rs, n) -> rs.getBigDecimal("floor"), sheetId);
-        return found.isEmpty() || found.get(0) == null ? DEFAULT_FLOOR : found.get(0).setScale(2);
-    }
-
-    /** Set the sheet's floor. */
-    public void setFloor(String sheetId, BigDecimal floor) {
-        jdbc.update("UPDATE sheet SET floor = ? WHERE id = ?", floor, sheetId);
-    }
-
-    /** The sheet's terms: a claim's due-by is its date plus this many days. */
-    public int terms(String sheetId) {
-        List<Integer> found = jdbc.query("SELECT terms FROM sheet WHERE id = ?", (rs, n) -> rs.getInt("terms"),
-                sheetId);
-        return found.isEmpty() ? DEFAULT_TERMS : found.get(0);
-    }
-
-    /** Set the sheet's terms (days). */
-    public void setTerms(String sheetId, int terms) {
-        jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
-    }
-
-    /** The terms of each grade that has its own (days), by grade; a grade left out uses the sheet's terms. */
-    public java.util.Map<String, Integer> gradeTerms(String sheetId) {
-        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
-        jdbc.query("SELECT grade, terms FROM grade_terms WHERE sheet_id = ?",
+    /** The values recorded for a dated setting on the sheet, with its starting value. */
+    public Dated dated(String sheetId, String key) {
+        java.util.TreeMap<String, String> values = new java.util.TreeMap<>();
+        jdbc.query("SELECT from_date, setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
                 rs -> {
-                    out.put(rs.getString("grade"), rs.getInt("terms"));
+                    values.put(rs.getDate("from_date").toLocalDate().toString(), rs.getString("setting_value"));
+                }, sheetId, key);
+        return new Dated(values, startOf(key));
+    }
+
+    /** Every value recorded for the dated settings of the sheet, by key, oldest from-date first. */
+    public java.util.Map<String, List<DatedValue>> history(String sheetId) {
+        java.util.Map<String, List<DatedValue>> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT setting_key, from_date, setting_value FROM sheet_setting WHERE sheet_id = ? "
+                + "ORDER BY setting_key, from_date", rs -> {
+                    out.computeIfAbsent(rs.getString("setting_key"), k -> new java.util.ArrayList<>())
+                            .add(new DatedValue(rs.getDate("from_date").toLocalDate().toString(),
+                                    rs.getString("setting_value")));
                 }, sheetId);
         return out;
     }
 
-    /** Set a grade's own terms (days); null: the grade uses the sheet's terms. */
-    public void setGradeTerms(String sheetId, String grade, Integer terms) {
-        if (terms == null) {
-            jdbc.update("DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
-            return;
-        }
-        int updated = jdbc.update("UPDATE grade_terms SET terms = ? WHERE sheet_id = ? AND grade = ?", terms, sheetId,
-                grade);
+    /** Record a dated setting's value (null: blank) from a date; a value already recorded from that date is replaced. */
+    public void setDated(String sheetId, String key, java.time.LocalDate from, String value) {
+        int updated = jdbc.update(
+                "UPDATE sheet_setting SET setting_value = ? WHERE sheet_id = ? AND setting_key = ? AND from_date = ?",
+                value, sheetId, key, java.sql.Date.valueOf(from));
         if (updated == 0) {
-            jdbc.update("INSERT INTO grade_terms (sheet_id, grade, terms) VALUES (?, ?, ?)", sheetId, grade, terms);
+            jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, from_date, setting_value) VALUES (?, ?, ?, ?)",
+                    sheetId, key, java.sql.Date.valueOf(from), value);
         }
+    }
+
+    /** The sheet's today (yyyy-mm-dd); null when there is no such sheet. */
+    private String today(String sheetId) {
+        List<java.sql.Date> found = jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, n) -> rs.getDate("today"),
+                sheetId);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate().toString();
+    }
+
+    private static Optional<BigDecimal> money(String text) {
+        return text == null || text.isEmpty() ? Optional.empty() : Optional.of(new BigDecimal(text).setScale(2));
+    }
+
+    /** The sheet's clerk limit in force on its today; empty when there is none. */
+    public Optional<BigDecimal> clerkLimit(String sheetId) {
+        return money(dated(sheetId, CLERK_LIMIT).on(today(sheetId)));
+    }
+
+    /** The sheet's floor in force on its today: a claim's live due is at least this (two decimals). */
+    public BigDecimal floor(String sheetId) {
+        return money(dated(sheetId, FLOOR).on(today(sheetId))).orElse(DEFAULT_FLOOR);
+    }
+
+    /** The sheet's floor on each date: a claim's live due is at least the floor in force on its date. */
+    public java.util.function.Function<String, BigDecimal> floors(String sheetId) {
+        Dated d = dated(sheetId, FLOOR);
+        return date -> money(d.on(date)).orElse(DEFAULT_FLOOR);
+    }
+
+    /** The sheet's terms in force on its today (days). */
+    public int terms(String sheetId) {
+        return termsOn(sheetId, today(sheetId));
+    }
+
+    /** The sheet's terms in force on a date (days). */
+    public int termsOn(String sheetId, String date) {
+        String v = dated(sheetId, TERMS).on(date);
+        return v == null || v.isEmpty() ? DEFAULT_TERMS : Integer.parseInt(v);
+    }
+
+    /**
+     * The terms (days) that fix the due-by of a claim of the given grade and date: the grade's own terms
+     * in force on the date, else the sheet's terms in force on it.
+     */
+    public int termsOn(String sheetId, String grade, String date) {
+        if (grade != null) {
+            String v = dated(sheetId, gradeTermsKey(grade)).on(date);
+            if (v != null && !v.isEmpty()) {
+                return Integer.parseInt(v);
+            }
+        }
+        return termsOn(sheetId, date);
+    }
+
+    /** The terms of each grade that has its own in force on the sheet's today (days), by grade; a grade left out uses the sheet's terms. */
+    public java.util.Map<String, Integer> gradeTerms(String sheetId) {
+        String today = today(sheetId);
+        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            String v = dated(sheetId, gradeTermsKey(g)).on(today);
+            if (v != null && !v.isEmpty()) {
+                out.put(g, Integer.valueOf(v));
+            }
+        }
+        return out;
     }
 
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
-    /** The sheet's late percent (two decimals). */
+    /** The sheet's late percent in force on its today (two decimals). */
     public BigDecimal latePct(String sheetId) {
-        List<BigDecimal> found = jdbc.query("SELECT late_pct FROM sheet WHERE id = ?",
-                (rs, n) -> rs.getBigDecimal("late_pct"), sheetId);
-        return found.isEmpty() || found.get(0) == null ? DEFAULT_LATE_PCT : found.get(0).setScale(2);
+        return money(dated(sheetId, LATE_PCT).on(today(sheetId))).orElse(DEFAULT_LATE_PCT);
     }
 
-    /** Set the sheet's late percent. */
-    public void setLatePct(String sheetId, BigDecimal pct) {
-        jdbc.update("UPDATE sheet SET late_pct = ? WHERE id = ?", pct, sheetId);
+    /** The sheet's late percent on each date: a claim's late charge is worked at the one in force on its date. */
+    public java.util.function.Function<String, BigDecimal> latePcts(String sheetId) {
+        Dated d = dated(sheetId, LATE_PCT);
+        return date -> money(d.on(date)).orElse(DEFAULT_LATE_PCT);
     }
 
     /** The sheet's policy date as set; empty when blank (the sheet's today stands in). */
@@ -149,20 +209,15 @@ public class SettingsRepository {
     /** What the late charge is worked from on the sheet on the given today (null: no charge). */
     public net.officefloor.hq.app.statement.Dues.Late late(String sheetId, java.time.LocalDate today) {
         java.time.LocalDate policy = policyDate(sheetId).orElse(today);
-        return new net.officefloor.hq.app.statement.Dues.Late(today == null ? null : today.toString(), terms(sheetId),
-                latePct(sheetId), policy == null ? null : policy.toString());
+        return new net.officefloor.hq.app.statement.Dues.Late(today == null ? null : today.toString(),
+                today == null ? DEFAULT_TERMS : termsOn(sheetId, today.toString()),
+                today == null ? DEFAULT_LATE_PCT : latePcts(sheetId).apply(today.toString()),
+                policy == null ? null : policy.toString(), latePcts(sheetId));
     }
 
-    /** The sheet's cap: a person's due-total is at most this (two decimals); empty when there is none. */
+    /** The sheet's cap in force on its today: a person's due-total is at most this (two decimals); empty when there is none. */
     public Optional<BigDecimal> cap(String sheetId) {
-        List<BigDecimal> found = jdbc.query("SELECT cap FROM sheet WHERE id = ?", (rs, n) -> rs.getBigDecimal("cap"),
-                sheetId);
-        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).setScale(2));
-    }
-
-    /** Set the sheet's cap (null: no cap). */
-    public void setCap(String sheetId, BigDecimal cap) {
-        jdbc.update("UPDATE sheet SET cap = ? WHERE id = ?", cap, sheetId);
+        return money(dated(sheetId, CAP).on(today(sheetId)));
     }
 
     /** The sheet's settings as the screen shows them. */
@@ -171,6 +226,6 @@ public class SettingsRepository {
                 floor(sheetId).toPlainString(), terms(sheetId),
                 latePct(sheetId).toPlainString(), policyDate(sheetId).map(Object::toString).orElse(null),
                 periodNumberingFrom(sheetId).map(Object::toString).orElse(null), gradeTerms(sheetId),
-                cap(sheetId).map(BigDecimal::toPlainString).orElse(null));
+                cap(sheetId).map(BigDecimal::toPlainString).orElse(null), history(sheetId));
     }
 }

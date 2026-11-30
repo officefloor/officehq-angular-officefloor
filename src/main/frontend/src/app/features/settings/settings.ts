@@ -22,6 +22,15 @@ function validDate(text: string): boolean {
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
 type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'cap';
 
+/** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
+const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+  clerkLimit: 'clerk-limit',
+  floor: 'floor',
+  terms: 'terms',
+  latePct: 'late-pct',
+  cap: 'cap',
+};
+
 @Component({
   selector: 'app-settings',
   template: `
@@ -37,6 +46,14 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
           (input)="onLimit($event)"
           (focus)="onFocus('clerkLimit')"
         />
+        <label for="setting-clerk-limit-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          [value]="froms()['clerk-limit'] ?? ''"
+          (input)="onFrom('clerk-limit', $event)"
+          (focus)="onFocus('clerkLimit')"
+        />
         <label for="setting-floor">Floor (a claim's live due is at least this)</label>
         <input
           id="setting-floor"
@@ -46,6 +63,14 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
           (input)="onFloor($event)"
           (focus)="onFocus('floor')"
         />
+        <label for="setting-floor-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          [value]="froms()['floor'] ?? ''"
+          (input)="onFrom('floor', $event)"
+          (focus)="onFocus('floor')"
+        />
         <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
         <input
           id="setting-terms"
@@ -53,6 +78,14 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
           inputmode="numeric"
           [value]="terms()"
           (input)="onTerms($event)"
+          (focus)="onFocus('terms')"
+        />
+        <label for="setting-terms-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          [value]="froms()['terms'] ?? ''"
+          (input)="onFrom('terms', $event)"
           (focus)="onFocus('terms')"
         />
         @for (g of grades; track g) {
@@ -65,6 +98,14 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
             (input)="onGradeTerms(g, $event)"
             (focus)="onGradeFocus(g)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            [value]="froms()['terms-' + g] ?? ''"
+            (input)="onGradeFrom(g, $event)"
+            (focus)="onGradeFocus(g)"
+          />
         }
         <label for="setting-late-pct">Late percent (added to an overdue claim's due for every full 30 days)</label>
         <input
@@ -73,6 +114,14 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
           inputmode="decimal"
           [value]="latePct()"
           (input)="onLatePct($event)"
+          (focus)="onFocus('latePct')"
+        />
+        <label for="setting-late-pct-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          [value]="froms()['late-pct'] ?? ''"
+          (input)="onFrom('late-pct', $event)"
           (focus)="onFocus('latePct')"
         />
         <label for="setting-policy-date">Policy date (yyyy-mm-dd; a claim dated before it rounds half up, on or after it half to even; blank: the sheet's today)</label>
@@ -98,6 +147,14 @@ type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 
           inputmode="decimal"
           [value]="cap()"
           (input)="onCap($event)"
+          (focus)="onFocus('cap')"
+        />
+        <label for="setting-cap-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          [value]="froms()['cap'] ?? ''"
+          (input)="onFrom('cap', $event)"
           (focus)="onFocus('cap')"
         />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
@@ -204,6 +261,8 @@ export class SettingsSection {
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   protected readonly cap = signal('');
+  /** The from-date typed in for each dated setting, by its key (floor, late-pct, terms, terms-A, clerk-limit, cap). */
+  protected readonly froms = signal<Record<string, string>>({});
   /** The settings typed in since the last save. */
   private readonly touched = new Set<SettingKey>();
   /** The setting field last focused since the last save: filling a field with what it already shows reports no typing. */
@@ -226,6 +285,7 @@ export class SettingsSection {
         this.policyDate.set('');
         this.periodNumberingFrom.set('');
         this.cap.set('');
+        this.froms.set({});
         this.gradeTerms.set({});
         this.gradesTouched.clear();
         this.focusedGrade = null;
@@ -252,6 +312,22 @@ export class SettingsSection {
   protected onGradeTerms(grade: Grade, e: Event): void {
     const value = (e.target as HTMLInputElement).value;
     this.gradeTerms.update((t) => ({ ...t, [grade]: value }));
+    this.gradesTouched.add(grade);
+    this.settingsError.set(null);
+  }
+
+  /** A from-date typed for a dated setting: saving it records the setting's value from that date. */
+  protected onFrom(key: string, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.froms.update((f) => ({ ...f, [key]: value }));
+    const setting = (Object.keys(DATED_KEYS) as SettingKey[]).find((k) => DATED_KEYS[k] === key);
+    if (setting) this.touched.add(setting);
+    this.settingsError.set(null);
+  }
+
+  protected onGradeFrom(grade: Grade, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.froms.update((f) => ({ ...f, [`terms-${grade}`]: value }));
     this.gradesTouched.add(grade);
     this.settingsError.set(null);
   }
@@ -392,6 +468,24 @@ export class SettingsSection {
       }
       change.cap = cap;
     }
+    // Each dated setting being saved goes with its from-date, when one was typed in.
+    const from: Record<string, string> = {};
+    const dated = [
+      ...(Object.keys(DATED_KEYS) as SettingKey[])
+        .filter((k) => change[k as keyof SettingsChange] !== undefined)
+        .map((k) => DATED_KEYS[k] as string),
+      ...Object.keys(change.gradeTerms ?? {}).map((g) => `terms-${g}`),
+    ];
+    for (const key of dated) {
+      const date = (this.froms()[key] ?? '').trim();
+      if (!date) continue;
+      if (!validDate(date)) {
+        this.settingsError.set("The from-date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
+        return;
+      }
+      from[key] = date;
+    }
+    if (Object.keys(from).length > 0) change.from = from;
     this.busy.set(true);
     try {
       await this.settings.save(change);

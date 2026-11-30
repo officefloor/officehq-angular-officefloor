@@ -29,8 +29,11 @@ public class ClaimRepository {
 
     private final JdbcTemplate jdbc;
 
-    public ClaimRepository(JdbcTemplate jdbc) {
+    private final net.officefloor.hq.app.settings.SettingsRepository settings;
+
+    public ClaimRepository(JdbcTemplate jdbc, net.officefloor.hq.app.settings.SettingsRepository settings) {
         this.jdbc = jdbc;
+        this.settings = settings;
     }
 
     /** Every claim on the sheet, newest first. */
@@ -66,16 +69,14 @@ public class ClaimRepository {
     }
 
     /**
-     * The terms (days) in force now for the grade the person held on the date: the grade's own terms, else
-     * the sheet's terms.
+     * The terms (days) that fix a claim's due-by: those in force on its date for the grade the person held
+     * on the date (the grade's own terms, else the sheet's terms).
      */
     private int termsOn(String sheetId, long personId, LocalDate date) {
-        List<Integer> found = jdbc.query("SELECT COALESCE((SELECT t.terms FROM grade_terms t WHERE t.sheet_id = s.id "
-                + "AND t.grade = (SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
-                + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)), "
-                + "s.terms) AS terms FROM sheet s WHERE s.id = ?", (rs, n) -> rs.getInt("terms"), personId,
-                Date.valueOf(date), sheetId);
-        return found.isEmpty() ? 14 : found.get(0);
+        List<String> grades = jdbc.query("SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
+                + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> rs.getString("grade"), personId, Date.valueOf(date));
+        return settings.termsOn(sheetId, grades.isEmpty() ? null : grades.get(0), date.toString());
     }
 
     /** Change a claim's amount, date, note and the number it corrects; empty when the sheet has no such draft. */
@@ -213,11 +214,8 @@ public class ClaimRepository {
 
     /** What the late charge is worked from on the sheet now. */
     private Dues.Late late(String sheetId) {
-        return jdbc.query("SELECT today, terms, late_pct, policy_date FROM sheet WHERE id = ?",
-                (rs, n) -> new Dues.Late(rs.getDate("today").toLocalDate().toString(), rs.getInt("terms"),
-                        rs.getBigDecimal("late_pct"), (rs.getDate("policy_date") == null ? rs.getDate("today")
-                                : rs.getDate("policy_date")).toLocalDate().toString()),
-                sheetId).stream().findFirst().orElse(null);
+        List<Date> today = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+        return today.isEmpty() ? null : settings.late(sheetId, today.get(0).toLocalDate());
     }
 
     /**
@@ -260,9 +258,9 @@ public class ClaimRepository {
         if (!floored) {
             return rounded;
         }
-        List<BigDecimal> floors = jdbc.query("SELECT floor FROM sheet WHERE id = ?", (rs, n) -> rs.getBigDecimal("floor"),
-                sheetId);
-        BigDecimal floor = floors.isEmpty() ? null : floors.get(0);
+        List<Date> dates = jdbc.queryForList("SELECT claim_date FROM claim WHERE sheet_id = ? AND id = ?", Date.class,
+                sheetId, id);
+        BigDecimal floor = dates.isEmpty() ? null : settings.floors(sheetId).apply(dates.get(0).toLocalDate().toString());
         return Dues.floored(rounded, floor);
     }
 

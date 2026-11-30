@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
@@ -29,6 +29,14 @@ export interface SheetSettings {
   gradeTerms: Record<string, number>;
   /** The cap with two decimals: a person's due-total is at most this; null when there is none. */
   cap: string | null;
+  /** Every value recorded for each dated setting, by key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap), oldest first. */
+  history: Record<string, DatedValue[]>;
+}
+
+/** A dated setting's value recorded from a date (yyyy-mm-dd); null: blank from then. */
+export interface DatedValue {
+  from: string;
+  value: string | null;
 }
 
 /** The changes a settings save asks for; a setting left out is left as it is. Blank clerk limit: no limit. */
@@ -45,6 +53,8 @@ export interface SettingsChange {
   gradeTerms?: Record<string, string>;
   /** Blank: no cap. */
   cap?: string;
+  /** The from-date of each dated setting being changed, by key; left out or blank: the sheet's today. */
+  from?: Record<string, string>;
 }
 
 /** The floor a sheet starts with. */
@@ -64,21 +74,59 @@ export class Settings {
   private request = 0;
 
   readonly roles = signal<RoleAssignment[]>([]);
-  readonly clerkLimit = signal<string | null>(null);
-  /** The floor in force; null while the sheet's settings are being read. */
-  readonly floor = signal<string | null>(null);
-  /** The terms in force (days); null while the sheet's settings are being read. */
-  readonly terms = signal<number | null>(null);
-  /** The late percent in force; null while the sheet's settings are being read. */
-  readonly latePct = signal<string | null>(null);
+  /** Every value recorded for each dated setting, by key; null while the sheet's settings are being read. */
+  private readonly history = signal<Record<string, DatedValue[]> | null>(null);
   /** The policy date as set; null when blank (the sheet's today stands in) or while being read. */
   readonly policyDate = signal<string | null>(null);
   /** The date period numbering runs from; null when off or while being read. */
   readonly periodNumberingFrom = signal<string | null>(null);
-  /** The terms of each grade that has its own (days), by grade. */
-  readonly gradeTerms = signal<Record<string, number>>({});
-  /** The cap in force; null when there is none or while being read. */
-  readonly cap = signal<string | null>(null);
+
+  private readonly today = computed(() => this.session.sheet()?.today ?? null);
+
+  /** The clerk limit in force on the sheet's today; null when there is none. */
+  readonly clerkLimit = computed(() => this.valueOn('clerk-limit', this.today()));
+  /** The floor in force on the sheet's today; null while the sheet's settings are being read. */
+  readonly floor = computed(() => (this.history() === null ? null : this.floorOn(this.today())));
+  /** The terms in force on the sheet's today (days); null while the sheet's settings are being read. */
+  readonly terms = computed(() => {
+    if (this.history() === null) return null;
+    const v = this.valueOn('terms', this.today());
+    return v === null || v === '' ? DEFAULT_TERMS : Number(v);
+  });
+  /** The late percent in force on the sheet's today; null while the sheet's settings are being read. */
+  readonly latePct = computed(() => (this.history() === null ? null : this.latePctOn(this.today())));
+  /** The terms of each grade that has its own in force on the sheet's today (days), by grade. */
+  readonly gradeTerms = computed(() => {
+    const out: Record<string, number> = {};
+    for (const g of ['A', 'B', 'C']) {
+      const v = this.valueOn(`terms-${g}`, this.today());
+      if (v !== null && v !== '') out[g] = Number(v);
+    }
+    return out;
+  });
+  /** The cap in force on the sheet's today; null when there is none or while being read. */
+  readonly cap = computed(() => this.valueOn('cap', this.today()));
+
+  /** The floor in force on a date: the latest recorded on or before it, else the sheet's starting value. */
+  floorOn(date: string | null): string {
+    return this.valueOn('floor', date) || DEFAULT_FLOOR;
+  }
+
+  /** The late percent in force on a date: the latest recorded on or before it, else the sheet's starting value. */
+  latePctOn(date: string | null): string {
+    return this.valueOn('late-pct', date) || DEFAULT_LATE_PCT;
+  }
+
+  /** A dated setting's value recorded latest on or before the date; null when none (or blank). */
+  private valueOn(key: string, date: string | null): string | null {
+    const values = this.history()?.[key] ?? [];
+    let found: string | null = null;
+    if (date === null) return null;
+    for (const v of values) {
+      if (v.from <= date) found = v.value;
+    }
+    return found;
+  }
 
   constructor() {
     effect(() => {
@@ -102,14 +150,9 @@ export class Settings {
 
   private apply(s: SheetSettings | null): void {
     this.roles.set(s?.roles ?? []);
-    this.clerkLimit.set(s?.clerkLimit ?? null);
-    this.floor.set(s?.floor ?? null);
-    this.terms.set(s?.terms ?? null);
-    this.latePct.set(s?.latePct ?? null);
+    this.history.set(s ? (s.history ?? {}) : null);
     this.policyDate.set(s?.policyDate ?? null);
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
-    this.gradeTerms.set(s?.gradeTerms ?? {});
-    this.cap.set(s?.cap ?? null);
   }
 
   /** Assign a role to a user name. Rejects when the store refuses it. */

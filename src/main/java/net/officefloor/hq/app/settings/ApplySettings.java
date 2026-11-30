@@ -18,29 +18,23 @@ public class ApplySettings {
             throw new SheetNotFoundException(id);
         }
         Rollup.Snapshot before = rollup.take(id);
+        java.time.LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
         if (request.clerkLimitChanged()) {
-            settings.setClerkLimit(id, request.clerkLimit());
-            audit.change("SETTING_CHANGED", id, request.user(), "key=clerk-limit",
-                    "value=" + (request.clerkLimit() == null ? "" : request.clerkLimit().toPlainString()));
+            dated(id, request, SettingsRepository.CLERK_LIMIT,
+                    request.clerkLimit() == null ? null : request.clerkLimit().toPlainString(), today, settings, audit);
         }
         if (request.floor() != null) {
-            settings.setFloor(id, request.floor());
-            audit.change("SETTING_CHANGED", id, request.user(), "key=floor",
-                    "value=" + request.floor().toPlainString());
+            dated(id, request, SettingsRepository.FLOOR, request.floor().toPlainString(), today, settings, audit);
         }
         if (request.terms() != null) {
-            settings.setTerms(id, request.terms());
-            audit.change("SETTING_CHANGED", id, request.user(), "key=terms", "value=" + request.terms());
+            dated(id, request, SettingsRepository.TERMS, String.valueOf(request.terms()), today, settings, audit);
         }
         for (java.util.Map.Entry<String, java.util.Optional<Integer>> e : request.gradeTerms().entrySet()) {
-            settings.setGradeTerms(id, e.getKey(), e.getValue().orElse(null));
-            audit.change("SETTING_CHANGED", id, request.user(), "key=terms-" + e.getKey(),
-                    "value=" + e.getValue().map(String::valueOf).orElse(""));
+            dated(id, request, SettingsRepository.gradeTermsKey(e.getKey()), e.getValue().map(String::valueOf).orElse(null),
+                    today, settings, audit);
         }
         if (request.latePct() != null) {
-            settings.setLatePct(id, request.latePct());
-            audit.change("SETTING_CHANGED", id, request.user(), "key=late-pct",
-                    "value=" + request.latePct().toPlainString());
+            dated(id, request, SettingsRepository.LATE_PCT, request.latePct().toPlainString(), today, settings, audit);
         }
         if (request.policyDateChanged()) {
             settings.setPolicyDate(id, request.policyDate());
@@ -53,11 +47,26 @@ public class ApplySettings {
                     "value=" + (request.periodNumberingFrom() == null ? "" : request.periodNumberingFrom().toString()));
         }
         if (request.capChanged()) {
-            settings.setCap(id, request.cap());
-            audit.change("SETTING_CHANGED", id, request.user(), "key=cap",
-                    "value=" + (request.cap() == null ? "" : request.cap().toPlainString()));
+            dated(id, request, SettingsRepository.CAP, request.cap() == null ? null : request.cap().toPlainString(),
+                    today, settings, audit);
         }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
+    }
+
+    /**
+     * Record a dated setting's value (null: blank) from its from-date, the sheet's today when none was
+     * given; the change is audited with from=<date> at its end when one was given.
+     */
+    private static void dated(String id, ValidSettings request, String key, String value, java.time.LocalDate today,
+            SettingsRepository settings, Audit audit) {
+        java.time.LocalDate given = request.fromOf(key);
+        settings.setDated(id, key, given == null ? today : given, value);
+        String shown = "value=" + (value == null ? "" : value);
+        if (given == null) {
+            audit.change("SETTING_CHANGED", id, request.user(), "key=" + key, shown);
+        } else {
+            audit.change("SETTING_CHANGED", id, request.user(), "key=" + key, shown, "from=" + given);
+        }
     }
 }

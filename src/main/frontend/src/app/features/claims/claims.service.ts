@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
-import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, Settings } from '../settings/settings.service';
+import { Settings } from '../settings/settings.service';
 import { GradeHistory, HoldFrom, gradeOn, heldOn } from '../people/grades';
 import { dueCents, formatCents, toCents } from './money';
 
@@ -209,7 +209,7 @@ export class Claims {
     if (rate === undefined) return null;
     const due = dueCents(toCents(c.amount), rate, this.halfUp(c));
     if (c.corrects !== null) return due; // a correction has no floor
-    const floor = toCents(this.settings.floor() ?? DEFAULT_FLOOR);
+    const floor = toCents(this.settings.floorOn(c.date)); // the floor in force on the claim's date
     return Math.max(due, floor);
   }
 
@@ -223,7 +223,7 @@ export class Claims {
     const days = daysBetween(this.dueBy(c), today);
     const periods = days > 0 ? Math.floor(days / 30) : 0;
     if (periods === 0) return 0;
-    return dueCents(figure * periods, this.settings.latePct() ?? DEFAULT_LATE_PCT, this.halfUp(c));
+    return dueCents(figure * periods, this.settings.latePctOn(c.date), this.halfUp(c));
   }
 
   /**

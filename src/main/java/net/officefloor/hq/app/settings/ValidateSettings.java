@@ -15,6 +15,10 @@ public class ValidateSettings {
 
     private static final java.util.Set<String> GRADES = java.util.Set.of("A", "B", "C");
 
+    /** The keys of the dated settings, which take a from-date. */
+    private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
+            "terms-B", "terms-C", "clerk-limit", "cap");
+
     public void validate(@RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException {
         boolean limitChanged = request.clerkLimit() != null;
@@ -112,8 +116,26 @@ public class ValidateSettings {
                 cap = new BigDecimal(text).setScale(2);
             }
         }
+        java.util.Map<String, java.time.LocalDate> from = new java.util.HashMap<>();
+        if (request.from() != null) {
+            for (java.util.Map.Entry<String, String> e : request.from().entrySet()) {
+                String key = e.getKey() == null ? "" : e.getKey().trim();
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (text.isEmpty()) {
+                    continue;
+                }
+                if (!DATED.contains(key)) {
+                    throw new InvalidSettingException("Only a setting that carries a figure takes a from-date.");
+                }
+                java.time.LocalDate d = date(text);
+                if (d == null) {
+                    throw new InvalidSettingException("The from-date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
+                }
+                from.put(key, d);
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
-                policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap));
+                policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, from));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

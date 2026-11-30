@@ -46,7 +46,7 @@ public class ClosePeriod {
             grades.put(p.id(), p.grades());
             held.put(p.id(), p.holds());
         }
-        Dues dues = new Dues(rates.list(id), settings.floor(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
+        Dues dues = new Dues(rates.list(id), settings.floors(id), settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         Map<Long, BigDecimal> personTotals = new LinkedHashMap<>();
         for (Long personId : grades.keySet()) {
