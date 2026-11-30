@@ -16,6 +16,7 @@ import { PeriodsStore } from '../periods/periods-store';
 import { PoolsStore } from '../pools/pools-store';
 import { PersonPlans } from '../plans/person-plans';
 import { FigurePipe } from '../../core/figure';
+import { TreeExport } from '../tree/tree-export';
 
 const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
 type SortKey = (typeof SORT_KEYS)[number];
@@ -134,6 +135,7 @@ function csvField(v: string): string {
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
       <button type="button" data-testid="export-periods" (click)="exportPeriodsCsv()">Export period figures (CSV)</button>
+      <button type="button" data-testid="export-tree" (click)="exportTreeCsv()" [disabled]="exportingTree()">Export tree people (CSV)</button>
       <div class="inline bulk">
         <button type="button" data-testid="bulk-open" (click)="bulkOpen()" [disabled]="bulkOpening()">
           Open selected claims ({{ claims.selected().size }})
@@ -733,6 +735,9 @@ export class People {
 
   protected readonly totals = inject(DueTotals);
   private readonly dueCents = this.totals.dueCents;
+  private readonly treeExport = inject(TreeExport);
+  /** Whether the tree export is being read. */
+  protected readonly exportingTree = signal(false);
 
   /** Each person's overdue claims that count: how many, and the sum in cents of their figures. */
   protected readonly overdue = this.totals.overdue;
@@ -817,6 +822,29 @@ export class People {
       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueOf(p)].map(csvField).join(','));
     }
     this.download(lines, `people-${this.session.sheetId() ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Downloads the people of the whole tree as CSV: sheet, name, the grade in force on that sheet's today
+   * and the due-total as that sheet shows it; this sheet's people first in list order, then the other
+   * sheets of the tree (its ancestors and descendants) by sheet id, each in its own list order.
+   */
+  protected async exportTreeCsv(): Promise<void> {
+    const sheetId = this.session.sheetId();
+    if (!sheetId || this.exportingTree()) return;
+    this.exportingTree.set(true);
+    try {
+      const lines = ['sheet,name,grade,due-total'];
+      for (const p of this.store.people()) {
+        lines.push([sheetId, p.name, this.gradeToday(p), this.dueOf(p)].map(csvField).join(','));
+      }
+      for (const l of await this.treeExport.otherSheets(sheetId)) {
+        lines.push([l.sheet, l.name, l.grade, l.due].map(csvField).join(','));
+      }
+      this.download(lines, `tree-${sheetId}.csv`);
+    } finally {
+      this.exportingTree.set(false);
+    }
   }
 
   /**
