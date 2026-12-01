@@ -6,9 +6,17 @@ package net.officefloor.hq.app.statement;
  * due-total and overdue-total as that sheet shows it, added up. The sheet's own figures as it stands now
  * ({@code own*}) come with them, for a screen showing the sheet as of an earlier date. Per grade, the
  * due-totals of the people on it on each sheet's today (retired people left out) added up over the
- * descendants; per status, the count of the descendants' claims in it.
+ * descendants; per status, the count of the descendants' claims in it. {@code people} holds each
+ * descendant person (every sheet's, in tree order): their name and aliases and their own due-total ("n/a"
+ * when none) and overdue-total — so the tree's figures can be trimmed once over all its people, and people
+ * matching by name or alias counted once.
  */
 public record DescendantsResponse(int peopleCount, String dueTotal, String overdueTotal, int ownPeopleCount,
         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
-        java.util.Map<String, Integer> statusCounts) {
+        java.util.Map<String, Integer> statusCounts, java.util.List<DescendantPerson> people) {
+
+    /** A person on a descendant sheet: their name, their aliases and their figures as their sheet shows them. */
+    public record DescendantPerson(String sheet, String name, java.util.List<String> aliases, String dueTotal,
+            String overdueTotal) {
+    }
 }

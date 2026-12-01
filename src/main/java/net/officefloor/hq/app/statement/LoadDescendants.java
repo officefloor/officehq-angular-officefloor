@@ -49,11 +49,16 @@ public class LoadDescendants {
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             Map<String, BigDecimal> grades = new TreeMap<>();
             Map<String, Integer> statuses = new TreeMap<>();
+            List<DescendantsResponse.DescendantPerson> persons = new ArrayList<>();
             for (String child : descendants) {
                 Rollup.Snapshot s = rollup.take(child);
                 people += s.people().size();
                 for (PersonResponse p : personRepository.list(child)) {
                     Rollup.Figures f = s.people().get(p.id());
+                    if (f != null) {
+                        persons.add(new DescendantsResponse.DescendantPerson(child, p.name(),
+                                p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal()));
+                    }
                     if (p.retiredFrom() != null || p.grade() == null || f == null || "n/a".equals(f.dueTotal())) {
                         continue;
                     }
@@ -67,7 +72,7 @@ public class LoadDescendants {
             }
             Rollup.Snapshot own = rollup.take(id);
             return new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
-                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses);
+                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses, persons);
         }));
     }
 

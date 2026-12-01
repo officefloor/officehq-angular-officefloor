@@ -25,6 +25,17 @@ export interface DescendantFigures {
   gradeDueTotals?: Record<string, string>;
   /** Per status, how many of the descendants' claims have it. */
   statusCounts?: Record<string, number>;
+  /** Each descendant person, every sheet's: name, aliases and their own figures as their sheet shows them. */
+  people?: DescendantPerson[];
+}
+
+/** A person on a descendant sheet, with their due-total ("n/a" when none) and overdue-total. */
+export interface DescendantPerson {
+  sheet: string;
+  name: string;
+  aliases: string[];
+  dueTotal: string;
+  overdueTotal: string;
 }
 
 export interface Person {

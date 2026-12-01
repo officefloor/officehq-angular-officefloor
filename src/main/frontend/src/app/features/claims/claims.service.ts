@@ -1093,7 +1093,7 @@ export class Claims {
 }
 
 /** The figures added up, leaving out the single highest and lowest when there are three or more. */
-function trimmedSum(figures: readonly number[]): number {
+export function trimmedSum(figures: readonly number[]): number {
   const sum = figures.reduce((s, f) => s + f, 0);
   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
 }

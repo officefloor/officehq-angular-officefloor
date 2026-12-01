@@ -1,5 +1,5 @@
 import { Component, computed, inject } from '@angular/core';
-import { Claims } from '../claims/claims.service';
+import { Claims, trimmedSum } from '../claims/claims.service';
 import { People } from '../people/people.service';
 import { Session } from '../../core/session';
 import { FigurePipe } from '../../core/locale';
@@ -90,7 +90,9 @@ export class HeaderCounters {
   });
 
   /** The sheet's own figures, as shown above (per grade and per status, as the summary shows them), with
-   *  those of all its descendants added; a sheet with no
+   *  those of all its descendants added. The due- and overdue-totals are trimmed once over every person of the
+   *  tree (the single highest and lowest figure left out when three or more have one); the people count counts
+   *  people whose names or aliases match (as names are compared) across the tree once; a sheet with no
    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
    *  stood at the end of that date. Absent until the descendants' figures have been read. */
   protected readonly consolidated = computed(() => {
@@ -98,10 +100,21 @@ export class HeaderCounters {
     if (!d) return null;
     const list = this.people.list();
     const today = this.session.sheet()?.today ?? '';
+    const others = d.people ?? [];
+    const everyone = [
+      ...list.map((p) => ({
+        names: [p.name, ...(p.aliases ?? [])],
+        due: this.claims.dueTotal(p.id, p.grades),
+        overdue: this.claims.overdueTotal(p.id, p.grades),
+      })),
+      ...others.map((p) => ({ names: [p.name, ...(p.aliases ?? [])], due: p.dueTotal, overdue: p.overdueTotal })),
+    ];
+    const dues = everyone.filter((p) => p.due !== 'n/a').map((p) => toCents(p.due));
+    const overdues = everyone.map((p) => toCents(p.overdue));
     return {
-      people: list.length + d.peopleCount,
-      due: formatCents(toCents(this.claims.sheetTrimmedDueTotal(list)) + toCents(d.dueTotal)),
-      overdue: formatCents(toCents(this.claims.sheetOverdueTotal(list)) + toCents(d.overdueTotal)),
+      people: d.people ? distinctPeople(everyone.map((p) => p.names)) : list.length + d.peopleCount,
+      due: formatCents(trimmedSum(dues)),
+      overdue: formatCents(trimmedSum(overdues)),
       grades: GRADES.map((grade) => {
         const own = list
           .filter((p) => p.retiredFrom === null && (gradeOn(p.grades, today) ?? p.grade) === grade)
@@ -150,4 +163,28 @@ export class HeaderCounters {
       count: claims.filter((c) => (c.status as string) === status).length,
     }));
   });
+}
+
+/** How many distinct people there are when those sharing a name or alias (compared trimmed and ignoring case, as
+ *  names are) are one person — matching carried through, so two people each matching a third are one. */
+function distinctPeople(people: readonly (readonly string[])[]): number {
+  const parent = people.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const byKey = new Map<string, number>();
+  people.forEach((names, i) => {
+    for (const n of names) {
+      const key = n.trim().toLowerCase();
+      if (!key) continue;
+      const j = byKey.get(key);
+      if (j === undefined) byKey.set(key, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  return people.filter((_, i) => find(i) === i).length;
 }
