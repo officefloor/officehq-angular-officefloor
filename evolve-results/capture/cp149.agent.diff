@@ -1,0 +1,339 @@
+diff --git a/src/main/frontend/src/app/features/periods/periods.service.ts b/src/main/frontend/src/app/features/periods/periods.service.ts
+index 67977c45..52710d41 100644
+--- a/src/main/frontend/src/app/features/periods/periods.service.ts
++++ b/src/main/frontend/src/app/features/periods/periods.service.ts
+@@ -18,6 +18,8 @@ export interface Period {
+   closedTotal: string | null;
+   /** Each person's due-total for the period fixed when it was closed, by person id; empty while it is open. */
+   personTotals: Readonly<Record<string, string>>;
++  /** The most OPEN or PENDING claims a person may have in it; null for no cap. */
++  cap?: number | null;
+ }
+ 
+ /** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */
+@@ -78,12 +80,12 @@ export class Periods {
+   }
+ 
+   /** Add a period. Rejects when the store refuses it (bad dates, a taken name, an overlap). */
+-  async add(name: string, from: string, to: string): Promise<void> {
++  async add(name: string, from: string, to: string, cap = ''): Promise<void> {
+     const user = this.session.user();
+     const sheet = this.session.sheet();
+     if (!user || !sheet) throw new Error('Load a sheet first.');
+     const added = await firstValueFrom(
+-      this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, { user, name, from, to }),
++      this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, { user, name, from, to, cap }),
+     );
+     if (this.session.sheet()?.id === sheet.id) {
+       this.list.update((l) => [...l, added].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)));
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 2a47ecec..c2bd030e 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -34,6 +34,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+           [value]="to()"
+           (input)="onField($event, to)"
+         />
++        <label for="period-form-cap">Open claims cap per person (blank for none)</label>
++        <input
++          id="period-form-cap"
++          data-testid="period-form-cap"
++          inputmode="numeric"
++          [value]="cap()"
++          (input)="onField($event, cap)"
++        />
+         <button type="submit" data-testid="period-form-submit" [disabled]="busy()">Add period</button>
+         @if (error(); as err) {
+           <p role="alert" data-testid="period-form-error">{{ err }}</p>
+@@ -82,6 +90,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             <span data-testid="period-from">{{ p.from }}</span> to
+             <span data-testid="period-to">{{ p.to }}</span>
+             (<span data-testid="period-fy">{{ fiscalYear(p.from) }}</span>)
++            — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
+             — due total
+             <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) }}</span>
+             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
+@@ -127,6 +136,7 @@ export class PeriodsSection {
+   protected readonly name = signal('');
+   protected readonly from = signal('');
+   protected readonly to = signal('');
++  protected readonly cap = signal('');
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+   protected readonly closing = signal<string | null>(null);
+@@ -203,9 +213,14 @@ export class PeriodsSection {
+       this.error.set('The to-date must be on or after the from-date.');
+       return;
+     }
++    const cap = this.cap().trim();
++    if (cap && (!/^\d+$/.test(cap) || Number(cap) < 1)) {
++      this.error.set('The cap must be a whole number of at least 1, or blank for none.');
++      return;
++    }
+     this.busy.set(true);
+     try {
+-      await this.periods.add(name, from, to);
++      await this.periods.add(name, from, to, cap);
+       this.reset();
+     } catch (err: unknown) {
+       const refusal =
+@@ -289,6 +304,7 @@ export class PeriodsSection {
+     this.name.set('');
+     this.from.set('');
+     this.to.set('');
++    this.cap.set('');
+     this.error.set(null);
+     this.rowError.set(null);
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index 4d89f956..e1eb1de7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -125,6 +125,15 @@ public class ApplyClaimStatus {
+                 change = new ClaimStatusChange(change.user(), "PENDING", List.of("OPEN"), "CLAIM_PENDING");
+             }
+         }
++        if ("CLAIM_OPENED".equals(change.event()) && current.dueBy() != null) {
++            // a period may cap each person's OPEN or PENDING claims in it (those whose due-by falls in it)
++            var period = periods.lockContaining(id, java.time.LocalDate.parse(current.dueBy())).orElse(null);
++            if (period != null && period.cap() != null && claims.openOrPendingBetween(id, current.personId(),
++                    java.time.LocalDate.parse(period.from()), java.time.LocalDate.parse(period.to())) >= period.cap()) {
++                throw new InvalidClaimException("The person already has " + period.cap()
++                        + " open or pending claims in period " + period.name() + ".");
++            }
++        }
+         Rollup.Snapshot before = rollup.take(id);
+         if (!claims.changeStatus(id, cid, change.from(), change.to())) {
+             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 33b09237..8c951685 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -286,6 +286,14 @@ public class ClaimRepository {
+     }
+ 
+     /** Move a claim to a status if it is now in one of the given statuses; false when it is not. */
++    /** How many of the person's claims are OPEN or PENDING with a due-by from..to (inclusive). */
++    public int openOrPendingBetween(String sheetId, long personId, LocalDate from, LocalDate to) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
++                + "AND status IN ('OPEN', 'PENDING') AND due_by >= ? AND due_by <= ?", Integer.class, sheetId, personId,
++                Date.valueOf(from), Date.valueOf(to));
++        return n == null ? 0 : n;
++    }
++
+     public boolean changeStatus(String sheetId, long id, List<String> from, String to) {
+         String in = String.join(", ", from.stream().map(f -> "?").toList());
+         Object[] args = new Object[3 + from.size()];
+diff --git a/src/main/java/net/officefloor/hq/app/period/AddPeriod.java b/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
+index 967c3025..ce89b912 100644
+--- a/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
+@@ -23,9 +23,13 @@ public class AddPeriod {
+         if (other != null) {
+             throw new InvalidPeriodException("The period overlaps period " + other + ".");
+         }
+-        PeriodResponse added = periods.add(id, request.name(), request.from(), request.to());
+-        audit.change("PERIOD_ADDED", id, request.user(), "period=" + added.name(), "from=" + added.from(),
+-                "to=" + added.to());
++        PeriodResponse added = periods.add(id, request.name(), request.from(), request.to(), request.cap());
++        java.util.List<String> fields = new java.util.ArrayList<>(java.util.List.of("period=" + added.name(),
++                "from=" + added.from(), "to=" + added.to()));
++        if (added.cap() != null) {
++            fields.add("cap=" + added.cap());
++        }
++        audit.change("PERIOD_ADDED", id, request.user(), fields.toArray(String[]::new));
+         period.set(added);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java b/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java
+index dda9634a..3ef79775 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodClosing.java
+@@ -78,6 +78,6 @@ public final class PeriodClosing {
+         }
+         return new PeriodResponse(current.name(), current.from(), current.to(), !soft, total.toPlainString(),
+                 personTotals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+-                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft);
++                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft, current.cap());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 5f512c2a..38f55898 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -20,7 +20,7 @@ public class PeriodRepository {
+             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
+             rs.getBoolean("closed"),
+             rs.getBigDecimal("closed_total") == null ? null : rs.getBigDecimal("closed_total").setScale(2).toPlainString(),
+-            Map.of(), rs.getBoolean("soft_closed"));
++            Map.of(), rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap"));
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -30,7 +30,7 @@ public class PeriodRepository {
+ 
+     /** The sheet's periods, by from-date. */
+     public List<PeriodResponse> list(String sheetId) {
+-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? ORDER BY from_date, id",
++        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+                 ROW, sheetId);
+         Map<String, Map<Long, String>> totals = new LinkedHashMap<>();
+         jdbc.query("SELECT p.name, t.person_id, t.total FROM period_person_total t JOIN period p ON p.id = t.period_id "
+@@ -42,7 +42,7 @@ public class PeriodRepository {
+     }
+ 
+     private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals) {
+-        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft());
++        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft(), p.cap());
+     }
+ 
+     /** Lock the sheet's row so that periods are added to it one at a time. */
+@@ -65,14 +65,26 @@ public class PeriodRepository {
+     }
+ 
+     public PeriodResponse add(String sheetId, String name, LocalDate from, LocalDate to) {
+-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId, name,
+-                Date.valueOf(from), Date.valueOf(to));
+-        return new PeriodResponse(name, from.toString(), to.toString(), false, null, Map.of(), false);
++        return add(sheetId, name, from, to, null);
++    }
++
++    /** Add a period with a cap on each person's OPEN or PENDING claims in it (null for none). */
++    public PeriodResponse add(String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
++        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)", sheetId,
++                name, Date.valueOf(from), Date.valueOf(to), cap);
++        return new PeriodResponse(name, from.toString(), to.toString(), false, null, Map.of(), false, cap);
++    }
++
++    /** The sheet's period whose dates contain the date, locked until the transaction ends; empty when none. */
++    public Optional<PeriodResponse> lockContaining(String sheetId, LocalDate date) {
++        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period "
++                + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? ORDER BY from_date LIMIT 1 FOR UPDATE", ROW,
++                sheetId, Date.valueOf(date), Date.valueOf(date)).stream().findFirst();
+     }
+ 
+     /** The sheet's period of a name (without regard to case), locked until the transaction ends; empty when none. */
+     public Optional<PeriodResponse> lockByName(String sheetId, String name) {
+-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? "
++        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? "
+                 + "AND name_key = ? FOR UPDATE", ROW, sheetId, name.trim().toLowerCase(Locale.ROOT)).stream().findFirst();
+     }
+ 
+@@ -122,7 +134,7 @@ public class PeriodRepository {
+      * containing the date are locked, so a claim change and a close of its period run one after the other.
+      */
+     public String closedOn(String sheetId, LocalDate date) {
+-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period "
++        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period "
+                 + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? FOR UPDATE", ROW, sheetId,
+                 Date.valueOf(date), Date.valueOf(date));
+         return found.stream().filter(PeriodResponse::closed).map(PeriodResponse::name).findFirst().orElse(null);
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRequest.java b/src/main/java/net/officefloor/hq/app/period/PeriodRequest.java
+index 3f4000f4..8ebd1117 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRequest.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRequest.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.period;
+ 
+ import jakarta.validation.constraints.NotBlank;
+ 
+-/** Body of adding a period: the signed-in user, its name, and its from and to dates (yyyy-mm-dd). */
+-public record PeriodRequest(@NotBlank String user, String name, String from, String to) {
++/** Body of adding a period: the signed-in user, its name, and its from and to dates (yyyy-mm-dd), and its cap on
++ * each person's OPEN or PENDING claims in it (a whole number, blank for none). */
++public record PeriodRequest(@NotBlank String user, String name, String from, String to, String cap) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+index a83ce84a..b469bbdd 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+@@ -6,10 +6,16 @@ import java.util.Map;
+  * A period as the screen shows it: its name and its from and to dates (yyyy-mm-dd), both inclusive,
+  * whether it is closed, the due-total fixed when it was closed (null while open), and each person's
+  * due-total for it fixed when it was closed, by person id (empty while open), and whether
+- * it is soft-closed (its figures fixed as for a close, but its claims can still be changed; not closed).
++ * it is soft-closed (its figures fixed as for a close, but its claims can still be changed; not closed),
++ * and the most OPEN or PENDING claims a person may have in it (null for no cap).
+  */
+ public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+-        Map<Long, String> personTotals, boolean soft) {
++        Map<Long, String> personTotals, boolean soft, Integer cap) {
++
++    public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
++            Map<Long, String> personTotals, boolean soft) {
++        this(name, from, to, closed, closedTotal, personTotals, soft, null);
++    }
+ 
+     /** Whether its figures are fixed: closed, or soft-closed. */
+     public boolean fixed() {
+diff --git a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+index db9c767f..3392cbb5 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+@@ -32,6 +32,6 @@ public class ReopenPeriod {
+         }
+         periods.reopen(id, current.name());
+         audit.change("PERIOD_REOPENED", id, user, "period=" + current.name());
+-        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of(), false));
++        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of(), false, current.cap()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidPeriod.java b/src/main/java/net/officefloor/hq/app/period/ValidPeriod.java
+index a6de5dbb..fb44f063 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidPeriod.java
+@@ -3,5 +3,5 @@ package net.officefloor.hq.app.period;
+ import java.time.LocalDate;
+ 
+ /** A period that passed validation of its own fields: who adds it, its trimmed name and its dates. */
+-public record ValidPeriod(String user, String name, LocalDate from, LocalDate to) {
++public record ValidPeriod(String user, String name, LocalDate from, LocalDate to, Integer cap) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+index 0341ca47..73a91c60 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+@@ -32,7 +32,15 @@ public class ValidatePeriod {
+         if (to.isBefore(from)) {
+             throw new InvalidPeriodException("The to-date must be on or after the from-date.");
+         }
+-        body.set(new ValidPeriod(request.user().trim(), name, from, to));
++        Integer cap = null;
++        String capText = request.cap() == null ? "" : request.cap().trim();
++        if (!capText.isEmpty()) {
++            if (!capText.matches("\\d{1,9}") || Integer.parseInt(capText) < 1) {
++                throw new InvalidPeriodException("The cap must be a whole number of at least 1, or blank for none.");
++            }
++            cap = Integer.parseInt(capText);
++        }
++        body.set(new ValidPeriod(request.user().trim(), name, from, to, cap));
+     }
+ 
+     private static LocalDate date(String text, String which) throws InvalidPeriodException {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index e8fd7b5c..f4fe543f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -291,14 +291,10 @@ public class PersonRepository {
+ 
+     /**
+      * Record the person's grade from a date (null: from the beginning of time), replacing one from that same date;
+-     * the grade holds from then on, so any grade recorded from a later date is dropped.
++     * a grade recorded from a later date is kept and takes over from its own from-date.
+      */
+     public void setGrade(String sheetId, long id, String grade, java.time.LocalDate from) {
+         java.sql.Date fromDate = from == null ? null : java.sql.Date.valueOf(from);
+-        if (fromDate != null) {
+-            jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date > ?",
+-                    sheetId, id, fromDate);
+-        }
+         int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ?"
+                 + " AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", grade, sheetId, id, fromDate);
+         if (updated == 0) {
+diff --git a/src/main/resources/db/migration/V80__period_claim_cap.sql b/src/main/resources/db/migration/V80__period_claim_cap.sql
+new file mode 100644
+index 00000000..280b1ac6
+--- /dev/null
++++ b/src/main/resources/db/migration/V80__period_claim_cap.sql
+@@ -0,0 +1,2 @@
++-- The most OPEN or PENDING claims a person may have in the period (by due-by); NULL (blank) is none.
++ALTER TABLE period ADD COLUMN claim_cap INT;
