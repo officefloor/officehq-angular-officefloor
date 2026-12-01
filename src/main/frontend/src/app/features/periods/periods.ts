@@ -85,6 +85,23 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <p role="alert" data-testid="period-generate-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="importOpenings($event)" aria-label="Paste opening balances">
+        <label for="opening-import">Opening balances (one name,period,amount per line)</label>
+        <textarea
+          id="opening-import"
+          data-testid="opening-import"
+          rows="3"
+          [value]="openingText()"
+          (input)="onOpeningField($event)"
+        ></textarea>
+        <button type="submit" data-testid="opening-import-submit" [disabled]="importing()">Paste opening balances</button>
+        @if (openingDone() !== null) {
+          <p role="status"><span data-testid="opening-import-done">{{ openingDone() }}</span> lines went through.</p>
+        }
+        @if (openingError(); as err) {
+          <p role="alert" data-testid="opening-error">{{ err }}</p>
+        }
+      </form>
       <ul aria-label="Periods of the sheet">
         @for (p of periods.list(); track p.name) {
           <li [attr.data-testid]="'period-row-' + p.name">
@@ -148,6 +165,10 @@ export class PeriodsSection {
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal<string | null>(null);
   protected readonly generating = signal(false);
+  protected readonly openingText = signal('');
+  protected readonly openingDone = signal<number | null>(null);
+  protected readonly openingError = signal<string | null>(null);
+  protected readonly importing = signal(false);
   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
 
   constructor() {
@@ -269,6 +290,35 @@ export class PeriodsSection {
     }
   }
 
+  protected onOpeningField(e: Event): void {
+    this.openingText.set((e.target as HTMLTextAreaElement).value);
+    this.openingError.set(null);
+  }
+
+  protected async importOpenings(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.importing()) return;
+    this.openingError.set(null);
+    this.openingDone.set(null);
+    const text = this.openingText();
+    if (!text.trim()) {
+      this.openingError.set('Paste at least one line of name,period,amount.');
+      return;
+    }
+    this.importing.set(true);
+    try {
+      this.openingDone.set(await this.periods.importOpenings(text));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.openingError.set(refusal ?? 'The opening balances could not be pasted.');
+    } finally {
+      this.importing.set(false);
+    }
+  }
+
   protected fiscalYear(date: string): string {
     return Periods.fiscalYear(date, this.settings.fiscalStartMonth());
   }
@@ -303,6 +353,9 @@ export class PeriodsSection {
     this.genFy.set('');
     this.generated.set(null);
     this.genError.set(null);
+    this.openingText.set('');
+    this.openingDone.set(null);
+    this.openingError.set(null);
     this.name.set('');
     this.from.set('');
     this.to.set('');

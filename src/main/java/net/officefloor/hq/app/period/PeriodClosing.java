@@ -97,6 +97,12 @@ public final class PeriodClosing {
                 personCarried.merge(c.personId(), d, BigDecimal::add);
             }
         }
+        // each person's opening balance for the period adds to their carried figure
+        for (Map.Entry<Long, BigDecimal> o : periods.openings(id, current.name()).entrySet()) {
+            if (personCarried.containsKey(o.getKey())) {
+                personCarried.merge(o.getKey(), o.getValue(), BigDecimal::add);
+            }
+        }
         periods.close(id, current.name(), total, personTotals, personCarried, soft);
         if (soft) {
             audit.change("PERIOD_SOFT_CLOSED", id, user, "period=" + current.name(), "total=" + total.toPlainString());
@@ -110,6 +116,8 @@ public final class PeriodClosing {
                 personTotals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
                         e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft, current.cap(),
                 personCarried.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)),
+                periods.openings(id, current.name()).entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
                         e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)));
     }
 }

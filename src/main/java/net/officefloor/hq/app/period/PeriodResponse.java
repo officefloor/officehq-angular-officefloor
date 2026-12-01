@@ -8,10 +8,17 @@ import java.util.Map;
  * due-total for it fixed when it was closed, by person id (empty while open), and whether
  * it is soft-closed (its figures fixed as for a close, but its claims can still be changed; not closed),
  * and the most OPEN or PENDING claims a person may have in it (null for no cap), and each person's carried
- * figure for it fixed when it was closed or soft-closed, by person id (empty while open).
+ * figure for it fixed when it was closed or soft-closed, by person id (empty while open), and each person's
+ * opening balance for it (the amounts pasted as opening balances, added to their carried figure), by person id.
  */
 public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
-        Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried) {
+        Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
+        Map<Long, String> personOpening) {
+
+    public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+            Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried) {
+        this(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, Map.of());
+    }
 
     public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
             Map<Long, String> personTotals, boolean soft, Integer cap) {

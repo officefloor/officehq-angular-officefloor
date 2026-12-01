@@ -23,6 +23,9 @@ export interface Period {
   /** Each person's carried figure for the period fixed when it was closed or soft-closed, by person id; empty
    *  while it is open (and for a period fixed before carried figures were kept). */
   personCarried?: Readonly<Record<string, string>>;
+  /** Each person's opening balance for the period (the amounts pasted as opening balances), by person id; it adds
+   *  to their carried figure while the period is open. */
+  personOpening?: Readonly<Record<string, string>>;
 }
 
 /** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */
@@ -106,6 +109,24 @@ export class Periods {
    *  as {@link generate} does. Resolves to how many were made; rejects when the store refuses it. */
   async generateFiscalYear(fiscalYear: string): Promise<number> {
     return this.generateWith({ fiscalYear });
+  }
+
+  /** Paste opening balances, one name,period,amount per line. Resolves to how many lines went through;
+   *  rejects when the store refuses the paste (any line in error refuses the whole paste). */
+  async importOpenings(text: string): Promise<number> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const result = await firstValueFrom(
+      this.http.post<{ imported: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/import-openings`,
+        { user, text },
+      ),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      this.list.set(result.periods);
+    }
+    return result.imported;
   }
 
   private async generateWith(body: { from?: string; to?: string; fiscalYear?: string }): Promise<number> {

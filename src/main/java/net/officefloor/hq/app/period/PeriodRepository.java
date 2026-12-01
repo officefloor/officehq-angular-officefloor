@@ -43,13 +43,41 @@ public class PeriodRepository {
                                 rs.getBigDecimal("carried").setScale(2).toPlainString());
                     }
                 }, sheetId);
+        Map<String, Map<Long, String>> openings = new LinkedHashMap<>();
+        jdbc.query("SELECT p.name, o.person_id, o.amount FROM period_opening o JOIN period p ON p.id = o.period_id "
+                + "WHERE p.sheet_id = ? ORDER BY o.person_id", rs -> {
+                    openings.computeIfAbsent(rs.getString("name"), k -> new LinkedHashMap<>()).put(rs.getLong("person_id"),
+                            rs.getBigDecimal("amount").setScale(2).toPlainString());
+                }, sheetId);
         return found.stream().map(p -> withTotals(p, totals.getOrDefault(p.name(), Map.of()),
-                carried.getOrDefault(p.name(), Map.of()))).toList();
+                carried.getOrDefault(p.name(), Map.of()), openings.getOrDefault(p.name(), Map.of()))).toList();
     }
 
-    private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals, Map<Long, String> carried) {
+    private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals, Map<Long, String> carried,
+            Map<Long, String> openings) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft(), p.cap(),
-                carried);
+                carried, openings);
+    }
+
+    /** Add an amount to a person's opening balance for the sheet's period of a name. */
+    public void addOpening(String sheetId, String periodName, long personId, BigDecimal amount) {
+        String key = periodName.toLowerCase(Locale.ROOT);
+        int added = jdbc.update("UPDATE period_opening SET amount = amount + ? WHERE person_id = ? AND period_id IN "
+                + "(SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)", amount, personId, sheetId, key);
+        if (added == 0) {
+            jdbc.update("INSERT INTO period_opening (period_id, person_id, amount) SELECT id, ?, ? FROM period "
+                    + "WHERE sheet_id = ? AND name_key = ?", personId, amount, sheetId, key);
+        }
+    }
+
+    /** Each person's opening balance for the sheet's period of a name, by person id. */
+    public Map<Long, BigDecimal> openings(String sheetId, String periodName) {
+        Map<Long, BigDecimal> found = new LinkedHashMap<>();
+        jdbc.query("SELECT o.person_id, o.amount FROM period_opening o JOIN period p ON p.id = o.period_id "
+                + "WHERE p.sheet_id = ? AND p.name_key = ?", rs -> {
+                    found.put(rs.getLong("person_id"), rs.getBigDecimal("amount"));
+                }, sheetId, periodName.toLowerCase(Locale.ROOT));
+        return found;
     }
 
     /** Lock the sheet's row so that periods are added to it one at a time. */

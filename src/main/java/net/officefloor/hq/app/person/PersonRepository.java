@@ -544,6 +544,16 @@ public class PersonRepository {
             }
         }
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
+        // opening balances are added to the other's
+        for (Map<String, Object> o : jdbc.queryForList("SELECT period_id, amount FROM period_opening WHERE person_id = ?", fromId)) {
+            int added = jdbc.update("UPDATE period_opening SET amount = amount + ? WHERE period_id = ? AND person_id = ?",
+                    o.get("amount"), o.get("period_id"), intoId);
+            if (added == 0) {
+                jdbc.update("INSERT INTO period_opening (period_id, person_id, amount) VALUES (?, ?, ?)",
+                        o.get("period_id"), intoId, o.get("amount"));
+            }
+        }
+        jdbc.update("DELETE FROM period_opening WHERE person_id = ?", fromId);
         // statements join the other's
         joinStatements(sheetId, fromId, sheetId, intoId);
         // dropped: holds, watchers, grades (and the person, with their contact)
@@ -570,6 +580,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("UPDATE person_statement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM period_opening WHERE person_id = ?", id);
         jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?,"
                 + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
@@ -609,6 +620,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         joinStatements(fromSheet, id, toSheet, intoId);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM period_opening WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", fromSheet, id);

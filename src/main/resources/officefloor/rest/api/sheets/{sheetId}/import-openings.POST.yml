@@ -1,0 +1,17 @@
+# Paste opening balances (POST /api/sheets/{sheetId}/import-openings): each non-blank line is
+# name,period,amount - a person on the sheet by name or alias (ignoring case and surrounding spaces), a
+# period on the sheet by name (ignoring case), and an amount of two decimals, 0.00 or more. Every line is
+# checked first; any error refuses the whole paste with 400 and writes nothing. Each line then adds its
+# amount to the person's opening balance for the period, which adds to their carried figure for it, audited
+# as OPENING_SET name=<name> period=<period> amount=<amount>. Answers how many lines went through and the
+# sheet's periods.
+validate:
+  class: net.officefloor.hq.app.period.ValidateOpeningImport
+  next: apply
+apply:
+  class: net.officefloor.hq.app.period.ApplyOpeningImport
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithOpeningsImported
+  govern: [ transaction ]

@@ -32,6 +32,8 @@ public class ReopenPeriod {
         }
         periods.reopen(id, current.name());
         audit.change("PERIOD_REOPENED", id, user, "period=" + current.name());
-        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of(), false, current.cap()));
+        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of(), false, current.cap(),
+                java.util.Map.of(), periods.list(id).stream().filter(p -> p.name().equals(current.name()))
+                        .map(PeriodResponse::personOpening).findFirst().orElse(java.util.Map.of())));
     }
 }
