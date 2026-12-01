@@ -1,0 +1,110 @@
+import { Injectable, computed, inject } from '@angular/core';
+import { People } from '../people/people.service';
+import { Settings } from '../settings/settings.service';
+import { Pool, PoolMember, Pools } from './pools.service';
+
+/** A member's key within its pool: the person's id, or pool-<name> for a pool. */
+export function memberKey(m: PoolMember): string {
+  return m.pool !== null ? `pool-${m.pool}` : `${m.personId}`;
+}
+
+/** A non-negative figure with up to two decimals, in hundredths. */
+function toHundredths(text: string): bigint {
+  const [whole, frac = ''] = text.trim().split('.');
+  return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+}
+
+/** Hundredths written with two decimals. */
+function fromHundredths(v: bigint): string {
+  const sign = v < 0n ? '-' : '';
+  const a = v < 0n ? -v : v;
+  return `${sign}${a / 100n}.${(a % 100n).toString().padStart(2, '0')}`;
+}
+
+/** n / d (both non-negative, d > 0) rounded half to even. */
+function roundHalfEven(n: bigint, d: bigint): bigint {
+  const q = n / d;
+  const r = (n % d) * 2n;
+  if (r > d || (r === d && q % 2n === 1n)) return q + 1n;
+  return q;
+}
+
+/** The cuts of the sheet's pools, and each person's and the sheet's cut totals. */
+@Injectable({ providedIn: 'root' })
+export class PoolCuts {
+  private readonly pools = inject(Pools);
+  private readonly people = inject(People);
+  private readonly settings = inject(Settings);
+
+  /**
+   * Each pool's members' cuts (two decimals), by pool name then member key. A pool that is a member of none has
+   * the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when that pool
+   * has no cuts). While a pool is balanced and has a pot, each member's cut is the pot times their share over
+   * 100, rounded half to even to the cent; a retired person cuts 0.00. The remainder (the pot less the cuts) goes
+   * to the member with the largest share, the earliest added on a tie, so the cuts total exactly the pot.
+   */
+  readonly byPool = computed(() => {
+    const pools = this.pools.list();
+    const retiredIds = new Set(this.people.list().filter((p) => p.retiredFrom !== null).map((p) => p.id));
+    const known = new Set(this.people.list().map((p) => p.id));
+    const isRetired = (m: PoolMember): boolean =>
+      m.pool === null && (m.personId !== null && known.has(m.personId) ? retiredIds.has(m.personId) : m.retired);
+    const byName = new Map(pools.map((p) => [p.name, p]));
+    const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.pool !== null).map((m) => m.pool as string)));
+    const out = new Map<string, Map<string, string>>();
+    const share = (pool: Pool, pot: bigint | null, depth: number): void => {
+      const cuts = new Map<string, string>();
+      out.set(pool.name, cuts);
+      let total = 0n;
+      for (const m of pool.members) if (!isRetired(m)) total += toHundredths(m.share);
+      const cents = new Map<string, bigint>();
+      if (pot !== null && total === 10000n) {
+        let sum = 0n;
+        let largest: { key: string; share: bigint } | null = null;
+        for (const m of pool.members) {
+          const s = isRetired(m) ? 0n : toHundredths(m.share);
+          const cut = s === 0n ? 0n : roundHalfEven(pot * s, 10000n);
+          cents.set(memberKey(m), cut);
+          sum += cut;
+          if (s > 0n && (largest === null || s > largest.share)) largest = { key: memberKey(m), share: s };
+        }
+        if (largest !== null) cents.set(largest.key, (cents.get(largest.key) ?? 0n) + pot - sum);
+        for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
+      }
+      if (depth > pools.length) return;
+      for (const m of pool.members) {
+        const child = m.pool !== null ? byName.get(m.pool) : undefined;
+        if (child) share(child, cents.get(memberKey(m)) ?? null, depth + 1);
+      }
+    };
+    const pot = this.settings.pot();
+    for (const p of pools) if (!nested.has(p.name)) share(p, pot === null ? null : toHundredths(pot), 1);
+    return out;
+  });
+
+  /** Each person's cut total in hundredths, by person id: their cuts across every pool, a pool with no cuts adding nothing. */
+  private readonly personCents = computed(() => {
+    const out = new Map<number, bigint>();
+    for (const cuts of this.byPool().values()) {
+      for (const [k, v] of cuts) {
+        if (k.startsWith('pool-')) continue;
+        const id = Number(k);
+        out.set(id, (out.get(id) ?? 0n) + toHundredths(v));
+      }
+    }
+    return out;
+  });
+
+  /** A person's cut total (two decimals). */
+  personTotal(id: number): string {
+    return fromHundredths(this.personCents().get(id) ?? 0n);
+  }
+
+  /** The sheet's cut total (two decimals): everyone's cut totals added up. */
+  readonly sheetTotal = computed(() => {
+    const ids = new Set(this.people.list().map((p) => p.id));
+    let sum = 0n;
+    for (const [id, c] of this.personCents()) if (ids.has(id)) sum += c;
+    return fromHundredths(sum);
+  });
+}

@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { Claims } from '../claims/claims.service';
 import { PersonClaims } from '../claims/person-claims';
 import { formatCents } from '../claims/money';
+import { PoolCuts } from '../pools/pool-cuts';
 import { gradeOn } from './grades';
 import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
 
@@ -20,6 +21,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         Settled total <strong data-testid="rollup-settled-total">{{ claims.sheetSettledTotal(people.list()) }}</strong>,
         open total <strong data-testid="rollup-open-total">{{ claims.sheetOpenTotal(people.list()) }}</strong>
       </p>
+      <p>Cut total <strong data-testid="rollup-cut-total">{{ poolCuts.sheetTotal() }}</strong></p>
       <p>
         Overdue <strong data-testid="rollup-overdue-count">{{ claims.sheetOverdueCount(people.list()) }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong>
@@ -211,6 +213,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
+            — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
             <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>
             <input
               [id]="'person-alias-input-' + p.id"
@@ -377,6 +380,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
 export class PeopleSection {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
+  protected readonly poolCuts = inject(PoolCuts);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
