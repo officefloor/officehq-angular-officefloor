@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "da1dda9f3e4898cfa1d49d57328b79867eba727a",
+  "reset_sha": "",
+  "preagent_sha": "9df4ba72844378211b529320fb7bb2b0899390bb",
+  "prev_sha": "9df4ba72844378211b529320fb7bb2b0899390bb",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7378790000000001,
+    "input_tokens": 34,
+    "output_tokens": 7593,
+    "cache_read_tokens": 741855,
+    "cache_creation_tokens": 54689,
+    "num_turns": 18,
+    "duration_ms": 362154,
+    "duration_api_ms": 75449,
+    "model": "claude-opus-5-5",
+    "session_id": "2e5be677-1824-42a6-9fb6-0998b90c3ef5",
+    "stop_reason": "success",
+    "result_text": "The snapshot comparison is in place, and `bin/e2e` passes all 4 tests.\n\nThe app already saved each person's due-total for the day being left whenever the sheet's today changed. The comparison reads those saved figures, so I didn't add any database migration. Like the rest of the app, it calculates the result on the server and the screen only displays it.\n\n**Server:** a new read-only endpoint, `GET /api/sheets/{sheetId}/snapshot-compare?from=&to=` (`snapshot-compare.GET.yml`, with `LoadSnapshotCompare`, `RespondWithSnapshotCompare` and `SnapshotCompareResponse` in the `statement` package). For each person in list order it returns `<name> <then> <now>`:\n- **then** is the saved due-total from when today was changed away from the from-date, or nothing if there isn't one.\n- **now** is the same for the to-date. If the to-date is blank, it's the person's current due-total.\n- A missing figure leaves no trailing space, so a person with neither figure shows just their name.\n\n**Front end:** a new `SnapshotCompareSection` (`features/snapshots/snapshot-compare.ts`) on the home screen. It has a from-date, a to-date and a Compare button, and shows one `snapshot-line` per person. It has its own `snapshot-compare-error` message if the request fails, and the results are cleared when another sheet is loaded.\n\n**One choice the request didn't settle:** today can be moved off the same date more than once (for example 03-01 \u2192 03-02 \u2192 back to 03-01 \u2192 03-03), which saves two figures for 03-01. In that case I use the most recent one. The tests never hit this, so tell me if you'd rather use the first.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7378790000000001,
+        "num_turns": 18,
+        "duration_ms": 362154,
+        "duration_api_ms": 75449,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

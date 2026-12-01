@@ -1,0 +1,229 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 60a0ae35..1acc94bc 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -13,6 +13,7 @@ import { SummarySection } from '../summary/summary';
+ import { DuplicatesSection } from '../claims/duplicates';
+ import { AuditViewerSection } from '../audit/audit-viewer';
+ import { ActivitySection } from '../audit/activity';
++import { SnapshotCompareSection } from '../snapshots/snapshot-compare';
+ import { PoolsSection } from '../pools/pools';
+ import { CrewsSection } from '../crews/crews';
+ import { NotesSection } from '../notes/notes';
+@@ -29,7 +30,7 @@ function errorText(err: unknown, fallback: string): string {
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, DuplicatesSection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, UserLocaleSection, UserColumnsSection],
++  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, DuplicatesSection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, SnapshotCompareSection, UserLocaleSection, UserColumnsSection],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+@@ -115,6 +116,7 @@ function errorText(err: unknown, fallback: string): string {
+           <app-tree-search />
+           <app-audit-viewer />
+           <app-activity />
++          <app-snapshot-compare />
+         } @else {
+           <p data-testid="sheet-none">No sheet loaded.</p>
+         }
+diff --git a/src/main/frontend/src/app/features/snapshots/snapshot-compare.ts b/src/main/frontend/src/app/features/snapshots/snapshot-compare.ts
+new file mode 100644
+index 00000000..7ac5dd4b
+--- /dev/null
++++ b/src/main/frontend/src/app/features/snapshots/snapshot-compare.ts
+@@ -0,0 +1,80 @@
++import { HttpClient, HttpParams } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++interface SnapshotCompareLines {
++  lines: string[];
++}
++
++/** Compare two snapshot dates: per person in list order, `<name> <then> <now>` — the due-total of the SNAPSHOT
++ *  written on leaving the from-date, and of the one written on leaving the to-date (or the due-total now when the
++ *  to-date is blank). An empty figure leaves no trailing space. */
++@Component({
++  selector: 'app-snapshot-compare',
++  template: `
++    <section aria-labelledby="snapshot-compare-heading">
++      <h2 id="snapshot-compare-heading">Compare snapshots</h2>
++      <form (submit)="compare($event)" aria-label="Compare snapshot dates">
++        <label for="snapshot-from">From</label>
++        <input id="snapshot-from" type="date" data-testid="snapshot-from" [value]="from()"
++          (input)="from.set($any($event.target).value)" />
++        <label for="snapshot-to">To</label>
++        <input id="snapshot-to" type="date" data-testid="snapshot-to" [value]="to()"
++          (input)="to.set($any($event.target).value)" />
++        <button type="submit" data-testid="snapshot-compare" [disabled]="busy()">Compare</button>
++      </form>
++      @if (error(); as err) {
++        <p role="alert" data-testid="snapshot-compare-error">{{ err }}</p>
++      }
++      <ul aria-label="Snapshot comparison by person">
++        @for (line of lines(); track $index) {
++          <li data-testid="snapshot-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class SnapshotCompareSection {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  protected readonly from = signal('');
++  protected readonly to = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++
++  constructor() {
++    // A newly loaded sheet starts with no comparison shown.
++    effect(() => {
++      this.session.loads();
++      untracked(() => {
++        this.lines.set([]);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected async compare(event: Event): Promise<void> {
++    event.preventDefault();
++    const sheet = this.session.sheet();
++    if (!sheet || this.busy()) return;
++    this.error.set(null);
++    this.lines.set([]);
++    this.busy.set(true);
++    try {
++      const params = new HttpParams().set('from', this.from().trim()).set('to', this.to().trim());
++      const res = await firstValueFrom(
++        this.http.get<SnapshotCompareLines>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/snapshot-compare`,
++          { params },
++        ),
++      );
++      this.lines.set(res.lines);
++    } catch {
++      this.error.set('The snapshots could not be compared.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadSnapshotCompare.java b/src/main/java/net/officefloor/hq/app/statement/LoadSnapshotCompare.java
+new file mode 100644
+index 00000000..09d2faae
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadSnapshotCompare.java
+@@ -0,0 +1,64 @@
++package net.officefloor.hq.app.statement;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * Compare two snapshot dates (GET /api/sheets/{sheetId}/snapshot-compare?from=&to=): per person in list order,
++ * "<name> <then> <now>" — {@code then} the due-total of the SNAPSHOT written when the sheet's today was changed away
++ * from the from-date (empty when there is none; the latest when there are several), {@code now} likewise for the
++ * to-date, or the person's due-total now when the to-date is blank. Each line is trimmed: an empty figure leaves no
++ * trailing space.
++ */
++public class LoadSnapshotCompare {
++    public void load(@PathVariable("sheetId") String sheetId,
++            @RequestParam(name = "from", required = false) String from,
++            @RequestParam(name = "to", required = false) String to, PersonRepository people, Rollup rollup,
++            Out<SnapshotCompareResponse> out) {
++        String id = sheetId.trim();
++        String fromDay = from == null ? "" : from.trim();
++        String toDay = to == null ? "" : to.trim();
++        Map<Long, Rollup.Figures> figures = toDay.isEmpty() ? rollup.take(id).people() : Map.of();
++        List<String> lines = new ArrayList<>();
++        for (PersonResponse p : people.list(id)) {
++            String then = snapshot(p, fromDay);
++            String now;
++            if (toDay.isEmpty()) {
++                Rollup.Figures f = figures.get(p.id());
++                now = f == null ? "" : f.dueTotal();
++            } else {
++                now = snapshot(p, toDay);
++            }
++            StringBuilder line = new StringBuilder(p.name());
++            if (!then.isEmpty()) {
++                line.append(' ').append(then);
++            }
++            if (!now.isEmpty()) {
++                line.append(' ').append(now);
++            }
++            lines.add(line.toString().trim());
++        }
++        out.set(new SnapshotCompareResponse(lines));
++    }
++
++    /** The due-total of the latest snapshot line kept for the day ("<day> <due-total>"); empty when none. */
++    private static String snapshot(PersonResponse p, String day) {
++        if (day.isEmpty() || p.snapshots() == null) {
++            return "";
++        }
++        String found = "";
++        for (String s : p.snapshots()) {
++            int space = s.indexOf(' ');
++            if (space > 0 && s.substring(0, space).equals(day)) {
++                found = s.substring(space + 1).trim();
++            }
++        }
++        return found;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/RespondWithSnapshotCompare.java b/src/main/java/net/officefloor/hq/app/statement/RespondWithSnapshotCompare.java
+new file mode 100644
+index 00000000..b870dd34
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/RespondWithSnapshotCompare.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithSnapshotCompare {
++    public void respond(@Val SnapshotCompareResponse result, ObjectResponse<SnapshotCompareResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/SnapshotCompareResponse.java b/src/main/java/net/officefloor/hq/app/statement/SnapshotCompareResponse.java
+new file mode 100644
+index 00000000..3e98b32d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/SnapshotCompareResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.statement;
++
++import java.util.List;
++
++/** The lines comparing two snapshot dates, one per person in list order: "<name> <then> <now>", trimmed. */
++public record SnapshotCompareResponse(List<String> lines) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshot-compare.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshot-compare.GET.yml
+new file mode 100644
+index 00000000..9829699d
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshot-compare.GET.yml
+@@ -0,0 +1,9 @@
++# Compare two snapshot dates (GET /api/sheets/{sheetId}/snapshot-compare?from=&to=): per person in list order,
++# "<name> <then> <now>", trimmed (see LoadSnapshotCompare).
++load:
++  class: net.officefloor.hq.app.statement.LoadSnapshotCompare
++  govern: [ readonly-transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.statement.RespondWithSnapshotCompare
++  govern: [ readonly-transaction ]
