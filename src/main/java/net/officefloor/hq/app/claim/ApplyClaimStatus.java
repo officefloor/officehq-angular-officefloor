@@ -27,6 +27,17 @@ public class ApplyClaimStatus {
     static ClaimResponse change(String sheetId, String claimId, ClaimStatusChange change, SheetRepository sheets,
             ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
             SettingsRepository settings) throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
+        return change(sheetId, claimId, change, sheets, claims, people, audit, rollup, periods, settings, false);
+    }
+
+    /**
+     * Make one status change to one claim; when {@code judgedElsewhere}, the four-eyes rules and the proof rule
+     * are not judged on this claim (a part-settle judges them on the claim it was split from).
+     */
+    static ClaimResponse change(String sheetId, String claimId, ClaimStatusChange change, SheetRepository sheets,
+            ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
+            SettingsRepository settings, boolean judgedElsewhere)
+            throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         String batchKey = change.batch();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -58,39 +69,12 @@ public class ApplyClaimStatus {
         }
         boolean settle = "CLAIM_SETTLED".equals(change.event()) && "OPEN".equals(current.status());
         boolean approve = "CLAIM_APPROVED".equals(change.event()) && "PENDING".equals(current.status());
-        if ((settle || approve) && change.user().equals(current.openedBy())) {
-            throw new InvalidClaimException("The user who opened a claim cannot "
-                    + (approve ? "approve" : "settle") + " it.");
-        }
-        if ((settle || approve) && claims.editedBy(id, cid).filter(change.user()::equals).isPresent()) {
-            throw new InvalidClaimException("The user who last edited a claim cannot "
-                    + (approve ? "approve" : "settle") + " it.");
+        if ((settle || approve) && !judgedElsewhere) {
+            fourEyesAndProof(id, cid, current, change.user(), approve, claims, settings);
         }
         if (settle && current.deferred()) {
             throw new InvalidClaimException("A claim deferred until " + current.deferUntil()
                     + " cannot be settled before then.");
-        }
-        if (settle || approve) {
-            // a claim above the proof threshold in force on its date needs a proof, before any clerk limit
-            String grade = claims.gradeOn(id, current.personId(), java.time.LocalDate.parse(current.date()));
-            BigDecimal threshold = settings.proofThresholdOn(id, grade, current.date()).orElse(null);
-            BigDecimal due = threshold == null ? null : claims.due(id, cid);
-            if (threshold != null && due != null && due.compareTo(threshold) > 0 && current.proofs() == 0) {
-                throw new InvalidClaimException("A claim whose due is above the proof threshold of " + threshold
-                        + " needs a proof before it can be " + (approve ? "approved" : "settled") + ".");
-            }
-            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
-                // while the sheet lists proof kinds, it needs a proof of each one
-                int photos = current.photoProofs();
-                int receipts = current.proofs() - photos;
-                for (String kind : settings.proofKinds(id)) {
-                    int count = "photo".equals(kind) ? photos : receipts;
-                    if (count == 0) {
-                        throw new InvalidClaimException("A claim whose due is above the proof threshold of " + threshold
-                                + " needs a " + kind + " proof before it can be " + (approve ? "approved" : "settled") + ".");
-                    }
-                }
-            }
         }
         if ("CLAIM_OPENED".equals(change.event()) && (current.note() == null || current.note().isBlank())) {
             // a claim above the note threshold in force on its date cannot be opened with an empty note
@@ -219,6 +203,42 @@ public class ApplyClaimStatus {
         }
         rollup.record(id, change.user(), before);
         return changed;
+    }
+
+    /**
+     * The four-eyes rules (the user who opened or last edited the claim may not settle or approve it) and the
+     * proof rule (a claim whose due is above the proof threshold in force on its date needs its proofs).
+     */
+    static void fourEyesAndProof(String id, long cid, ClaimResponse current, String user, boolean approve,
+            ClaimRepository claims, SettingsRepository settings) throws InvalidClaimException {
+        if (user.equals(current.openedBy())) {
+            throw new InvalidClaimException("The user who opened a claim cannot "
+                    + (approve ? "approve" : "settle") + " it.");
+        }
+        if (claims.editedBy(id, cid).filter(user::equals).isPresent()) {
+            throw new InvalidClaimException("The user who last edited a claim cannot "
+                    + (approve ? "approve" : "settle") + " it.");
+        }
+        // a claim above the proof threshold in force on its date needs a proof, before any clerk limit
+        String grade = claims.gradeOn(id, current.personId(), java.time.LocalDate.parse(current.date()));
+        BigDecimal threshold = settings.proofThresholdOn(id, grade, current.date()).orElse(null);
+        BigDecimal due = threshold == null ? null : claims.due(id, cid);
+        if (threshold != null && due != null && due.compareTo(threshold) > 0 && current.proofs() == 0) {
+            throw new InvalidClaimException("A claim whose due is above the proof threshold of " + threshold
+                    + " needs a proof before it can be " + (approve ? "approved" : "settled") + ".");
+        }
+        if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+            // while the sheet lists proof kinds, it needs a proof of each one
+            int photos = current.photoProofs();
+            int receipts = current.proofs() - photos;
+            for (String kind : settings.proofKinds(id)) {
+                int count = "photo".equals(kind) ? photos : receipts;
+                if (count == 0) {
+                    throw new InvalidClaimException("A claim whose due is above the proof threshold of " + threshold
+                            + " needs a " + kind + " proof before it can be " + (approve ? "approved" : "settled") + ".");
+                }
+            }
+        }
     }
 
     /** The date a SETTLED claim was settled: that of the last SETTLED line of its status log; null when none. */

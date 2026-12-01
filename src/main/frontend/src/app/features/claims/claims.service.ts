@@ -1018,6 +1018,24 @@ export class Claims {
     }
   }
 
+  /**
+   * Part-settle an OPEN claim: the amount is split off it and the new claim is settled at once by the user
+   * (PENDING when above the clerk limit). The four-eyes and proof rules are judged on the original claim; a
+   * refused split or settle refuses the whole action.
+   */
+  async settlePart(id: number, amount: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const r = await firstValueFrom(
+      this.http.put<{ original: Claim; created: Claim }>(`${this.base(sheetId)}/claims/${id}/settle-part`, {
+        user,
+        amount,
+      }),
+    );
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => [r.created, ...l.map((c) => (c.id === r.original.id ? r.original : c))]);
+    }
+  }
+
   /** Put a person's claims as the store now holds them in place of the ones shown. */
   replaceOf(personId: number, claims: Claim[]): void {
     this.list.update((l) => [...claims, ...l.filter((c) => c.personId !== personId)]);

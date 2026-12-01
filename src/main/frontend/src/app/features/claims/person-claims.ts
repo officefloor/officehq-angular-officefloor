@@ -271,6 +271,17 @@ import { ClaimTimeline } from './claim-timeline';
           <button type="button" data-testid="claim-split" (click)="split(c)">
             Split<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
+          <label [for]="'claim-settle-part-amount-' + c.id">Part-settle amount</label>
+          <input
+            [id]="'claim-settle-part-amount-' + c.id"
+            data-testid="claim-settle-part-amount"
+            inputmode="decimal"
+            [value]="settlePartAmounts()[c.id] ?? ''"
+            (input)="onSettlePartAmount($event, c)"
+          />
+          <button type="button" data-testid="claim-settle-part" (click)="settlePart(c)">
+            Part-settle<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <label [for]="'claim-reassign-to-' + c.id">Move to</label>
           <select
             [id]="'claim-reassign-to-' + c.id"
@@ -587,6 +598,39 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be split.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The amount typed to part-settle each claim, by claim id. */
+  protected readonly settlePartAmounts = signal<Readonly<Record<number, string>>>({});
+
+  protected onSettlePartAmount(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.settlePartAmounts.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  /** Split the amount off the claim and settle the new claim at once; refused as a whole, changing nothing. */
+  protected async settlePart(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const amount = (this.settlePartAmounts()[c.id] ?? '').trim();
+    if (!/^\d{1,13}(\.\d{1,2})?$/.test(amount)) {
+      this.actionError.set({ id: c.id, message: 'Type the amount (up to two decimals) to part-settle the claim.' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.settlePart(c.id, amount);
+      this.settlePartAmounts.update((r) => ({ ...r, [c.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be part-settled.' });
     } finally {
       this.acting.delete(c.id);
     }

@@ -28,6 +28,13 @@ public class ApplyClaimSplit {
             Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings,
             Out<ClaimSplitResponse> split)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
+        split.set(split(sheetId, claimId, change, sheets, claims, people, audit, rollup, periods, settings));
+    }
+
+    /** Split an amount off one claim, as the split endpoint does; answers the original and the new claim. */
+    static ClaimSplitResponse split(String sheetId, String claimId, ClaimSplit change, SheetRepository sheets,
+            ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
+            SettingsRepository settings) throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
         long cid;
@@ -82,6 +89,6 @@ public class ApplyClaimSplit {
         audit.change("CLAIM_OPENED", id, change.user(), "person=" + name, "amount=" + created.amount(),
                 "date=" + created.date(), "number=" + number);
         rollup.record(id, change.user(), before);
-        split.set(new ClaimSplitResponse(original, created));
+        return new ClaimSplitResponse(original, created);
     }
 }
