@@ -261,15 +261,18 @@ export class Claims {
     return formatCents(people.reduce((s, person) => s + this.shownPersonPeriodCents(p, person), 0));
   }
 
+  /** The claims that count toward claimed: live ones, leaving out corrections. */
+  private readonly claimedList = computed(() => this.list().filter((c) => this.live(c) && c.corrects === null));
+
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
-    for (const c of this.list().filter((c) => this.live(c))) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.claimedList()) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   /** Everyone's claimed added up, with two decimals. */
-  readonly total = computed(() => formatCents(this.list().filter((c) => this.live(c)).reduce((s, c) => s + toCents(c.amount), 0)));
+  readonly total = computed(() => formatCents(this.claimedList().reduce((s, c) => s + toCents(c.amount), 0)));
 
   /**
    * What is due on a claim: the figure fixed when it was settled, else the figure its person's last

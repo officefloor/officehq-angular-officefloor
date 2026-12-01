@@ -68,7 +68,9 @@ public class Rollup {
             for (ClaimResponse c : all) {
                 if (c.personId() == p.id() && Dues.live(c, p.liveHolds(today))) {
                     mine.add(c);
-                    claimed = claimed.add(new BigDecimal(c.amount()));
+                    if (c.corrects() == null) { // a correction is not part of claimed
+                        claimed = claimed.add(new BigDecimal(c.amount()));
+                    }
                     if (today != null && dues.overdue(c, p.grades(), today)) {
                         BigDecimal d = dues.due(c, p.grades());
                         if (d != null) {
