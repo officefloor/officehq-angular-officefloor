@@ -261,6 +261,34 @@ export class Claims {
     return formatCents(people.reduce((s, person) => s + this.shownPersonPeriodCents(p, person), 0));
   }
 
+  /**
+   * A period's classic due-total: the figures (as shown now) of the claims whose due-by falls in it that
+   * count by the live rules at their status now (OPEN, PENDING and SETTLED), each already rounded, skipping
+   * n/a; in a closed (or soft-closed) period, the figure fixed when it closed.
+   */
+  classicPeriodDueTotal(
+    p: {
+      from: string;
+      to: string;
+      closed: boolean;
+      soft?: boolean;
+      closedTotal: string | null;
+      personTotals?: Readonly<Record<string, string>>;
+    },
+    people: readonly { id: number; grades: GradeHistory }[],
+  ): string {
+    if (p.closed || p.soft) return this.shownPeriodDueTotal(p, people);
+    let cents = 0;
+    for (const person of people) {
+      for (const c of this.byPerson().get(person.id) ?? []) {
+        if (c.dueBy < p.from || c.dueBy > p.to || !this.live(c)) continue;
+        const d = this.due(c, person.grades);
+        if (d !== 'n/a') cents += toCents(d);
+      }
+    }
+    return formatCents(cents);
+  }
+
   /** The claims that count toward claimed: live ones, leaving out corrections. */
   private readonly claimedList = computed(() => this.list().filter((c) => this.live(c) && c.corrects === null));
 

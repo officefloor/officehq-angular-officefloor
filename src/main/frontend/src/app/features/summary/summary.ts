@@ -50,6 +50,26 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
         </tbody>
       </table>
       <table>
+        <caption>Classic summary</caption>
+        <thead>
+          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
+        </thead>
+        <tbody>
+          @for (p of classicByPeriod(); track p.name) {
+            <tr>
+              <th scope="row">{{ p.name }}</th>
+              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+            </tr>
+          }
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Sheet</th>
+            <td data-testid="classic-due-total">{{ classicDueTotal() }}</td>
+          </tr>
+        </tfoot>
+      </table>
+      <table>
         <caption>By tag</caption>
         <thead>
           <tr><th scope="col">Tag</th><th scope="col">Due total</th></tr>
@@ -136,6 +156,14 @@ export class SummarySection {
     byStart.forEach((r, i) => change.set(r.name, i === 0 ? '' : formatCents(toCents(r.dueTotal) - toCents(byStart[i - 1].dueTotal))));
     return rows.map((r) => ({ name: r.name, dueTotal: r.dueTotal, change: change.get(r.name) ?? '' }));
   });
+
+  /** The classic summary: per period, its due-total counting each claim at its status now (a closed period
+   *  shows the figure fixed when it closed); and the sheet's due-total, everyone's added up, not trimmed. */
+  protected readonly classicByPeriod = computed(() =>
+    this.periods.list().map((p) => ({ name: p.name, dueTotal: this.claims.classicPeriodDueTotal(p, this.people.list()) })),
+  );
+
+  protected readonly classicDueTotal = computed(() => this.claims.sheetDueTotal(this.people.list()));
 
   protected readonly byTag = computed(() =>
     [...new Set([...this.claims.usedTags(), ...this.people.list().flatMap((p) => (p.tags ? p.tags.split(',') : []))])]
