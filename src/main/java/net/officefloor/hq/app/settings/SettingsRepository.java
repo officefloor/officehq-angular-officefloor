@@ -13,6 +13,8 @@ public class SettingsRepository {
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
     public static final String VIEWER = "viewer";
+    /** A clerk who sees on the people list only the people of their own crews and themselves. */
+    public static final String RESTRICTED = "restricted";
     /** The floor a sheet starts with. */
     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 
@@ -106,6 +108,10 @@ public class SettingsRepository {
         String roles = found.isEmpty() || found.get(0) == null || found.get(0).isBlank() ? standingRoles(action)
                 : found.get(0);
         String role = roleOf(sheetId, user);
+        // a restricted user acts as a clerk: only their view of the people list is narrowed
+        if (RESTRICTED.equals(role)) {
+            role = CLERK;
+        }
         for (String r : roles.split(",")) {
             if (r.trim().equals(role)) {
                 return true;

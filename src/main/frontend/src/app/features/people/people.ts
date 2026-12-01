@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { UserColumns } from '../../core/columns';
 import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
+import { Crews } from '../crews/crews.service';
 import { PersonClaims } from '../claims/person-claims';
 import { formatCents } from '../claims/money';
 import { Periods } from '../periods/periods.service';
@@ -574,9 +575,31 @@ export class PeopleSection {
   protected readonly grades = GRADES;
   /** How this user's screen orders the list; the list order itself is untouched. */
   protected readonly sortKey = signal<SortKey>('added');
+  private readonly crews = inject(Crews);
+  /**
+   * The ids a restricted user may see on the list: the people named as the user and everyone in a crew one of
+   * them leads or belongs to; null when the user is not restricted (every row is shown). Only the rows are
+   * narrowed: every total stays over everyone on the sheet.
+   */
+  private readonly allowedIds = computed<ReadonlySet<number> | null>(() => {
+    const user = this.session.user();
+    const role = this.settings.roles().find((r) => r.user === user)?.role;
+    if (role !== 'restricted') return null;
+    const own = new Set(this.people.list().filter((p) => p.name === user).map((p) => p.id));
+    const ids = new Set(own);
+    for (const c of this.crews.list()) {
+      const inCrew = (c.leadId !== null && own.has(c.leadId)) || c.members.some((m) => own.has(m.personId));
+      if (!inCrew) continue;
+      if (c.leadId !== null) ids.add(c.leadId);
+      for (const m of c.members) ids.add(m.personId);
+    }
+    return ids;
+  });
   /** The visible people in the chosen order; equal keys keep list order. */
   protected readonly sorted = computed(() => {
-    const list = this.people.visible();
+    const allowed = this.allowedIds();
+    const all = this.people.visible();
+    const list = allowed ? all.filter((p) => allowed.has(p.id)) : all;
     const key = this.sortKey();
     if (key === 'added') return list;
     const keyed = list.map((p, i) => ({ p, i, k: this.sortValue(p, key) }));

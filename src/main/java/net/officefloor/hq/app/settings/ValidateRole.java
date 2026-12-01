@@ -17,8 +17,8 @@ public class ValidateRole {
         }
         String role = request.role() == null ? "" : request.role().trim();
         if (!SettingsRepository.CLERK.equals(role) && !SettingsRepository.STEWARD.equals(role)
-                && !SettingsRepository.VIEWER.equals(role)) {
-            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
+                && !SettingsRepository.VIEWER.equals(role) && !SettingsRepository.RESTRICTED.equals(role)) {
+            throw new InvalidSettingException("The role must be clerk, steward, viewer or restricted.");
         }
         body.set(new ValidRole(request.user().trim(), name, role));
     }

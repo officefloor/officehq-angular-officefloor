@@ -574,7 +574,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       <form (submit)="saveRole($event)" aria-label="Assign a role">
         <label for="role-form-user">User name</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -1272,7 +1272,7 @@ export class SettingsSection {
     for (const a of PERM_ACTIONS) {
       if (!this.permsTouched.has(a)) continue;
       const parts = (this.perms()[a] ?? '').trim() === '' ? [] : (this.perms()[a] ?? '').split(',').map((r) => r.trim());
-      if (parts.some((r) => !ROLES.includes(r as Role))) {
+      if (parts.some((r) => r !== 'clerk' && r !== 'steward')) {
         this.settingsError.set(`The roles that may ${a} must be clerk or steward, comma separated, or blank for the standing rule.`);
         return;
       }
@@ -1334,7 +1334,7 @@ export class SettingsSection {
       return;
     }
     if (!ROLES.includes(role as Role)) {
-      this.roleError.set('The role must be clerk, steward or viewer.');
+      this.roleError.set('The role must be clerk, steward, viewer or restricted.');
       return;
     }
     this.busy.set(true);
