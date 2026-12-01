@@ -112,6 +112,10 @@ public class TakeStatement {
                     (grade, d) -> {
                         String g = setting.apply(SettingsRepository.gradeGraceKey(grade)).on(d);
                         return g == null || g.isEmpty() ? 0 : Integer.parseInt(g);
+                    },
+                    d -> {
+                        String r = setting.apply(SettingsRepository.ROUNDING).on(d);
+                        return r == null || r.isEmpty() ? null : r;
                     });
             Dues dues = new Dues(then.rates(), floors, late, then.numberDates());
             List<ClaimResponse> live = new ArrayList<>();

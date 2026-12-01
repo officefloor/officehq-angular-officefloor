@@ -124,6 +124,8 @@ export interface SettingsChange {
   gradeProofThreshold?: Record<string, string>;
   /** Blank: no cap. */
   cap?: string;
+  /** half-up or half-even; blank: none (the policy date decides). */
+  rounding?: string;
   /** Blank: no proof threshold. */
   proofThreshold?: string;
   /** Blank: no note threshold. */
@@ -227,6 +229,15 @@ export class Settings {
   });
   /** The note threshold in force on the sheet's today; null when there is none or while being read. */
   readonly noteThreshold = computed(() => this.valueOn('note-threshold', this.today()));
+
+  /** The rounding mode in force on the sheet's today; null when there is none or while being read. */
+  readonly rounding = computed(() => this.roundingOn(this.today()));
+
+  /** The rounding mode (half-up, half-even) in force on a date; null when none. */
+  roundingOn(date: string | null): string | null {
+    const v = this.valueOn('rounding', date);
+    return v === null || v === '' ? null : v;
+  }
 
   /** The floor in force on a date: the latest recorded on or before it, else the sheet's starting value. */
   floorOn(date: string | null): string {

@@ -23,7 +23,8 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
         boolean potChanged, BigDecimal pot,
         boolean alertThresholdChanged, BigDecimal alertThreshold,
         boolean parentChanged, String parent,
-        Integer fiscalStartMonth) {
+        Integer fiscalStartMonth,
+        boolean roundingChanged, String rounding) {
 
     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

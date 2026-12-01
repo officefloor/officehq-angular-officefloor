@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -29,6 +29,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
   terms: 'terms',
   latePct: 'late-pct',
   cap: 'cap',
+  rounding: 'rounding',
   proofThreshold: 'proof-threshold',
   noteThreshold: 'note-threshold',
 };
@@ -230,6 +231,22 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onFrom('cap', $event)"
           (focus)="onFocus('cap')"
         />
+        <label for="setting-rounding">Rounding mode (half-up or half-even; a claim dated while one is in force rounds by it; blank: none, the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          [value]="rounding()"
+          (input)="onRounding($event)"
+          (focus)="onFocus('rounding')"
+        />
+        <label for="setting-rounding-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          [value]="froms()['rounding'] ?? ''"
+          (input)="onFrom('rounding', $event)"
+          (focus)="onFocus('rounding')"
+        />
         <label for="setting-proof-threshold">Proof threshold (a claim due above this needs a proof to be settled; blank: none)</label>
         <input
           id="setting-proof-threshold"
@@ -399,6 +416,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Rounding mode in force:
+        <span data-testid="setting-rounding-current">{{ settings.rounding() ?? '' }}</span>
+        @if (settings.rounding() === null) {
+          <span>(none: the policy date decides)</span>
+        }
+      </p>
+      <p>
         Proof threshold in force:
         <span data-testid="setting-proof-threshold-current">{{ settings.proofThreshold() ?? '' }}</span>
         @if (settings.proofThreshold() === null) {
@@ -520,6 +544,7 @@ export class SettingsSection {
   protected readonly parent = signal('');
   protected readonly fiscalStartMonth = signal('');
   protected readonly cap = signal('');
+  protected readonly rounding = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
   /** The from-date typed in for each dated setting, by its key (floor, late-pct, terms, terms-A, clerk-limit, cap). */
@@ -554,6 +579,7 @@ export class SettingsSection {
         this.parent.set('');
         this.fiscalStartMonth.set('');
         this.cap.set('');
+        this.rounding.set('');
         this.proofThreshold.set('');
         this.noteThreshold.set('');
         this.froms.set({});
@@ -757,6 +783,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onRounding(e: Event): void {
+    this.rounding.set((e.target as HTMLInputElement).value);
+    this.touched.add('rounding');
+    this.settingsError.set(null);
+  }
+
   protected onProofThreshold(e: Event): void {
     this.proofThreshold.set((e.target as HTMLInputElement).value);
     this.touched.add('proofThreshold');
@@ -951,6 +983,14 @@ export class SettingsSection {
         return;
       }
       change.cap = cap;
+    }
+    if (this.touched.has('rounding')) {
+      const rounding = this.rounding().trim();
+      if (rounding && rounding !== 'half-up' && rounding !== 'half-even') {
+        this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
+        return;
+      }
+      change.rounding = rounding;
     }
     if (this.touched.has('proofThreshold')) {
       const threshold = this.proofThreshold().trim();

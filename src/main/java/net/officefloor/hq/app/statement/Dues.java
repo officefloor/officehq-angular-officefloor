@@ -20,11 +20,19 @@ public final class Dues {
     /**
      * What the late charge is worked from: the sheet's today (yyyy-mm-dd; null: no charge), its terms in
      * days and its late percent; and the policy date in force (its setting, else today) that decides how a
-     * claim's live figures round.
+     * claim's live figures round, unless the rounding mode in force on a claim's date (roundings: half-up,
+     * half-even, or null/blank for none) says how.
      */
     public record Late(String today, int terms, BigDecimal pct, String policy,
             java.util.function.Function<String, BigDecimal> pcts,
-            java.util.function.BiFunction<String, String, Integer> graces) {
+            java.util.function.BiFunction<String, String, Integer> graces,
+            java.util.function.Function<String, String> roundings) {
+        public Late(String today, int terms, BigDecimal pct, String policy,
+                java.util.function.Function<String, BigDecimal> pcts,
+                java.util.function.BiFunction<String, String, Integer> graces) {
+            this(today, terms, pct, policy, pcts, graces, null);
+        }
+
         public Late(String today, int terms, BigDecimal pct) {
             this(today, terms, pct, today, null, null);
         }
@@ -55,12 +63,31 @@ public final class Dues {
 
     /**
      * How a claim of the given rounding date (yyyy-mm-dd) rounds its live figures: half up when it is
-     * dated before the sheet's policy date, half to even on or after it (or when there is no policy date).
+     * dated before the sheet's policy date, half to even on or after it (or when there is no policy date); a rounding
+     * mode in force on the date overrides the policy date.
      */
     public static RoundingMode rounding(String date, Late late) {
+        if (late != null && late.roundings() != null && date != null) {
+            RoundingMode mode = mode(late.roundings().apply(date));
+            if (mode != null) {
+                return mode;
+            }
+        }
         String policy = late == null ? null : late.policy();
         return policy != null && date != null && date.compareTo(policy) < 0 ? RoundingMode.HALF_UP
                 : RoundingMode.HALF_EVEN;
+    }
+
+    /** The rounding mode a setting value names (half-up, half-even); null for none. */
+    public static RoundingMode mode(String value) {
+        if (value == null) {
+            return null;
+        }
+        return switch (value) {
+            case "half-up" -> RoundingMode.HALF_UP;
+            case "half-even" -> RoundingMode.HALF_EVEN;
+            default -> null;
+        };
     }
 
     private final List<RateResponse> rates;

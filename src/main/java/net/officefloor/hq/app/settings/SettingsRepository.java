@@ -122,6 +122,8 @@ public class SettingsRepository {
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
+    /** The rounding mode (half-up, half-even; blank: none, the policy date decides). */
+    public static final String ROUNDING = "rounding";
 
     /** The key of a grade's own terms. */
     public static String gradeTermsKey(String grade) {
@@ -348,7 +350,21 @@ public class SettingsRepository {
         return new net.officefloor.hq.app.statement.Dues.Late(today == null ? null : today.toString(),
                 today == null ? DEFAULT_TERMS : termsOn(sheetId, today.toString()),
                 today == null ? DEFAULT_LATE_PCT : latePcts(sheetId).apply(today.toString()),
-                policy == null ? null : policy.toString(), latePcts(sheetId), graces(sheetId));
+                policy == null ? null : policy.toString(), latePcts(sheetId), graces(sheetId), roundings(sheetId));
+    }
+
+    /** The rounding mode in force on each date (half-up, half-even); null when none. */
+    public java.util.function.Function<String, String> roundings(String sheetId) {
+        Dated d = dated(sheetId, ROUNDING);
+        return date -> {
+            String v = d.on(date);
+            return v == null || v.isEmpty() ? null : v;
+        };
+    }
+
+    /** The rounding mode in force on the sheet's today; empty when none. */
+    public Optional<String> rounding(String sheetId) {
+        return Optional.ofNullable(roundings(sheetId).apply(today(sheetId)));
     }
 
     /** The sheet's cap in force on its today: a person's due-total is at most this (two decimals); empty when there is none. */

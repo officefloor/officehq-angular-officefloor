@@ -40,6 +40,9 @@ public class ApplySettings {
         if (request.latePct() != null) {
             dated(id, request, SettingsRepository.LATE_PCT, request.latePct().toPlainString(), today, settings, audit);
         }
+        if (request.roundingChanged()) {
+            dated(id, request, SettingsRepository.ROUNDING, request.rounding(), today, settings, audit);
+        }
         if (request.policyDateChanged()) {
             settings.setPolicyDate(id, request.policyDate());
             audit.change("SETTING_CHANGED", id, request.user(), "key=policy-date",

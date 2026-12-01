@@ -27,14 +27,15 @@ public class ApplySheetToday {
         java.util.Optional<LocalDate> was = repository.today(id);
         if (!was.map(today::equals).orElse(false)) {
             claims.unlockAll(id);
+            // every row the sheet holds is kept as the end of the today it leaves: the screen can be shown as of a
+            // date from it (before the snapshot lines written on leaving that day)
+            was.ifPresent(end -> snapshots.keep(id, end));
             // each person's due-total as it stood on the day being left, before any period closes
             if (was.isPresent()) {
                 rollup.snapshot(id, user, was.get(), before);
             }
             // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it
             was.ifPresent(end -> history.keep(id, end));
-            // and every row it holds is kept the same way: the screen can be shown as of a date from it
-            was.ifPresent(end -> snapshots.keep(id, end));
         }
         if (!repository.setToday(id, today)) {
             throw new SheetNotFoundException(id);

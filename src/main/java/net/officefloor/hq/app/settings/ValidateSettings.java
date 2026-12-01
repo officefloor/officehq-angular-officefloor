@@ -19,7 +19,7 @@ public class ValidateSettings {
     /** The keys of the dated settings, which take a from-date. */
     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
             "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "clerk-limit", "cap", "proof-threshold", "note-threshold",
-            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C");
+            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding");
 
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException, ViewerRefusedException {
@@ -305,10 +305,22 @@ public class ValidateSettings {
             }
             fiscalStartMonth = month;
         }
+        boolean roundingChanged = request.rounding() != null;
+        String rounding = null;
+        if (roundingChanged) {
+            String text = request.rounding().trim();
+            if (!text.isEmpty()) {
+                if (net.officefloor.hq.app.statement.Dues.mode(text) == null) {
+                    throw new InvalidSettingException("The rounding mode must be half-up or half-even, or blank for none.");
+                }
+                rounding = text;
+            }
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
-                potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth));
+                potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
+                roundingChanged, rounding));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

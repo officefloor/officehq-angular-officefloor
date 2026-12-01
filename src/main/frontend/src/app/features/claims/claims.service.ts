@@ -328,15 +328,18 @@ export class Claims {
   /**
    * Whether a claim's live figures round half up: it (or, for a correction, the claim it corrects) is dated
    * before the policy date — the sheet's setting, else its today. On or after it they round half to even.
+   * A rounding mode in force on that date (half-up, half-even) decides instead of the policy date.
    */
   private halfUp(c: Claim): boolean {
-    const policy = this.settings.policyDate() || this.session.sheet()?.today;
-    if (!policy) return false;
     let date = c.date;
     if (c.corrects !== null) {
       const corrected = this.list().find((o) => o.number === c.corrects);
       if (corrected) date = corrected.date;
     }
+    const mode = this.settings.roundingOn(date);
+    if (mode !== null) return mode === 'half-up';
+    const policy = this.settings.policyDate() || this.session.sheet()?.today;
+    if (!policy) return false;
     return date < policy;
   }
 
