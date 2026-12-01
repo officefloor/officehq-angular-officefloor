@@ -394,6 +394,35 @@ public class ClaimRepository {
         return text;
     }
 
+    /**
+     * Give a claim the next number of its tree's sequence for a fiscal year: "FY<yyyy>-<n>", counting from 1 within
+     * that fiscal year, the counter shared by every sheet of the tree (each sheet keeps the last number it gave).
+     */
+    public String assignFiscalNumber(String sheetId, long id, int fiscalYear) {
+        String key = "fy:" + fiscalYear;
+        int last = 0;
+        for (String member : tree(sheetId)) {
+            jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", String.class, member);
+            List<Integer> found = jdbc.queryForList(
+                    "SELECT last_number FROM claim_sequence WHERE sheet_id = ? AND seq_key = ?", Integer.class, member, key);
+            for (Integer n : found) {
+                if (n != null && n > last) {
+                    last = n;
+                }
+            }
+        }
+        int number = last + 1;
+        int updated = jdbc.update("UPDATE claim_sequence SET last_number = ? WHERE sheet_id = ? AND seq_key = ?",
+                number, sheetId, key);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO claim_sequence (sheet_id, seq_key, last_number) VALUES (?, ?, ?)", sheetId, key,
+                    number);
+        }
+        String text = "FY" + fiscalYear + "-" + number;
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", text, sheetId, id);
+        return text;
+    }
+
     /** The ids of the sheets of the sheet's tree: its topmost ancestor and every descendant of it, sorted. */
     private List<String> tree(String sheetId) {
         java.util.Set<String> up = new java.util.HashSet<>();

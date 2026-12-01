@@ -3,7 +3,6 @@ package net.officefloor.hq.app.claim;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Locale;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -67,15 +66,7 @@ public class ApplyClaimSplit {
         // the split-off claim carries the original's tags
         claims.setTags(id, nid, current.tags());
         claims.changeStatus(id, nid, List.of("DRAFT"), "OPEN");
-        String number;
-        LocalDate from = settings.periodNumberingFrom(id).orElse(null);
-        if (from != null && !today.isBefore(from)) {
-            String period = periods.containing(id, LocalDate.parse(added.dueBy()));
-            number = period == null ? claims.assignPeriodNumber(id, nid, "x", "X")
-                    : claims.assignPeriodNumber(id, nid, "p:" + period.toLowerCase(Locale.ROOT), period);
-        } else {
-            number = claims.assignNumber(id, nid);
-        }
+        String number = ClaimNumbering.assignNext(id, nid, added.dueBy(), sheets, claims, periods, settings);
         claims.setOpenedBy(id, nid, change.user());
         claims.setSplitFrom(id, nid, current.number());
         // a split is judged by the original claim alone: the split-off part is a late entry when the original is
