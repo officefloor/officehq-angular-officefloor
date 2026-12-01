@@ -1,0 +1,75 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7f7ca267..316a954c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
+ import { Claims } from '../claims/claims.service';
+ import { PersonClaims } from '../claims/person-claims';
+ import { formatCents } from '../claims/money';
++import { Periods } from '../periods/periods.service';
+ import { PoolCuts } from '../pools/pool-cuts';
+ import { gradeOn } from './grades';
+ import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
+@@ -131,6 +132,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+       </p>
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people as CSV</button>
++        <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims as CSV</button>
+       </p>
+       <p>
+         <button type="button" data-testid="bulk-open" [disabled]="bulkBusy()" (click)="bulkOpen()">
+@@ -409,6 +411,7 @@ export class PeopleSection {
+   protected readonly people = inject(People);
+   protected readonly claims = inject(Claims);
+   protected readonly poolCuts = inject(PoolCuts);
++  private readonly periods = inject(Periods);
+   private readonly session = inject(Session);
+   protected readonly grades = GRADES;
+   protected readonly name = signal('');
+@@ -682,16 +685,44 @@ export class PeopleSection {
+    * included) with the grade in force today, the retired-from date or nothing, and the due-total as shown.
+    */
+   protected exportCsv(): void {
+-    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+     const lines = [['name', 'grade', 'retired-from', 'due-total']];
+     for (const p of this.people.list()) {
+       lines.push([p.name, this.gradeNow(p), p.retiredFrom ?? '', this.claims.dueTotal(p.id, p.grades)]);
+     }
++    this.download(lines, `people-${this.session.sheet()?.id ?? 'sheet'}.csv`);
++  }
++
++  /**
++   * Download the claims as CSV: a header, then one line per claim, people in list order (retired
++   * people included) and each person's claims oldest first, with the figures as the rows show them.
++   */
++  protected exportClaimsCsv(): void {
++    const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
++    for (const p of this.people.list()) {
++      const mine = [...(this.claims.byPerson().get(p.id) ?? [])].reverse();
++      for (const c of mine) {
++        lines.push([
++          p.name,
++          c.number ?? '',
++          c.date,
++          c.amount,
++          this.claims.due(c, p.grades),
++          c.status,
++          this.periods.of(c.dueBy)?.name ?? '',
++        ]);
++      }
++    }
++    this.download(lines, `claims-${this.session.sheet()?.id ?? 'sheet'}.csv`);
++  }
++
++  /** Download rows as a CSV file, quoting a field holding a quote, comma or line end. */
++  private download(lines: string[][], name: string): void {
++    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+     const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
+     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = `people-${this.session.sheet()?.id ?? 'sheet'}.csv`;
++    a.download = name;
+     a.click();
+     setTimeout(() => URL.revokeObjectURL(url), 1000);
+   }
