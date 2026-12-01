@@ -412,6 +412,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, sheetId);
     }
 
+    /** The sheet's alert threshold (two decimals), not dated; empty when off. */
+    public Optional<BigDecimal> alertThreshold(String sheetId) {
+        List<BigDecimal> found = jdbc.query("SELECT alert_threshold FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getBigDecimal("alert_threshold"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0).setScale(2));
+    }
+
+    /** Set the sheet's alert threshold; null: off. */
+    public void setAlertThreshold(String sheetId, BigDecimal threshold) {
+        jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", threshold, sheetId);
+    }
+
     /** The month (1 to 12) the sheet's fiscal year starts on, not dated; 1 unless set. */
     public int fiscalStartMonth(String sheetId) {
         List<Integer> found = jdbc.queryForList("SELECT fiscal_start_month FROM sheet WHERE id = ?", Integer.class,
@@ -476,6 +488,7 @@ public class SettingsRepository {
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
                 entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId),
                 templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null),
+                alertThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId));
     }
 

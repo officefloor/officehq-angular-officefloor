@@ -85,6 +85,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=pot",
                     "value=" + (request.pot() == null ? "" : request.pot().toPlainString()));
         }
+        if (request.alertThresholdChanged()) {
+            settings.setAlertThreshold(id, request.alertThreshold());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=alert-threshold",
+                    "value=" + (request.alertThreshold() == null ? "" : request.alertThreshold().toPlainString()));
+        }
         if (request.parentChanged()) {
             settings.setParent(id, request.parent());
             audit.change("SETTING_CHANGED", id, request.user(), "key=parent",

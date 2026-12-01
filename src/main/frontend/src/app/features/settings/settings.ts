@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -186,6 +186,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="pot()"
           (input)="onPot($event)"
           (focus)="onFocus('pot')"
+        />
+        <label for="setting-alert-threshold">Alert threshold (a person whose due-total rises above it is alerted; blank: off)</label>
+        <input
+          id="setting-alert-threshold"
+          data-testid="setting-alert-threshold"
+          inputmode="decimal"
+          [value]="alertThreshold()"
+          (input)="onAlertThreshold($event)"
+          (focus)="onFocus('alertThreshold')"
         />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
@@ -365,6 +374,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Alert threshold:
+        <span data-testid="setting-alert-threshold-current">{{ settings.alertThreshold() ?? '' }}</span>
+        @if (settings.alertThreshold() === null) {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Fiscal year starts in month:
         <span data-testid="setting-fiscal-start-month-current">{{ settings.fiscalStartMonth() }}</span>
       </p>
@@ -500,6 +516,7 @@ export class SettingsSection {
   protected readonly entryDate = signal('');
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
+  protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
   protected readonly fiscalStartMonth = signal('');
   protected readonly cap = signal('');
@@ -533,6 +550,7 @@ export class SettingsSection {
         this.entryDate.set('');
         this.graceDays.set('');
         this.pot.set('');
+        this.alertThreshold.set('');
         this.parent.set('');
         this.fiscalStartMonth.set('');
         this.cap.set('');
@@ -715,6 +733,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onAlertThreshold(e: Event): void {
+    this.alertThreshold.set((e.target as HTMLInputElement).value);
+    this.touched.add('alertThreshold');
+    this.settingsError.set(null);
+  }
+
   protected onFiscalStartMonth(e: Event): void {
     this.fiscalStartMonth.set((e.target as HTMLInputElement).value);
     this.touched.add('fiscalStartMonth');
@@ -807,9 +831,11 @@ export class SettingsSection {
     if (!typed && entryDiffers) this.touched.add('entryDate');
     const potDiffers = this.pot().trim() !== (this.settings.pot() ?? '');
     if (!typed && potDiffers) this.touched.add('pot');
+    const alertDiffers = this.alertThreshold().trim() !== (this.settings.alertThreshold() ?? '');
+    if (!typed && alertDiffers) this.touched.add('alertThreshold');
     const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
     if (!typed && parentDiffers) this.touched.add('parent');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers && !potDiffers && !parentDiffers)))) {
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -898,6 +924,14 @@ export class SettingsSection {
         return;
       }
       change.pot = pot;
+    }
+    if (this.touched.has('alertThreshold')) {
+      const threshold = this.alertThreshold().trim();
+      if (threshold && !AMOUNT_PATTERN.test(threshold)) {
+        this.settingsError.set('The alert threshold must be 0.00 or more with up to two decimals, or blank for off.');
+        return;
+      }
+      change.alertThreshold = threshold;
     }
     if (this.touched.has('parent')) {
       change.parent = this.parent().trim();

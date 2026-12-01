@@ -266,6 +266,18 @@ public class ValidateSettings {
                 pot = new BigDecimal(text).setScale(2);
             }
         }
+        boolean alertChanged = request.alertThreshold() != null;
+        BigDecimal alertThreshold = null;
+        if (alertChanged) {
+            String text = request.alertThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!AMOUNT.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The alert threshold must be 0.00 or more with up to two decimals, or blank for off.");
+                }
+                alertThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
         boolean parentChanged = request.parent() != null;
         String parent = null;
         if (parentChanged) {
@@ -296,7 +308,7 @@ public class ValidateSettings {
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
-                potChanged, pot, parentChanged, parent, fiscalStartMonth));
+                potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

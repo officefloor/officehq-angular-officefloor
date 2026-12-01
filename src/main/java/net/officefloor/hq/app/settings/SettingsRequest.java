@@ -17,6 +17,7 @@ import jakarta.validation.constraints.NotBlank;
  * The grace per grade (grace-A/B/C, dated) is whole days by grade, blank for none.
  * The proof threshold per grade (proof-threshold-A/B/C, dated) has two decimals, by grade, blank for none (the sheet's).
  * The pot has two decimals, blank for none; it is not dated.
+ * The alert threshold has two decimals, blank for off; it is not dated.
  * The parent is the id of a loaded sheet whose rates a grade with none in force falls back to, blank for none; it is not dated.
  * The fiscal start month is a whole month from 1 to 12; it is not dated.
  */
@@ -24,5 +25,6 @@ public record SettingsRequest(@NotBlank String user, String clerkLimit, String f
         String noteThreshold,
         java.util.Map<String, String> from, java.util.Map<String, String> permissions, String graceDays, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot,
+        String alertThreshold,
         String parent, String fiscalStartMonth) {
 }

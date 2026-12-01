@@ -43,6 +43,8 @@ export interface SheetSettings {
   graceDays?: number | null;
   /** The pot (two decimals) shared out among the members of each balanced pool; null when there is none. */
   pot?: string | null;
+  /** The alert threshold (two decimals), not dated; null when off. */
+  alertThreshold?: string | null;
   /** The id of the sheet whose rates a grade with none in force falls back to; null when there is none. */
   parent?: string | null;
   /** The month (1 to 12) each fiscal year starts on. */
@@ -108,6 +110,8 @@ export interface SettingsChange {
   graceDays?: string;
   /** Blank: no pot. */
   pot?: string;
+  /** Blank: alert threshold off. */
+  alertThreshold?: string;
   /** Blank: no parent sheet. */
   parent?: string;
   /** A whole month from 1 to 12. */
@@ -159,6 +163,8 @@ export class Settings {
   readonly graceDays = signal<string | null>(null);
   /** The pot (two decimals); null when there is none or while being read. */
   readonly pot = signal<string | null>(null);
+  /** The alert threshold (two decimals); null when off or while being read. */
+  readonly alertThreshold = signal<string | null>(null);
   /** The parent sheet's id; null when there is none or while being read. */
   readonly parent = signal<string | null>(null);
   /** The month (1 to 12) each fiscal year starts on; 1 while being read. */
@@ -278,6 +284,7 @@ export class Settings {
     this.entryDate.set(s?.entryDate ?? null);
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.pot.set(s?.pot ?? null);
+    this.alertThreshold.set(s?.alertThreshold ?? null);
     this.parent.set(s?.parent ?? null);
     this.fiscalStartMonth.set(s?.fiscalStartMonth ?? 1);
     this.permissions.set(s?.permissions ?? {});
