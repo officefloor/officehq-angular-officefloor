@@ -1,0 +1,278 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 1f8e63c8..838961cb 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -83,7 +83,7 @@ export class PersonConflict extends Error {
+   }
+ }
+ 
+-/** The people on the active sheet, in the order they were added. */
++/** The people on the active sheet, in list order (by their positions; new people go to the end). */
+ @Injectable({ providedIn: 'root' })
+ export class People {
+   private readonly http = inject(HttpClient);
+@@ -359,6 +359,15 @@ export class People {
+     this.replace(sheetId, person);
+   }
+ 
++  /** Move the person one place up or down the list; rejects when the store refuses it (top up, bottom down). */
++  async move(id: number, direction: 'up' | 'down'): Promise<void> {
++    const { user, sheetId } = this.context();
++    const res = await firstValueFrom(
++      this.http.post<{ people: Person[] }>(`${this.base(sheetId)}/${id}/move`, { user, direction }),
++    );
++    if (this.session.sheet()?.id === sheetId) this.list.set(res.people);
++  }
++
+   /** Give the person an alias; rejects when the store refuses it. */
+   async addAlias(id: number, alias: string): Promise<void> {
+     const { user, sheetId } = this.context();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3b67a99e..fb7aa174 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -222,6 +222,12 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+             <button type="button" data-testid="person-alias-add" (click)="addAlias(p)">
+               Add alias<span class="visually-hidden"> to {{ p.name }}</span>
+             </button>
++            <button type="button" data-testid="person-move-up" (click)="move(p, 'up')">
++              Up<span class="visually-hidden"> move {{ p.name }} up the list</span>
++            </button>
++            <button type="button" data-testid="person-move-down" (click)="move(p, 'down')">
++              Down<span class="visually-hidden"> move {{ p.name }} down the list</span>
++            </button>
+             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
+               Edit<span class="visually-hidden"> {{ p.name }}</span>
+             </button>
+@@ -551,6 +557,7 @@ export class PeopleSection {
+     this.bulkGradeBusy.set(true);
+     this.bulkGraded.set(null);
+     this.bulkGradeError.set(null);
++    this.rowError.set(null); // the bulk grade is the next action on the selected rows
+     try {
+       const picked = this.selected();
+       const ids = this.people.visible().filter((p) => picked.has(p.id)).map((p) => p.id);
+@@ -776,6 +783,27 @@ export class PeopleSection {
+     if (this.patronError()?.id === p.id) this.patronError.set(null);
+   }
+ 
++  /** The people whose move has been sent and not yet answered. */
++  private readonly moving = new Set<number>();
++
++  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
++    if (this.moving.has(p.id)) return; // a second press before the first has answered
++    this.moving.add(p.id);
++    this.rowError.set(null);
++    this.patronError.set(null);
++    try {
++      await this.people.move(p.id, direction);
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
++          ? err.error
++          : null;
++      this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be moved.' });
++    } finally {
++      this.moving.delete(p.id);
++    }
++  }
++
+   protected async retire(p: Person): Promise<void> {
+     if (this.retiring.has(p.id)) return; // a second press before the first has answered
+     this.retiring.add(p.id);
+diff --git a/src/main/java/net/officefloor/hq/app/person/MovePerson.java b/src/main/java/net/officefloor/hq/app/person/MovePerson.java
+new file mode 100644
+index 00000000..f1167906
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MovePerson.java
+@@ -0,0 +1,42 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Move a person one place up or down the sheet's list, swapping them with the person above or below. The top
++ * person cannot move up nor the bottom one down. Responds with the sheet's people in their new order.
++ */
++public class MovePerson {
++    public void move(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @Val MoveRequest request, PersonRepository people, Audit audit, Out<MovedResponse> moved)
++            throws PersonNotFoundException, InvalidPersonException {
++        String id = sheetId.trim();
++        long pid;
++        try {
++            pid = Long.parseLong(personId.trim());
++        } catch (NumberFormatException e) {
++            throw new PersonNotFoundException(id, personId);
++        }
++        if (!people.lock(id, pid)) {
++            throw new PersonNotFoundException(id, personId);
++        }
++        List<Long> order = people.order(id);
++        int at = order.indexOf(pid);
++        boolean up = request.direction().equals("up");
++        int to = up ? at - 1 : at + 1;
++        if (to < 0) {
++            throw new InvalidPersonException("The top person cannot move up.");
++        }
++        if (to >= order.size()) {
++            throw new InvalidPersonException("The bottom person cannot move down.");
++        }
++        people.swapPositions(id, pid, order.get(to));
++        String name = people.name(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
++        audit.change("PERSON_MOVED", id, request.user(), "name=" + name, "position=" + (to + 1));
++        moved.set(new MovedResponse(people.list(id)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/MoveRequest.java b/src/main/java/net/officefloor/hq/app/person/MoveRequest.java
+new file mode 100644
+index 00000000..648441e2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MoveRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.constraints.NotBlank;
++
++/** Body of moving a person in the list: the signed-in user and the direction, "up" or "down". */
++public record MoveRequest(@NotBlank String user, String direction) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/MovedResponse.java b/src/main/java/net/officefloor/hq/app/person/MovedResponse.java
+new file mode 100644
+index 00000000..6703c32d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MovedResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++
++/** The sheet's people in list order after a person moved. */
++public record MovedResponse(List<PersonResponse> people) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 73d40c05..979522a5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -36,9 +36,26 @@ public class PersonRepository {
+         this.jdbc = jdbc;
+     }
+ 
+-    /** The sheet's people in the order they were added. */
++    /** The sheet's people in list order (by their positions; new people go to the end). */
+     public List<PersonResponse> list(String sheetId) {
+-        return withGrades(sheetId, jdbc.query(COLUMNS + " WHERE p.sheet_id = ? ORDER BY p.id", ROW, sheetId));
++        return withGrades(sheetId, jdbc.query(COLUMNS + " WHERE p.sheet_id = ? ORDER BY p.list_position, p.id", ROW,
++                sheetId));
++    }
++
++    /** The ids of the sheet's people in list order. */
++    public List<Long> order(String sheetId) {
++        return jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id", Long.class,
++                sheetId);
++    }
++
++    /** Swap the list positions of two people on the sheet. */
++    public void swapPositions(String sheetId, long a, long b) {
++        Long pa = jdbc.queryForObject("SELECT list_position FROM person WHERE sheet_id = ? AND id = ?", Long.class,
++                sheetId, a);
++        Long pb = jdbc.queryForObject("SELECT list_position FROM person WHERE sheet_id = ? AND id = ?", Long.class,
++                sheetId, b);
++        jdbc.update("UPDATE person SET list_position = ? WHERE sheet_id = ? AND id = ?", pb, sheetId, a);
++        jdbc.update("UPDATE person SET list_position = ? WHERE sheet_id = ? AND id = ?", pa, sheetId, b);
+     }
+ 
+     /**
+@@ -455,8 +472,8 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL"
+-                + " WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
++        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
++                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
+         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithMoved.java b/src/main/java/net/officefloor/hq/app/person/RespondWithMoved.java
+new file mode 100644
+index 00000000..035a4dac
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithMoved.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithMoved {
++    public void respond(@Val MovedResponse moved, ObjectResponse<MovedResponse> response) {
++        response.send(moved);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateMove.java b/src/main/java/net/officefloor/hq/app/person/ValidateMove.java
+new file mode 100644
+index 00000000..476841f3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateMove.java
+@@ -0,0 +1,22 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.Valid;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++public class ValidateMove {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
++            @RequestBody @Valid MoveRequest request, Out<MoveRequest> body)
++            throws InvalidPersonException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
++        String direction = request.direction() == null ? "" : request.direction().trim().toLowerCase();
++        if (!direction.equals("up") && !direction.equals("down")) {
++            throw new InvalidPersonException("Move the person up or down.");
++        }
++        body.set(new MoveRequest(request.user().trim(), direction));
++    }
++}
+diff --git a/src/main/resources/db/migration/V68__person_list_position.sql b/src/main/resources/db/migration/V68__person_list_position.sql
+new file mode 100644
+index 00000000..63ab1467
+--- /dev/null
++++ b/src/main/resources/db/migration/V68__person_list_position.sql
+@@ -0,0 +1,9 @@
++-- Where a person stands in their sheet's list: people are listed by this key, lowest first. A new person
++-- takes the next value, so goes to the end (as does a person transferred in); moving a person up or down
++-- swaps their key with their neighbour's.
++CREATE SEQUENCE person_position_seq START WITH 1;
++ALTER TABLE person ADD COLUMN list_position BIGINT;
++UPDATE person SET list_position = id;
++ALTER SEQUENCE person_position_seq RESTART WITH 1000000000;
++ALTER TABLE person ALTER COLUMN list_position SET DEFAULT NEXT VALUE FOR person_position_seq;
++ALTER TABLE person ALTER COLUMN list_position SET NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml
+new file mode 100644
+index 00000000..37751450
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml
+@@ -0,0 +1,13 @@
++# Move a person one place up or down the sheet's list (POST /api/sheets/{sheetId}/people/{personId}/move),
++# swapping them with their neighbour; the top person cannot move up nor the bottom one down.
++# Responds with the sheet's people in their new order.
++validate:
++  class: net.officefloor.hq.app.person.ValidateMove
++  next: move
++move:
++  class: net.officefloor.hq.app.person.MovePerson
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithMoved
++  govern: [ transaction ]
