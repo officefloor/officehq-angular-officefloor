@@ -32,6 +32,6 @@ public class ReopenPeriod {
         }
         periods.reopen(id, current.name());
         audit.change("PERIOD_REOPENED", id, user, "period=" + current.name());
-        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of(), false));
+        period.set(new PeriodResponse(current.name(), current.from(), current.to(), false, null, java.util.Map.of(), false, current.cap()));
     }
 }

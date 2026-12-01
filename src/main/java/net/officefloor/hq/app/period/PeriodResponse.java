@@ -6,10 +6,16 @@ import java.util.Map;
  * A period as the screen shows it: its name and its from and to dates (yyyy-mm-dd), both inclusive,
  * whether it is closed, the due-total fixed when it was closed (null while open), and each person's
  * due-total for it fixed when it was closed, by person id (empty while open), and whether
- * it is soft-closed (its figures fixed as for a close, but its claims can still be changed; not closed).
+ * it is soft-closed (its figures fixed as for a close, but its claims can still be changed; not closed),
+ * and the most OPEN or PENDING claims a person may have in it (null for no cap).
  */
 public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
-        Map<Long, String> personTotals, boolean soft) {
+        Map<Long, String> personTotals, boolean soft, Integer cap) {
+
+    public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+            Map<Long, String> personTotals, boolean soft) {
+        this(name, from, to, closed, closedTotal, personTotals, soft, null);
+    }
 
     /** Whether its figures are fixed: closed, or soft-closed. */
     public boolean fixed() {

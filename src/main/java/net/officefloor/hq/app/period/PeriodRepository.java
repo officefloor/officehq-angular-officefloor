@@ -20,7 +20,7 @@ public class PeriodRepository {
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
             rs.getBoolean("closed"),
             rs.getBigDecimal("closed_total") == null ? null : rs.getBigDecimal("closed_total").setScale(2).toPlainString(),
-            Map.of(), rs.getBoolean("soft_closed"));
+            Map.of(), rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap"));
 
     private final JdbcTemplate jdbc;
 
@@ -30,7 +30,7 @@ public class PeriodRepository {
 
     /** The sheet's periods, by from-date. */
     public List<PeriodResponse> list(String sheetId) {
-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date, id",
                 ROW, sheetId);
         Map<String, Map<Long, String>> totals = new LinkedHashMap<>();
         jdbc.query("SELECT p.name, t.person_id, t.total FROM period_person_total t JOIN period p ON p.id = t.period_id "
@@ -42,7 +42,7 @@ public class PeriodRepository {
     }
 
     private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals) {
-        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft());
+        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft(), p.cap());
     }
 
     /** Lock the sheet's row so that periods are added to it one at a time. */
@@ -65,14 +65,26 @@ public class PeriodRepository {
     }
 
     public PeriodResponse add(String sheetId, String name, LocalDate from, LocalDate to) {
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId, name,
-                Date.valueOf(from), Date.valueOf(to));
-        return new PeriodResponse(name, from.toString(), to.toString(), false, null, Map.of(), false);
+        return add(sheetId, name, from, to, null);
+    }
+
+    /** Add a period with a cap on each person's OPEN or PENDING claims in it (null for none). */
+    public PeriodResponse add(String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)", sheetId,
+                name, Date.valueOf(from), Date.valueOf(to), cap);
+        return new PeriodResponse(name, from.toString(), to.toString(), false, null, Map.of(), false, cap);
+    }
+
+    /** The sheet's period whose dates contain the date, locked until the transaction ends; empty when none. */
+    public Optional<PeriodResponse> lockContaining(String sheetId, LocalDate date) {
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period "
+                + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? ORDER BY from_date LIMIT 1 FOR UPDATE", ROW,
+                sheetId, Date.valueOf(date), Date.valueOf(date)).stream().findFirst();
     }
 
     /** The sheet's period of a name (without regard to case), locked until the transaction ends; empty when none. */
     public Optional<PeriodResponse> lockByName(String sheetId, String name) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? "
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? "
                 + "AND name_key = ? FOR UPDATE", ROW, sheetId, name.trim().toLowerCase(Locale.ROOT)).stream().findFirst();
     }
 
@@ -122,7 +134,7 @@ public class PeriodRepository {
      * containing the date are locked, so a claim change and a close of its period run one after the other.
      */
     public String closedOn(String sheetId, LocalDate date) {
-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period "
+        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period "
                 + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? FOR UPDATE", ROW, sheetId,
                 Date.valueOf(date), Date.valueOf(date));
         return found.stream().filter(PeriodResponse::closed).map(PeriodResponse::name).findFirst().orElse(null);

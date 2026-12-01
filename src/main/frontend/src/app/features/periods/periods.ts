@@ -34,6 +34,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           [value]="to()"
           (input)="onField($event, to)"
         />
+        <label for="period-form-cap">Open claims cap per person (blank for none)</label>
+        <input
+          id="period-form-cap"
+          data-testid="period-form-cap"
+          inputmode="numeric"
+          [value]="cap()"
+          (input)="onField($event, cap)"
+        />
         <button type="submit" data-testid="period-form-submit" [disabled]="busy()">Add period</button>
         @if (error(); as err) {
           <p role="alert" data-testid="period-form-error">{{ err }}</p>
@@ -82,6 +90,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
             (<span data-testid="period-fy">{{ fiscalYear(p.from) }}</span>)
+            — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
             — due total
             <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
@@ -127,6 +136,7 @@ export class PeriodsSection {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly closing = signal<string | null>(null);
@@ -203,9 +213,14 @@ export class PeriodsSection {
       this.error.set('The to-date must be on or after the from-date.');
       return;
     }
+    const cap = this.cap().trim();
+    if (cap && (!/^\d+$/.test(cap) || Number(cap) < 1)) {
+      this.error.set('The cap must be a whole number of at least 1, or blank for none.');
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.periods.add(name, from, to);
+      await this.periods.add(name, from, to, cap);
       this.reset();
     } catch (err: unknown) {
       const refusal =
@@ -289,6 +304,7 @@ export class PeriodsSection {
     this.name.set('');
     this.from.set('');
     this.to.set('');
+    this.cap.set('');
     this.error.set(null);
     this.rowError.set(null);
   }

@@ -32,7 +32,15 @@ public class ValidatePeriod {
         if (to.isBefore(from)) {
             throw new InvalidPeriodException("The to-date must be on or after the from-date.");
         }
-        body.set(new ValidPeriod(request.user().trim(), name, from, to));
+        Integer cap = null;
+        String capText = request.cap() == null ? "" : request.cap().trim();
+        if (!capText.isEmpty()) {
+            if (!capText.matches("\\d{1,9}") || Integer.parseInt(capText) < 1) {
+                throw new InvalidPeriodException("The cap must be a whole number of at least 1, or blank for none.");
+            }
+            cap = Integer.parseInt(capText);
+        }
+        body.set(new ValidPeriod(request.user().trim(), name, from, to, cap));
     }
 
     private static LocalDate date(String text, String which) throws InvalidPeriodException {

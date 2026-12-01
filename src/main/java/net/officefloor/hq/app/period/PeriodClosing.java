@@ -78,6 +78,6 @@ public final class PeriodClosing {
         }
         return new PeriodResponse(current.name(), current.from(), current.to(), !soft, total.toPlainString(),
                 personTotals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft);
+                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft, current.cap());
     }
 }

@@ -125,6 +125,15 @@ public class ApplyClaimStatus {
                 change = new ClaimStatusChange(change.user(), "PENDING", List.of("OPEN"), "CLAIM_PENDING");
             }
         }
+        if ("CLAIM_OPENED".equals(change.event()) && current.dueBy() != null) {
+            // a period may cap each person's OPEN or PENDING claims in it (those whose due-by falls in it)
+            var period = periods.lockContaining(id, java.time.LocalDate.parse(current.dueBy())).orElse(null);
+            if (period != null && period.cap() != null && claims.openOrPendingBetween(id, current.personId(),
+                    java.time.LocalDate.parse(period.from()), java.time.LocalDate.parse(period.to())) >= period.cap()) {
+                throw new InvalidClaimException("The person already has " + period.cap()
+                        + " open or pending claims in period " + period.name() + ".");
+            }
+        }
         Rollup.Snapshot before = rollup.take(id);
         if (!claims.changeStatus(id, cid, change.from(), change.to())) {
             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());

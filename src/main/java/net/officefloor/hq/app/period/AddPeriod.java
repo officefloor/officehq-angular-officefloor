@@ -23,9 +23,13 @@ public class AddPeriod {
         if (other != null) {
             throw new InvalidPeriodException("The period overlaps period " + other + ".");
         }
-        PeriodResponse added = periods.add(id, request.name(), request.from(), request.to());
-        audit.change("PERIOD_ADDED", id, request.user(), "period=" + added.name(), "from=" + added.from(),
-                "to=" + added.to());
+        PeriodResponse added = periods.add(id, request.name(), request.from(), request.to(), request.cap());
+        java.util.List<String> fields = new java.util.ArrayList<>(java.util.List.of("period=" + added.name(),
+                "from=" + added.from(), "to=" + added.to()));
+        if (added.cap() != null) {
+            fields.add("cap=" + added.cap());
+        }
+        audit.change("PERIOD_ADDED", id, request.user(), fields.toArray(String[]::new));
         period.set(added);
     }
 }

@@ -18,6 +18,8 @@ export interface Period {
   closedTotal: string | null;
   /** Each person's due-total for the period fixed when it was closed, by person id; empty while it is open. */
   personTotals: Readonly<Record<string, string>>;
+  /** The most OPEN or PENDING claims a person may have in it; null for no cap. */
+  cap?: number | null;
 }
 
 /** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */
@@ -78,12 +80,12 @@ export class Periods {
   }
 
   /** Add a period. Rejects when the store refuses it (bad dates, a taken name, an overlap). */
-  async add(name: string, from: string, to: string): Promise<void> {
+  async add(name: string, from: string, to: string, cap = ''): Promise<void> {
     const user = this.session.user();
     const sheet = this.session.sheet();
     if (!user || !sheet) throw new Error('Load a sheet first.');
     const added = await firstValueFrom(
-      this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, { user, name, from, to }),
+      this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, { user, name, from, to, cap }),
     );
     if (this.session.sheet()?.id === sheet.id) {
       this.list.update((l) => [...l, added].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)));

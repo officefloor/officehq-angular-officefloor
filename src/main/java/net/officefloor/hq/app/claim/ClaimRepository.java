@@ -286,6 +286,14 @@ public class ClaimRepository {
     }
 
     /** Move a claim to a status if it is now in one of the given statuses; false when it is not. */
+    /** How many of the person's claims are OPEN or PENDING with a due-by from..to (inclusive). */
+    public int openOrPendingBetween(String sheetId, long personId, LocalDate from, LocalDate to) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND status IN ('OPEN', 'PENDING') AND due_by >= ? AND due_by <= ?", Integer.class, sheetId, personId,
+                Date.valueOf(from), Date.valueOf(to));
+        return n == null ? 0 : n;
+    }
+
     public boolean changeStatus(String sheetId, long id, List<String> from, String to) {
         String in = String.join(", ", from.stream().map(f -> "?").toList());
         Object[] args = new Object[3 + from.size()];
