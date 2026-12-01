@@ -1,0 +1,13 @@
+# Unretire a retired person on the sheet's today (POST /api/sheets/{sheetId}/people/{personId}/unretire): the
+# retirement is kept as a past one, from its from-date to today. Anyone not retired is refused. Responds with the
+# person as stored now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateRetire
+  next: unretire
+unretire:
+  class: net.officefloor.hq.app.person.UnretirePerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

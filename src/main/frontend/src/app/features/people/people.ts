@@ -286,6 +286,16 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-retire" (click)="retire(p)">
               Retire<span class="visually-hidden"> {{ p.name }}</span>
             </button>
+            <button type="button" data-testid="person-unretire" (click)="unretire(p)">
+              Unretire<span class="visually-hidden"> {{ p.name }}</span>
+            </button>
+            @if ((p.retirements ?? []).length > 0) {
+              <ul aria-label="Past retirements">
+                @for (r of p.retirements; track $index) {
+                  <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+                }
+              </ul>
+            }
             <span>
               On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             </span>
@@ -882,6 +892,24 @@ export class PeopleSection {
           ? err.error
           : null;
       this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be retired.' });
+    } finally {
+      this.retiring.delete(p.id);
+    }
+  }
+
+  protected async unretire(p: Person): Promise<void> {
+    if (this.retiring.has(p.id)) return; // a second press before the first has answered
+    this.retiring.add(p.id);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    try {
+      await this.people.unretire(p.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be unretired.' });
     } finally {
       this.retiring.delete(p.id);
     }

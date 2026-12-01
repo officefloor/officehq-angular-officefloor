@@ -28,7 +28,7 @@ public class PersonRepository {
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
-                    false, rs.getString("origin_sheet"));
+                    false, rs.getString("origin_sheet"), List.of());
 
     private final JdbcTemplate jdbc;
 
@@ -237,6 +237,13 @@ public class PersonRepository {
                             rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(),
                             rs.getDate("to_date") == null ? null : rs.getDate("to_date").toLocalDate().toString()));
                 }, sheetId);
+        Map<Long, List<PastRetirement>> retirements = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY person_id, id",
+                rs -> {
+                    retirements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(new PastRetirement(
+                            rs.getDate("from_date").toLocalDate().toString(),
+                            rs.getDate("to_date").toLocalDate().toString()));
+                }, sheetId);
         Map<Long, List<String>> aliases = new HashMap<>();
         java.util.Set<String> treeKeys = treeKeys(sheetId);
         java.util.Set<Long> clashing = new java.util.HashSet<>();
@@ -256,7 +263,8 @@ public class PersonRepository {
         }
         return found.stream()
                 .map(p -> p.with(grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()))
-                        .withAliases(aliases.getOrDefault(p.id(), List.of())).withClashing(clashing.contains(p.id())))
+                        .withAliases(aliases.getOrDefault(p.id(), List.of())).withClashing(clashing.contains(p.id()))
+                        .withRetirements(retirements.getOrDefault(p.id(), List.of())))
                 .toList();
     }
 
@@ -335,6 +343,27 @@ public class PersonRepository {
     public boolean retire(String sheetId, long id, java.time.LocalDate from) {
         return jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?",
                 java.sql.Date.valueOf(from), sheetId, id) > 0;
+    }
+
+    /**
+     * Unretire the person on this date: their retirement is kept as a past one, from its from-date to this date,
+     * and they are no longer retired. False when the sheet has no such person or they are not retired.
+     */
+    public boolean unretire(String sheetId, long id, java.time.LocalDate on) {
+        Optional<java.time.LocalDate> from = retiredFrom(sheetId, id);
+        if (from.isEmpty()) {
+            return false;
+        }
+        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
+                sheetId, id, java.sql.Date.valueOf(from.get()), java.sql.Date.valueOf(on));
+        return jdbc.update("UPDATE person SET retired_from = NULL WHERE sheet_id = ? AND id = ?", sheetId, id) > 0;
+    }
+
+    /** The person's past retirements (each a from-date and a to-date), in the order they ended. */
+    public List<PastRetirement> pastRetirements(String sheetId, long id) {
+        return jdbc.query("SELECT from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                (rs, n) -> new PastRetirement(rs.getDate("from_date").toLocalDate().toString(),
+                        rs.getDate("to_date").toLocalDate().toString()), sheetId, id);
     }
 
     /** Add a hold on the person from a date to an optional to-date (null: without end). */
@@ -456,6 +485,7 @@ public class PersonRepository {
         // dropped: statements, holds, watchers, grades (and the person, with their contact)
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
@@ -476,6 +506,7 @@ public class PersonRepository {
                 + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
     }
 
     /** The sheet the person by this name (compared as names are compared) on this sheet was transferred from, if any. */

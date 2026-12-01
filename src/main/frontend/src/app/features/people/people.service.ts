@@ -39,6 +39,8 @@ export interface Person {
   statementDate: string | null;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
+  /** The person's past retirements (each ended by unretiring them), in the order they ended. */
+  retirements: PastRetirement[];
   /** The sheet the person was transferred from; null when they were never transferred. */
   originSheet: string | null;
   /** Whether the person has any hold. */
@@ -55,6 +57,12 @@ export interface Person {
   aliases: string[];
   /** Whether their name or an alias is already a name or alias on another sheet of the tree. */
   clashing: boolean;
+}
+
+/** A retirement that has ended: retired from a date and unretired on a later one (yyyy-mm-dd). */
+export interface PastRetirement {
+  from: string;
+  to: string;
 }
 
 /** A person on the sheet has named another person on it as their patron. */
@@ -362,6 +370,13 @@ export class People {
     const person = await firstValueFrom(
       this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { user, date: date.trim() || null }),
     );
+    this.replace(sheetId, person);
+  }
+
+  /** Unretire a retired person on the sheet's today; their retirement is kept as a past one. */
+  async unretire(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const person = await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/unretire`, { user }));
     this.replace(sheetId, person);
   }
 
