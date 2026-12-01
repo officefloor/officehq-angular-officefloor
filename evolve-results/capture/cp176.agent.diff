@@ -1,0 +1,86 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index a6a32cee..c7fc8cda 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -350,6 +350,8 @@ export class Claims {
+    */
+   due(c: Claim, grades: GradeHistory): string {
+     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
++    // a statement binds the due as shown, late charge included: it no longer follows today
++    if (bound(c)) return c.statedDue === null ? 'n/a' : formatCents(toCents(c.statedDue));
+     const figure = this.figureCents(c, grades);
+     if (figure === null) return 'n/a';
+     // a deferred claim is not overdue, so carries no late charge until it is due again
+@@ -375,7 +377,7 @@ export class Claims {
+    * The late charge on a claim's figure: for each full 30 days the sheet's today is past the claim's due-by,
+    * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure
+    * plus the charges of the boundaries before it (compounding), each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
+-   * Never bound by a statement: it follows today.
++   * A bound claim's due is the one its statement bound, late charge included.
+    */
+   private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
+     const today = this.session.sheet()?.today;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 40542eeb..bb5eb04a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -539,6 +539,12 @@ public class ClaimRepository {
+         if (c == null) {
+             return;
+         }
++        if (!live && Dues.bound(c)) {
++            // a bound claim settles at the due its statement bound, late charge included
++            jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?",
++                    c.statedDue() == null ? null : new BigDecimal(c.statedDue()), sheetId, id);
++            return;
++        }
+         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
+         // a correction carries no late charge
+         BigDecimal due = figure == null || c.corrects() != null ? figure
+@@ -600,6 +606,9 @@ public class ClaimRepository {
+         if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
+             return new BigDecimal(c.settledDue());
+         }
++        if (Dues.bound(c)) {
++            return c.statedDue() == null ? null : new BigDecimal(c.statedDue()); // bound as shown, late charge included
++        }
+         BigDecimal figure = figure(sheetId, c);
+         if (figure == null || c.corrects() != null) {
+             return figure; // a correction carries no floor and no late charge
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 03f0effa..6ec3b179 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -293,6 +293,10 @@ public final class Dues {
+         if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
+             return new BigDecimal(c.settledDue());
+         }
++        if (bound(c)) {
++            // a statement binds the due as shown, late charge and floor included: it no longer follows today
++            return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
++        }
+         BigDecimal figure = figure(c, grades);
+         if (figure == null || c.corrects() != null) {
+             return figure; // a correction carries no floor and no late charge
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 431b9f20..85c63cac 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -80,7 +80,7 @@ public class TakeStatement {
+                     settings.cap(id).orElse(null));
+             dueTotal = total == null ? "n/a" : total.toPlainString();
+             for (ClaimResponse c : live) {
+-                bound.put(c.id(), dues.figure(c, person.grades()));
++                bound.put(c.id(), dues.due(c, person.grades()));
+             }
+         } else {
+             date = asOf;
+@@ -131,7 +131,7 @@ public class TakeStatement {
+                     money(setting.apply(SettingsRepository.CAP).on(end), null));
+             dueTotal = total == null ? "n/a" : total.toPlainString();
+             for (ClaimResponse c : live) {
+-                bound.put(c.id(), dues.figure(c, was.grades()));
++                bound.put(c.id(), dues.due(c, was.grades()));
+             }
+         }
+ 
