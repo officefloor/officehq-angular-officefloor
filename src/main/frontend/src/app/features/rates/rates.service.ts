@@ -12,7 +12,11 @@ export interface Rate {
   from: string | null;
   /** The date (yyyy-mm-dd) it applies through; null when it has no end. */
   to?: string | null;
-  /** How many levels up the sheet's parents it comes from (1: the parent's); absent or 0 for the sheet's own. */
+  /**
+   * Its place among the sheets the sheet's rates fall back to (1: the first — its parent's); absent or 0 for the
+   * sheet's own. The sheet's parents up to three levels up come first, then the sheet it was cloned from, up its
+   * own parents and source.
+   */
   level?: number | null;
   /** How many versions it has been kept as; the newest (this one) is in force. */
   version?: number | null;
@@ -38,9 +42,6 @@ function appliesTo(r: Rate, added: number | undefined): boolean {
 function later(r: Rate, than: Rate): boolean {
   return r.from !== null && (than.from === null || r.from > than.from);
 }
-
-/** How many levels up the parents a grade with no rate in force on a date looks for one. */
-const PARENT_LEVELS = 3;
 
 /**
  * The rate in force on a date among one sheet's rates of a grade, taking only those that apply to a claim with
@@ -71,7 +72,7 @@ export class Rates {
   private readonly session = inject(Session);
 
   readonly list = signal<Rate[]>([]);
-  /** The rates of the sheet's parents up to three levels up, each marked with its level. */
+  /** The rates of the sheets the sheet falls back to (its parents, then the sheet it was cloned from), each marked with its level. */
   readonly inherited = signal<Rate[]>([]);
   /** The sheet's older rate versions kept for the claims added before a forward-only rate replaced them. */
   readonly kept = signal<Rate[]>([]);
@@ -150,7 +151,7 @@ export class Rates {
    * The grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or
    * before it, else the one from the start; undefined when none applies, or when that one's
    * to-date is before the date. When the sheet has none in force, its parent's, then the parent's
-   * parent, up to three levels up. Given a claim's added mark, only the rates that apply to that claim are
+   * parent, up to three levels up, then the sheet it was cloned from (and so on up its parents and source). Given a claim's added mark, only the rates that apply to that claim are
    * taken: a forward-only rate applies only to claims added after it was saved, and the older version it
    * replaced keeps applying to those added before.
    */
@@ -158,8 +159,9 @@ export class Rates {
     const mine = this.byGrade().get(grade) ?? [];
     const own = inForce(added === undefined ? mine : [...mine, ...(this.keptByGrade().get(grade) ?? [])], date, added);
     if (own !== undefined) return own;
-    for (let level = 1; level <= PARENT_LEVELS; level++) {
-      const r = inForce(this.inheritedByLevel().get(level)?.get(grade) ?? [], date, added);
+    const byLevel = this.inheritedByLevel();
+    for (const level of [...byLevel.keys()].sort((a, b) => a - b)) {
+      const r = inForce(byLevel.get(level)?.get(grade) ?? [], date, added);
       if (r !== undefined) return r;
     }
     return undefined;

@@ -83,19 +83,52 @@ public class RateRepository {
     /** How many levels up the parents a grade with no rate in force on a date looks for one. */
     public static final int PARENT_LEVELS = 3;
 
-    /** The rates of the sheet's parent, its parent's parent and so on, up to three levels up, each marked with its level (with the older versions each keeps). */
+    /**
+     * The sheets a grade with no rate in force on the sheet falls back to, in order: its parent, its parent's parent
+     * and so on up to three levels up; then the sheet it was cloned from, that sheet's parents and so on up its own
+     * parents and source. A sheet already met is not taken again.
+     */
+    public List<String> fallbacks(String sheetId) {
+        List<String> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheetId));
+        String from = sheetId;
+        while (from != null) {
+            String current = from;
+            for (int level = 1; level <= PARENT_LEVELS; level++) {
+                List<String> parent = jdbc.queryForList("SELECT parent_id FROM sheet_parent WHERE child_id = ?",
+                        String.class, current);
+                if (parent.isEmpty() || !seen.add(parent.get(0))) {
+                    break;
+                }
+                current = parent.get(0);
+                out.add(current);
+            }
+            List<String> source = jdbc.queryForList("SELECT source_id FROM sheet_source WHERE clone_id = ?",
+                    String.class, from);
+            from = source.isEmpty() || !seen.add(source.get(0)) ? null : source.get(0);
+            if (from != null) {
+                out.add(from);
+            }
+        }
+        return out;
+    }
+
+    /** Record the sheet a clone was made from. */
+    public void setSource(String cloneId, String sourceId) {
+        jdbc.update("DELETE FROM sheet_source WHERE clone_id = ?", cloneId);
+        jdbc.update("INSERT INTO sheet_source (clone_id, source_id) VALUES (?, ?)", cloneId, sourceId);
+    }
+
+    /**
+     * The rates of the sheets the sheet falls back to (see {@link #fallbacks}), each marked with its place in that
+     * order as its level (1: the first fallen back to), with the older versions each keeps.
+     */
     public List<RateResponse> inherited(String sheetId) {
         List<RateResponse> out = new java.util.ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheetId));
-        String current = sheetId;
-        for (int level = 1; level <= PARENT_LEVELS; level++) {
-            List<String> parent = jdbc.queryForList("SELECT parent_id FROM sheet_parent WHERE child_id = ?", String.class,
-                    current);
-            if (parent.isEmpty() || !seen.add(parent.get(0))) {
-                break;
-            }
-            current = parent.get(0);
-            for (RateResponse r : withKept(current)) {
+        int level = 0;
+        for (String sheet : fallbacks(sheetId)) {
+            level++;
+            for (RateResponse r : withKept(sheet)) {
                 out.add(r.at(level));
             }
         }

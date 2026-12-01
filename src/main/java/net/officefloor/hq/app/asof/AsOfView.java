@@ -10,7 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Reads the sheet as a signed-in user's screen shows it: as it stands, or — while that screen has an as-of
  * date — as it stood at the end of that date, with the date standing in for the sheet's today. The as-of
- * read puts the kept state back (the sheet's and that of its parents up to three levels up) in a transaction of its own that is always rolled back, so it changes
+ * read puts the kept state back (the sheet's and that of the sheets its rates fall back to: its parents and the sheet it was cloned from) in a transaction of its own that is always rolled back, so it changes
  * nothing in the store, and every read made in it works from that state.
  */
 @Service
@@ -22,10 +22,12 @@ public class AsOfView {
     private final SheetSnapshots snapshots;
     private final TransactionTemplate rolledBack;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final net.officefloor.hq.app.rate.RateRepository rates;
 
     public AsOfView(SheetSnapshots snapshots, PlatformTransactionManager transactions,
-            org.springframework.jdbc.core.JdbcTemplate jdbc) {
+            org.springframework.jdbc.core.JdbcTemplate jdbc, net.officefloor.hq.app.rate.RateRepository rates) {
         this.snapshots = snapshots;
+        this.rates = rates;
         this.jdbc = jdbc;
         this.rolledBack = new TransactionTemplate(transactions);
         this.rolledBack.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -67,17 +69,9 @@ public class AsOfView {
             }
             // the parents whose rates the sheet falls back to are read as they stood then, too; a parent with nothing
             // kept by then is taken as it stands, unless the sheet itself held nothing then (it fell back to nothing)
-            java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(sheetId));
-            String current = sheetId;
-            for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS; level++) {
-                java.util.List<String> parent = jdbc.queryForList(
-                        "SELECT parent_id FROM sheet_parent WHERE child_id = ?", String.class, current);
-                if (parent.isEmpty() || !seen.add(parent.get(0))) {
-                    break;
-                }
-                current = parent.get(0);
+            for (String current : rates.fallbacks(sheetId)) {
                 if (others.contains(current)) {
-                    break;
+                    continue;
                 }
                 if (held) {
                     snapshots.putBackParent(current, date);

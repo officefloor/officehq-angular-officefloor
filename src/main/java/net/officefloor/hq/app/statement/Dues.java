@@ -263,13 +263,17 @@ public final class Dues {
      * claims added before.
      */
     BigDecimal rateOn(String grade, String date, Long added) {
-        for (int level = 0; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS; level++) {
+        int deepest = 0;
+        for (RateResponse r : rates) {
+            deepest = Math.max(deepest, r.depth());
+        }
+        for (int level = 0; level <= deepest; level++) {
             BigDecimal rate = rateOn(grade, date, added, level);
             if (rate != null) {
                 return rate;
             }
         }
-        return null; // neither the sheet nor any parent up to three levels up has one in force
+        return null; // neither the sheet nor any sheet it falls back to has one in force
     }
 
     /** The grade's rate in force on a date from the sheet's own rates (level 0) or those of a parent that many levels up. */

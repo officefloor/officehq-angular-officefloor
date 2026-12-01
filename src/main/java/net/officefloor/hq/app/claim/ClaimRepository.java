@@ -45,9 +45,13 @@ public class ClaimRepository {
 
     private final net.officefloor.hq.app.settings.SettingsRepository settings;
 
-    public ClaimRepository(JdbcTemplate jdbc, net.officefloor.hq.app.settings.SettingsRepository settings) {
+    private final net.officefloor.hq.app.rate.RateRepository rates;
+
+    public ClaimRepository(JdbcTemplate jdbc, net.officefloor.hq.app.settings.SettingsRepository settings,
+            net.officefloor.hq.app.rate.RateRepository rates) {
         this.jdbc = jdbc;
         this.settings = settings;
+        this.rates = rates;
     }
 
     /** Every claim on the sheet, newest first. */
@@ -654,12 +658,11 @@ public class ClaimRepository {
      */
     private BigDecimal rateDue(String sheetId, long id, boolean floored, RoundingMode mode) {
         // the sheet's own rate in force on the claim's date; when it has none, its parent's, then the parent's parent,
-        // up to three levels up (as the screen's dues are worked)
+        // up to three levels up, then the sheet it was cloned from and so on (as the screen's dues are worked)
         BigDecimal product = null;
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        String rateSheet = sheetId;
-        for (int level = 0; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS && rateSheet != null
-                && seen.add(rateSheet); level++) {
+        List<String> rateSheets = new java.util.ArrayList<>(List.of(sheetId));
+        rateSheets.addAll(rates.fallbacks(sheetId));
+        for (String rateSheet : rateSheets) {
             List<BigDecimal> products = jdbc.query("SELECT (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN c.amount * r.rate END FROM person p "
                     + "JOIN rate r ON r.sheet_id = ? AND r.grade = (SELECT g.grade FROM person_grade g "
                     + "WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date) "
@@ -672,7 +675,6 @@ public class ClaimRepository {
             if (product != null) {
                 break;
             }
-            rateSheet = settings.parent(rateSheet).orElse(null);
         }
         if (product == null) {
             return null;

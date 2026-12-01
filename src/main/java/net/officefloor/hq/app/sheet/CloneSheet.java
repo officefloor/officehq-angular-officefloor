@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class CloneSheet {
     public void cloneSheet(@PathVariable("sheetId") String sheetId, @Val SheetCloneRequest request,
             SheetRepository sheets, SheetCloner cloner, ClaimRepository claims, PeriodRepository periods,
-            SettingsRepository settings, Audit audit, Rollup rollup, Out<SheetCloneResponse> cloned)
+            SettingsRepository settings, net.officefloor.hq.app.rate.RateRepository rates, Audit audit, Rollup rollup, Out<SheetCloneResponse> cloned)
             throws SheetNotFoundException, InvalidCloneException {
         String id = sheetId.trim();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -37,6 +37,7 @@ public class CloneSheet {
         if (!cloner.copy(id, to, user)) {
             throw new InvalidCloneException("The sheet " + to + " is already in use: a clone needs an empty sheet.");
         }
+        rates.setSource(to, id); // its rates fall back to this sheet's
         Map<String, String> numbers = new LinkedHashMap<>();
         for (SheetCloner.Numbered c : cloner.numberedInOpenOrder(to)) {
             numbers.put(c.number(), ClaimNumbering.assignNext(to, c.id(), c.dueBy(), sheets, claims, periods, settings));
