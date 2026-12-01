@@ -255,6 +255,17 @@ public class ValidateSettings {
                 grace = Integer.valueOf(text);
             }
         }
+        boolean escalateChanged = request.escalateAfter() != null;
+        Integer escalate = null;
+        if (escalateChanged) {
+            String text = request.escalateAfter().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new InvalidSettingException("The escalation gap must be a whole number of days from 0 to 9999, or blank for off.");
+                }
+                escalate = Integer.valueOf(text);
+            }
+        }
         boolean entryChanged = request.entryDate() != null;
         java.time.LocalDate entryDate = null;
         if (entryChanged) {
@@ -332,7 +343,7 @@ public class ValidateSettings {
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
-                roundingChanged, rounding, reviewThresholdChanged, reviewThreshold));
+                roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

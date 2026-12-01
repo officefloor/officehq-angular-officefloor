@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
  * Permissions gives, by action (open, settle, void, reassign, close, reopen), the roles that may take it,
  * comma separated (clerk, steward); blank for the standing rule.
  * The grace days are whole days, blank for off.
+ * The escalation gap (escalate-after) is whole days, blank for off; it is not dated.
  * The entry date is yyyy-mm-dd, blank for off: while set, it is the default date of a new claim.
  * The terms per grade are whole days by grade (A, B or C), blank for the sheet's terms.
  * The grace per grade (grace-A/B/C, dated) is whole days by grade, blank for none.
@@ -29,5 +30,5 @@ public record SettingsRequest(@NotBlank String user, String clerkLimit, String f
         java.util.Map<String, String> from, java.util.Map<String, String> permissions, String graceDays, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot,
         String alertThreshold,
-        String parent, String fiscalStartMonth, String rounding, String reviewThreshold) {
+        String parent, String fiscalStartMonth, String rounding, String reviewThreshold, String escalateAfter) {
 }

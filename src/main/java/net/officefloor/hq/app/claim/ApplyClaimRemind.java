@@ -13,11 +13,14 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Reminds an OPEN or PENDING claim: sets its reminded date to the sheet's today and writes REMIND. A claim in
- * any other status, or one already reminded on the sheet's today, is refused and nothing is written.
+ * any other status, or one already reminded on the sheet's today, is refused and nothing is written. While the
+ * sheet has an escalation gap, a reminder at least that many days after the previous one also writes ESCALATE,
+ * once per claim ever.
  */
 public class ApplyClaimRemind {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimRemind change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
+            net.officefloor.hq.app.settings.SettingsRepository settings,
             Audit audit, Out<ClaimResponse> claim)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
@@ -29,6 +32,7 @@ public class ApplyClaimRemind {
             throw new ClaimNotFoundException(id, claimId);
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+        java.util.Optional<LocalDate> previous = claims.lockReminded(id, cid);
         // locks the claim row, and only while it is OPEN or PENDING and not yet reminded today
         if (!claims.remind(id, cid, today)) {
             ClaimResponse now = claims.find(id, cid).orElse(current);
@@ -46,6 +50,13 @@ public class ApplyClaimRemind {
             fields.add("number=" + changed.number());
         }
         audit.change("REMIND", id, change.user(), fields.toArray(String[]::new));
+        // escalates once ever when the previous reminder was at least the sheet's escalation gap before today
+        Integer gap = settings.escalateAfter(id).orElse(null);
+        if (gap != null && previous.isPresent()
+                && java.time.temporal.ChronoUnit.DAYS.between(previous.get(), today) >= gap
+                && claims.escalate(id, cid)) {
+            audit.change("ESCALATE", id, change.user(), fields.toArray(String[]::new));
+        }
         claim.set(changed);
     }
 }

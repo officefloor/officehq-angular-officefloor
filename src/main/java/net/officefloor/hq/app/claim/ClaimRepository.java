@@ -327,6 +327,20 @@ public class ClaimRepository {
                 Date.valueOf(until), sheetId, id) == 1;
     }
 
+    /** Lock a claim's row and read its reminded date; empty when it was never reminded (or is gone). */
+    public java.util.Optional<LocalDate> lockReminded(String sheetId, long id) {
+        List<Date> found = jdbc.query("SELECT reminded FROM claim WHERE sheet_id = ? AND id = ? FOR UPDATE",
+                (rs, n) -> rs.getDate("reminded"), sheetId, id);
+        return found.isEmpty() || found.get(0) == null ? java.util.Optional.empty()
+                : java.util.Optional.of(found.get(0).toLocalDate());
+    }
+
+    /** Mark a claim escalated: true only the first time (a claim escalates once ever). */
+    public boolean escalate(String sheetId, long id) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE sheet_id = ? AND id = ? AND escalated = FALSE",
+                sheetId, id) == 1;
+    }
+
     /**
      * Remind a claim on the day: only while it is OPEN or PENDING and not already reminded that day; false
      * when it is not.

@@ -83,6 +83,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=grace-days",
                     "value=" + (request.graceDays() == null ? "" : request.graceDays().toString()));
         }
+        if (request.escalateAfterChanged()) {
+            settings.setEscalateAfter(id, request.escalateAfter());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=escalate-after",
+                    "value=" + (request.escalateAfter() == null ? "" : request.escalateAfter().toString()));
+        }
         if (request.entryDateChanged()) {
             settings.setEntryDate(id, request.entryDate());
             audit.change("SETTING_CHANGED", id, request.user(), "key=entry-date",

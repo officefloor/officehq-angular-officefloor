@@ -21,7 +21,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -162,6 +162,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="graceDays()"
           (input)="onGraceDays($event)"
           (focus)="onFocus('graceDays')"
+        />
+        <label for="setting-escalate-after">Escalate after (whole days since a claim's previous reminder that escalate it when reminded again; blank: off)</label>
+        <input
+          id="setting-escalate-after"
+          data-testid="setting-escalate-after"
+          inputmode="numeric"
+          [value]="escalateAfter()"
+          (input)="onEscalateAfter($event)"
+          (focus)="onFocus('escalateAfter')"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (whole days after a claim's due-by before it is overdue; blank: none)</label>
@@ -394,6 +403,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(off)</span>
         }
       </p>
+      <p>
+        Escalate after:
+        <span data-testid="setting-escalate-after-current">{{ settings.escalateAfter() ?? '' }}</span>
+        @if (settings.escalateAfter() === null) {
+          <span>(off)</span>
+        }
+      </p>
       @for (g of grades; track g) {
         <p>
           Grace days for grade {{ g }} in force:
@@ -566,6 +582,7 @@ export class SettingsSection {
   protected readonly periodNumberingFrom = signal('');
   protected readonly entryDate = signal('');
   protected readonly graceDays = signal('');
+  protected readonly escalateAfter = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -602,6 +619,7 @@ export class SettingsSection {
         this.periodNumberingFrom.set('');
         this.entryDate.set('');
         this.graceDays.set('');
+        this.escalateAfter.set('');
         this.pot.set('');
         this.alertThreshold.set('');
         this.parent.set('');
@@ -782,6 +800,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onEscalateAfter(e: Event): void {
+    this.escalateAfter.set((e.target as HTMLInputElement).value);
+    this.touched.add('escalateAfter');
+    this.settingsError.set(null);
+  }
+
   protected onPot(e: Event): void {
     this.pot.set((e.target as HTMLInputElement).value);
     this.touched.add('pot');
@@ -894,6 +918,8 @@ export class SettingsSection {
     const graceDiffers = this.graceDays().trim() !== (this.settings.graceDays() ?? '');
     if (!typed && numberingDiffers) this.touched.add('periodNumberingFrom');
     if (!typed && graceDiffers) this.touched.add('graceDays');
+    const escalateDiffers = this.escalateAfter().trim() !== (this.settings.escalateAfter() ?? '');
+    if (!typed && escalateDiffers) this.touched.add('escalateAfter');
     const entryDiffers = this.entryDate().trim() !== (this.settings.entryDate() ?? '');
     if (!typed && entryDiffers) this.touched.add('entryDate');
     const potDiffers = this.pot().trim() !== (this.settings.pot() ?? '');
@@ -902,7 +928,7 @@ export class SettingsSection {
     if (!typed && alertDiffers) this.touched.add('alertThreshold');
     const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
     if (!typed && parentDiffers) this.touched.add('parent');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -983,6 +1009,14 @@ export class SettingsSection {
         return;
       }
       change.graceDays = days;
+    }
+    if (this.touched.has('escalateAfter')) {
+      const days = this.escalateAfter().trim();
+      if (days && !/^\d{1,4}$/.test(days)) {
+        this.settingsError.set('The escalation gap must be a whole number of days from 0 to 9999, or blank for off.');
+        return;
+      }
+      change.escalateAfter = days;
     }
     if (this.touched.has('pot')) {
       const pot = this.pot().trim();
