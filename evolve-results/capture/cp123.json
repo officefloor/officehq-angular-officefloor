@@ -1,0 +1,64 @@
+{
+  "checkpoint": 123,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp123_bulk-retire",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3ce55b616fd6c63feffbb0e784ddb9fd61f24e0a",
+  "reset_sha": "",
+  "preagent_sha": "c414c1f6aebf295998e4d2a3d834418deb804153",
+  "prev_sha": "c414c1f6aebf295998e4d2a3d834418deb804153",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6877704,
+    "input_tokens": 30,
+    "output_tokens": 8235,
+    "cache_read_tokens": 586752,
+    "cache_creation_tokens": 50700,
+    "num_turns": 15,
+    "duration_ms": 367413,
+    "duration_api_ms": 70827,
+    "model": "claude-opus-5-5",
+    "session_id": "8a14bee7-de62-490e-b9b8-14583e4c6085",
+    "stop_reason": "success",
+    "result_text": "You can now retire several people at once: tick them, pick a date and press \"Retire selected people\", which sits next to the bulk buttons. All 4 tests in `bin/e2e` pass.\n\n**Server**\n- There's a new endpoint, `POST /api/sheets/{sheetId}/bulk-retire`, built the same way as the existing bulk grade.\n- It goes through the selected people in list order and retires each one the way the row's retire button does. For each person it writes a `PERSON_RETIRED name=\u2026 from=\u2026` line, then the rollup lines for whatever figures moved.\n- A blank date means the sheet's today.\n- **Refusals:** a bad date or nobody selected is refused with 400 and nothing is written. If a selected person isn't on the sheet, it's refused with 404. An archived sheet refuses it too.\n- **Viewers:** if a viewer uses it, it reports 0 retired and writes nothing, instead of showing an error. That's how bulk grade already behaves and what the test expects, but it differs from the row's retire button, which refuses viewers with an error.\n- **Already retired:** someone already retired can be retired again from a new date. That replaces their date, as the row's retire does.\n- The new code is `ValidateBulkRetire`, `ApplyBulkRetire`, `RespondWithBulkRetired` and the request and response records in the `person` package. The route is in `bulk-retire.POST.yml`.\n\n**Front end** (`people.ts`, `people.service.ts`)\n- The new controls are the date field `bulk-retire-date`, the button `bulk-retire` and the count `bulk-retired`.\n- The count clears while a bulk retire runs. The selection clears once it succeeds.\n- A refusal shows `person-error`, which goes away when you change the date or the selection.\n\nNo database change was needed: the existing retirement date column covers this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6877704,
+        "num_turns": 15,
+        "duration_ms": 367413,
+        "duration_api_ms": 70827,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp123.agent.jsonl",
+  "agent_diff_file": "cp123.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,295 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index e112707d..83b012e4 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -311,6 +311,23 @@ export class People {
+     return res.changed;
+   }
+ 
++  /**
++   * Retire each of these people, in list order, from a date (blank: the sheet's today) as the row's
++   * retire would; the whole action is refused when any of it is. Returns how many were retired.
++   */
++  async bulkRetire(ids: number[], from: string): Promise<number> {
++    const { user, sheetId } = this.context();
++    const res = await firstValueFrom(
++      this.http.post<{ retired: number; people: Person[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/bulk-retire`, {
++        user,
++        from: from.trim() || null,
++        personIds: ids,
++      }),
++    );
++    for (const person of res.people) this.replace(sheetId, person);
++    return res.retired;
++  }
++
+   /** Take a statement of the person: binds their counting claims to their figures now, or as of a date
+    *  (yyyy-mm-dd) on or before the sheet's today; a blank date takes it now. */
+   async statement(id: number, asOf = ''): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 26457e84..4815215d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -196,6 +196,23 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+           <span role="alert" data-testid="person-error">{{ err }}</span>
+         }
+       </form>
++      <form (submit)="bulkRetire($event)" aria-label="Retire the selected people">
++        <label for="bulk-retire-date">Retire selected people from</label>
++        <input
++          id="bulk-retire-date"
++          type="date"
++          data-testid="bulk-retire-date"
++          [value]="bulkRetireFrom()"
++          (input)="onBulkRetireFrom($event)"
++        />
++        <button type="submit" data-testid="bulk-retire" [disabled]="bulkRetireBusy()">Retire selected people</button>
++        @if (bulkRetired() !== null) {
++          <span role="status">Retired <strong data-testid="bulk-retired">{{ bulkRetired() }}</strong></span>
++        }
++        @if (bulkRetireError(); as err) {
++          <span role="alert" data-testid="person-error">{{ err }}</span>
++        }
++      </form>
+       <ul aria-label="People on the sheet">
+         @for (p of people.visible(); track p.id) {
+           <li [attr.data-testid]="'person-row-' + p.id">
+@@ -464,6 +481,12 @@ export class PeopleSection {
+   /** How many people the last bulk grade changed; null while one runs or before any. */
+   protected readonly bulkGraded = signal<number | null>(null);
+   protected readonly bulkGradeError = signal<string | null>(null);
++  /** The date the bulk retire applies from; blank takes the sheet's today. */
++  protected readonly bulkRetireFrom = signal('');
++  protected readonly bulkRetireBusy = signal(false);
++  /** How many people the last bulk retire retired; null while one runs or before any. */
++  protected readonly bulkRetired = signal<number | null>(null);
++  protected readonly bulkRetireError = signal<string | null>(null);
+ 
+   constructor() {
+     // Re-read the people each time a sheet is loaded (or re-loaded).
+@@ -477,6 +500,8 @@ export class PeopleSection {
+         this.selected.set(new Set());
+         this.bulkGraded.set(null);
+         this.bulkGradeError.set(null);
++        this.bulkRetired.set(null);
++        this.bulkRetireError.set(null);
+         this.quickError.set(null);
+         this.pasteError.set(null);
+         this.importError.set(null);
+@@ -543,6 +568,40 @@ export class PeopleSection {
+       return next;
+     });
+     this.bulkGradeError.set(null);
++    this.bulkRetireError.set(null);
++  }
++
++  protected onBulkRetireFrom(e: Event): void {
++    this.bulkRetireFrom.set((e.target as HTMLInputElement).value);
++    this.bulkRetireError.set(null);
++  }
++
++  /** Retire the ticked people (those shown), in list order, from the date; shows how many were retired. */
++  protected async bulkRetire(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.bulkRetireBusy()) return;
++    this.bulkRetireBusy.set(true);
++    this.bulkRetired.set(null);
++    this.bulkRetireError.set(null);
++    this.rowError.set(null); // the bulk retire is the next action on the selected rows
++    try {
++      const picked = this.selected();
++      const ids = this.people.visible().filter((p) => picked.has(p.id)).map((p) => p.id);
++      if (ids.length === 0) {
++        this.bulkRetireError.set('Select at least one person to retire.');
++        return;
++      }
++      this.bulkRetired.set(await this.people.bulkRetire(ids, this.bulkRetireFrom()));
++      this.selected.set(new Set());
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500 && typeof err.error === 'string' && err.error
++          ? err.error
++          : null;
++      this.bulkRetireError.set(refusal ?? 'The selected people could not be retired.');
++    } finally {
++      this.bulkRetireBusy.set(false);
++    }
+   }
+ 
+   protected onBulkGrade(e: Event): void {
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyBulkRetire.java b/src/main/java/net/officefloor/hq/app/person/ApplyBulkRetire.java
+new file mode 100644
+index 00000000..ce3f134a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyBulkRetire.java
+@@ -0,0 +1,52 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.SheetNotFoundException;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Retires each selected person, in list order, from the date exactly as the row's retire would: a
++ * PERSON_RETIRED line and the rollup lines for the figures that moved. Every selected person must be on
++ * the sheet, else nothing is written.
++ */
++public class ApplyBulkRetire {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val BulkRetireRequest request, PersonRepository people,
++            SheetRepository sheets, Audit audit, Rollup rollup, Out<BulkRetireResponse> result)
++            throws PersonNotFoundException, SheetNotFoundException {
++        String id = sheetId.trim();
++        for (Long pid : request.personIds()) {
++            if (!people.lock(id, pid)) {
++                throw new PersonNotFoundException(id, String.valueOf(pid));
++            }
++        }
++        List<PersonResponse> retired = new ArrayList<>();
++        if (request.personIds().isEmpty()) {
++            result.set(new BulkRetireResponse(0, retired));
++            return;
++        }
++        LocalDate from = request.from() != null ? LocalDate.parse(request.from())
++                : sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
++        List<PersonResponse> selected = people.list(id).stream()
++                .filter(p -> request.personIds().contains(p.id())).toList();
++        for (PersonResponse stored : selected) {
++            long pid = stored.id();
++            Rollup.Snapshot before = rollup.take(id);
++            if (!people.retire(id, pid, from)) {
++                throw new PersonNotFoundException(id, String.valueOf(pid));
++            }
++            PersonResponse now = people.find(id, pid)
++                    .orElseThrow(() -> new PersonNotFoundException(id, String.valueOf(pid)));
++            audit.change("PERSON_RETIRED", id, request.user(), "name=" + now.name(), "from=" + from);
++            rollup.record(id, request.user(), before);
++            retired.add(now);
++        }
++        result.set(new BulkRetireResponse(retired.size(), retired));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkRetireRequest.java b/src/main/java/net/officefloor/hq/app/person/BulkRetireRequest.java
+new file mode 100644
+index 00000000..9cc44ba7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkRetireRequest.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.constraints.NotBlank;
++import java.util.List;
++
++/**
++ * Body of a bulk retire: the signed-in user, the date (yyyy-mm-dd) retired from (blank or null: the
++ * sheet's today) and the ids of the selected people.
++ */
++public record BulkRetireRequest(@NotBlank String user, String from, List<Long> personIds) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkRetireResponse.java b/src/main/java/net/officefloor/hq/app/person/BulkRetireResponse.java
+new file mode 100644
+index 00000000..f44287f1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkRetireResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++
++/** How many people a bulk retire retired, and those people as now stored, in list order. */
++public record BulkRetireResponse(int retired, List<PersonResponse> people) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithBulkRetired.java b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkRetired.java
+new file mode 100644
+index 00000000..2137eed5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkRetired.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithBulkRetired {
++    public void respond(@Val BulkRetireResponse result, ObjectResponse<BulkRetireResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateBulkRetire.java b/src/main/java/net/officefloor/hq/app/person/ValidateBulkRetire.java
+new file mode 100644
+index 00000000..a4d56dac
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateBulkRetire.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.Valid;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.ArrayList;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Objects;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Checks a bulk retire before anything is written: a valid from-date (blank: the sheet's today) and at
++ * least one person. As a bulk grade, a viewer's bulk retire retires no one: it answers 0 retired and
++ * writes nothing. An archived sheet refuses it.
++ */
++public class ValidateBulkRetire {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
++            @RequestBody @Valid BulkRetireRequest request, Out<BulkRetireRequest> body)
++            throws InvalidPersonException, ViewerRefusedException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        if (viewerSettings.archived(id)) {
++            Viewers.refuse(viewerSettings, sheetId, request.user());
++        }
++        boolean viewer = SettingsRepository.VIEWER.equals(viewerSettings.roleOf(id, request.user().trim()));
++        String from = request.from() == null || request.from().isBlank() ? null : request.from().trim();
++        if (from != null) {
++            try {
++                from = LocalDate.parse(from).toString();
++            } catch (DateTimeParseException e) {
++                throw new InvalidPersonException("The retirement date must be a date (yyyy-mm-dd).");
++            }
++        }
++        List<Long> ids = request.personIds() == null ? List.of()
++                : new ArrayList<>(new LinkedHashSet<>(request.personIds().stream().filter(Objects::nonNull).toList()));
++        if (ids.isEmpty()) {
++            throw new InvalidPersonException("Select at least one person to retire.");
++        }
++        body.set(new BulkRetireRequest(request.user().trim(), from, viewer ? List.of() : ids));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-retire.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-retire.POST.yml
+new file mode 100644
+index 00000000..0f73bd0b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-retire.POST.yml
+@@ -0,0 +1,14 @@
++# Bulk retire (POST /api/sheets/{sheetId}/bulk-retire): retire each selected person, in list order,
++# from a date (blank: the sheet's today) exactly as the row's retire would, each audited as
++# PERSON_RETIRED followed by its rollup lines. Refused with 400 (nothing written) on a bad date or no
++# one selected, and 404 when a selected person is not on the sheet. Answers how many were retired.
++validate:
++  class: net.officefloor.hq.app.person.ValidateBulkRetire
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.ApplyBulkRetire
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithBulkRetired
++  govern: [ transaction ]
