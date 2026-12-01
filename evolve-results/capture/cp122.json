@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "46e8c2220f598eb7fea41100198cf5db9284219d",
+  "reset_sha": "",
+  "preagent_sha": "5e3d275506c5e63c05bbeb0a5319c7d299b9ba81",
+  "prev_sha": "5e3d275506c5e63c05bbeb0a5319c7d299b9ba81",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9155350000000001,
+    "input_tokens": 44,
+    "output_tokens": 12196,
+    "cache_read_tokens": 1034755,
+    "cache_creation_tokens": 58061,
+    "num_turns": 22,
+    "duration_ms": 727337,
+    "duration_api_ms": 115637,
+    "model": "claude-opus-5-5",
+    "session_id": "4e0f8b24-1462-4b20-b3bc-ab1e78586050",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now have an optional from-date and to-date, and `bin/e2e` passes all 4 tests.\n\n**How it works**\n- **Stored data:** a new migration, `V70__pool_member_dates.sql`, adds nullable `from_date` and `to_date` columns to `pool_member`. As-of snapshots copy these columns automatically.\n- **Server:** adding a member now accepts optional `from` and `to` dates. A badly formed date, or a to-date before the from-date, is refused with a 400 and nothing is written. When dates are given, the `POOL_MEMBER_ADDED` audit line ends with `from=<date>` and `to=<date>`. Each member now comes back with its dates, and the server's total share leaves out members whose dates don't include the sheet's today.\n- **Screen:** the add-member form has From and To date fields, carrying the `data-testid`s `pool-member-from` and `pool-member-to`. It also refuses a to-date before the from-date. A member whose dates don't include today counts for nothing in the total share or in whether the pool is balanced, and gets no cut at all: the cut is blank, not `0.00`. Their share is still listed, along with their dates and a note that they're left out today.\n\n**A fix outside pools:** \"scenario 1\" failed at first, at a step unrelated to pools. The rate preview kept its old result when you changed its grade or rate, so two previews that gave the same answer looked identical and the test couldn't tell the second one had run. The result is now cleared as soon as either input changes, in line with the rule in `AGENTS.md`.\n\n**One existing behaviour to know about:** in the first test on 2026-04-01, Ben is on hold but his share still counts in the total, which comes to 50.00 and so isn't balanced. That's how holds already worked before this change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9155350000000001,
+        "num_turns": 22,
+        "duration_ms": 727337,
+        "duration_api_ms": 115637,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
