@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d8ae768b3184d10fafc47a06fbd417e072cd240f",
+  "reset_sha": "",
+  "preagent_sha": "2edb2b3ce30ddae52636774f5149f50dd53f5303",
+  "prev_sha": "2edb2b3ce30ddae52636774f5149f50dd53f5303",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6636108000000001,
+    "input_tokens": 34,
+    "output_tokens": 8672,
+    "cache_read_tokens": 638814,
+    "cache_creation_tokens": 45284,
+    "num_turns": 18,
+    "duration_ms": 344216,
+    "duration_api_ms": 80660,
+    "model": "claude-opus-5-5",
+    "session_id": "93d192fb-5a10-4ea5-857b-74439cb58bdb",
+    "stop_reason": "success",
+    "result_text": "Rate import is in, and `bin/e2e` passes all 4 tests: the import test and the three existing scenarios.\n\n**How it behaves**\n- The rates section has a new import box (`import-rates`, `import-rates-submit`). You paste one `grade,rate,from,to` per line, and the last two can be left out or blank.\n- Every line is checked first against the same rules as the rate form. If any line fails, or nothing was pasted, an error shows naming the line, and nothing is set or audited.\n- Otherwise each line is set in order exactly as the form would set it. That replaces any rate for the same grade and from-date, writes `RATE_SET`, and writes the same rollup records the form does. The count of rates set then shows in `import-rates-set`.\n- Blank lines in the pasted text are skipped. Like the form, the import is refused on an archived sheet or for a user not allowed to make changes.\n\n**Backend** (`src/main/java/net/officefloor/hq/app/rate/`)\n- To make sure the import and the form use the same rules and write the same records, I moved the form's existing code into two shared helpers that both now call. `ValidateRate.check(...)` holds the checks, and `ApplyRate.set(...)` sets the rate and writes the audit records.\n- The new endpoint is `POST /api/sheets/{sheetId}/rate-import`, defined in `rate-import.POST.yml`. It has three steps: `ValidateRateImport` checks every line first, `ApplyRateImport` sets them all in one transaction, and `RespondWithRateImport` returns the count.\n\n**Frontend**\n- `Rates.importRates()` in `rates.service.ts` calls the endpoint and updates the rate list on screen.\n- The import form is in `rates.ts`. Its count is cleared when you press the button again, its error is cleared when you edit the text, and both reset when a sheet is loaded.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6636108000000001,
+        "num_turns": 18,
+        "duration_ms": 344216,
+        "duration_api_ms": 80660,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
