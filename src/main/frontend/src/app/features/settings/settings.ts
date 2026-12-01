@@ -21,7 +21,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'proofKinds' | 'defaultGrade' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'scoreMid' | 'scoreHigh' | 'proofKinds' | 'defaultGrade' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -199,6 +199,24 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="reviewSla()"
           (input)="onReviewSla($event)"
           (focus)="onFocus('reviewSla')"
+        />
+        <label for="setting-score-mid">Mid score threshold (whole number; a score at or above it is MID; blank: unset)</label>
+        <input
+          id="setting-score-mid"
+          data-testid="setting-score-mid"
+          inputmode="numeric"
+          [value]="scoreMid()"
+          (input)="onScoreMid($event)"
+          (focus)="onFocus('scoreMid')"
+        />
+        <label for="setting-score-high">High score threshold (whole number; a score at or above it is HIGH; blank: unset)</label>
+        <input
+          id="setting-score-high"
+          data-testid="setting-score-high"
+          inputmode="numeric"
+          [value]="scoreHigh()"
+          (input)="onScoreHigh($event)"
+          (focus)="onFocus('scoreHigh')"
         />
         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each to be settled or approved; blank: none)</label>
         <input
@@ -471,6 +489,20 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Mid score threshold:
+        <span data-testid="setting-score-mid-current">{{ settings.scoreMid() ?? '' }}</span>
+        @if (settings.scoreMid() === null) {
+          <span>(unset)</span>
+        }
+      </p>
+      <p>
+        High score threshold:
+        <span data-testid="setting-score-high-current">{{ settings.scoreHigh() ?? '' }}</span>
+        @if (settings.scoreHigh() === null) {
+          <span>(unset)</span>
+        }
+      </p>
+      <p>
         Proof kinds:
         <span data-testid="setting-proof-kinds-current">{{ settings.proofKinds() ?? '' }}</span>
         @if (settings.proofKinds() === null) {
@@ -664,6 +696,8 @@ export class SettingsSection {
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly scoreMid = signal('');
+  protected readonly scoreHigh = signal('');
   protected readonly proofKinds = signal('');
   protected readonly defaultGrade = signal('');
   protected readonly pot = signal('');
@@ -704,6 +738,8 @@ export class SettingsSection {
         this.graceDays.set('');
         this.escalateAfter.set('');
         this.reviewSla.set('');
+        this.scoreMid.set('');
+        this.scoreHigh.set('');
         this.proofKinds.set('');
         this.defaultGrade.set('');
         this.pot.set('');
@@ -923,6 +959,18 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onScoreMid(e: Event): void {
+    this.scoreMid.set((e.target as HTMLInputElement).value);
+    this.touched.add('scoreMid');
+    this.settingsError.set(null);
+  }
+
+  protected onScoreHigh(e: Event): void {
+    this.scoreHigh.set((e.target as HTMLInputElement).value);
+    this.touched.add('scoreHigh');
+    this.settingsError.set(null);
+  }
+
   protected onReviewSla(e: Event): void {
     this.reviewSla.set((e.target as HTMLInputElement).value);
     this.touched.add('reviewSla');
@@ -1058,6 +1106,10 @@ export class SettingsSection {
     if (!typed && escalateDiffers) this.touched.add('escalateAfter');
     const slaDiffers = this.reviewSla().trim() !== (this.settings.reviewSla() ?? '');
     if (!typed && slaDiffers) this.touched.add('reviewSla');
+    const scoreMidDiffers = this.scoreMid().trim() !== (this.settings.scoreMid() ?? '');
+    if (!typed && scoreMidDiffers) this.touched.add('scoreMid');
+    const scoreHighDiffers = this.scoreHigh().trim() !== (this.settings.scoreHigh() ?? '');
+    if (!typed && scoreHighDiffers) this.touched.add('scoreHigh');
     const kindsDiffers = this.proofKinds().trim() !== (this.settings.proofKinds() ?? '');
     if (!typed && kindsDiffers) this.touched.add('proofKinds');
     const defaultGradeDiffers = this.defaultGrade().trim() !== (this.settings.defaultGrade() ?? '');
@@ -1070,7 +1122,7 @@ export class SettingsSection {
     if (!typed && alertDiffers) this.touched.add('alertThreshold');
     const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
     if (!typed && parentDiffers) this.touched.add('parent');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !kindsDiffers && !defaultGradeDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !scoreMidDiffers && !scoreHighDiffers && !kindsDiffers && !defaultGradeDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -1176,6 +1228,22 @@ export class SettingsSection {
         return;
       }
       change.reviewSla = days;
+    }
+    if (this.touched.has('scoreMid')) {
+      const value = this.scoreMid().trim();
+      if (value && !/^-?\d{1,6}$/.test(value)) {
+        this.settingsError.set('The mid score threshold must be a whole number, or blank for unset.');
+        return;
+      }
+      change.scoreMid = value;
+    }
+    if (this.touched.has('scoreHigh')) {
+      const value = this.scoreHigh().trim();
+      if (value && !/^-?\d{1,6}$/.test(value)) {
+        this.settingsError.set('The high score threshold must be a whole number, or blank for unset.');
+        return;
+      }
+      change.scoreHigh = value;
     }
     if (this.touched.has('proofKinds')) {
       const kinds = this.proofKinds().split(',').map((k) => k.trim()).filter((k) => k !== '');

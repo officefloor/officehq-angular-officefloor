@@ -45,6 +45,9 @@ export interface SheetSettings {
   escalateAfter?: number | null;
   /** The review SLA (whole days) a claim may stay in REVIEW past its review day; null when none. */
   reviewSla?: number | null;
+  /** The score thresholds (whole numbers); null when unset. */
+  scoreMid?: number | null;
+  scoreHigh?: number | null;
   /** The proof kinds a claim above the proof threshold needs a proof of each of, in order; empty when none. */
   proofKinds?: string[];
   /** The grade a quick-added person or an import line with a blank grade takes; null when blank (A). */
@@ -120,6 +123,9 @@ export interface SettingsChange {
   escalateAfter?: string;
   /** Blank: no review SLA. */
   reviewSla?: string;
+  /** Blank: score threshold unset. */
+  scoreMid?: string;
+  scoreHigh?: string;
   /** Comma separated proof kinds (receipt, photo); blank: none. */
   proofKinds?: string;
   /** One of the grades; blank: A. */
@@ -187,6 +193,10 @@ export class Settings {
   readonly escalateAfter = signal<string | null>(null);
   /** The review SLA (whole days) as text; null when none or while being read. */
   readonly reviewSla = signal<string | null>(null);
+  /** The mid score threshold as text; null when unset or while being read. */
+  readonly scoreMid = signal<string | null>(null);
+  /** The high score threshold as text; null when unset or while being read. */
+  readonly scoreHigh = signal<string | null>(null);
   /** The proof kinds, comma separated; null when none or while being read. */
   readonly proofKinds = signal<string | null>(null);
   /** The default grade; null when blank (A) or while being read. */
@@ -335,6 +345,8 @@ export class Settings {
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.escalateAfter.set(s?.escalateAfter === null || s?.escalateAfter === undefined ? null : String(s.escalateAfter));
     this.reviewSla.set(s?.reviewSla === null || s?.reviewSla === undefined ? null : String(s.reviewSla));
+    this.scoreMid.set(s?.scoreMid === null || s?.scoreMid === undefined ? null : String(s.scoreMid));
+    this.scoreHigh.set(s?.scoreHigh === null || s?.scoreHigh === undefined ? null : String(s.scoreHigh));
     this.proofKinds.set(s?.proofKinds && s.proofKinds.length > 0 ? s.proofKinds.join(',') : null);
     this.defaultGrade.set(s?.defaultGrade ?? null);
     this.pot.set(s?.pot ?? null);

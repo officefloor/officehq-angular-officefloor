@@ -97,6 +97,16 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=review-sla",
                     "value=" + (request.reviewSla() == null ? "" : request.reviewSla().toString()));
         }
+        if (request.scoreMidChanged()) {
+            settings.setScoreMid(id, request.scoreMid());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=score-mid",
+                    "value=" + (request.scoreMid() == null ? "" : request.scoreMid().toString()));
+        }
+        if (request.scoreHighChanged()) {
+            settings.setScoreHigh(id, request.scoreHigh());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=score-high",
+                    "value=" + (request.scoreHigh() == null ? "" : request.scoreHigh().toString()));
+        }
         if (request.proofKindsChanged()) {
             settings.setProofKinds(id, request.proofKinds());
             audit.change("SETTING_CHANGED", id, request.user(), "key=proof-kinds",

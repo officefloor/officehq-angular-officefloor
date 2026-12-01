@@ -299,6 +299,10 @@ public class ValidateSettings {
                 sla = Integer.valueOf(text);
             }
         }
+        boolean scoreMidChanged = request.scoreMid() != null;
+        Integer scoreMid = scoreMidChanged ? score(request.scoreMid(), "mid") : null;
+        boolean scoreHighChanged = request.scoreHigh() != null;
+        Integer scoreHigh = scoreHighChanged ? score(request.scoreHigh(), "high") : null;
         boolean proofKindsChanged = request.proofKinds() != null;
         String proofKinds = null;
         if (proofKindsChanged) {
@@ -404,7 +408,20 @@ public class ValidateSettings {
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
                 roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
-                slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade, gradeClerkLimit));
+                slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade, gradeClerkLimit,
+                scoreMidChanged, scoreMid, scoreHighChanged, scoreHigh));
+    }
+
+    /** A score threshold typed as a whole number; null when blank (unset). */
+    private static Integer score(String typed, String which) throws InvalidSettingException {
+        String text = typed.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (!text.matches("-?\\d{1,6}")) {
+            throw new InvalidSettingException("The " + which + " score threshold must be a whole number, or blank for unset.");
+        }
+        return Integer.valueOf(text);
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

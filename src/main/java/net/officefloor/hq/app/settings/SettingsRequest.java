@@ -25,6 +25,7 @@ import jakarta.validation.constraints.NotBlank;
  * The review threshold (review-threshold, dated) has two decimals, blank for none: a claim whose due is above
  * the one in force on its date goes to REVIEW when opened.
  * The review SLA (review-sla) is whole days, blank for none; it is not dated.
+ * The score thresholds (score-mid, score-high) are whole numbers, blank for unset; they are not dated.
  * The proof kinds (proof-kinds) are a comma separated list of kinds (receipt, photo), blank for none; not dated.
  * The default grade (default-grade) is one of the grades (A, B, C), blank for A; it is not dated.
  * The rounding mode (rounding, dated) is half-up or half-even, blank for none (the policy date decides).
@@ -35,5 +36,6 @@ public record SettingsRequest(@NotBlank String user, String clerkLimit, String f
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot,
         String alertThreshold,
         String parent, String fiscalStartMonth, String rounding, String reviewThreshold, String escalateAfter,
-        String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit) {
+        String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit,
+        String scoreMid, String scoreHigh) {
 }

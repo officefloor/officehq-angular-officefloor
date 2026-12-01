@@ -416,6 +416,30 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds, sheetId);
     }
 
+    /** The sheet's mid score threshold; empty when unset. */
+    public Optional<Integer> scoreMid(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT score_mid FROM sheet WHERE id = ?",
+                (rs, n) -> (Integer) rs.getObject("score_mid", Integer.class), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
+    }
+
+    /** The sheet's high score threshold; empty when unset. */
+    public Optional<Integer> scoreHigh(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT score_high FROM sheet WHERE id = ?",
+                (rs, n) -> (Integer) rs.getObject("score_high", Integer.class), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
+    }
+
+    /** Set the sheet's mid score threshold (null: unset). */
+    public void setScoreMid(String sheetId, Integer value) {
+        jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", value, sheetId);
+    }
+
+    /** Set the sheet's high score threshold (null: unset). */
+    public void setScoreHigh(String sheetId, Integer value) {
+        jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, sheetId);
+    }
+
     /** Set the sheet's review SLA (null: none). */
     public void setReviewSla(String sheetId, Integer days) {
         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
@@ -598,7 +622,8 @@ public class SettingsRepository {
                 templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 alertThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
-                reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId));
+                reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId),
+                scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null));
     }
 
     /** The sheet's void reasons, in the order added. */
