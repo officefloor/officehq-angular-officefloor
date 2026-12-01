@@ -161,11 +161,13 @@ export class RatesSection {
 
   protected onPreviewGrade(e: Event): void {
     this.previewGrade.set((e.target as HTMLSelectElement).value as Grade);
+    this.previewResult.set(null);
     this.previewError.set(null);
   }
 
   protected onPreviewPct(e: Event): void {
     this.previewPct.set((e.target as HTMLInputElement).value);
+    this.previewResult.set(null);
     this.previewError.set(null);
   }
 

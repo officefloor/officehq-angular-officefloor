@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.pool;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -32,11 +34,18 @@ public class ApplyPoolMember {
             if (pools.isMember(id, poolId, person.id())) {
                 throw new InvalidPoolException(person.name() + " is already in the pool.");
             }
-            pools.addMember(id, poolId, person.id(), request.share());
+            pools.addMember(id, poolId, person.id(), request.share(), request.from(), request.to());
             memberName = person.name();
         }
-        audit.change("POOL_MEMBER_ADDED", id, request.user(), "pool=" + poolName, "name=" + memberName,
-                "share=" + request.share().toPlainString());
+        List<String> fields = new ArrayList<>(List.of("pool=" + poolName, "name=" + memberName,
+                "share=" + request.share().toPlainString()));
+        if (request.from() != null) {
+            fields.add("from=" + request.from());
+        }
+        if (request.to() != null) {
+            fields.add("to=" + request.to());
+        }
+        audit.change("POOL_MEMBER_ADDED", id, request.user(), fields.toArray(String[]::new));
         out.set(new PoolsResponse(pools.list(id)));
     }
 
@@ -74,7 +83,7 @@ public class ApplyPoolMember {
         if (above + height(memberId, parents) > MAX_DEPTH) {
             throw new InvalidPoolException("A chain of pools is at most " + MAX_DEPTH + " deep.");
         }
-        pools.addPoolMember(sheetId, poolId, memberId, request.share());
+        pools.addPoolMember(sheetId, poolId, memberId, request.share(), request.from(), request.to());
         return memberName;
     }
 

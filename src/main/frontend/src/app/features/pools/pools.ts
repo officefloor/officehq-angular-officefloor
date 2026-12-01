@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { Session } from '../../core/session';
 import { People } from '../people/people.service';
 import { PoolCuts, memberKey } from './pool-cuts';
-import { Pool, PoolMember, Pools } from './pools.service';
+import { Pool, PoolMember, Pools, inForce } from './pools.service';
 
 export { memberKey };
 
@@ -32,6 +32,12 @@ function refusal(err: unknown, fallback: string): string {
           <span data-testid="pool-member-name">{{ m.pool !== null ? 'pool:' + m.pool : nameOf(m.personId, m.name) }}</span>:
           <span data-testid="pool-share">{{ m.share }}</span>%
           — cut <span data-testid="pool-cut">{{ cuts().get(key(m)) ?? '' }}</span>
+          @if (m.from !== null || m.to !== null) {
+            <span>(from {{ m.from ?? '—' }} to {{ m.to ?? '—' }})</span>
+          }
+          @if (!inForce(m, today())) {
+            <span>(not in force today, left out)</span>
+          }
           @if (m.pool === null && retired(m.personId, m.retired)) {
             <span>(retired, counts as 0.00)</span>
           }
@@ -62,6 +68,22 @@ function refusal(err: unknown, fallback: string): string {
         [value]="share()"
         (input)="onShare($event)"
       />
+      <label [for]="'pool-member-from-' + p.name">From</label>
+      <input
+        [id]="'pool-member-from-' + p.name"
+        data-testid="pool-member-from"
+        type="date"
+        [value]="from()"
+        (input)="onFrom($event)"
+      />
+      <label [for]="'pool-member-to-' + p.name">To</label>
+      <input
+        [id]="'pool-member-to-' + p.name"
+        data-testid="pool-member-to"
+        type="date"
+        [value]="to()"
+        (input)="onTo($event)"
+      />
       <button type="submit" data-testid="pool-member-add" [disabled]="busy()">Add member</button>
       @if (error(); as err) {
         <p role="alert" data-testid="pool-error">{{ err }}</p>
@@ -75,15 +97,25 @@ export class PoolRow {
   private readonly pools = inject(Pools);
   protected readonly personId = signal('');
   protected readonly share = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
+  private readonly session = inject(Session);
+  protected readonly today = computed(() => this.session.sheet()?.today ?? null);
+  protected readonly inForce = inForce;
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
 
-  /** The total of the members' shares, a retired member's counting as 0.00 (two decimals). */
+  /**
+   * The total of the members' shares, a retired member's counting as 0.00 and a member whose dates do not include
+   * the sheet's today left out (two decimals).
+   */
   protected readonly total = computed(() => {
     let cents = 0;
+    const today = this.today();
     for (const m of this.pool().members) {
+      if (!inForce(m, today)) continue;
       if (m.pool === null && this.retired(m.personId, m.retired)) continue;
       cents += Math.round(Number(m.share) * 100);
     }
@@ -118,6 +150,16 @@ export class PoolRow {
     this.error.set(null);
   }
 
+  protected onFrom(e: Event): void {
+    this.from.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  protected onTo(e: Event): void {
+    this.to.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     if (this.busy()) return;
@@ -139,14 +181,25 @@ export class PoolRow {
       this.error.set('The share must be more than 0.00 and at most 100.00.');
       return;
     }
+    const from = this.from().trim() || null;
+    const to = this.to().trim() || null;
+    if (from !== null && to !== null && to < from) {
+      this.error.set('The to-date must not be before the from-date.');
+      return;
+    }
     if (memberPool === null && this.pool().members.some((m) => m.personId === id)) {
       this.error.set(`${this.nameOf(id, 'The person')} is already in the pool.`);
       return;
     }
     this.busy.set(true);
     try {
-      await this.pools.addMember(this.pool().name, memberPool !== null ? { memberPool } : { personId: id }, share);
+      await this.pools.addMember(this.pool().name, memberPool !== null ? { memberPool } : { personId: id }, share, {
+        from,
+        to,
+      });
       this.share.set('');
+      this.from.set('');
+      this.to.set('');
     } catch (err: unknown) {
       this.error.set(refusal(err, 'The member could not be added.'));
     } finally {

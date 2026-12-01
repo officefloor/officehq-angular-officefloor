@@ -14,6 +14,19 @@ export interface PoolMember {
   share: string;
   /** Whether the person is retired (a retirement date set, whatever the date): their share counts as 0.00. */
   retired: boolean;
+  /** The membership's from-date (yyyy-mm-dd), null when not set. */
+  from: string | null;
+  /** The membership's to-date (yyyy-mm-dd), null when not set. */
+  to: string | null;
+}
+
+/**
+ * Whether a membership's dates include the day: a member whose dates do not include the sheet's today is left
+ * out of its pool entirely (no share in the total, no cut). With no day known, every membership is in force.
+ */
+export function inForce(m: PoolMember, day: string | null): boolean {
+  if (day === null) return true;
+  return (m.from == null || m.from <= day) && (m.to == null || day <= m.to);
 }
 
 /** A pool of the sheet: its members, their total share (two decimals) and whether it is exactly 100.00. */
@@ -66,13 +79,18 @@ export class Pools {
   }
 
   /**
-   * Add a member — a person by id, or another pool by name — to a pool with a share percent. Rejects when the
+   * Add a member — a person by id, or another pool by name — to a pool with a share percent and optional from- and to-dates. Rejects when the
    * store refuses it.
    */
-  async addMember(pool: string, member: { personId: number } | { memberPool: string }, share: string): Promise<void> {
+  async addMember(
+    pool: string,
+    member: { personId: number } | { memberPool: string },
+    share: string,
+    dates: { from: string | null; to: string | null } = { from: null, to: null },
+  ): Promise<void> {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(
-      this.http.post<{ pools: Pool[] }>(`${this.base(sheetId)}/members`, { user, pool, ...member, share }),
+      this.http.post<{ pools: Pool[] }>(`${this.base(sheetId)}/members`, { user, pool, ...member, share, ...dates }),
     );
     this.take(sheetId, res.pools);
   }

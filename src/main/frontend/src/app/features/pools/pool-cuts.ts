@@ -3,7 +3,7 @@ import { Session } from '../../core/session';
 import { heldOn } from '../people/grades';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
-import { Pool, PoolMember, Pools } from './pools.service';
+import { Pool, PoolMember, Pools, inForce } from './pools.service';
 
 /** A member's key within its pool: the person's id, or pool-<name> for a pool. */
 export function memberKey(m: PoolMember): string {
@@ -44,7 +44,7 @@ export class PoolCuts {
    * the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when that pool
    * has no cuts). While a pool is balanced and has a pot, each member's cut is the pot times their share over
    * the shares of the members with a cut, rounded half to even to the cent; a retired person, and a person with a
-   * hold in force on the sheet's today, cuts 0.00. The remainder (the pot less the cuts) goes to the member with
+   * hold in force on the sheet's today, cuts 0.00, and a member whose dates do not include the sheet's today has no cut at all. The remainder (the pot less the cuts) goes to the member with
    * a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot (when no member
    * has a cut, each shows 0.00).
    */
@@ -68,16 +68,18 @@ export class PoolCuts {
     const share = (pool: Pool, pot: bigint | null, depth: number): void => {
       const cuts = new Map<string, string>();
       out.set(pool.name, cuts);
+      // a member whose dates do not include the sheet's today is left out entirely: no share, no cut
+      const members = pool.members.filter((m) => inForce(m, today));
       let total = 0n;
-      for (const m of pool.members) if (!isRetired(m)) total += toHundredths(m.share);
+      for (const m of members) if (!isRetired(m)) total += toHundredths(m.share);
       const cents = new Map<string, bigint>();
       if (pot !== null && total === 10000n) {
         let sum = 0n;
         let largest: { key: string; share: bigint } | null = null;
         const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
         let cutTotal = 0n;
-        for (const m of pool.members) cutTotal += cutShare(m);
-        for (const m of pool.members) {
+        for (const m of members) cutTotal += cutShare(m);
+        for (const m of members) {
           const s = cutShare(m);
           const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
           cents.set(memberKey(m), cut);
@@ -88,7 +90,7 @@ export class PoolCuts {
         for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
       }
       if (depth > pools.length) return;
-      for (const m of pool.members) {
+      for (const m of members) {
         const child = m.pool !== null ? byName.get(m.pool) : undefined;
         if (child) share(child, cents.get(memberKey(m)) ?? null, depth + 1);
       }
