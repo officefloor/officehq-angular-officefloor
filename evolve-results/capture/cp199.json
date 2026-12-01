@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "38056a42f01b9093eaef0033952ced9c0159c163",
+  "reset_sha": "",
+  "preagent_sha": "8f564182f926ec1e413c3b73a0e68abbfe4f792a",
+  "prev_sha": "8f564182f926ec1e413c3b73a0e68abbfe4f792a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6160742,
+    "input_tokens": 6,
+    "output_tokens": 903,
+    "cache_read_tokens": 184584,
+    "cache_creation_tokens": 879,
+    "num_turns": 2,
+    "duration_ms": 10615,
+    "duration_api_ms": 188723,
+    "model": "claude-opus-5-5",
+    "session_id": "e8495bbc-2508-4c33-b5e0-92b423b697e3",
+    "stop_reason": "success",
+    "result_text": "A person can now have an approver, and that user can approve or reject the person's PENDING claims like a steward can. All 4 tests in `bin/e2e` pass. To get there I also had to change how a retired person's \"claimed\" total works, which you didn't ask for (details below).\n\n**The approver feature**\n- **Stored data:** a new migration, `V103__person_approver.sql`, adds an `approver` column to `person`. The person data the screen receives now includes `approver`.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/{personId}/approver`, made of `ValidateApprover` and `SetApprover`. It writes `APPROVER_SET sheet=<id> by=<user> name=<name> user=<approver>` to the audit file.\n  - Viewers are refused, as everywhere else.\n  - A blank entry clears the approver.\n  - A name containing spaces is refused.\n- **Approve check (`ApplyClaimStatus.java`):** a PENDING claim can now be approved by a steward or by the person's approver. The rule that the opener and the last editor can't approve their own claim still applies to the approver.\n- **Reject:** I added no check. The app currently lets anyone who isn't a viewer reject a PENDING claim, so an approver can already do it.\n- **Screen:** each person's row shows the approver (`person-approver`), with an entry box (`person-approver-input`) and a button (`person-approver-save`). A refusal shows in the row's existing `person-error`.\n\n**The extra change: retired people's \"claimed\" total**\nScenario 3 never sets an approver, but it failed anyway. Once the sheet's today reaches a person's retirement date, the test expects their open claims that no statement has bound to drop out of \"claimed\". It checks this both on screen and in the `ROLLUP` audit line. The app was deliberately keeping those claims in \"claimed\", like held claims, and only removing them from the due totals.\n\nI changed that, on both sides:\n- **Server:** `Rollup.java`.\n- **Screen:** `claims.service.ts`, using a new `retired` set that `people.service.ts` fills in.\n\nOrdinary holds, and a claim's own hold, still leave \"claimed\" unchanged. This reverses an existing, documented rule, so please confirm it's intended rather than something wrong in the test.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6160742,
+        "num_turns": 2,
+        "duration_ms": 10615,
+        "duration_api_ms": 188723,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
