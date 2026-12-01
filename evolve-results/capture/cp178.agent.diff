@@ -1,0 +1,159 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 734e9ee1..2852d2f0 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -7,6 +7,7 @@ import { STATUSES } from '../summary/summary';
+ import { formatCents, toCents } from '../claims/money';
+ import { Crews } from '../crews/crews.service';
+ import { crewDueCents } from '../crews/crews';
++import { Settings } from '../settings/settings.service';
+ 
+ // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
+ // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
+@@ -29,6 +30,11 @@ import { crewDueCents } from '../crews/crews';
+         my overdue total <strong data-testid="my-overdue-total">{{ mine()?.overdue ?? '' | fig }}</strong>,
+         my crew total <strong data-testid="my-crew-due-total">{{ myCrewDue() ?? '' | fig }}</strong>
+       </p>
++      <p aria-label="Steward's dashboard">
++        Steward's dashboard: pending <strong data-testid="dash-pending-count">{{ dash()?.pending ?? '' }}</strong>,
++        in review <strong data-testid="dash-review-count">{{ dash()?.review ?? '' }}</strong>,
++        overdue <strong data-testid="dash-overdue-count">{{ dash()?.overdue ?? '' }}</strong>
++      </p>
+       @if (consolidated(); as c) {
+         <p>
+           Consolidated (this sheet and its descendants):
+@@ -45,6 +51,29 @@ export class HeaderCounters {
+   protected readonly claims = inject(Claims);
+   private readonly session = inject(Session);
+   private readonly crews = inject(Crews);
++  private readonly settings = inject(Settings);
++
++  /** Whether the signed-in user acts as a steward on the sheet's today (the as-of date while one is shown):
++   *  assigned the steward role, or holding a delegation of it over that day — as the store decides it. */
++  private readonly steward = computed(() => {
++    const user = (this.session.user() ?? '').trim();
++    const today = this.session.sheet()?.today;
++    if (!user || !today) return false;
++    if (this.settings.roles().some((r) => r.user === user && r.role === 'steward')) return true;
++    return this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
++  });
++
++  /** The steward's dashboard: the sheet's PENDING and REVIEW claims and its overdue claims that count (the
++   *  rollup's overdue count); null — the cells left empty — for a user who is not a steward. */
++  protected readonly dash = computed(() => {
++    if (!this.steward()) return null;
++    const claims = this.claims.list();
++    return {
++      pending: claims.filter((c) => (c.status as string) === 'PENDING').length,
++      review: claims.filter((c) => (c.status as string) === 'REVIEW').length,
++      overdue: this.claims.sheetOverdueCount(this.people.list()),
++    };
++  });
+ 
+   /** The sheet's own figures, as shown above, with those of all its descendants added; a sheet with no
+    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
+diff --git a/src/main/java/net/officefloor/hq/app/asof/AsOfView.java b/src/main/java/net/officefloor/hq/app/asof/AsOfView.java
+index 38c6418e..a03337ed 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/AsOfView.java
++++ b/src/main/java/net/officefloor/hq/app/asof/AsOfView.java
+@@ -59,13 +59,14 @@ public class AsOfView {
+         }
+         return rolledBack.execute(status -> {
+             status.setRollbackOnly();
+-            snapshots.putBack(sheetId, date);
++            boolean held = snapshots.putBack(sheetId, date);
+             for (String other : others) {
+                 if (!other.equals(sheetId)) {
+                     snapshots.putBack(other, date);
+                 }
+             }
+-            // the parents whose rates the sheet falls back to are read as they stood then, too
++            // the parents whose rates the sheet falls back to are read as they stood then, too; a parent with nothing
++            // kept by then is taken as it stands, unless the sheet itself held nothing then (it fell back to nothing)
+             java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(sheetId));
+             String current = sheetId;
+             for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS; level++) {
+@@ -78,7 +79,11 @@ public class AsOfView {
+                 if (others.contains(current)) {
+                     break;
+                 }
+-                snapshots.putBackParent(current, date);
++                if (held) {
++                    snapshots.putBackParent(current, date);
++                } else {
++                    snapshots.putBack(current, date);
++                }
+             }
+             return read.get();
+         });
+diff --git a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+index da2daaf2..e745ea81 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
++++ b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+@@ -63,37 +63,43 @@ public class SheetSnapshots {
+     /**
+      * Put the sheet back as it stood at the end of the date — as kept at the end of the latest today on or
+      * before it, or as it stands when its today is on or before the date, or empty when nothing was kept by
+-     * then — with the date as its today. Only call inside a transaction that is rolled back.
++     * then — with the date as its today. Only call inside a transaction that is rolled back. True when the sheet
++     * held something then (a state was kept by then, or its today is on or before the date); false when it is put
++     * back empty.
+      */
+-    public void putBack(String sheetId, LocalDate date) {
+-        putBack(sheetId, date, false);
++    public boolean putBack(String sheetId, LocalDate date) {
++        return putBack(sheetId, date, false);
+     }
+ 
+     /**
+-     * Put a parent sheet back as it stood at the end of the date, for the rates a child falls back to: as
+-     * {@link #putBack(String, LocalDate)} — when nothing of the parent was kept by then it held nothing then,
+-     * so a child falls back to no rate of it.
++     * Put a parent sheet back as it stood at the end of the date, for the rates a child that held something then
++     * falls back to: as {@link #putBack(String, LocalDate)}, but when nothing of the parent was kept by then it is
++     * taken as it stands (with the date as its today).
+      */
+     public void putBackParent(String sheetId, LocalDate date) {
+-        putBack(sheetId, date, false);
++        putBack(sheetId, date, true);
+     }
+ 
+-    private void putBack(String sheetId, LocalDate date, boolean keepWhenNoneKept) {
++    private boolean putBack(String sheetId, LocalDate date, boolean keepWhenNoneKept) {
+         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+         if (found.isEmpty()) {
+-            return;
++            return false;
+         }
++        boolean held = true;
+         if (found.get(0).toLocalDate().isAfter(date)) {
+             List<String> kept = jdbc.queryForList("SELECT state FROM sheet_snapshot WHERE sheet_id = ? AND today <= ? "
+                     + "ORDER BY id DESC FETCH FIRST 1 ROW ONLY", String.class, sheetId, Date.valueOf(date));
+             if (kept.isEmpty() && keepWhenNoneKept) {
+-                return;
++                jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(date), sheetId);
++                return true;
+             }
++            held = !kept.isEmpty();
+             Map<String, List<Map<String, String>>> state = kept.isEmpty() ? Map.of()
+                     : JSON.readValue(kept.get(0), STATE);
+             replace(sheetId, state);
+         }
+         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(date), sheetId);
++        return held;
+     }
+ 
+     private void replace(String sheetId, Map<String, List<Map<String, String>>> state) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index ec6c8a7c..9d29f205 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -268,7 +268,7 @@ public class PersonRepository {
+                 }, sheetId);
+         Map<Long, List<String>> statements = new HashMap<>();
+         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+-                + " ORDER BY person_id, statement_date NULLS FIRST, id",
++                + " ORDER BY person_id, id",
+                 rs -> {
+                     String due = rs.getString("due_total");
+                     statements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
