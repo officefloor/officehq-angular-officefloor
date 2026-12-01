@@ -46,8 +46,9 @@ export class PoolCuts {
    * the shares of the members with a cut, rounded half to even to the cent; a retired person, and a person with a
    * hold in force on the sheet's today, cuts 0.00 (their share spread over the others in proportion to theirs,
    * though it still counts towards the pool's total share; a pool whose every member is retired has no cuts), and a member whose dates do not include the sheet's today has no cut at all. The remainder (the pot less the cuts) goes to the member with
-   * a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot (when no member
-   * has a cut, each shows 0.00).
+   * the smallest non-zero cut, the latest added on a tie (a member with no cut gets none); when no member's cut is
+   * non-zero it goes to the last member with a share, so the cuts total exactly the pot (when no member has a
+   * share, each shows 0.00).
    */
   readonly byPool = computed(() => {
     const pools = this.pools.list();
@@ -78,7 +79,8 @@ export class PoolCuts {
       const cents = new Map<string, bigint>();
       if (pot !== null && total === 10000n && !allRetired) {
         let sum = 0n;
-        let largest: { key: string; share: bigint } | null = null;
+        let smallest: { key: string; cut: bigint } | null = null;
+        let lastWithShare: string | null = null;
         const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
         let cutTotal = 0n;
         for (const m of members) cutTotal += cutShare(m);
@@ -87,9 +89,11 @@ export class PoolCuts {
           const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
           cents.set(memberKey(m), cut);
           sum += cut;
-          if (s > 0n && (largest === null || s > largest.share)) largest = { key: memberKey(m), share: s };
+          if (s > 0n) lastWithShare = memberKey(m);
+          if (cut > 0n && (smallest === null || cut <= smallest.cut)) smallest = { key: memberKey(m), cut };
         }
-        if (largest !== null) cents.set(largest.key, (cents.get(largest.key) ?? 0n) + pot - sum);
+        const to = smallest?.key ?? lastWithShare;
+        if (to !== null) cents.set(to, (cents.get(to) ?? 0n) + pot - sum);
         for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
       }
       if (depth > pools.length) return;

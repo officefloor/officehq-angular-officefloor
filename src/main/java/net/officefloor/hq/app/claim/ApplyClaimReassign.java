@@ -50,8 +50,8 @@ public class ApplyClaimReassign {
             throw new InvalidClaimException("A " + now + " claim cannot be moved to another person.");
         }
         ClaimResponse moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
-        if (moved.number() != null && moved.personId() != current.personId()) {
-            // moved to another person: the next number of its sequence; the old one is never used again
+        if (moved.number() != null) {
+            // moved (in bulk, even to the person it was already with): the next number of its sequence; the old one is never used again
             ClaimNumbering.assignNext(id, cid, moved.dueBy(), sheets, claims, periods, settings);
             moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         }
