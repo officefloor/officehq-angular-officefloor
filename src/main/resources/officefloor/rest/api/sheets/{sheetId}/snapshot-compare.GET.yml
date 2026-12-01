@@ -1,0 +1,9 @@
+# Compare two snapshot dates (GET /api/sheets/{sheetId}/snapshot-compare?from=&to=): per person in list order,
+# "<name> <then> <now>", trimmed (see LoadSnapshotCompare).
+load:
+  class: net.officefloor.hq.app.statement.LoadSnapshotCompare
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.statement.RespondWithSnapshotCompare
+  govern: [ readonly-transaction ]

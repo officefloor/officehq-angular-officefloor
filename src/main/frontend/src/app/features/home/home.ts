@@ -13,6 +13,7 @@ import { SummarySection } from '../summary/summary';
 import { DuplicatesSection } from '../claims/duplicates';
 import { AuditViewerSection } from '../audit/audit-viewer';
 import { ActivitySection } from '../audit/activity';
+import { SnapshotCompareSection } from '../snapshots/snapshot-compare';
 import { PoolsSection } from '../pools/pools';
 import { CrewsSection } from '../crews/crews';
 import { NotesSection } from '../notes/notes';
@@ -29,7 +30,7 @@ function errorText(err: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, DuplicatesSection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, UserLocaleSection, UserColumnsSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, DuplicatesSection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, SnapshotCompareSection, UserLocaleSection, UserColumnsSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -115,6 +116,7 @@ function errorText(err: unknown, fallback: string): string {
           <app-tree-search />
           <app-audit-viewer />
           <app-activity />
+          <app-snapshot-compare />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }
