@@ -7,7 +7,7 @@ import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 
 /**
- * Gives a claim the next number of the sequence it is numbered in: the sheet's, or, once per-period numbering is on
+ * Gives a claim the next number of the sequence it is numbered in: the one its sheet shares with its tree, or, once per-period numbering is on
  * (the sheet's today on or after its from-date), the sequence of the period its due-by falls in ("X" when none).
  * Counters only go up, so a number given out is never given out again.
  */

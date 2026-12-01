@@ -369,16 +369,54 @@ public class ClaimRepository {
     }
 
     /**
-     * Give a claim the sheet's next number. Bumping the sheet's counter locks the sheet row until the
-     * transaction ends, so two claims opened at the same moment get different, consecutive numbers.
+     * Give a claim the next number of its tree's sheet-wide sequence: one after the last number given on any
+     * sheet of the tree (the sheet's topmost ancestor and all that ancestor's descendants). The tree's sheet
+     * rows are locked first, in id order, so two claims opened at the same moment anywhere in the tree get
+     * different, consecutive numbers. Only the opening sheet's counter moves on, to the number given.
      */
     public String assignNumber(String sheetId, long id) {
-        jdbc.update("UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?", sheetId);
-        Integer number = jdbc.queryForObject("SELECT last_claim_number FROM sheet WHERE id = ?", Integer.class,
-                sheetId);
+        List<String> tree = tree(sheetId);
+        int last = 0;
+        for (String member : tree) {
+            List<Integer> found = jdbc.queryForList("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE",
+                    Integer.class, member);
+            for (Integer n : found) {
+                if (n != null && n > last) {
+                    last = n;
+                }
+            }
+        }
+        int number = last + 1;
+        jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", number, sheetId);
         String text = String.valueOf(number);
         jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", text, sheetId, id);
         return text;
+    }
+
+    /** The ids of the sheets of the sheet's tree: its topmost ancestor and every descendant of it, sorted. */
+    private List<String> tree(String sheetId) {
+        java.util.Set<String> up = new java.util.HashSet<>();
+        String root = sheetId;
+        while (up.add(root)) {
+            List<String> parent = jdbc.queryForList("SELECT parent_id FROM sheet_parent WHERE child_id = ?",
+                    String.class, root);
+            if (parent.isEmpty() || parent.get(0) == null) {
+                break;
+            }
+            root = parent.get(0);
+        }
+        java.util.TreeSet<String> members = new java.util.TreeSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            String current = todo.poll();
+            if (members.add(current)) {
+                todo.addAll(jdbc.queryForList("SELECT child_id FROM sheet_parent WHERE parent_id = ?", String.class,
+                        current));
+            }
+        }
+        members.add(sheetId);
+        return new java.util.ArrayList<>(members);
     }
 
     /**
