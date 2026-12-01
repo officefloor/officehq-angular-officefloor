@@ -67,6 +67,20 @@ export class Session {
     if (this.sheet()?.id === sheet.id) this.sheet.set(sheet);
   }
 
+  /** Clone the active sheet to another (never used) id; resolves to that id. Rejects when the store refuses. */
+  async cloneSheet(to: string): Promise<string> {
+    const user = this.user();
+    const current = this.sheet();
+    if (!user || !current) throw new Error('Load a sheet first.');
+    const made = await firstValueFrom(
+      this.http.post<{ from: string; to: string }>(`/api/sheets/${encodeURIComponent(current.id)}/clone`, {
+        user,
+        toSheet: to,
+      }),
+    );
+    return made.to;
+  }
+
   /** Archive the active sheet. Rejects when the store refuses (not a steward, already archived). */
   async archive(): Promise<void> {
     const user = this.user();

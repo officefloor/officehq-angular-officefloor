@@ -13,6 +13,12 @@ import { SummarySection } from '../summary/summary';
 import { AuditViewerSection } from '../audit/audit-viewer';
 import { PoolsSection } from '../pools/pools';
 
+/** The store's refusal message, or the fallback when it gave none. */
+function errorText(err: unknown, fallback: string): string {
+  const body = (err as { error?: unknown } | null)?.error;
+  return typeof body === 'string' && body.trim() ? body : fallback;
+}
+
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
@@ -55,6 +61,17 @@ import { PoolsSection } from '../pools/pools';
               Archive sheet
             </button>
           </p>
+          <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
+            <label for="sheet-clone-to">Clone this sheet to id</label>
+            <input
+              id="sheet-clone-to"
+              data-testid="sheet-clone-to"
+              [value]="cloneInput()"
+              (input)="onCloneInput($event)"
+            />
+            <button type="submit" data-testid="sheet-clone" [disabled]="loading()">Clone sheet</button>
+            <p>Cloned to <strong data-testid="sheet-cloned-to">{{ clonedTo() ?? '' }}</strong></p>
+          </form>
           <p>Parent sheet <strong data-testid="sheet-parent">{{ settings.parent() ?? '' }}</strong></p>
           <form (submit)="setAsOf($event)" aria-label="As of">
             <p>As of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
@@ -116,6 +133,34 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
+
+  protected readonly cloneInput = signal('');
+  protected readonly clonedTo = signal<string | null>(null);
+
+  protected onCloneInput(e: Event): void {
+    this.cloneInput.set((e.target as HTMLInputElement).value);
+    this.sheetError.set(null);
+  }
+
+  protected async cloneSheet(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.loading()) return; // a second press before the first has answered
+    this.sheetError.set(null);
+    this.clonedTo.set(null);
+    const to = this.cloneInput().trim();
+    if (!to) {
+      this.sheetError.set('Type the id of the sheet to clone to.');
+      return;
+    }
+    this.loading.set(true);
+    try {
+      this.clonedTo.set(await this.session.cloneSheet(to));
+    } catch (err) {
+      this.sheetError.set(errorText(err, 'The sheet could not be cloned.'));
+    } finally {
+      this.loading.set(false);
+    }
+  }
 
   protected onAsOfInput(e: Event): void {
     this.asOfInput.set((e.target as HTMLInputElement).value);

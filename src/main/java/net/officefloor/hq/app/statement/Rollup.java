@@ -109,6 +109,17 @@ public class Rollup {
         }
     }
 
+    /** Record every person's figures and the sheet's totals as they stand now, by the given user. */
+    public void recordAll(String sheetId, String user) {
+        Snapshot now = take(sheetId);
+        for (Figures f : now.people().values()) {
+            audit.change("ROLLUP", sheetId, user, "person=" + f.name(), "claimed=" + f.claimed(),
+                    "due-total=" + f.dueTotal(), "overdue-total=" + f.overdueTotal());
+        }
+        audit.change("TOTALS", sheetId, user, "claimed-total=" + now.claimedTotal(),
+                "due-total=" + now.dueTotal(), "overdue-total=" + now.overdueTotal());
+    }
+
     /** Record the figures that moved since {@code before}, by the given user. */
     public void record(String sheetId, String user, Snapshot before) {
         Snapshot after = take(sheetId);

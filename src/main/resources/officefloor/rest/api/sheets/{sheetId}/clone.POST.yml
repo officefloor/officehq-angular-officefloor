@@ -1,0 +1,14 @@
+# Clone the sheet to another id (POST /api/sheets/{sheetId}/clone), a steward only: anyone else, no id, or an id
+# already in use (the clone needs a never-used sheet) is refused with 400. The clone takes the sheet's today,
+# settings, roles, rates, holidays, void reasons, templates, people, pools, periods (all open) and claims, numbered
+# afresh; statements are not copied. Responds with both sheet ids.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateSheetClone
+  next: clone
+clone:
+  class: net.officefloor.hq.app.sheet.CloneSheet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheetClone
+  govern: [ transaction ]
