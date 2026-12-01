@@ -1,0 +1,12 @@
+# Flag a person with a reason until a date, a steward only
+# (POST /api/sheets/{sheetId}/people/{personId}/flag). Responds with the person as stored now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateFlag
+  next: flag
+flag:
+  class: net.officefloor.hq.app.person.FlagPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

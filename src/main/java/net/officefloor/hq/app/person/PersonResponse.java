@@ -13,49 +13,50 @@ package net.officefloor.hq.app.person;
  * past retirements (each ended by unretiring them), in the order they ended; {@code tags} their tags, sorted and
  * comma separated ("a,b"; null: none); {@code snapshots} their snapshot lines ("<day left> <due-total>"), one per
  * SNAPSHOT written for them, oldest first; {@code statements} their statement lines ("<statement date> <due-total>"),
- * one per statement still standing (including those a merge or transfer brought over), by date, oldest first.
+ * one per statement still standing (including those a merge or transfer brought over), by date, oldest first;
+ * {@code flag} the reason of their flag while the sheet's today is on or before its until-date (null: none in force).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, String retiredFrom, boolean held, java.util.List<GradeFrom> grades,
         java.util.List<HoldFrom> holds, Integer terms, String contact,
         java.util.List<String> aliases, boolean clashing, String originSheet,
         java.util.List<PastRetirement> retirements, String tags, java.util.List<String> snapshots,
-        java.util.List<String> statements) {
+        java.util.List<String> statements, String flag) {
 
     /** This person with these recorded grades and holds. */
     public PersonResponse with(java.util.List<GradeFrom> grades, java.util.List<HoldFrom> holds) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements);
+                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements, flag);
     }
 
     /** This person with these aliases. */
     public PersonResponse withAliases(java.util.List<String> aliases) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements, flag);
     }
 
     /** This person, clashing or not with a name or alias elsewhere in the sheet's tree. */
     public PersonResponse withClashing(boolean clashing) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements, flag);
     }
 
     /** This person with these past retirements. */
     public PersonResponse withRetirements(java.util.List<PastRetirement> retirements) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements, flag);
     }
 
     /** This person with these snapshot lines. */
     public PersonResponse withSnapshots(java.util.List<String> snapshots) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements, flag);
     }
 
     /** This person with these statement lines. */
     public PersonResponse withStatements(java.util.List<String> statements) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots, statements, flag);
     }
 
     /**

@@ -426,6 +426,26 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-hold-toggle" (click)="hold(p)">
               Hold<span class="visually-hidden"> {{ p.name }}</span>
             </button>
+            <span>Flag <span data-testid="person-flag-shown">{{ p.flag ?? '' }}</span></span>
+            <label [attr.for]="'person-flag-reason-' + p.id">Flag reason</label>
+            <input
+              [id]="'person-flag-reason-' + p.id"
+              type="text"
+              data-testid="person-flag-reason"
+              [value]="flagEntries()[p.id]?.reason ?? ''"
+              (input)="onFlagEntry(p, 'reason', $event)"
+            />
+            <label [attr.for]="'person-flag-until-' + p.id">until</label>
+            <input
+              [id]="'person-flag-until-' + p.id"
+              type="date"
+              data-testid="person-flag-until"
+              [value]="flagEntries()[p.id]?.until ?? ''"
+              (input)="onFlagEntry(p, 'until', $event)"
+            />
+            <button type="button" data-testid="person-flag" (click)="flag(p)">
+              Flag<span class="visually-hidden"> {{ p.name }}</span>
+            </button>
             <span>
               @if (show()('patrons')) {Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>}
               @if (show()('backing')) {— backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) | fig }}</span>}
@@ -586,6 +606,10 @@ export class PeopleSection {
   private readonly retiring = new Set<number>();
   /** The hold dates typed on each person's row, by id. */
   protected readonly holdDates = signal<Record<number, { from: string; to: string }>>({});
+  /** The flag reason and until-date typed on each person's row, by id. */
+  protected readonly flagEntries = signal<Record<number, { reason: string; until: string }>>({});
+  /** The people whose flag has been sent and not yet answered. */
+  private readonly flagging = new Set<number>();
   /** The people whose hold has been sent and not yet answered. */
   private readonly holding = new Set<number>();
   /** The people whose watch has been sent and not yet answered. */
@@ -1203,6 +1227,33 @@ export class PeopleSection {
     }
   }
 
+  protected onFlagEntry(p: Person, which: 'reason' | 'until', e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.flagEntries.update((d) => ({ ...d, [p.id]: { ...(d[p.id] ?? { reason: '', until: '' }), [which]: value } }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  protected async flag(p: Person): Promise<void> {
+    if (this.flagging.has(p.id)) return; // a second press before the first has answered
+    this.flagging.add(p.id);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    try {
+      const entry = this.flagEntries()[p.id] ?? { reason: '', until: '' };
+      await this.people.flag(p.id, entry.reason, entry.until);
+      this.flagEntries.update((d) => ({ ...d, [p.id]: { reason: '', until: '' } }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be flagged.' });
+    } finally {
+      this.flagging.delete(p.id);
+    }
+  }
+
   protected async watch(p: Person): Promise<void> {
     if (this.watching.has(p.id)) return; // a second press before the first has answered
     this.watching.add(p.id);
@@ -1454,6 +1505,7 @@ export class PeopleSection {
     this.retireDates.set({});
     this.statementDates.set({});
     this.holdDates.set({});
+    this.flagEntries.set({});
     this.patronPicks.set({});
     this.aliasInputs.set({});
     this.editingId.set(null);

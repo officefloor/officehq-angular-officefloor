@@ -48,6 +48,8 @@ export interface Person {
   statements?: string[];
   /** The sheet the person was transferred from; null when they were never transferred. */
   originSheet: string | null;
+  /** The reason of the person's flag while the sheet's today is on or before its until-date; null when none is in force. */
+  flag?: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** Every hold on the person, in the order they were added: their open claims dated within one, and
@@ -417,6 +419,15 @@ export class People {
         from: from.trim() || null,
         to: to.trim() || null,
       }),
+    );
+    this.replace(sheetId, person);
+  }
+
+  /** Flag the person with a reason until a date (blank: the sheet's today); rejects when the store refuses it. */
+  async flag(id: number, reason: string, until: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const person = await firstValueFrom(
+      this.http.post<Person>(`${this.base(sheetId)}/${id}/flag`, { user, reason, until: until.trim() || null }),
     );
     this.replace(sheetId, person);
   }

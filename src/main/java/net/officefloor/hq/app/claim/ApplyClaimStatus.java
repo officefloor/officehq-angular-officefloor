@@ -49,6 +49,13 @@ public class ApplyClaimStatus {
                     + action + " a claim on this sheet.");
         }
         boolean steward = SettingsRepository.STEWARD.equals(settings.roleOf(id, change.user()));
+        if ("CLAIM_OPENED".equals(change.event()) && !steward) {
+            // while the person's flag is in force, only a steward may open a claim of theirs
+            String flag = people.flagInForce(id, current.personId()).orElse(null);
+            if (flag != null) {
+                throw new InvalidClaimException("The person is flagged (" + flag + "): only a steward can open their claims.");
+            }
+        }
         boolean settle = "CLAIM_SETTLED".equals(change.event()) && "OPEN".equals(current.status());
         boolean approve = "CLAIM_APPROVED".equals(change.event()) && "PENDING".equals(current.status());
         if ((settle || approve) && change.user().equals(current.openedBy())) {
