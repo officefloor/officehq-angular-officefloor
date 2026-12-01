@@ -1,0 +1,64 @@
+{
+  "checkpoint": 198,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp198_duplicate-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the duplicate claims: for each person, date and amount with two or more claims (VOID and\nDELETED claims left out), one line <name> <date> <amount> x<count>, people in list order, then by\ndate, then by amount.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the duplicate claims: for each person, date and amount with two or more claims (VOID and\nDELETED claims left out), one line <name> <date> <amount> x<count>, people in list order, then by\ndate, then by amount.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4fc63527be1fdb95c4c8052d4c56d58bff85444e",
+  "reset_sha": "",
+  "preagent_sha": "c8f68a9b17bc808037f8be47a4cfcfe71cea336f",
+  "prev_sha": "c8f68a9b17bc808037f8be47a4cfcfe71cea336f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.39247420000000005,
+    "input_tokens": 20,
+    "output_tokens": 3348,
+    "cache_read_tokens": 285571,
+    "cache_creation_tokens": 33540,
+    "num_turns": 10,
+    "duration_ms": 384137,
+    "duration_api_ms": 35445,
+    "model": "claude-opus-5-5",
+    "session_id": "d42c399b-3ee1-49e2-bf57-882747d30de2",
+    "stop_reason": "success",
+    "result_text": "The duplicate claims list is in, and all 4 tests in `bin/e2e` pass.\n\nThere's a new \"Duplicate claims\" section on the main screen, just below the Summary. Its \"Show duplicate claims\" button lists each person, date and amount that has two or more claims, one line each as `<name> <date> <amount> x<count>`. VOID and DELETED claims are left out. Lines go in people list order, then by date, then by amount, with amounts compared as numbers.\n\nIt only needed a front-end change. The list is worked out in the browser from the claims and people the screen already loads, so there's no new server endpoint, stored data or audit record. Because it reads what's on screen, it updates when another change does, such as a merge or a delete, and a re-load of the sheet picks up another user's changes.\n\nThe changes are a new component in `src/main/frontend/src/app/features/claims/duplicates.ts` and two lines in `features/home/home.ts` to put it on the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.39247420000000005,
+        "num_turns": 10,
+        "duration_ms": 384137,
+        "duration_api_ms": 35445,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp198.agent.jsonl",
+  "agent_diff_file": "cp198.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
