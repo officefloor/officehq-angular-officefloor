@@ -1,0 +1,310 @@
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index 19883c2b..260c7d94 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -24,6 +24,17 @@ type PlanField = 'amount' | 'start' | 'every' | 'day' | 'end';
+           <button type="button" data-testid="plan-resume" [disabled]="rowBusy() === pl.id" (click)="pause(pl.id, false)">
+             Resume<span class="visually-hidden"> plan from {{ pl.start }}</span>
+           </button>
++          <label [attr.for]="'plan-new-amount-' + pl.id">New amount<span class="visually-hidden"> for plan from {{ pl.start }}</span></label>
++          <input [id]="'plan-new-amount-' + pl.id" data-testid="plan-amount" inputmode="decimal"
++            [value]="amounts()[pl.id] ?? ''" (input)="onAmount(pl.id, $event)" />
++          <button type="button" data-testid="plan-amount-save" [disabled]="rowBusy() === pl.id" (click)="saveAmount(pl.id)">
++            Save amount<span class="visually-hidden"> of plan from {{ pl.start }}</span>
++          </button>
++          <ol [attr.aria-label]="'Amount changes of plan from ' + pl.start">
++            @for (c of pl.changes; track $index) {
++              <li data-testid="plan-change-line">{{ c.date }} amount={{ c.amount }}</li>
++            }
++          </ol>
+           @if (rowErrors()[pl.id]; as err) {
+             <span role="alert" data-testid="plan-error">{{ err }}</span>
+           }
+@@ -76,6 +87,7 @@ export class PersonPlans {
+   protected readonly busy = signal(false);
+   protected readonly rowErrors = signal<Record<number, string>>({});
+   protected readonly rowBusy = signal<number | null>(null);
++  protected readonly amounts = signal<Record<number, string>>({});
+ 
+   constructor() {
+     effect(() => {
+@@ -93,6 +105,33 @@ export class PersonPlans {
+     this.error.set(null);
+   }
+ 
++  protected onAmount(planId: number, e: Event): void {
++    const value = (e.target as HTMLInputElement).value;
++    this.amounts.update((m) => ({ ...m, [planId]: value }));
++    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
++  }
++
++  protected async saveAmount(planId: number): Promise<void> {
++    if (this.rowBusy() !== null) return;
++    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
++    const amount = (this.amounts()[planId] ?? '').trim();
++    if (!amount) {
++      this.rowErrors.update((m) => ({ ...m, [planId]: 'Enter the new amount.' }));
++      return;
++    }
++    this.rowBusy.set(planId);
++    try {
++      await this.plans.setAmount(planId, amount);
++      this.amounts.update(({ [planId]: _, ...rest }) => rest);
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error ? err.error : null;
++      this.rowErrors.update((m) => ({ ...m, [planId]: refusal ?? 'The amount could not be changed.' }));
++    } finally {
++      this.rowBusy.set(null);
++    }
++  }
++
+   protected async pause(planId: number, on: boolean): Promise<void> {
+     if (this.rowBusy() !== null) return;
+     this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
+diff --git a/src/main/frontend/src/app/features/plans/plans.service.ts b/src/main/frontend/src/app/features/plans/plans.service.ts
+index 3674fcf3..0df6c811 100644
+--- a/src/main/frontend/src/app/features/plans/plans.service.ts
++++ b/src/main/frontend/src/app/features/plans/plans.service.ts
+@@ -21,6 +21,8 @@ export interface Plan {
+   nextDates: string[];
+   /** Whether the plan is paused now: its dates from the day paused until resumed are skipped. */
+   paused: boolean;
++  /** The plan's amount changes, oldest first: the day made (yyyy-mm-dd) and the new amount. */
++  changes: { date: string; amount: string }[];
+ }
+ 
+ /** The plans on the active sheet, in the order they were added; re-read each time a sheet is loaded. */
+@@ -72,6 +74,15 @@ export class Plans {
+     if (this.session.sheet()?.id === sheetId) this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
+   }
+ 
++  /** Change a plan's amount as of the sheet's today. Rejects when the store refuses it. */
++  async setAmount(planId: number, amount: string): Promise<void> {
++    const { user, sheetId } = this.context();
++    const plan = await firstValueFrom(
++      this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/amount`, { user, amount }),
++    );
++    if (this.session.sheet()?.id === sheetId) this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
++  }
++
+   /** Make the plans' due claims; resolves to how many were made. */
+   async generate(): Promise<number> {
+     const { user, sheetId } = this.context();
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java b/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
+new file mode 100644
+index 00000000..9acf14bf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.plan;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.sheet.SheetNotFoundException;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Change a plan's amount as of the sheet's today: the claims generated from then on take the new amount, those already
++ * generated keep theirs. The change is listed on the plan. Audited as PLAN_CHANGED.
++ */
++public class ChangePlanAmount {
++    public void change(@PathVariable("sheetId") String sheetId, @PathVariable("planId") String planId,
++            @Val ValidPlanAmount request, SheetRepository sheets, PersonRepository people, PlanRepository plans,
++            Audit audit, Out<PlanResponse> plan) throws SheetNotFoundException, InvalidPlanException {
++        String id = sheetId.trim();
++        LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
++        long pid;
++        try {
++            pid = Long.parseLong(planId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPlanException("No such plan.");
++        }
++        PlanResponse found = plans.find(id, pid).orElseThrow(() -> new InvalidPlanException("No such plan."));
++        plans.changeAmount(id, pid, request.amount(), today);
++        PlanResponse changed = plans.find(id, pid).orElseThrow();
++        String name = people.name(id, found.personId()).orElse("");
++        audit.change("PLAN_CHANGED", id, request.user(), "name=" + name, "start=" + found.start(),
++                "amount=" + changed.amount());
++        plan.set(changed);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanAmountRequest.java b/src/main/java/net/officefloor/hq/app/plan/PlanAmountRequest.java
+new file mode 100644
+index 00000000..697a0ecd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanAmountRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.plan;
++
++import jakarta.validation.constraints.NotBlank;
++
++/** Body of changing a plan's amount: the signed-in user and the new amount. */
++public record PlanAmountRequest(@NotBlank String user, String amount) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanChange.java b/src/main/java/net/officefloor/hq/app/plan/PlanChange.java
+new file mode 100644
+index 00000000..2448fe86
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanChange.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.plan;
++
++/** One change of a plan's amount: the day it was made (yyyy-mm-dd) and the new amount. */
++public record PlanChange(String date, String amount) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index 8d10c900..9ffb5fb2 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -30,9 +30,9 @@ public class PlanRepository {
+                 rs.getBigDecimal("amount").setScale(2).toPlainString(),
+                 rs.getDate("start_date").toLocalDate().toString(), (Integer) rs.getObject("every_days", Integer.class),
+                 (Integer) rs.getObject("day_of_month", Integer.class),
+-                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of(), false);
++                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of(), false, List.of());
+         List<PlanPause> pauses = pauses(plan.id());
+-        plan = plan.withPaused(pauses.stream().anyMatch(p -> p.resumedOn() == null));
++        plan = plan.withPaused(pauses.stream().anyMatch(p -> p.resumedOn() == null)).withChanges(changes(plan.id()));
+         Date today = rs.getDate("sheet_today");
+         return today == null ? plan
+                 : plan.withNextDates(GeneratePlanClaims.nextDates(plan, pauses, today.toLocalDate(), 5));
+@@ -77,6 +77,21 @@ public class PlanRepository {
+                 planId);
+     }
+ 
++    /** The plan's amount changes, oldest first. */
++    public List<PlanChange> changes(long planId) {
++        return jdbc.query("SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id",
++                (rs, n) -> new PlanChange(rs.getDate("changed_on").toLocalDate().toString(),
++                        rs.getBigDecimal("amount").setScale(2).toPlainString()),
++                planId);
++    }
++
++    /** Change the plan's amount as of the day given; the claims generated from then on take it. */
++    public void changeAmount(String sheetId, long planId, BigDecimal amount, LocalDate on) {
++        jdbc.update("UPDATE plan SET amount = ? WHERE sheet_id = ? AND id = ?", amount, sheetId, planId);
++        jdbc.update("INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)", sheetId,
++                planId, Date.valueOf(on), amount);
++    }
++
+     public void pause(String sheetId, long planId, LocalDate on) {
+         jdbc.update("INSERT INTO plan_pause (sheet_id, plan_id, paused_on) VALUES (?, ?, ?)", sheetId, planId,
+                 Date.valueOf(on));
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+index d602eddd..c3e9b90a 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+@@ -5,16 +5,21 @@ import java.util.List;
+ /**
+  * A plan as the screen shows it: whose it is, its amount, start, interval (days) or day of the month (the other null),
+  * end, how many claims it has made, and its next dates (the first five plan dates after the sheet's today and on or
+- * before the end, leaving out the dates a pause skips), and whether it is paused now.
++ * before the end, leaving out the dates a pause skips), whether it is paused now, and its amount changes, oldest first.
+  */
+ public record PlanResponse(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+-        int generated, List<String> nextDates, boolean paused) {
++        int generated, List<String> nextDates, boolean paused, List<PlanChange> changes) {
+ 
+     PlanResponse withPaused(boolean now) {
+-        return new PlanResponse(id, personId, amount, start, every, day, end, generated, nextDates, now);
++        return new PlanResponse(id, personId, amount, start, every, day, end, generated, nextDates, now, changes);
++    }
++
++    PlanResponse withChanges(List<PlanChange> list) {
++        return new PlanResponse(id, personId, amount, start, every, day, end, generated, nextDates, paused,
++                List.copyOf(list));
+     }
+ 
+     PlanResponse withNextDates(List<String> next) {
+-        return new PlanResponse(id, personId, amount, start, every, day, end, generated, List.copyOf(next), paused);
++        return new PlanResponse(id, personId, amount, start, every, day, end, generated, List.copyOf(next), paused, changes);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ValidPlanAmount.java b/src/main/java/net/officefloor/hq/app/plan/ValidPlanAmount.java
+new file mode 100644
+index 00000000..26eaa908
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/ValidPlanAmount.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.plan;
++
++import java.math.BigDecimal;
++
++/** A validated change of a plan's amount. */
++public record ValidPlanAmount(String user, BigDecimal amount) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ValidatePlanAmount.java b/src/main/java/net/officefloor/hq/app/plan/ValidatePlanAmount.java
+new file mode 100644
+index 00000000..572176af
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/ValidatePlanAmount.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.plan;
++
++import jakarta.validation.Valid;
++import java.math.BigDecimal;
++import net.officefloor.hq.app.claim.ClaimAmount;
++import net.officefloor.hq.app.claim.InvalidClaimException;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a plan's new amount by the claim form's rule; a viewer is refused. */
++public class ValidatePlanAmount {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
++            @RequestBody @Valid PlanAmountRequest request, Out<ValidPlanAmount> body)
++            throws InvalidPlanException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId.trim(), request.user().trim());
++        BigDecimal amount;
++        try {
++            amount = ClaimAmount.parse(request.amount());
++        } catch (InvalidClaimException e) {
++            throw new InvalidPlanException(e.getMessage());
++        }
++        body.set(new ValidPlanAmount(request.user().trim(), amount));
++    }
++}
+diff --git a/src/main/resources/db/migration/V105__plan_change.sql b/src/main/resources/db/migration/V105__plan_change.sql
+new file mode 100644
+index 00000000..158bd4b3
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__plan_change.sql
+@@ -0,0 +1,11 @@
++-- A plan's amount may be changed. Each change is a row: the day it was made (the sheet's today) and the new amount.
++-- The plan's own amount is updated to the new one, so the claims generated from then on take it; claims already
++-- generated keep theirs.
++CREATE TABLE plan_change (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    plan_id BIGINT NOT NULL,
++    changed_on DATE NOT NULL,
++    amount DECIMAL(15, 2) NOT NULL
++);
++CREATE INDEX plan_change_plan ON plan_change (plan_id, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+new file mode 100644
+index 00000000..74cb0a75
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+@@ -0,0 +1,13 @@
++# Change a plan's amount (POST /api/sheets/{sheetId}/plans/{planId}/amount) as of the sheet's today. The new amount
++# applies to the claims generated from then on; claims already generated keep theirs. A bad amount is refused (400)
++# and writes nothing. Audited as PLAN_CHANGED.
++validate:
++  class: net.officefloor.hq.app.plan.ValidatePlanAmount
++  next: change
++change:
++  class: net.officefloor.hq.app.plan.ChangePlanAmount
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.plan.RespondWithPlan
++  govern: [ transaction ]

@@ -1,0 +1,75 @@
+{
+  "checkpoint": 205,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp205_plan-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7f9fde0e44cee3a6a42889d1fcc6aa789e86375a",
+  "reset_sha": "",
+  "preagent_sha": "99f6985cf8f14dc2bf300e20d76f3bef11585c51",
+  "prev_sha": "99f6985cf8f14dc2bf300e20d76f3bef11585c51",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7385381999999999,
+    "input_tokens": 34,
+    "output_tokens": 9002,
+    "cache_read_tokens": 671851,
+    "cache_creation_tokens": 52999,
+    "num_turns": 16,
+    "duration_ms": 310596,
+    "duration_api_ms": 78959,
+    "model": "claude-opus-5-5",
+    "session_id": "0cfa0aae-fa26-4f77-9042-16eb296b6f0f",
+    "stop_reason": "success",
+    "result_text": "You can now change a plan's amount, and all 4 acceptance tests pass on the first full `bin/e2e` run.\n\n**What it does**\n- Each plan row has a new-amount field (`plan-amount`) and a save button (`plan-amount-save`).\n- A bad amount (e.g. `1.005`, checked the same way as the claim form checks amounts) is refused. The error shows in `plan-error` and nothing is written to the store or the audit file. Viewers are refused too.\n- A successful save changes the plan's amount and logs `PLAN_CHANGED sheet=<id> by=<user> name=<person> start=<plan start> amount=<new amount>`.\n- Generating claims always uses the plan's current amount, so new claims get the new amount and claims already generated keep theirs.\n- Each plan lists its changes, oldest first, as `<date> amount=<amount>` (`plan-change-line`). The date is the sheet's today when the change was saved.\n\n**What changed**\n- **Database:** a new migration, `V105__plan_change.sql`, adds a `plan_change` table that stores the date and new amount of each change. It carries `sheet_id`, so sheet snapshots should pick it up without code changes. I didn't test that.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/plans/{planId}/amount` (`amount.POST.yml`), with `ValidatePlanAmount` and `ChangePlanAmount`. `PlanRepository` gains `changeAmount` and `changes`, and each plan in the API now includes its `changes` list.\n- **Front end:** `plans.service.ts` has a new `setAmount` call, and `person-plans.ts` has the entry, button and change list. The error clears as soon as you edit the field or save again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": false,
+        "limit_reached": false,
+        "retryable": true,
+        "timed_out": false,
+        "cost_usd": 0.0,
+        "num_turns": 0,
+        "duration_ms": 0,
+        "duration_api_ms": 0,
+        "error": "no result from agent (exit -11): ============================================================\nBun v1.4.4 (b82a63af8) Linux x64\nLinux Kernel v7.0.0 | glibc v2.43\nCPU: sse42 popcnt avx avx2 avx512\nArgs: \"claude\" \"--zero-fill-buffers\" \"--tls-extra-distrusted-keys=376a1a7082a593dccc20d561d119e9ab8d30f11cc321d0a37fa41f0df284e01c,ece28e35289ce8621c72407949e5050052ad4607cc332eaf9b546029aacbfb7a\" \"-p\" \"You are impl\"...\nFeatures: Bun.stderr(2) Bun.stdin(2) Bun.stdout(2) abort_signal(3) fetch(10) jsc spaw"
+      },
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7385381999999999,
+        "num_turns": 16,
+        "duration_ms": 310596,
+        "duration_api_ms": 78959,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp205.agent.jsonl",
+  "agent_diff_file": "cp205.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
