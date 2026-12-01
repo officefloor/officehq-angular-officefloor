@@ -1,0 +1,133 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 3b8fdf15..8ac5f0c4 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -671,6 +671,26 @@ export class Claims {
+     return { reassigned, refused };
+   }
+ 
++  /**
++   * Re-date every ticked claim to one date, one at a time in list order, by the rules of re-dating one
++   * claim; one the store refuses is left as it is. Answers how many were re-dated and how many refused;
++   * clears the ticks.
++   */
++  async bulkRedate(personOrder: readonly number[], date: string): Promise<{ redated: number; refused: number }> {
++    let redated = 0;
++    let refused = 0;
++    for (const id of this.selectedInOrder(personOrder)) {
++      try {
++        await this.redate(id, date);
++        redated++;
++      } catch {
++        refused++;
++      }
++    }
++    this.selected.set(new Set());
++    return { redated, refused };
++  }
++
+   /** Apply one status action to every ticked claim in list order; counts those done and refused. */
+   private async bulkStatus(
+     personOrder: readonly number[],
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7a0fe23d..f4d5c847 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -204,6 +204,25 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+           </span>
+         }
+       </p>
++      <p>
++        <label for="bulk-redate-date">Re-date selected claims to</label>
++        <input
++          id="bulk-redate-date"
++          type="date"
++          data-testid="bulk-redate-date"
++          [value]="bulkRedateDate()"
++          (input)="onBulkRedateDate($event)"
++        />
++        <button type="button" data-testid="bulk-redate" [disabled]="bulkBusy()" (click)="bulkRedate()">
++          Re-date selected claims
++        </button>
++        @if (bulkRedateResult(); as r) {
++          <span role="status">
++            Re-dated <strong data-testid="bulk-redated">{{ r.redated }}</strong>,
++            refused <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
++          </span>
++        }
++      </p>
+       <form (submit)="bulkGrade($event)" aria-label="Grade the selected people">
+         <label for="bulk-grade">Grade for selected people</label>
+         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()" (change)="onBulkGrade($event)">
+@@ -552,6 +571,10 @@ export class PeopleSection {
+   protected readonly bulkReassignTo = signal<number | null>(null);
+   /** How many claims the last bulk move moved and refused; cleared while one runs. */
+   protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
++  /** The date the ticked claims are re-dated to. */
++  protected readonly bulkRedateDate = signal('');
++  /** How many claims the last bulk re-date re-dated and refused; cleared while one runs. */
++  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+   /** The ids of the people ticked for a bulk grade. */
+   protected readonly selected = signal<ReadonlySet<number>>(new Set());
+   protected readonly bulkGradeValue = signal<Grade>('A');
+@@ -577,6 +600,7 @@ export class PeopleSection {
+         this.bulkResult.set(null);
+         this.bulkSettleResult.set(null);
+         this.bulkReassignResult.set(null);
++        this.bulkRedateResult.set(null);
+         this.selected.set(new Set());
+         this.bulkGraded.set(null);
+         this.bulkGradeError.set(null);
+@@ -641,6 +665,30 @@ export class PeopleSection {
+     }
+   }
+ 
++  protected onBulkRedateDate(e: Event): void {
++    this.bulkRedateDate.set((e.target as HTMLInputElement).value);
++  }
++
++  /** Re-date the ticked claims in list order, each as its row's re-date would; each the store refuses is counted. */
++  protected async bulkRedate(): Promise<void> {
++    if (this.bulkBusy()) return;
++    this.bulkBusy.set(true);
++    this.bulkRedateResult.set(null);
++    try {
++      const date = this.bulkRedateDate().trim();
++      const order = this.people.list().map((p) => p.id);
++      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++        this.bulkRedateResult.set(await this.claims.bulkRedate(order, date));
++      } else {
++        const refused = this.claims.selected().size;
++        this.claims.selected.set(new Set());
++        this.bulkRedateResult.set({ redated: 0, refused });
++      }
++    } finally {
++      this.bulkBusy.set(false);
++    }
++  }
++
+   protected onSelect(p: Person, e: Event): void {
+     const checked = (e.target as HTMLInputElement).checked;
+     this.selected.update((s) => {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index b96761ef..5a09e903 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -276,9 +276,16 @@ public class PersonRepository {
+                 .toList();
+     }
+ 
+-    /** Record the person's grade from a date (null: from the beginning of time), replacing one from that same date. */
++    /**
++     * Record the person's grade from a date (null: from the beginning of time), replacing one from that same date;
++     * the grade holds from then on, so any grade recorded from a later date is dropped.
++     */
+     public void setGrade(String sheetId, long id, String grade, java.time.LocalDate from) {
+         java.sql.Date fromDate = from == null ? null : java.sql.Date.valueOf(from);
++        if (fromDate != null) {
++            jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date > ?",
++                    sheetId, id, fromDate);
++        }
+         int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ?"
+                 + " AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", grade, sheetId, id, fromDate);
+         if (updated == 0) {
