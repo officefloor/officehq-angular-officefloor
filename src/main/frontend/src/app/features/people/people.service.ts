@@ -5,6 +5,7 @@ import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
 import { Period, Periods } from '../periods/periods.service';
 import { Pools } from '../pools/pools.service';
+import { Crews } from '../crews/crews.service';
 import { Rate, Rates } from '../rates/rates.service';
 import { GradeFrom, HoldFrom } from './grades';
 
@@ -108,6 +109,7 @@ export class People {
   private readonly rates = inject(Rates);
   private readonly periods = inject(Periods);
   private readonly pools = inject(Pools);
+  private readonly crews = inject(Crews);
   private request = 0;
 
   readonly list = signal<Person[]>([]);
@@ -450,7 +452,7 @@ export class People {
     const { user, sheetId } = this.context();
     await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/merge`, { user, intoId }));
     if (this.session.sheet()?.id !== sheetId) return;
-    await Promise.all([this.reload(), this.pools.reload()]);
+    await Promise.all([this.reload(), this.pools.reload(), this.crews.reload()]);
   }
 
   /**
@@ -461,7 +463,7 @@ export class People {
     const { user, sheetId } = this.context();
     await firstValueFrom(this.http.post(`${this.base(sheetId)}/${id}/transfer`, { user, toSheet }));
     if (this.session.sheet()?.id !== sheetId) return;
-    await Promise.all([this.reload(), this.pools.reload()]);
+    await Promise.all([this.reload(), this.pools.reload(), this.crews.reload()]);
   }
 
   /** Start (true) or stop (false) watching the person as the signed-in user; rejects when the store refuses it. */

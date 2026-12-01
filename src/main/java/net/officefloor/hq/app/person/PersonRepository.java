@@ -506,6 +506,14 @@ public class PersonRepository {
                 jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", intoId, m.get("id"));
             }
         }
+        // crews: the other leads the crews the merged person led, and takes their crew memberships
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?", intoId, sheetId, fromId);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ? AND (crew_id IN (SELECT id FROM crew"
+                + " WHERE lead_id = ?) OR crew_id IN (SELECT crew_id FROM crew_member WHERE person_id = ?))",
+                sheetId, fromId, intoId, intoId);
+        jdbc.update("UPDATE crew_member SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ? AND crew_id IN (SELECT id FROM crew"
+                + " WHERE lead_id = ?)", sheetId, intoId, intoId);
         // fixed period figures follow the claims
         for (Map<String, Object> t : jdbc.queryForList("SELECT period_id, total, carried FROM period_person_total WHERE person_id = ?", fromId)) {
             int added = jdbc.update("UPDATE period_person_total SET total = total + ? WHERE period_id = ? AND person_id = ?",
@@ -538,6 +546,9 @@ public class PersonRepository {
     public void transfer(String fromSheet, String toSheet, long id) {
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet, id, id);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND (person_id = ? OR crew_id IN (SELECT id FROM crew"
+                + " WHERE lead_id = ?))", fromSheet, id, id);
+        jdbc.update("DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("UPDATE person_statement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
@@ -573,6 +584,9 @@ public class PersonRepository {
         addAlias(toSheet, intoId, name);
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet, id, id);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND (person_id = ? OR crew_id IN (SELECT id FROM crew"
+                + " WHERE lead_id = ?))", fromSheet, id, id);
+        jdbc.update("DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         joinStatements(fromSheet, id, toSheet, intoId);

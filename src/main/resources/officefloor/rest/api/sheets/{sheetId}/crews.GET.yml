@@ -1,0 +1,8 @@
+# The sheet's crews (GET /api/sheets/{sheetId}/crews), in the order added, with their leads and members.
+load:
+  class: net.officefloor.hq.app.crew.LoadCrews
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.crew.RespondWithCrews
+  govern: [ readonly-transaction ]
