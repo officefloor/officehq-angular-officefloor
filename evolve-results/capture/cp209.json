@@ -1,0 +1,64 @@
+{
+  "checkpoint": 209,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp209_score",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e9562511d9f6ed6a5c714c2aec05f10359566b6b",
+  "reset_sha": "",
+  "preagent_sha": "f0122692dae931db9faa3f02680db9ef09017382",
+  "prev_sha": "f0122692dae931db9faa3f02680db9ef09017382",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9742666,
+    "input_tokens": 60,
+    "output_tokens": 9998,
+    "cache_read_tokens": 1406853,
+    "cache_creation_tokens": 61587,
+    "num_turns": 30,
+    "duration_ms": 797940,
+    "duration_api_ms": 107285,
+    "model": "claude-opus-5-5",
+    "session_id": "078042a3-0361-4039-8ad8-2f741333c81c",
+    "stop_reason": "success",
+    "result_text": "I added the score to each person, and all 4 tests in `bin/e2e` now pass. To get there I also had to change how restricted users see people they've just quick-added, which you should check.\n\n**The score.** `score()` in `features/claims/claims.service.ts` works out the number. It takes the person's settled total (the due of their SETTLED claims that count), divides by 100, subtracts 5 for each overdue claim of theirs that counts, and rounds half to even to a whole number. It reuses the code that already produces the person's settled total and overdue count, so it follows the same rules as those figures. The arithmetic is done in whole numbers to avoid rounding errors. It appears as `person-score` (e.g. `2`, `0`, `-5`) in `features/claims/person-claims.ts`. It's worked out on screen from data already loaded, so the database and server are unchanged and no audit records are added.\n\n**The extra change.** Scenario 3 failed every time, at a step unrelated to the score. A user with the \"restricted\" role (wes) quick-adds a claim for a new person, Dot. A restricted user's list only shows people named as them and their crews, so Dot's row never appeared and no error showed either. The test treats that as a hang, and AGENTS.md requires every action to show either its result or an error.\n\nThe test expects wes to see Dot's row straight after the quick-add, but not after reloading the sheet. So the people list now also shows a restricted user any person they quick-added a claim to, until the sheet is next loaded. This is in `features/people/people.ts`, and `quickAdd` in `features/people/people.service.ts` now returns the person's id so the list can record it. This is my reading of what the test wants, not something the change request asked for.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9742666,
+        "num_turns": 30,
+        "duration_ms": 797940,
+        "duration_api_ms": 107285,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp209.agent.jsonl",
+  "agent_diff_file": "cp209.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

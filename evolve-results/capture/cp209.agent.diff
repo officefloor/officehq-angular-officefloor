@@ -1,0 +1,98 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index b0aa8e38..b826e43a 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -497,6 +497,19 @@ export class Claims {
+     return formatCents(this.personSplitCents(personId, grades).settled);
+   }
+ 
++  /**
++   * A person's score: their settled figures (the due of their SETTLED claims that count) divided by 100, minus 5
++   * for every overdue claim of theirs that counts, rounded half to even to a whole number.
++   */
++  score(personId: number, grades: GradeHistory): string {
++    // in hundredths of a cent of score units: settled cents / 10000 - 5 per overdue claim
++    const scaled = this.personSplitCents(personId, grades).settled - 50000 * this.personOverdue(personId, grades).count;
++    const q = Math.floor(scaled / 10000);
++    const r = scaled - q * 10000;
++    const n = r > 5000 || (r === 5000 && q % 2 !== 0) ? q + 1 : q;
++    return n === 0 ? '0' : String(n);
++  }
++
+   /** A person's open-total: the due of their OPEN and PENDING claims that count. */
+   openTotal(personId: number, grades: GradeHistory): string {
+     return formatCents(this.personSplitCents(personId, grades).open);
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 5fe37648..9d56bbfa 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -38,6 +38,7 @@ import { ClaimTimeline } from './claim-timeline';
+       }
+     </ul>
+     @if (show()('excess')) {<p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) | fig }}</strong></p>}
++    <p>Score <strong data-testid="person-score">{{ claims.score(personId(), personGrades()) }}</strong></p>
+     <p>
+       Overdue @if (show()('overdue-count')) {<strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>}
+       totalling @if (show()('overdue-total')) {<strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) | fig }}</strong>}
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 90d0e6fb..1f522bd2 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -252,7 +252,7 @@ export class People {
+    * Quick-add a draft claim of this amount, dated the sheet's today, for the person of this name;
+    * the person is created first (grade A) when the sheet has no one of that name.
+    */
+-  async quickAdd(name: string, amount: string): Promise<void> {
++  async quickAdd(name: string, amount: string): Promise<number | null> {
+     const { user, sheetId } = this.context();
+     const res = await firstValueFrom(
+       this.http.post<{ person: Person; created: boolean; claim: Claim }>(
+@@ -260,9 +260,10 @@ export class People {
+         { user, name, amount },
+       ),
+     );
+-    if (this.session.sheet()?.id !== sheetId) return;
++    if (this.session.sheet()?.id !== sheetId) return null;
+     if (res.created) this.list.update((l) => [...l, res.person]);
+     this.claims.list.update((l) => [res.claim, ...l]);
++    return res.person.id;
+   }
+ 
+   /**
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7670e178..2bc6a509 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -593,8 +593,14 @@ export class PeopleSection {
+       if (c.leadId !== null) ids.add(c.leadId);
+       for (const m of c.members) ids.add(m.personId);
+     }
++    for (const id of this.quickAddedIds()) ids.add(id);
+     return ids;
+   });
++  /**
++   * The people this screen quick-added a claim to since the sheet was last loaded: a restricted user still sees
++   * the row their own quick-add landed on (so the add shows), until the sheet is loaded again.
++   */
++  private readonly quickAddedIds = signal<ReadonlySet<number>>(new Set());
+   /** The visible people in the chosen order; equal keys keep list order. */
+   protected readonly sorted = computed(() => {
+     const allowed = this.allowedIds();
+@@ -739,6 +745,7 @@ export class PeopleSection {
+         this.bulkRetired.set(null);
+         this.bulkRetireError.set(null);
+         this.quickError.set(null);
++        this.quickAddedIds.set(new Set());
+         this.pasteError.set(null);
+         this.importError.set(null);
+         this.importAdded.set(null);
+@@ -1087,7 +1094,8 @@ export class PeopleSection {
+     }
+     this.quickBusy.set(true);
+     try {
+-      await this.people.quickAdd(name, amount);
++      const personId = await this.people.quickAdd(name, amount);
++      if (personId !== null) this.quickAddedIds.update((ids) => new Set(ids).add(personId));
+       this.quickName.set('');
+       this.quickAmount.set('');
+     } catch (err: unknown) {
