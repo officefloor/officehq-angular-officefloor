@@ -39,6 +39,8 @@ export interface Person {
   statementDate: string | null;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
+  /** The sheet the person was transferred from; null when they were never transferred. */
+  originSheet: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** Every hold on the person, in the order they were added: their open claims dated within one, and

@@ -212,6 +212,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+            — from sheet <span data-testid="person-origin">{{ p.originSheet ?? '' }}</span>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
             <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>

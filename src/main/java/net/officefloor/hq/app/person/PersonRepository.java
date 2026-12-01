@@ -20,7 +20,7 @@ public class PersonRepository {
     private static final String COLUMNS = "SELECT p.id, p.name, (SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
             + " AND (g.from_date IS NULL OR g.from_date <= s.today) ORDER BY g.from_date DESC NULLS LAST"
             + " FETCH FIRST 1 ROW ONLY) AS grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
-            + " p.retired_from, p.terms, p.contact FROM person p JOIN sheet s ON s.id = p.sheet_id";
+            + " p.retired_from, p.terms, p.contact, p.origin_sheet FROM person p JOIN sheet s ON s.id = p.sheet_id";
 
     private static final RowMapper<PersonResponse> ROW =
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
@@ -28,7 +28,7 @@ public class PersonRepository {
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
-                    false);
+                    false, rs.getString("origin_sheet"));
 
     private final JdbcTemplate jdbc;
 
@@ -472,9 +472,19 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
-                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+    }
+
+    /** The sheet the person by this name (compared as names are compared) on this sheet was transferred from, if any. */
+    public java.util.Optional<String> originOf(String sheetId, String name) {
+        if (name == null || name.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return jdbc.queryForList("SELECT origin_sheet FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
+                + " AND origin_sheet IS NOT NULL", String.class, sheetId, name)
+                .stream().findFirst();
     }
 }
