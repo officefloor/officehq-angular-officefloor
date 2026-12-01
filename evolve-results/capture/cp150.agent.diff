@@ -1,0 +1,231 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index be5d62ee..9110868d 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -12,6 +12,7 @@ import { TemplatesSection } from '../settings/templates';
+ import { SummarySection } from '../summary/summary';
+ import { AuditViewerSection } from '../audit/audit-viewer';
+ import { PoolsSection } from '../pools/pools';
++import { TreeSearchSection } from '../search/tree-search';
+ 
+ /** The store's refusal message, or the fallback when it gave none. */
+ function errorText(err: unknown, fallback: string): string {
+@@ -22,7 +23,7 @@ function errorText(err: unknown, fallback: string): string {
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, AuditViewerSection],
++  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, TreeSearchSection, AuditViewerSection],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+@@ -100,6 +101,7 @@ function errorText(err: unknown, fallback: string): string {
+           <app-summary />
+           <app-people />
+           <app-pools />
++          <app-tree-search />
+           <app-audit-viewer />
+         } @else {
+           <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+new file mode 100644
+index 00000000..c61c8e72
+--- /dev/null
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -0,0 +1,83 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++interface SearchResult {
++  lines: string[];
++}
++
++/** Search the sheet's tree: every person on this sheet and every other sheet of its tree whose name or an
++ *  alias contains the text (case ignored), as "<sheet id> <name> <due-total>" — this sheet's people first in
++ *  list order, then the other sheets' by sheet id. */
++@Component({
++  selector: 'app-tree-search',
++  template: `
++    <section aria-labelledby="search-heading">
++      <h2 id="search-heading">Search the tree</h2>
++      <form (submit)="search($event)" aria-label="Search the tree">
++        <label for="search-name">Name or alias contains</label>
++        <input id="search-name" data-testid="search-name" [value]="text()" (input)="onInput($event)" />
++        <button type="submit" data-testid="search" [disabled]="busy()">Search</button>
++        <span aria-live="polite">Found <span data-testid="search-count">{{ count() }}</span></span>
++        @if (error(); as err) {
++          <p role="alert" data-testid="search-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="Search results">
++        @for (line of lines(); track $index) {
++          <li data-testid="search-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class TreeSearchSection {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  protected readonly text = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly count = signal('');
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++
++  constructor() {
++    // A newly loaded sheet starts with no results.
++    effect(() => {
++      this.session.loads();
++      untracked(() => {
++        this.lines.set([]);
++        this.count.set('');
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected onInput(e: Event): void {
++    this.text.set((e.target as HTMLInputElement).value);
++    this.error.set(null);
++  }
++
++  protected async search(e: Event): Promise<void> {
++    e.preventDefault();
++    const sheet = this.session.sheet();
++    if (!sheet || this.busy()) return;
++    this.error.set(null);
++    this.lines.set([]);
++    this.count.set('');
++    this.busy.set(true);
++    try {
++      const name = this.text().trim();
++      const params: Record<string, string> = name ? { name } : {};
++      const res = await firstValueFrom(
++        this.http.get<SearchResult>(`/api/sheets/${encodeURIComponent(sheet.id)}/search`, { params }),
++      );
++      this.lines.set(res.lines);
++      this.count.set(String(res.lines.length));
++    } catch {
++      this.error.set('The search could not be run.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 8c951685..e241dc4b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -432,7 +432,7 @@ public class ClaimRepository {
+     }
+ 
+     /** The ids of the sheets of the sheet's tree: its topmost ancestor and every descendant of it, sorted. */
+-    private List<String> tree(String sheetId) {
++    public List<String> tree(String sheetId) {
+         java.util.Set<String> up = new java.util.HashSet<>();
+         String root = sheetId;
+         while (up.add(root)) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadSearch.java b/src/main/java/net/officefloor/hq/app/statement/LoadSearch.java
+new file mode 100644
+index 00000000..f4e297f4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadSearch.java
+@@ -0,0 +1,52 @@
++package net.officefloor.hq.app.statement;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * Every person of the sheet and every other sheet of its tree (its topmost ancestor and all that ancestor's
++ * descendants) whose name or an alias contains the text (case ignored): the sheet's own people first in list
++ * order, then the other sheets' by sheet id, each as "<sheet id> <name> <due-total>".
++ */
++public class LoadSearch {
++    public void load(@PathVariable("sheetId") String sheetId,
++            @RequestParam(name = "name", required = false) String name, ClaimRepository claims,
++            PersonRepository people, Rollup rollup, Out<SearchResponse> out) {
++        String id = sheetId.trim();
++        String text = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++        List<String> sheets = new ArrayList<>();
++        sheets.add(id);
++        for (String other : claims.tree(id)) { // sorted by id
++            if (!other.equals(id)) {
++                sheets.add(other);
++            }
++        }
++        List<String> lines = new ArrayList<>();
++        for (String sheet : sheets) {
++            Map<Long, Rollup.Figures> figures = rollup.take(sheet).people();
++            for (PersonResponse p : people.list(sheet)) {
++                if (matches(p, text)) {
++                    Rollup.Figures f = figures.get(p.id());
++                    lines.add(sheet + " " + p.name() + " " + (f == null ? "n/a" : f.dueTotal()));
++                }
++            }
++        }
++        out.set(new SearchResponse(lines));
++    }
++
++    private static boolean matches(PersonResponse p, String text) {
++        if (p.name().toLowerCase(Locale.ROOT).contains(text)) {
++            return true;
++        }
++        return p.aliases() != null
++                && p.aliases().stream().anyMatch(a -> a.toLowerCase(Locale.ROOT).contains(text));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/RespondWithSearch.java b/src/main/java/net/officefloor/hq/app/statement/RespondWithSearch.java
+new file mode 100644
+index 00000000..b0284da4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/RespondWithSearch.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithSearch {
++    public void respond(@Val SearchResponse result, ObjectResponse<SearchResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/SearchResponse.java b/src/main/java/net/officefloor/hq/app/statement/SearchResponse.java
+new file mode 100644
+index 00000000..90307045
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/SearchResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.statement;
++
++/** The search lines over a sheet's tree, each "<sheet id> <name> <due-total>". */
++public record SearchResponse(java.util.List<String> lines) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+new file mode 100644
+index 00000000..f7462eb5
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+@@ -0,0 +1,9 @@
++# Search the sheet's tree (GET /api/sheets/{sheetId}/search?name=): every person whose name or an alias
++# contains the text, case ignored, as "<sheet id> <name> <due-total>".
++load:
++  class: net.officefloor.hq.app.statement.LoadSearch
++  govern: [ readonly-transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.statement.RespondWithSearch
++  govern: [ readonly-transaction ]
