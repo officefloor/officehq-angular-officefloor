@@ -1,0 +1,85 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 70d060dc..737db06c 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -261,6 +261,34 @@ export class Claims {
+     return formatCents(people.reduce((s, person) => s + this.shownPersonPeriodCents(p, person), 0));
+   }
+ 
++  /**
++   * A period's classic due-total: the figures (as shown now) of the claims whose due-by falls in it that
++   * count by the live rules at their status now (OPEN, PENDING and SETTLED), each already rounded, skipping
++   * n/a; in a closed (or soft-closed) period, the figure fixed when it closed.
++   */
++  classicPeriodDueTotal(
++    p: {
++      from: string;
++      to: string;
++      closed: boolean;
++      soft?: boolean;
++      closedTotal: string | null;
++      personTotals?: Readonly<Record<string, string>>;
++    },
++    people: readonly { id: number; grades: GradeHistory }[],
++  ): string {
++    if (p.closed || p.soft) return this.shownPeriodDueTotal(p, people);
++    let cents = 0;
++    for (const person of people) {
++      for (const c of this.byPerson().get(person.id) ?? []) {
++        if (c.dueBy < p.from || c.dueBy > p.to || !this.live(c)) continue;
++        const d = this.due(c, person.grades);
++        if (d !== 'n/a') cents += toCents(d);
++      }
++    }
++    return formatCents(cents);
++  }
++
+   /** The claims that count toward claimed: live ones, leaving out corrections. */
+   private readonly claimedList = computed(() => this.list().filter((c) => this.live(c) && c.corrects === null));
+ 
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index f659d266..4e3d8cb2 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -49,6 +49,26 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
+           }
+         </tbody>
+       </table>
++      <table>
++        <caption>Classic summary</caption>
++        <thead>
++          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
++        </thead>
++        <tbody>
++          @for (p of classicByPeriod(); track p.name) {
++            <tr>
++              <th scope="row">{{ p.name }}</th>
++              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
++            </tr>
++          }
++        </tbody>
++        <tfoot>
++          <tr>
++            <th scope="row">Sheet</th>
++            <td data-testid="classic-due-total">{{ classicDueTotal() }}</td>
++          </tr>
++        </tfoot>
++      </table>
+       <table>
+         <caption>By tag</caption>
+         <thead>
+@@ -137,6 +157,14 @@ export class SummarySection {
+     return rows.map((r) => ({ name: r.name, dueTotal: r.dueTotal, change: change.get(r.name) ?? '' }));
+   });
+ 
++  /** The classic summary: per period, its due-total counting each claim at its status now (a closed period
++   *  shows the figure fixed when it closed); and the sheet's due-total, everyone's added up, not trimmed. */
++  protected readonly classicByPeriod = computed(() =>
++    this.periods.list().map((p) => ({ name: p.name, dueTotal: this.claims.classicPeriodDueTotal(p, this.people.list()) })),
++  );
++
++  protected readonly classicDueTotal = computed(() => this.claims.sheetDueTotal(this.people.list()));
++
+   protected readonly byTag = computed(() =>
+     [...new Set([...this.claims.usedTags(), ...this.people.list().flatMap((p) => (p.tags ? p.tags.split(',') : []))])]
+       .sort()

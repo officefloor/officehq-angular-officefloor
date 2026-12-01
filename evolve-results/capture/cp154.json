@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dd15f9d8f4b4ba1de4f9b1671766ae4bcd12899f",
+  "reset_sha": "",
+  "preagent_sha": "80a8ae7957bee49bc8e9550deac0943968087eb5",
+  "prev_sha": "80a8ae7957bee49bc8e9550deac0943968087eb5",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.828215,
+    "input_tokens": 28,
+    "output_tokens": 5222,
+    "cache_read_tokens": 616675,
+    "cache_creation_tokens": 75041,
+    "num_turns": 15,
+    "duration_ms": 406837,
+    "duration_api_ms": 54837,
+    "model": "claude-opus-5-5",
+    "session_id": "60cc5b45-f396-4db1-a710-cc863cbcd6fe",
+    "stop_reason": "success",
+    "result_text": "I added a \"Classic summary\" table beside the existing summary, and both now show at once. All 4 Playwright tests in the spec pass with `bin/e2e`.\n\n**What the classic summary shows:**\n- **Per period (`classic-period-<name>-due-total`):** the dues of the claims whose due-by date falls in the period, counted at each claim's status now. OPEN, PENDING and SETTLED claims count; draft, void, deferred and held claims don't. A closed or soft-closed period shows the figure fixed when it closed.\n- **For the sheet (`classic-due-total`):** everyone's due-total added up, with no trimming. Each person's cap still applies to their own due-total. In the last scenario, for example, the sheet total is 5.00 while the periods add up to 14.78, because Ada's due-total is capped at 5.00.\n\n**How it differs from the existing summary:** the existing period figures count a claim only by the status it had at the end of the period. So a claim opened after the period ended shows 0.00 there but its due here (0.00 vs 1.11 for P2 in scenario 2, and 0.00 vs 2.29 for 2026-02 in scenario 3).\n\n**Files changed:**\n- `src/main/frontend/src/app/features/claims/claims.service.ts`: a new `classicPeriodDueTotal`. The sheet total reuses the existing untrimmed `sheetDueTotal`.\n- `src/main/frontend/src/app/features/summary/summary.ts`: the new table.\n\nThe figures are worked out in the front end from data the app already loads, so the server, the stored data and the audit file are unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.828215,
+        "num_turns": 15,
+        "duration_ms": 406837,
+        "duration_api_ms": 54837,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
