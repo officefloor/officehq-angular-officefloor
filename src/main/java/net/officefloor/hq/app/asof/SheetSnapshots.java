@@ -115,6 +115,10 @@ public class SheetSnapshots {
             List<List<String>> uniques = uniqueKeys(table, keys);
             for (Map<String, String> r : rows) {
                 for (List<String> unique : uniques) {
+                    // a unique key holding a null never clashes (nulls are distinct under UNIQUE)
+                    if (unique.stream().anyMatch(column -> r.get(column) == null)) {
+                        continue;
+                    }
                     List<Object> args = new ArrayList<>();
                     StringBuilder where = new StringBuilder();
                     for (String column : unique) {

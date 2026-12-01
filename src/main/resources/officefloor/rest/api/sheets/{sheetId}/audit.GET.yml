@@ -1,5 +1,6 @@
 # The sheet's audit lines (GET /api/sheets/{sheetId}/audit?name=<name>), newest first, read from
-# the audit file exactly as it holds them; with a name, only the lines about that person.
+# the audit file exactly as it holds them; with a name, only the lines about that person, then those
+# on each descendant sheet (by id), then those on the sheet the person came from.
 load:
   class: net.officefloor.hq.app.audit.LoadAuditLines
   next: respond

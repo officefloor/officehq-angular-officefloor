@@ -8,7 +8,8 @@ interface AuditLines {
 }
 
 /** The audit viewer: the sheet's audit lines as the audit file holds them, newest first; with a
- *  name in the filter, only the lines about that person. It reads the file; it is not a second record. */
+ *  name in the filter, only the lines about that person, followed by those on each of the sheet's
+ *  descendants (sheets by id) and on the sheet they came from. It reads the file; it is not a second record. */
 @Component({
   selector: 'app-audit-viewer',
   template: `
