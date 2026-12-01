@@ -497,6 +497,19 @@ export class Claims {
     return formatCents(this.personSplitCents(personId, grades).settled);
   }
 
+  /**
+   * A person's score: their settled figures (the due of their SETTLED claims that count) divided by 100, minus 5
+   * for every overdue claim of theirs that counts, rounded half to even to a whole number.
+   */
+  score(personId: number, grades: GradeHistory): string {
+    // in hundredths of a cent of score units: settled cents / 10000 - 5 per overdue claim
+    const scaled = this.personSplitCents(personId, grades).settled - 50000 * this.personOverdue(personId, grades).count;
+    const q = Math.floor(scaled / 10000);
+    const r = scaled - q * 10000;
+    const n = r > 5000 || (r === 5000 && q % 2 !== 0) ? q + 1 : q;
+    return n === 0 ? '0' : String(n);
+  }
+
   /** A person's open-total: the due of their OPEN and PENDING claims that count. */
   openTotal(personId: number, grades: GradeHistory): string {
     return formatCents(this.personSplitCents(personId, grades).open);

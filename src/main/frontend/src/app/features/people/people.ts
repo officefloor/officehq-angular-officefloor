@@ -593,8 +593,14 @@ export class PeopleSection {
       if (c.leadId !== null) ids.add(c.leadId);
       for (const m of c.members) ids.add(m.personId);
     }
+    for (const id of this.quickAddedIds()) ids.add(id);
     return ids;
   });
+  /**
+   * The people this screen quick-added a claim to since the sheet was last loaded: a restricted user still sees
+   * the row their own quick-add landed on (so the add shows), until the sheet is loaded again.
+   */
+  private readonly quickAddedIds = signal<ReadonlySet<number>>(new Set());
   /** The visible people in the chosen order; equal keys keep list order. */
   protected readonly sorted = computed(() => {
     const allowed = this.allowedIds();
@@ -739,6 +745,7 @@ export class PeopleSection {
         this.bulkRetired.set(null);
         this.bulkRetireError.set(null);
         this.quickError.set(null);
+        this.quickAddedIds.set(new Set());
         this.pasteError.set(null);
         this.importError.set(null);
         this.importAdded.set(null);
@@ -1087,7 +1094,8 @@ export class PeopleSection {
     }
     this.quickBusy.set(true);
     try {
-      await this.people.quickAdd(name, amount);
+      const personId = await this.people.quickAdd(name, amount);
+      if (personId !== null) this.quickAddedIds.update((ids) => new Set(ids).add(personId));
       this.quickName.set('');
       this.quickAmount.set('');
     } catch (err: unknown) {

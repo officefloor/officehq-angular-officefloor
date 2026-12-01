@@ -38,6 +38,7 @@ import { ClaimTimeline } from './claim-timeline';
       }
     </ul>
     @if (show()('excess')) {<p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) | fig }}</strong></p>}
+    <p>Score <strong data-testid="person-score">{{ claims.score(personId(), personGrades()) }}</strong></p>
     <p>
       Overdue @if (show()('overdue-count')) {<strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>}
       totalling @if (show()('overdue-total')) {<strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) | fig }}</strong>}

@@ -252,7 +252,7 @@ export class People {
    * Quick-add a draft claim of this amount, dated the sheet's today, for the person of this name;
    * the person is created first (grade A) when the sheet has no one of that name.
    */
-  async quickAdd(name: string, amount: string): Promise<void> {
+  async quickAdd(name: string, amount: string): Promise<number | null> {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(
       this.http.post<{ person: Person; created: boolean; claim: Claim }>(
@@ -260,9 +260,10 @@ export class People {
         { user, name, amount },
       ),
     );
-    if (this.session.sheet()?.id !== sheetId) return;
+    if (this.session.sheet()?.id !== sheetId) return null;
     if (res.created) this.list.update((l) => [...l, res.person]);
     this.claims.list.update((l) => [res.claim, ...l]);
+    return res.person.id;
   }
 
   /**
