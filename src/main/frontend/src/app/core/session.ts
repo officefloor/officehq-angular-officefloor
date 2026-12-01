@@ -23,6 +23,28 @@ export class Session {
    *  set, every read is of the sheet as it stood at the end of that date (it stands in for the sheet's
    *  today), and the store refuses every change. It belongs to this screen only. */
   readonly asOf = signal<string | null>(null);
+  /** How many sheet loads and re-reads of the sheet's data are in flight. */
+  private reading = 0;
+
+  /** Count a sheet load or re-read as in flight until it is done. */
+  track<T>(read: Promise<T>): Promise<T> {
+    this.reading++;
+    return read.finally(() => this.reading--);
+  }
+
+  /**
+   * Resolve once no sheet load or re-read is in flight — those a load starts included — so what is built from
+   * the loaded data (an export, say) uses the sheet as this screen now shows it (as of its as-of date, if set).
+   */
+  async settled(): Promise<void> {
+    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const deadline = Date.now() + 15_000;
+    let quiet = 0;
+    while (quiet < 2 && Date.now() < deadline) {
+      await tick();
+      quiet = this.reading === 0 ? quiet + 1 : 0;
+    }
+  }
 
   signIn(name: string): void {
     this.user.set(name);
@@ -34,8 +56,8 @@ export class Session {
   async loadSheet(id: string): Promise<void> {
     const user = this.user();
     if (!user) throw new Error('Sign in first.');
-    const sheet = await firstValueFrom(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { user }),
+    const sheet = await this.track(
+      firstValueFrom(this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { user })),
     );
     this.sheet.set(sheet);
     this.loads.update((n) => n + 1);

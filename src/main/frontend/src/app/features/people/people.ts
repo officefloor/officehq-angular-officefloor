@@ -624,7 +624,7 @@ export class PeopleSection {
         this.pasteAdded.set(null);
         this.generated.set(null);
         this.generateError.set(null);
-        this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
+        this.session.track(this.people.reload()).catch(() => this.error.set('The people could not be loaded.'));
       });
     });
   }
@@ -822,7 +822,8 @@ export class PeopleSection {
    * Download the people as CSV: a header, then one line per person in list order (retired people
    * included) with the grade in force today, the retired-from date or nothing, and the due-total as shown.
    */
-  protected exportCsv(): void {
+  protected async exportCsv(): Promise<void> {
+    await this.session.settled();
     const lines = [['name', 'grade', 'retired-from', 'due-total']];
     for (const p of this.people.list()) {
       lines.push([p.name, this.gradeNow(p), p.retiredFrom ?? '', this.claims.dueTotal(p.id, p.grades)]);
@@ -834,7 +835,8 @@ export class PeopleSection {
    * Download the claims as CSV: a header, then one line per claim, people in list order (retired
    * people included) and each person's claims oldest first, with the figures as the rows show them.
    */
-  protected exportClaimsCsv(): void {
+  protected async exportClaimsCsv(): Promise<void> {
+    await this.session.settled();
     const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
     for (const p of this.people.list()) {
       const mine = [...(this.claims.byPerson().get(p.id) ?? [])].reverse();

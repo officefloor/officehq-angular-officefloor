@@ -49,7 +49,7 @@ export class Pools {
   constructor() {
     effect(() => {
       this.session.loads();
-      untracked(() => void this.reload());
+      untracked(() => void this.session.track(this.reload()));
     });
   }
 

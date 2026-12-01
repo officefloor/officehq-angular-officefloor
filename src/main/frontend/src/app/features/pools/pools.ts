@@ -260,7 +260,8 @@ export class PoolsSection {
    * Download the pools as CSV: a header, then one line per member, pools and members in the order added, a pool
    * member as pool:<name>, and the cut as shown (empty when none).
    */
-  protected exportCsv(): void {
+  protected async exportCsv(): Promise<void> {
+    await this.session.settled();
     const byId = new Map(this.people.list().map((p) => [p.id, p.name]));
     const lines = [['pool', 'member', 'share', 'cut']];
     for (const p of this.pools.list()) {
