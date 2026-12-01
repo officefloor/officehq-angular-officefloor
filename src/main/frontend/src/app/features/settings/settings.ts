@@ -21,7 +21,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -171,6 +171,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="escalateAfter()"
           (input)="onEscalateAfter($event)"
           (focus)="onFocus('escalateAfter')"
+        />
+        <label for="setting-review-sla">Review SLA (whole days after a claim's review day before a claim still in REVIEW is late; blank: none)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          inputmode="numeric"
+          [value]="reviewSla()"
+          (input)="onReviewSla($event)"
+          (focus)="onFocus('reviewSla')"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (whole days after a claim's due-by before it is overdue; blank: none)</label>
@@ -410,6 +419,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(off)</span>
         }
       </p>
+      <p>
+        Review SLA:
+        <span data-testid="setting-review-sla-current">{{ settings.reviewSla() ?? '' }}</span>
+        @if (settings.reviewSla() === null) {
+          <span>(none)</span>
+        }
+      </p>
       @for (g of grades; track g) {
         <p>
           Grace days for grade {{ g }} in force:
@@ -583,6 +599,7 @@ export class SettingsSection {
   protected readonly entryDate = signal('');
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
+  protected readonly reviewSla = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -620,6 +637,7 @@ export class SettingsSection {
         this.entryDate.set('');
         this.graceDays.set('');
         this.escalateAfter.set('');
+        this.reviewSla.set('');
         this.pot.set('');
         this.alertThreshold.set('');
         this.parent.set('');
@@ -806,6 +824,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onReviewSla(e: Event): void {
+    this.reviewSla.set((e.target as HTMLInputElement).value);
+    this.touched.add('reviewSla');
+    this.settingsError.set(null);
+  }
+
   protected onPot(e: Event): void {
     this.pot.set((e.target as HTMLInputElement).value);
     this.touched.add('pot');
@@ -920,6 +944,8 @@ export class SettingsSection {
     if (!typed && graceDiffers) this.touched.add('graceDays');
     const escalateDiffers = this.escalateAfter().trim() !== (this.settings.escalateAfter() ?? '');
     if (!typed && escalateDiffers) this.touched.add('escalateAfter');
+    const slaDiffers = this.reviewSla().trim() !== (this.settings.reviewSla() ?? '');
+    if (!typed && slaDiffers) this.touched.add('reviewSla');
     const entryDiffers = this.entryDate().trim() !== (this.settings.entryDate() ?? '');
     if (!typed && entryDiffers) this.touched.add('entryDate');
     const potDiffers = this.pot().trim() !== (this.settings.pot() ?? '');
@@ -928,7 +954,7 @@ export class SettingsSection {
     if (!typed && alertDiffers) this.touched.add('alertThreshold');
     const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
     if (!typed && parentDiffers) this.touched.add('parent');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -1017,6 +1043,14 @@ export class SettingsSection {
         return;
       }
       change.escalateAfter = days;
+    }
+    if (this.touched.has('reviewSla')) {
+      const days = this.reviewSla().trim();
+      if (days && !/^\d{1,4}$/.test(days)) {
+        this.settingsError.set('The review SLA must be a whole number of days from 0 to 9999, or blank for none.');
+        return;
+      }
+      change.reviewSla = days;
     }
     if (this.touched.has('pot')) {
       const pot = this.pot().trim();

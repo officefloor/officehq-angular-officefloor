@@ -266,6 +266,17 @@ public class ValidateSettings {
                 escalate = Integer.valueOf(text);
             }
         }
+        boolean slaChanged = request.reviewSla() != null;
+        Integer sla = null;
+        if (slaChanged) {
+            String text = request.reviewSla().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new InvalidSettingException("The review SLA must be a whole number of days from 0 to 9999, or blank for none.");
+                }
+                sla = Integer.valueOf(text);
+            }
+        }
         boolean entryChanged = request.entryDate() != null;
         java.time.LocalDate entryDate = null;
         if (entryChanged) {
@@ -343,7 +354,8 @@ public class ValidateSettings {
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
-                roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate));
+                roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
+                slaChanged, sla));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

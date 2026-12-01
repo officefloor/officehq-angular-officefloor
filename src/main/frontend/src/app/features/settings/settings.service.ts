@@ -43,6 +43,8 @@ export interface SheetSettings {
   graceDays?: number | null;
   /** The escalation gap (whole days) between reminders that escalates a claim; null when off. */
   escalateAfter?: number | null;
+  /** The review SLA (whole days) a claim may stay in REVIEW past its review day; null when none. */
+  reviewSla?: number | null;
   /** The pot (two decimals) shared out among the members of each balanced pool; null when there is none. */
   pot?: string | null;
   /** The alert threshold (two decimals), not dated; null when off. */
@@ -112,6 +114,8 @@ export interface SettingsChange {
   graceDays?: string;
   /** Blank: escalation off. */
   escalateAfter?: string;
+  /** Blank: no review SLA. */
+  reviewSla?: string;
   /** Blank: no pot. */
   pot?: string;
   /** Blank: alert threshold off. */
@@ -171,6 +175,8 @@ export class Settings {
   readonly graceDays = signal<string | null>(null);
   /** The escalation gap as text; null when off or while being read. */
   readonly escalateAfter = signal<string | null>(null);
+  /** The review SLA (whole days) as text; null when none or while being read. */
+  readonly reviewSla = signal<string | null>(null);
   /** The pot (two decimals); null when there is none or while being read. */
   readonly pot = signal<string | null>(null);
   /** The alert threshold (two decimals); null when off or while being read. */
@@ -305,6 +311,7 @@ export class Settings {
     this.entryDate.set(s?.entryDate ?? null);
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.escalateAfter.set(s?.escalateAfter === null || s?.escalateAfter === undefined ? null : String(s.escalateAfter));
+    this.reviewSla.set(s?.reviewSla === null || s?.reviewSla === undefined ? null : String(s.reviewSla));
     this.pot.set(s?.pot ?? null);
     this.alertThreshold.set(s?.alertThreshold ?? null);
     this.parent.set(s?.parent ?? null);

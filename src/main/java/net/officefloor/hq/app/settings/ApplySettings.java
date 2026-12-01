@@ -88,6 +88,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=escalate-after",
                     "value=" + (request.escalateAfter() == null ? "" : request.escalateAfter().toString()));
         }
+        if (request.reviewSlaChanged()) {
+            settings.setReviewSla(id, request.reviewSla());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=review-sla",
+                    "value=" + (request.reviewSla() == null ? "" : request.reviewSla().toString()));
+        }
         if (request.entryDateChanged()) {
             settings.setEntryDate(id, request.entryDate());
             audit.change("SETTING_CHANGED", id, request.user(), "key=entry-date",

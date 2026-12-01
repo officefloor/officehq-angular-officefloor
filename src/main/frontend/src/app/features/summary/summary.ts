@@ -112,6 +112,12 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'
             </tr>
           }
         </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Review late</th>
+            <td data-testid="summary-review-late-count">{{ reviewLateCount() }}</td>
+          </tr>
+        </tfoot>
       </table>
       <table>
         <caption>By void reason</caption>
@@ -184,6 +190,8 @@ export class SummarySection {
       count: claims.filter((c) => (c.status as string) === status).length,
     }));
   });
+
+  protected readonly reviewLateCount = computed(() => this.claims.list().filter((c) => this.claims.reviewLate(c)).length);
 
   protected readonly byVoidReason = computed(() => {
     const voided = this.claims.list().filter((c) => (c.status as string) === 'VOID');

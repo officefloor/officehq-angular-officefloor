@@ -23,6 +23,7 @@ import jakarta.validation.constraints.NotBlank;
  * The fiscal start month is a whole month from 1 to 12; it is not dated.
  * The review threshold (review-threshold, dated) has two decimals, blank for none: a claim whose due is above
  * the one in force on its date goes to REVIEW when opened.
+ * The review SLA (review-sla) is whole days, blank for none; it is not dated.
  * The rounding mode (rounding, dated) is half-up or half-even, blank for none (the policy date decides).
  */
 public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap, String proofThreshold,
@@ -30,5 +31,6 @@ public record SettingsRequest(@NotBlank String user, String clerkLimit, String f
         java.util.Map<String, String> from, java.util.Map<String, String> permissions, String graceDays, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot,
         String alertThreshold,
-        String parent, String fiscalStartMonth, String rounding, String reviewThreshold, String escalateAfter) {
+        String parent, String fiscalStartMonth, String rounding, String reviewThreshold, String escalateAfter,
+        String reviewSla) {
 }

@@ -348,6 +348,18 @@ public class SettingsRepository {
         return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
     }
 
+    /** The sheet's review SLA in days; empty when none. */
+    public Optional<Integer> reviewSla(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT review_sla FROM sheet WHERE id = ?",
+                (rs, n) -> (Integer) rs.getObject("review_sla", Integer.class), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
+    }
+
+    /** Set the sheet's review SLA (null: none). */
+    public void setReviewSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
+    }
+
     /** Set the sheet's escalation gap (null: off). */
     public void setEscalateAfter(String sheetId, Integer days) {
         jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, sheetId);
@@ -524,7 +536,8 @@ public class SettingsRepository {
                 entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId),
                 templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 alertThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
-                parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null));
+                parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
+                reviewSla(sheetId).orElse(null));
     }
 
     /** The sheet's void reasons, in the order added. */
