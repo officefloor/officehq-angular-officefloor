@@ -133,6 +133,25 @@ export class Periods {
     return this.generateWith({ quarterYear });
   }
 
+  /** Roll a fiscal year (yyyy) over: generate the next fiscal year's periods and carry each person's open figure
+   *  into its first period. Resolves to how many periods were made; rejects when the store refuses it (not a
+   *  steward, a bad year, or a year with no periods). */
+  async rollover(year: string): Promise<number> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const result = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/rollover`, {
+        user,
+        year,
+      }),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      this.list.set(result.periods);
+    }
+    return result.made;
+  }
+
   /** Paste opening balances, one name,period,amount per line. Resolves to how many lines went through;
    *  rejects when the store refuses the paste (any line in error refuses the whole paste). */
   async importOpenings(text: string): Promise<number> {

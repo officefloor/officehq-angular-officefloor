@@ -33,9 +33,9 @@ public class GeneratePeriods {
             if (!request.fiscalYear().matches("\\d{4}")) {
                 throw new InvalidPeriodException("The fiscal year must be a year (yyyy).");
             }
-            YearMonth first = YearMonth.of(Integer.parseInt(request.fiscalYear()), settings.fiscalStartMonth(id));
-            from = first.atDay(1);
-            to = first.plusMonths(11).atEndOfMonth();
+            LocalDate[] fy = fiscalYear(id, Integer.parseInt(request.fiscalYear()), settings);
+            from = fy[0];
+            to = fy[1];
         } else {
             from = date(request.from(), "from", today);
             to = date(request.to(), "to", today);
@@ -44,6 +44,21 @@ public class GeneratePeriods {
             throw new InvalidPeriodException("The to-date must be on or after the from-date.");
         }
         periods.lockSheet(id);
+        int made = months(id, request.user(), from, to, periods, audit);
+        result.set(new PeriodsGenerated(made, periods.list(id)));
+    }
+
+    /** The first and last days of the fiscal year FY<year>: its twelve months from the sheet's fiscal start month in that year. */
+    static LocalDate[] fiscalYear(String id, int year, SettingsRepository settings) {
+        YearMonth first = YearMonth.of(year, settings.fiscalStartMonth(id));
+        return new LocalDate[] { first.atDay(1), first.plusMonths(11).atEndOfMonth() };
+    }
+
+    /**
+     * One period per calendar month from the from-date's month to the to-date's month, named yyyy-mm, each audited
+     * as PERIOD_ADDED; a month already named or overlapping a period is left out. Answers how many were made.
+     */
+    static int months(String id, String user, LocalDate from, LocalDate to, PeriodRepository periods, Audit audit) {
         int made = 0;
         YearMonth last = YearMonth.from(to);
         for (YearMonth m = YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) {
@@ -54,11 +69,11 @@ public class GeneratePeriods {
                 continue;
             }
             PeriodResponse added = periods.add(id, name, start, end);
-            audit.change("PERIOD_ADDED", id, request.user(), "period=" + added.name(), "from=" + added.from(),
+            audit.change("PERIOD_ADDED", id, user, "period=" + added.name(), "from=" + added.from(),
                     "to=" + added.to());
             made++;
         }
-        result.set(new PeriodsGenerated(made, periods.list(id)));
+        return made;
     }
 
     /** The four calendar quarters of a year, named yyyy-Q1 to yyyy-Q4, each added as the period form would add it. */

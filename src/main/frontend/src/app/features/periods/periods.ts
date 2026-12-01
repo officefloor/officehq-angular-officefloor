@@ -96,6 +96,23 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <p role="alert" data-testid="period-generate-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="rollover($event)" aria-label="Roll a fiscal year over">
+        <label for="rollover-year">Roll over fiscal year (yyyy)</label>
+        <input
+          id="rollover-year"
+          data-testid="rollover-year"
+          inputmode="numeric"
+          [value]="rolloverYear()"
+          (input)="onRolloverField($event)"
+        />
+        <button type="submit" data-testid="rollover" [disabled]="rolling()">Roll year over</button>
+        @if (rolloverMade() !== null) {
+          <p role="status">Made <span data-testid="rollover-made">{{ rolloverMade() }}</span> periods.</p>
+        }
+        @if (rolloverError(); as err) {
+          <p role="alert" data-testid="rollover-error">{{ err }}</p>
+        }
+      </form>
       <form (submit)="importOpenings($event)" aria-label="Paste opening balances">
         <label for="opening-import">Opening balances (one name,period,amount per line)</label>
         <textarea
@@ -207,6 +224,10 @@ export class PeriodsSection {
   protected readonly openingDone = signal<number | null>(null);
   protected readonly openingError = signal<string | null>(null);
   protected readonly importing = signal(false);
+  protected readonly rolloverYear = signal('');
+  protected readonly rolloverMade = signal<number | null>(null);
+  protected readonly rolloverError = signal<string | null>(null);
+  protected readonly rolling = signal(false);
   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
 
   constructor() {
@@ -353,6 +374,35 @@ export class PeriodsSection {
     }
   }
 
+  protected onRolloverField(e: Event): void {
+    this.rolloverYear.set((e.target as HTMLInputElement).value);
+    this.rolloverError.set(null);
+  }
+
+  protected async rollover(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.rolling()) return;
+    this.rolloverError.set(null);
+    this.rolloverMade.set(null);
+    const year = this.rolloverYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.rolloverError.set('The year must be a year (yyyy).');
+      return;
+    }
+    this.rolling.set(true);
+    try {
+      this.rolloverMade.set(await this.periods.rollover(year));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rolloverError.set(refusal ?? 'The year could not be rolled over.');
+    } finally {
+      this.rolling.set(false);
+    }
+  }
+
   protected fiscalYear(date: string): string {
     return Periods.fiscalYear(date, this.settings.fiscalStartMonth());
   }
@@ -412,6 +462,9 @@ export class PeriodsSection {
     this.genQuarterYear.set('');
     this.generated.set(null);
     this.genError.set(null);
+    this.rolloverYear.set('');
+    this.rolloverMade.set(null);
+    this.rolloverError.set(null);
     this.openingText.set('');
     this.openingDone.set(null);
     this.openingError.set(null);
