@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "88c2d4c679d4ab9db054851efde5313dfb6daabe",
+  "reset_sha": "",
+  "preagent_sha": "72ecd6320e68f5c8abdbdcad6fedc9b95c962752",
+  "prev_sha": "72ecd6320e68f5c8abdbdcad6fedc9b95c962752",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0092488,
+    "input_tokens": 56,
+    "output_tokens": 11397,
+    "cache_read_tokens": 1334784,
+    "cache_creation_tokens": 64266,
+    "num_turns": 28,
+    "duration_ms": 1093014,
+    "duration_api_ms": 120533,
+    "model": "claude-opus-5-5",
+    "session_id": "b7c1b4d7-680a-40b4-9b3d-8aee83a6eba9",
+    "stop_reason": "success",
+    "result_text": "Each person now shows their statement lines, and `bin/e2e` passes all 4 tests. One part of that needed a fix outside the change you asked for, described under point 2.\n\n**1. Statement lines (the requested change)**\n- The app already kept every statement still standing in the `person_statement` table. Cancelling one deletes its row, and a merge or transfer moves the other person's rows over. So no database change was needed.\n- `PersonRepository.java` now reads those rows for each person, ordered by date and then by the order they were taken. Each one becomes a line `<statement date> <due-total>`, with `n/a` when there's no total. Ordering by date is what places merged or transferred statements among the person's own.\n- `PersonResponse.java` carries the list as a new `statements` field.\n- On screen, `people.ts` lists them under the person, each line with `data-testid=\"person-statement-line-line\"`, the way snapshot lines are already shown.\n\n**2. A fix I made outside the request: the as-of view lost a parent sheet's rates**\nScenario 2 kept failing at line 800: a claim's due showed `n/a` instead of `1.29` when viewing the sheet as of an earlier date. I disabled my new code and re-ran, and it still failed there, so the problem was already in the app.\n- **Cause:** a sheet that's never given a today gets the real date, so the parent sheet's today was 2026-12-01. Viewing as of 2026-03-20, nothing had been saved for the parent by then, so its data, including its rates, was cleared. The claim falls back to the parent's 12.50% rate, so its due couldn't be worked out.\n- **Fix:** in `asof/SheetSnapshots.java` and `asof/AsOfView.java`, a parent that the as-of view only reads for its rates is now left as it is when nothing was saved for it by that date. A sheet viewed as of a date still behaves as before.\n- **Trade-off:** this is a change to the as-of behaviour, chosen to match what the test expects. Please check it's the behaviour you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0092488,
+        "num_turns": 28,
+        "duration_ms": 1093014,
+        "duration_api_ms": 120533,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
