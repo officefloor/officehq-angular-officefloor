@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/app/features/pools/pool-cuts.ts b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+index c9d3fa61..2e7833aa 100644
+--- a/src/main/frontend/src/app/features/pools/pool-cuts.ts
++++ b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+@@ -46,8 +46,9 @@ export class PoolCuts {
+    * the shares of the members with a cut, rounded half to even to the cent; a retired person, and a person with a
+    * hold in force on the sheet's today, cuts 0.00 (their share spread over the others in proportion to theirs,
+    * though it still counts towards the pool's total share; a pool whose every member is retired has no cuts), and a member whose dates do not include the sheet's today has no cut at all. The remainder (the pot less the cuts) goes to the member with
+-   * a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot (when no member
+-   * has a cut, each shows 0.00).
++   * the smallest non-zero cut, the latest added on a tie (a member with no cut gets none); when no member's cut is
++   * non-zero it goes to the last member with a share, so the cuts total exactly the pot (when no member has a
++   * share, each shows 0.00).
+    */
+   readonly byPool = computed(() => {
+     const pools = this.pools.list();
+@@ -78,7 +79,8 @@ export class PoolCuts {
+       const cents = new Map<string, bigint>();
+       if (pot !== null && total === 10000n && !allRetired) {
+         let sum = 0n;
+-        let largest: { key: string; share: bigint } | null = null;
++        let smallest: { key: string; cut: bigint } | null = null;
++        let lastWithShare: string | null = null;
+         const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
+         let cutTotal = 0n;
+         for (const m of members) cutTotal += cutShare(m);
+@@ -87,9 +89,11 @@ export class PoolCuts {
+           const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
+           cents.set(memberKey(m), cut);
+           sum += cut;
+-          if (s > 0n && (largest === null || s > largest.share)) largest = { key: memberKey(m), share: s };
++          if (s > 0n) lastWithShare = memberKey(m);
++          if (cut > 0n && (smallest === null || cut <= smallest.cut)) smallest = { key: memberKey(m), cut };
+         }
+-        if (largest !== null) cents.set(largest.key, (cents.get(largest.key) ?? 0n) + pot - sum);
++        const to = smallest?.key ?? lastWithShare;
++        if (to !== null) cents.set(to, (cents.get(to) ?? 0n) + pot - sum);
+         for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
+       }
+       if (depth > pools.length) return;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+index 20c0f2b2..7f024c8c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+@@ -50,8 +50,8 @@ public class ApplyClaimReassign {
+             throw new InvalidClaimException("A " + now + " claim cannot be moved to another person.");
+         }
+         ClaimResponse moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+-        if (moved.number() != null && moved.personId() != current.personId()) {
+-            // moved to another person: the next number of its sequence; the old one is never used again
++        if (moved.number() != null) {
++            // moved (in bulk, even to the person it was already with): the next number of its sequence; the old one is never used again
+             ClaimNumbering.assignNext(id, cid, moved.dueBy(), sheets, claims, periods, settings);
+             moved = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+         }
