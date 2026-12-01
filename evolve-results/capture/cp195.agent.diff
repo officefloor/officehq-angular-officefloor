@@ -1,0 +1,33 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 191c2964..c4cbe20b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -373,6 +373,9 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+             <button type="button" data-testid="person-unstate" (click)="unstate(p)">
+               Cancel last statement<span class="visually-hidden"> of {{ p.name }}</span>
+             </button>
++            <button type="button" data-testid="person-export-statement" (click)="exportStatementCsv(p)">
++              Download statement<span class="visually-hidden"> of {{ p.name }}</span> as CSV
++            </button>
+             <span>
+               @if (show()('retired')) {Retired <span data-testid="person-retired">{{ p.retiredFrom === null ? 'no' : 'yes' }}</span>}
+               from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+@@ -969,6 +972,18 @@ export class PeopleSection {
+   }
+ 
+   /** Download rows as a CSV file, quoting a field holding a quote, comma or line end. */
++  /** Download the person's statement: each claim their last statement bound, oldest first, with its bound figure. */
++  protected async exportStatementCsv(p: Person): Promise<void> {
++    await this.session.settled();
++    const lines = [['number', 'date', 'amount', 'figure', 'status']];
++    const mine = [...(this.claims.byPerson().get(p.id) ?? [])].reverse();
++    for (const c of mine) {
++      if (!c.stated || c.status === 'DELETED') continue;
++      lines.push([c.number ?? '', c.date, c.amount, this.claims.due(c, p.grades), c.status]);
++    }
++    this.download(lines, `statement-${this.session.sheet()?.id ?? 'sheet'}-${p.id}.csv`);
++  }
++
+   private download(lines: string[][], name: string): void {
+     const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+     const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
