@@ -31,7 +31,7 @@ public class ClaimRepository {
             rs.getBoolean("late_entry"),
             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
             rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"), List.of(),
-            (Integer) rs.getObject("settle_batch", Integer.class));
+            (Integer) rs.getObject("settle_batch", Integer.class), List.of());
 
     /**
      * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
@@ -621,6 +621,30 @@ public class ClaimRepository {
                 sheetId, id, user, java.sql.Date.valueOf(day), text);
     }
 
+    /**
+     * Add a line to a DRAFT claim and set its amount to its lines' quantities times unit amounts added up; false
+     * when the sheet has no such draft.
+     */
+    public boolean addLine(String sheetId, long id, String label, int qty, BigDecimal unit) {
+        Integer drafts = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND id = ? AND status = 'DRAFT'",
+                Integer.class, sheetId, id);
+        if (drafts == null || drafts == 0) {
+            return false;
+        }
+        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)", sheetId, id,
+                label, qty, unit);
+        jdbc.update("UPDATE claim SET amount = (SELECT COALESCE(SUM(l.qty * l.unit), 0) FROM claim_line l"
+                + " WHERE l.sheet_id = ? AND l.claim_id = ?) WHERE sheet_id = ? AND id = ?", sheetId, id, sheetId, id);
+        return true;
+    }
+
+    /** Whether a claim has lines (its amount is then theirs added up). */
+    public boolean hasLines(String sheetId, long id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                Integer.class, sheetId, id);
+        return n != null && n > 0;
+    }
+
     /** The claims with their status logs and comments, oldest line first. */
     private List<ClaimResponse> withLogs(String sheetId, List<ClaimResponse> found) {
         if (found.isEmpty()) {
@@ -643,8 +667,17 @@ public class ClaimRepository {
                             .add(rs.getString("by_user") + " on " + rs.getDate("comment_date").toLocalDate() + ": "
                                     + rs.getString("text"));
                 }, args);
+        java.util.Map<Long, List<String>> lines = new java.util.HashMap<>();
+        String lsql = "SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ?"
+                + (found.size() == 1 ? " AND claim_id = ?" : "") + " ORDER BY id";
+        jdbc.query(lsql, rs -> {
+                    lines.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(rs.getString("label") + " " + rs.getInt("qty") + " x "
+                                    + rs.getBigDecimal("unit").setScale(2).toPlainString());
+                }, args);
         return found.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))
-                        .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of()))))
+                        .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of())))
+                        .withLines(List.copyOf(lines.getOrDefault(c.id(), List.of()))))
                 .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     }
     /**
@@ -669,6 +702,7 @@ public class ClaimRepository {
         for (Long id : ids) {
             jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
             jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
+            jdbc.update("UPDATE claim_line SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
         }
         jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, settle_batch = NULL,"
                 + " batch_key = NULL, locked_by = NULL, claim_number = NULL WHERE sheet_id = ? AND person_id = ?",

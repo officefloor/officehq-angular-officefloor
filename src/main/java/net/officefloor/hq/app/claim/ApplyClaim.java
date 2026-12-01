@@ -39,6 +39,10 @@ public class ApplyClaim {
         Retirement.refuse(people, id, current.personId(), date);
         Corrections.refuse(claims, id, current.personId(), request.corrects());
         ClaimRefs.refuseTakenRef(claims, id, request.ref(), cid);
+        // a claim with lines takes its amount from them: an edit may not type another
+        if (claims.hasLines(id, cid) && new java.math.BigDecimal(current.amount()).compareTo(request.amount()) != 0) {
+            throw new InvalidClaimException("The claim has lines: its amount is their total, " + current.amount() + ".");
+        }
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse edited = claims.update(id, cid, request.amount(), date, request.note(), request.corrects(),
                 request.ref(), request.tagsGiven() ? request.tags() : current.tags())

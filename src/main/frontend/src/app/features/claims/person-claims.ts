@@ -132,6 +132,37 @@ import { Settings } from '../settings/settings.service';
               <li data-testid="claim-comments-line">{{ line }}</li>
             }
           </ol>
+          <ol class="claim-lines" aria-label="Lines">
+            @for (line of c.lines ?? []; track $index) {
+              <li data-testid="claim-lines-line">{{ line }}</li>
+            }
+          </ol>
+          <label [for]="'claim-line-label-' + c.id">Line label</label>
+          <input
+            [id]="'claim-line-label-' + c.id"
+            data-testid="claim-line-label"
+            [value]="lineFields()[c.id]?.label ?? ''"
+            (input)="onLineField($event, c, 'label')"
+          />
+          <label [for]="'claim-line-qty-' + c.id">Quantity</label>
+          <input
+            [id]="'claim-line-qty-' + c.id"
+            data-testid="claim-line-qty"
+            inputmode="numeric"
+            [value]="lineFields()[c.id]?.qty ?? ''"
+            (input)="onLineField($event, c, 'qty')"
+          />
+          <label [for]="'claim-line-unit-' + c.id">Unit amount</label>
+          <input
+            [id]="'claim-line-unit-' + c.id"
+            data-testid="claim-line-unit"
+            inputmode="decimal"
+            [value]="lineFields()[c.id]?.unit ?? ''"
+            (input)="onLineField($event, c, 'unit')"
+          />
+          <button type="button" data-testid="claim-line-add" (click)="addLine(c)">
+            Add line<span class="visually-hidden"> to claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <label [for]="'claim-comment-text-' + c.id">Comment</label>
           <input
             [id]="'claim-comment-text-' + c.id"
@@ -523,6 +554,40 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be split.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The line typed for each claim, by claim id. */
+  protected readonly lineFields = signal<Readonly<Record<number, { label: string; qty: string; unit: string }>>>({});
+
+  protected onLineField(event: Event, c: Claim, key: 'label' | 'qty' | 'unit'): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.lineFields.update((m) => ({
+      ...m,
+      [c.id]: { ...(m[c.id] ?? { label: '', qty: '', unit: '' }), [key]: value },
+    }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async addLine(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.acting.add(c.id);
+    this.actionError.set(null);
+    try {
+      await this.claims.addLine(c.id, this.lineFields()[c.id] ?? { label: '', qty: '', unit: '' });
+      this.lineFields.update((m) => {
+        const next = { ...m };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The line could not be added.' });
     } finally {
       this.acting.delete(c.id);
     }

@@ -54,6 +54,8 @@ export interface Claim {
   voidReason?: string | null;
   /** The claim's comments, oldest first: "<user> on <date>: <text>". */
   comments?: string[];
+  /** The claim's lines, in the order added: "<label> <qty> x <unit>"; with lines its amount is their total. */
+  lines?: string[];
   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never settled. */
   batch?: number | null;
 }
@@ -814,6 +816,17 @@ export class Claims {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${id}/comments`, { user, text }),
+    );
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Add a line to a DRAFT claim; the store refuses a bad line, a claim not a DRAFT, locked or in a closed period. */
+  async addLine(id: number, line: { label: string; qty: string; unit: string }): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${id}/lines`, { user, ...line }),
     );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
