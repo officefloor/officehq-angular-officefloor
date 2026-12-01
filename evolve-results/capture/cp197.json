@@ -1,0 +1,64 @@
+{
+  "checkpoint": 197,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp197_activity-counts",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9aeed5af3d629210af13d3b0e65d98289b32ec01",
+  "reset_sha": "",
+  "preagent_sha": "4c9e459fd833006547b3f9a415bb8fe66a6fda5e",
+  "prev_sha": "4c9e459fd833006547b3f9a415bb8fe66a6fda5e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5189568000000001,
+    "input_tokens": 30,
+    "output_tokens": 5044,
+    "cache_read_tokens": 446464,
+    "cache_creation_tokens": 41083,
+    "num_turns": 14,
+    "duration_ms": 327904,
+    "duration_api_ms": 48406,
+    "model": "claude-opus-5-5",
+    "session_id": "6a6538bd-bfab-4b25-8e65-efd75b171dd2",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an Activity section that counts its audit lines. For each user and each event it shows one line, `<user> <EVENT> <count>`, sorted by user and then by event. `bin/e2e` passes all 4 acceptance tests.\n\n**Server**\n- A new endpoint, `GET /api/sheets/{sheetId}/activity`, is set up in `src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml`.\n- The counting is in `src/main/java/net/officefloor/hq/app/audit/LoadActivity.java`. It reads the sheet's lines from the audit file using the existing audit service, and takes the user from each line's `by=` field.\n- It sends the result back with the existing `RespondWithAuditLines` step.\n- Viewing the activity only reads the audit file. It writes nothing to it and nothing to the store.\n\n**Front end**\n- The new component is `src/main/frontend/src/app/features/audit/activity.ts`. It has an `activity-show` button, one `activity-line` per result, and an `activity-error` message if the read fails.\n- I put the section on the home screen right under the audit viewer.\n- Like the audit viewer, it clears when a sheet is loaded and clears the old lines each time the button is pressed.\n\nI didn't change the database schema.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5189568000000001,
+        "num_turns": 14,
+        "duration_ms": 327904,
+        "duration_api_ms": 48406,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp197.agent.jsonl",
+  "agent_diff_file": "cp197.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

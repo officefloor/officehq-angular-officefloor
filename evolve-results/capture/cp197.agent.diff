@@ -1,0 +1,144 @@
+diff --git a/src/main/frontend/src/app/features/audit/activity.ts b/src/main/frontend/src/app/features/audit/activity.ts
+new file mode 100644
+index 00000000..4cae7f88
+--- /dev/null
++++ b/src/main/frontend/src/app/features/audit/activity.ts
+@@ -0,0 +1,64 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++interface ActivityLines {
++  lines: string[];
++}
++
++/** The sheet's activity: for every user and every event in the sheet's audit lines, one line
++ *  `<user> <EVENT> <count>`, sorted by user then event. It reads the file; it is not a second record. */
++@Component({
++  selector: 'app-activity',
++  template: `
++    <section aria-labelledby="activity-heading">
++      <h2 id="activity-heading">Activity</h2>
++      <button type="button" data-testid="activity-show" [disabled]="busy()" (click)="show()">Show activity</button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="activity-error">{{ err }}</p>
++      }
++      <ul aria-label="Activity by user and event">
++        @for (line of lines(); track $index) {
++          <li data-testid="activity-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class ActivitySection {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++
++  constructor() {
++    // A newly loaded sheet starts with no activity shown.
++    effect(() => {
++      this.session.loads();
++      untracked(() => {
++        this.lines.set([]);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected async show(): Promise<void> {
++    const sheet = this.session.sheet();
++    if (!sheet || this.busy()) return;
++    this.error.set(null);
++    this.lines.set([]);
++    this.busy.set(true);
++    try {
++      const res = await firstValueFrom(
++        this.http.get<ActivityLines>(`/api/sheets/${encodeURIComponent(sheet.id)}/activity`),
++      );
++      this.lines.set(res.lines);
++    } catch {
++      this.error.set('The activity could not be read.');
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 4e40d812..c5e59c05 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -11,6 +11,7 @@ import { VoidReasonsSection } from '../settings/void-reasons';
+ import { TemplatesSection } from '../settings/templates';
+ import { SummarySection } from '../summary/summary';
+ import { AuditViewerSection } from '../audit/audit-viewer';
++import { ActivitySection } from '../audit/activity';
+ import { PoolsSection } from '../pools/pools';
+ import { CrewsSection } from '../crews/crews';
+ import { NotesSection } from '../notes/notes';
+@@ -27,7 +28,7 @@ function errorText(err: unknown, fallback: string): string {
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, UserLocaleSection, UserColumnsSection],
++  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, UserLocaleSection, UserColumnsSection],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+@@ -111,6 +112,7 @@ function errorText(err: unknown, fallback: string): string {
+           <app-notes />
+           <app-tree-search />
+           <app-audit-viewer />
++          <app-activity />
+         } @else {
+           <p data-testid="sheet-none">No sheet loaded.</p>
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/audit/LoadActivity.java b/src/main/java/net/officefloor/hq/app/audit/LoadActivity.java
+new file mode 100644
+index 00000000..3a20080f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/LoadActivity.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** The sheet's activity, read from the audit file (it is not a second record): for every user and every
++ * event in the sheet's lines, one line {@code <user> <EVENT> <count>}, sorted by user then event. */
++public class LoadActivity {
++    public void load(@PathVariable("sheetId") String sheetId, Audit audit, Out<AuditLinesResponse> out) {
++        Map<String, Map<String, Integer>> counts = new TreeMap<>();
++        for (String line : audit.linesFor(sheetId.trim(), null)) {
++            String[] tokens = line.split(" ");
++            if (tokens.length < 3 || !tokens[2].startsWith("by=")) continue;
++            String user = tokens[2].substring("by=".length());
++            counts.computeIfAbsent(user, u -> new TreeMap<>()).merge(tokens[0], 1, Integer::sum);
++        }
++        List<String> lines = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> lines.add(user + " " + event + " " + n)));
++        out.set(new AuditLinesResponse(lines));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+new file mode 100644
+index 00000000..eb136a03
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+@@ -0,0 +1,7 @@
++# The sheet's activity (GET /api/sheets/{sheetId}/activity), read from the audit file: for every user and
++# every event in the sheet's lines, one line "<user> <EVENT> <count>", sorted by user then event.
++load:
++  class: net.officefloor.hq.app.audit.LoadActivity
++  next: respond
++respond:
++  class: net.officefloor.hq.app.audit.RespondWithAuditLines
