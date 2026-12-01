@@ -1,0 +1,138 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index f6d3bc71..6cd40752 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -449,12 +449,13 @@ export class Claims {
+   }
+ 
+   /**
+-   * Whether a claim is deferred now: OPEN with a deferred-until date after the sheet's today. Until then it
++   * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral) with a
++   * deferred-until date after the sheet's today. Until then it
+    * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+    */
+   deferred(c: Claim): boolean {
+     const today = this.session.sheet()?.today;
+-    return c.status === 'OPEN' && !!c.deferUntil && !!today && c.deferUntil > today;
++    return (c.status === 'OPEN' || c.status === 'VOID') && !!c.deferUntil && !!today && c.deferUntil > today;
+   }
+ 
+   /** The date a claim was last deferred until (kept once the deferral has passed); blank when never deferred. */
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 0ecf99d6..fc71e26d 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -222,6 +222,9 @@ export class PoolRow {
+           <p role="alert" data-testid="pool-form-error">{{ err }}</p>
+         }
+       </form>
++      <p>
++        <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools as CSV</button>
++      </p>
+       @for (p of pools.list(); track p.name) {
+         <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [cuts]="cuts().get(p.name) ?? noCuts" />
+       }
+@@ -235,6 +238,7 @@ export class PoolsSection {
+   private readonly poolCuts = inject(PoolCuts);
+   protected readonly cuts = this.poolCuts.byPool;
+   private readonly session = inject(Session);
++  private readonly people = inject(People);
+   protected readonly name = signal('');
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+@@ -250,6 +254,30 @@ export class PoolsSection {
+     });
+   }
+ 
++  /**
++   * Download the pools as CSV: a header, then one line per member, pools and members in the order added, a pool
++   * member as pool:<name>, and the cut as shown (empty when none).
++   */
++  protected exportCsv(): void {
++    const byId = new Map(this.people.list().map((p) => [p.id, p.name]));
++    const lines = [['pool', 'member', 'share', 'cut']];
++    for (const p of this.pools.list()) {
++      const cuts = this.cuts().get(p.name) ?? this.noCuts;
++      for (const m of p.members) {
++        const name = m.pool !== null ? `pool:${m.pool}` : ((m.personId !== null ? byId.get(m.personId) : undefined) ?? m.name);
++        lines.push([p.name, name, m.share, cuts.get(memberKey(m)) ?? '']);
++      }
++    }
++    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
++    const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
++    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `pools-${this.session.sheet()?.id ?? 'sheet'}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected onName(e: Event): void {
+     this.name.set((e.target as HTMLInputElement).value);
+     this.error.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+index c6973959..9ef1047b 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
++++ b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+@@ -20,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
+  * rolled back, to show the sheet as of an earlier date.
+  *
+  * <p>The tables are found from the schema: every table with a {@code sheet_id} column (but the kept states
+- * themselves), plus the tables keyed only by a period, so a table added later is kept without change here.
++ * themselves), plus the tables keyed only by a period or a plan, so a table added later is kept without change here.
+  */
+ @Repository
+ public class SheetSnapshots {
+@@ -31,8 +31,10 @@ public class SheetSnapshots {
+     /** Tables put back first (the ones others refer to), in this order; the rest follow. */
+     private static final List<String> PARENTS_FIRST = List.of("PERSON", "PERIOD", "CLAIM");
+ 
+-    /** Tables without a sheet_id, scoped to the sheet through the period they belong to. */
+-    private static final Map<String, String> BY_PERIOD = Map.of("PERIOD_PERSON_TOTAL", "PERIOD_ID");
++    /** Tables without a sheet_id, scoped to the sheet through the row they belong to: column, then its table. */
++    private static final Map<String, List<String>> BY_PARENT = new LinkedHashMap<>(Map.of(
++            "PERIOD_PERSON_TOTAL", List.of("PERIOD_ID", "PERIOD"),
++            "PLAN_CLAIM", List.of("PLAN_ID", "PLAN")));
+ 
+     /** The sheet's own columns that are never put back (its identity and who created it). */
+     private static final Set<String> SHEET_FIXED = Set.of("ID", "CREATED_BY");
+@@ -113,8 +115,9 @@ public class SheetSnapshots {
+     }
+ 
+     private String scope(String table) {
+-        String byPeriod = BY_PERIOD.get(table);
+-        return byPeriod == null ? "sheet_id = ?" : byPeriod + " IN (SELECT id FROM period WHERE sheet_id = ?)";
++        List<String> parent = BY_PARENT.get(table);
++        return parent == null ? "sheet_id = ?"
++                : parent.get(0) + " IN (SELECT id FROM " + parent.get(1) + " WHERE sheet_id = ?)";
+     }
+ 
+     /** The tables a sheet's rows are kept from, the ones others refer to first. */
+@@ -132,7 +135,7 @@ public class SheetSnapshots {
+                 out.add(table);
+             }
+         }
+-        out.addAll(BY_PERIOD.keySet());
++        out.addAll(BY_PARENT.keySet());
+         return out;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 6a4e90f3..c6f21f5f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -34,10 +34,11 @@ public class ClaimRepository {
+             (Integer) rs.getObject("settle_batch", Integer.class));
+ 
+     /**
+-     * Whether a claim is deferred now: OPEN, with a deferred-until date after its sheet's today. Worked in
++     * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
++     * deferred-until date after its sheet's today. Worked in
+      * the query so every figure taken in the same transaction sees the sheet's today as it now stands.
+      */
+-    private static final String DEFERRED = "(status = 'OPEN' AND defer_until IS NOT NULL AND defer_until > "
++    private static final String DEFERRED = "(status IN ('OPEN', 'VOID') AND defer_until IS NOT NULL AND defer_until > "
+             + "(SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)) AS deferred";
+ 
+     private final JdbcTemplate jdbc;
