@@ -468,6 +468,17 @@ export class People {
     await Promise.all([this.reload(), this.pools.reload(), this.crews.reload()]);
   }
 
+  /**
+   * Undo the transfer that brought the person to this sheet (a steward only, on the sheet's today they arrived);
+   * rejects when the store refuses it. The person goes back to the sheet they came from, so the sheet is read again.
+   */
+  async transferUndo(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    await firstValueFrom(this.http.post(`${this.base(sheetId)}/${id}/transfer-undo`, { user }));
+    if (this.session.sheet()?.id !== sheetId) return;
+    await Promise.all([this.reload(), this.pools.reload(), this.crews.reload()]);
+  }
+
   /** Start (true) or stop (false) watching the person as the signed-in user; rejects when the store refuses it. */
   async watch(id: number, watch: boolean): Promise<void> {
     const { user, sheetId } = this.context();

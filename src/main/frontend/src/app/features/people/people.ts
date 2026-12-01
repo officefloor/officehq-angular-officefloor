@@ -471,6 +471,11 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-transfer" (click)="transfer(p)">
               Transfer<span class="visually-hidden"> {{ p.name }} to the sheet entered</span>
             </button>
+            @if (p.originSheet) {
+              <button type="button" data-testid="person-transfer-undo" (click)="transferUndo(p)">
+                Undo transfer<span class="visually-hidden"> of {{ p.name }} back to {{ p.originSheet }}</span>
+              </button>
+            }
             @if (patronError()?.id === p.id) {
               <span role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</span>
             }
@@ -1344,6 +1349,24 @@ export class PeopleSection {
           ? err.error
           : null;
       this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be transferred.' });
+    } finally {
+      this.transferring.delete(p.id);
+    }
+  }
+
+  protected async transferUndo(p: Person): Promise<void> {
+    if (this.transferring.has(p.id)) return; // a second press before the first has answered
+    this.rowError.set(null);
+    this.patronError.set(null);
+    this.transferring.add(p.id);
+    try {
+      await this.people.transferUndo(p.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The transfer could not be undone.' });
     } finally {
       this.transferring.delete(p.id);
     }

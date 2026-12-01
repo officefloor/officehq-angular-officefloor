@@ -581,8 +581,8 @@ public class PersonRepository {
         jdbc.update("UPDATE person_statement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM period_opening WHERE person_id = ?", id);
-        jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?,"
-                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
+        jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?, arrived_on = (SELECT today FROM sheet WHERE id = ?),"
+                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, toSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_terms SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
@@ -653,6 +653,12 @@ public class PersonRepository {
         Map<String, Object> shown = intoCount > 0 ? into : from;
         jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ? AND id = ?",
                 intoCount + fromCount, shown.get("stated_total"), shown.get("statement_date"), toSheet, intoId);
+    }
+
+    /** The sheet's today on which the person arrived by transfer, if they did. */
+    public java.util.Optional<java.time.LocalDate> arrivedOn(String sheetId, long id) {
+        return jdbc.queryForList("SELECT arrived_on FROM person WHERE sheet_id = ? AND id = ? AND origin_sheet IS NOT NULL"
+                + " AND arrived_on IS NOT NULL", java.sql.Date.class, sheetId, id).stream().findFirst().map(java.sql.Date::toLocalDate);
     }
 
     /** The sheet the person by this name (compared as names are compared) on this sheet was transferred from, if any. */

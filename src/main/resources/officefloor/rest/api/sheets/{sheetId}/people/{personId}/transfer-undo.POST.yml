@@ -1,0 +1,14 @@
+# Undo the transfer that brought a person to this sheet (POST /api/sheets/{sheetId}/people/{personId}/transfer-undo),
+# a steward only, on the sheet's today the person arrived: anyone else, any later day, or a person who did not arrive
+# by transfer is refused with 400. The person is transferred back to the sheet they came from by the transfer's rules
+# and lines; this sheet then writes PERSON_TRANSFER_UNDONE. Responds with the person's name and both sheet ids.
+validate:
+  class: net.officefloor.hq.app.person.ValidateTransferUndo
+  next: undo
+undo:
+  class: net.officefloor.hq.app.person.UndoTransfer
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithTransfer
+  govern: [ transaction ]
