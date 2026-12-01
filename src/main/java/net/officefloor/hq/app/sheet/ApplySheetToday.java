@@ -29,7 +29,7 @@ public class ApplySheetToday {
             claims.unlockAll(id);
             // each person's due-total as it stood on the day being left, before any period closes
             if (was.isPresent()) {
-                rollup.snapshot(id, user, before);
+                rollup.snapshot(id, user, was.get(), before);
             }
             // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it
             was.ifPresent(end -> history.keep(id, end));

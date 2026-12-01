@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
  * with a {@code sheet_id} column), so a table added later is copied without change here; the rows that point at a
  * person, a claim, a period or a pool are pointed at the clone's own copies.
  *
- * <p>Not copied: the statements (and the figures they bound), what the sheet kept of its earlier todays, its
+ * <p>Not copied: the statements (and the figures they bound), the people's snapshot lines, what the sheet kept of its earlier todays, its
  * numbering counters (the clone numbers its claims afresh), watches, delegations and its parent. Periods arrive open.
  */
 @Repository
@@ -28,7 +28,7 @@ public class SheetCloner {
 
     /** Tables never copied to a clone. */
     private static final Set<String> NOT_COPIED = Set.of("SHEET", "SHEET_HISTORY", "SHEET_SNAPSHOT",
-            "PERSON_STATEMENT", "CLAIM_SEQUENCE", "PERSON_WATCH", "SHEET_DELEGATION");
+            "PERSON_STATEMENT", "PERSON_SNAPSHOT", "CLAIM_SEQUENCE", "PERSON_WATCH", "SHEET_DELEGATION");
 
     /** Tables copied first (the ones others point at), in this order; the rest follow. */
     private static final List<String> PARENTS_FIRST = List.of("PERSON", "PERIOD", "POOL", "CLAIM");

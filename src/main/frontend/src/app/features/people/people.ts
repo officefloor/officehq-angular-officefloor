@@ -361,6 +361,13 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
                 }
               </ul>
             }
+            @if ((p.snapshots ?? []).length > 0) {
+              <ul aria-label="Snapshots">
+                @for (s of p.snapshots; track $index) {
+                  <li data-testid="person-snapshot-line">{{ s }}</li>
+                }
+              </ul>
+            }
             <span>
               On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             </span>

@@ -28,7 +28,7 @@ public class PersonRepository {
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
-                    false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"));
+                    false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"), List.of());
 
     private final JdbcTemplate jdbc;
 
@@ -143,6 +143,12 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
+    /** Record a snapshot line for the person: the day being left and their due-total then ("n/a" when none). */
+    public void addSnapshot(String sheetId, long personId, java.time.LocalDate day, String dueTotal) {
+        jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, snapshot_day, due_total) VALUES (?, ?, ?, ?)", sheetId,
+                personId, java.sql.Date.valueOf(day), dueTotal);
+    }
+
     /** Give the person an alias (stored trimmed). */
     public void addAlias(String sheetId, long personId, String alias) {
         jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", sheetId, personId,
@@ -252,6 +258,12 @@ public class PersonRepository {
                             rs.getDate("from_date").toLocalDate().toString(),
                             rs.getDate("to_date").toLocalDate().toString()));
                 }, sheetId);
+        Map<Long, List<String>> snapshots = new HashMap<>();
+        jdbc.query("SELECT person_id, snapshot_day, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY person_id, id",
+                rs -> {
+                    snapshots.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(rs.getDate("snapshot_day").toLocalDate() + " " + rs.getString("due_total"));
+                }, sheetId);
         Map<Long, List<String>> aliases = new HashMap<>();
         java.util.Set<String> treeKeys = treeKeys(sheetId);
         java.util.Set<Long> clashing = new java.util.HashSet<>();
@@ -272,7 +284,8 @@ public class PersonRepository {
         return found.stream()
                 .map(p -> p.with(grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()))
                         .withAliases(aliases.getOrDefault(p.id(), List.of())).withClashing(clashing.contains(p.id()))
-                        .withRetirements(retirements.getOrDefault(p.id(), List.of())))
+                        .withRetirements(retirements.getOrDefault(p.id(), List.of()))
+                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())))
                 .toList();
     }
 
@@ -502,6 +515,7 @@ public class PersonRepository {
         // dropped: holds, watchers, grades (and the person, with their contact)
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
@@ -522,7 +536,8 @@ public class PersonRepository {
                 + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
-        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);        // their tags go with them, noted as used on the other sheet
+        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person_snapshot SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);        // their tags go with them, noted as used on the other sheet
         for (String tags : jdbc.queryForList("SELECT tags FROM person WHERE id = ? AND tags IS NOT NULL", String.class, id)) {
             for (String tag : net.officefloor.hq.app.claim.ClaimTags.split(tags)) {
                 jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
@@ -553,6 +568,7 @@ public class PersonRepository {
         joinStatements(fromSheet, id, toSheet, intoId);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", fromSheet, id);
     }

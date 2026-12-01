@@ -102,9 +102,14 @@ public class Rollup {
         return sum.setScale(2);
     }
 
-    /** Record each person's due-total as it stands in {@code snapshot}, one SNAPSHOT line per person in list order. */
-    public void snapshot(String sheetId, String user, Snapshot snapshot) {
-        for (Figures f : snapshot.people().values()) {
+    /**
+     * Record each person's due-total as it stands in {@code snapshot} on the day being left, one SNAPSHOT line per
+     * person in list order, each kept as one of the person's snapshot lines.
+     */
+    public void snapshot(String sheetId, String user, java.time.LocalDate day, Snapshot snapshot) {
+        for (Map.Entry<Long, Figures> e : snapshot.people().entrySet()) {
+            Figures f = e.getValue();
+            people.addSnapshot(sheetId, e.getKey(), day, f.dueTotal());
             audit.change("SNAPSHOT", sheetId, user, "name=" + f.name(), "due-total=" + f.dueTotal());
         }
     }

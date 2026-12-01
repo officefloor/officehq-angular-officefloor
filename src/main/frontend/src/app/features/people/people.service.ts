@@ -41,6 +41,8 @@ export interface Person {
   retiredFrom: string | null;
   /** The person's past retirements (each ended by unretiring them), in the order they ended. */
   retirements: PastRetirement[];
+  /** The person's snapshot lines ("<day left> <due-total>"), one per SNAPSHOT written for them, oldest first. */
+  snapshots?: string[];
   /** The sheet the person was transferred from; null when they were never transferred. */
   originSheet: string | null;
   /** Whether the person has any hold. */
