@@ -1,0 +1,12 @@
+# Add a note (POST /api/sheets/{sheetId}/notes): a blank text is refused with 400 and writes nothing.
+# Responds with the notes.
+validate:
+  class: net.officefloor.hq.app.note.ValidateNote
+  next: apply
+apply:
+  class: net.officefloor.hq.app.note.ApplyNote
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.note.RespondWithNotes
+  govern: [ transaction ]

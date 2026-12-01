@@ -13,6 +13,7 @@ import { SummarySection } from '../summary/summary';
 import { AuditViewerSection } from '../audit/audit-viewer';
 import { PoolsSection } from '../pools/pools';
 import { CrewsSection } from '../crews/crews';
+import { NotesSection } from '../notes/notes';
 import { TreeSearchSection } from '../search/tree-search';
 import { UserLocaleSection } from '../locale/locale';
 import { UserColumnsSection } from '../columns/columns';
@@ -26,7 +27,7 @@ function errorText(err: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, CrewsSection, TreeSearchSection, AuditViewerSection, UserLocaleSection, UserColumnsSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, UserLocaleSection, UserColumnsSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -107,6 +108,7 @@ function errorText(err: unknown, fallback: string): string {
           <app-people />
           <app-pools />
           <app-crews />
+          <app-notes />
           <app-tree-search />
           <app-audit-viewer />
         } @else {

@@ -1,0 +1,9 @@
+# The sheet's notes (GET /api/sheets/{sheetId}/notes), newest first; under an as-of date, those added while the
+# sheet's today was on or before that date.
+load:
+  class: net.officefloor.hq.app.note.LoadNotes
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.note.RespondWithNotes
+  govern: [ readonly-transaction ]
