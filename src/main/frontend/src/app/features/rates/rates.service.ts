@@ -126,6 +126,28 @@ export class Rates {
   }
 
   /**
+   * Import pasted lines of grade,rate[,from[,to]]: all are checked first, then each is set in order.
+   * Resolves to how many were set; rejects when the store refuses any line (nothing is set).
+   */
+  async importRates(text: string): Promise<number> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const res = await firstValueFrom(
+      this.http.post<{ set: number; rates: Rate[] }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/rate-import`,
+        { user, text },
+      ),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      for (const saved of res.rates) {
+        this.list.update((l) => [...l.filter((r) => r.grade !== saved.grade || r.from !== saved.from), saved]);
+      }
+    }
+    return res.set;
+  }
+
+  /**
    * Preview a candidate rate for a grade, saving nothing: how many OPEN and PENDING claims would show a
    * different due and the sum of the differences. Rejects when the store refuses it.
    */

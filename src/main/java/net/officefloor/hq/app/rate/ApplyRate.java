@@ -15,6 +15,11 @@ public class ApplyRate {
         if (sheets.today(id).isEmpty()) {
             throw new SheetNotFoundException(id);
         }
+        rate.set(set(id, request, rates, audit, rollup));
+    }
+
+    /** Sets one checked rate on an existing sheet, writing RATE_SET and the rollups it changed. */
+    static RateResponse set(String id, ValidRate request, RateRepository rates, Audit audit, Rollup rollup) {
         Rollup.Snapshot before = rollup.take(id);
         RateResponse set = rates.set(id, request.grade(), request.rate(), request.from(), request.to());
         java.util.List<String> fields = new java.util.ArrayList<>();
@@ -28,6 +33,6 @@ public class ApplyRate {
         }
         audit.change("RATE_SET", id, request.user(), fields.toArray(new String[0]));
         rollup.record(id, request.user(), before);
-        rate.set(set);
+        return set;
     }
 }

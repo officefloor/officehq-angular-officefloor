@@ -74,6 +74,23 @@ import { Rates } from './rates.service';
           <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="runImport($event)" aria-label="Import rates">
+        <label for="import-rates">Rates to import, one per line: grade,rate,from,to (from and to optional)</label>
+        <textarea
+          id="import-rates"
+          data-testid="import-rates"
+          rows="4"
+          [value]="importText()"
+          (input)="onImportText($event)"
+        ></textarea>
+        <button type="submit" data-testid="import-rates-submit" [disabled]="importBusy()">Import rates</button>
+        @if (importSet() !== null) {
+          <p aria-live="polite">Rates set: <span data-testid="import-rates-set">{{ importSet() }}</span></p>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-rates-error">{{ err }}</p>
+        }
+      </form>
       <ul aria-label="Rate of each grade">
         @for (g of grades; track g) {
           <li>
@@ -113,6 +130,10 @@ export class RatesSection {
   protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
   protected readonly previewError = signal<string | null>(null);
   protected readonly previewBusy = signal(false);
+  protected readonly importText = signal('');
+  protected readonly importSet = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  protected readonly importBusy = signal(false);
 
   constructor() {
     // A newly loaded sheet starts with an empty form.
@@ -126,6 +147,9 @@ export class RatesSection {
         this.previewPct.set('');
         this.previewResult.set(null);
         this.previewError.set(null);
+        this.importText.set('');
+        this.importSet.set(null);
+        this.importError.set(null);
       });
     });
   }
@@ -176,6 +200,35 @@ export class RatesSection {
       this.previewError.set(refusal ?? 'The rate could not be previewed.');
     } finally {
       this.previewBusy.set(false);
+    }
+  }
+
+  protected onImportText(e: Event): void {
+    this.importText.set((e.target as HTMLTextAreaElement).value);
+    this.importError.set(null);
+  }
+
+  /** Import pasted rate lines: all are checked by the store first; nothing is set if any fails. */
+  protected async runImport(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.importBusy()) return;
+    this.importError.set(null);
+    this.importSet.set(null);
+    if (!this.importText().trim()) {
+      this.importError.set('Paste at least one line of grade,rate[,from[,to]].');
+      return;
+    }
+    this.importBusy.set(true);
+    try {
+      this.importSet.set(await this.rates.importRates(this.importText()));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.importError.set(refusal ?? 'The rates could not be imported.');
+    } finally {
+      this.importBusy.set(false);
     }
   }
 

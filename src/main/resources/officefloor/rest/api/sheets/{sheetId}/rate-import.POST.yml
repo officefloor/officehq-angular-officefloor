@@ -1,0 +1,14 @@
+# Rate import (POST /api/sheets/{sheetId}/rate-import): pasted lines of grade,rate[,from[,to]] (blank
+# lines skipped). Every line is checked first with the rate form's rules; if any fails, 400 and
+# nothing is set. Otherwise each is set in order exactly as PUT rates/{grade} would (replacing the
+# grade's rate for the same from-date, writing RATE_SET). Responds with how many were set.
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRateImport
+  next: apply
+apply:
+  class: net.officefloor.hq.app.rate.ApplyRateImport
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithRateImport
+  govern: [ transaction ]

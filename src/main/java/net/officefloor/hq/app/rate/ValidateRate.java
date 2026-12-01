@@ -25,18 +25,23 @@ public class ValidateRate {
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
             Out<ValidRate> body) throws InvalidRateException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
+        body.set(check(request.user().trim(), grade, request.rate(), request.from(), request.to()));
+    }
+
+    /** Checks one rate with the rate form's rules; the rate as it would be set. */
+    static ValidRate check(String user, String grade, String rateText, String fromInput, String toInput) throws InvalidRateException {
         String g = grade == null ? "" : grade.trim();
         if (!GRADES.contains(g)) {
             throw new InvalidRateException("The grade must be A, B or C.");
         }
-        String rate = request.rate() == null ? "" : request.rate().trim();
+        String rate = rateText == null ? "" : rateText.trim();
         if (rate.isEmpty()) {
             throw new InvalidRateException("A rate needs a percent.");
         }
         if (!PERCENT.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
             throw new InvalidRateException("The rate must be a percent from 0.00 to 100.00 with up to two decimals.");
         }
-        String fromText = request.from() == null ? "" : request.from().trim();
+        String fromText = fromInput == null ? "" : fromInput.trim();
         LocalDate from = null;
         if (!fromText.isEmpty()) {
             try {
@@ -45,7 +50,7 @@ public class ValidateRate {
                 throw new InvalidRateException("The from-date must be a date (yyyy-mm-dd), or blank for from the start.");
             }
         }
-        String toText = request.to() == null ? "" : request.to().trim();
+        String toText = toInput == null ? "" : toInput.trim();
         LocalDate to = null;
         if (!toText.isEmpty()) {
             try {
@@ -57,6 +62,6 @@ public class ValidateRate {
                 throw new InvalidRateException("The to-date must not be before the from-date.");
             }
         }
-        body.set(new ValidRate(request.user().trim(), g, new BigDecimal(rate).setScale(2), from, to));
+        return new ValidRate(user, g, new BigDecimal(rate).setScale(2), from, to);
     }
 }
