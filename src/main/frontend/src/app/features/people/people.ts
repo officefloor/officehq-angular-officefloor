@@ -196,6 +196,23 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           <span role="alert" data-testid="person-error">{{ err }}</span>
         }
       </form>
+      <form (submit)="bulkRetire($event)" aria-label="Retire the selected people">
+        <label for="bulk-retire-date">Retire selected people from</label>
+        <input
+          id="bulk-retire-date"
+          type="date"
+          data-testid="bulk-retire-date"
+          [value]="bulkRetireFrom()"
+          (input)="onBulkRetireFrom($event)"
+        />
+        <button type="submit" data-testid="bulk-retire" [disabled]="bulkRetireBusy()">Retire selected people</button>
+        @if (bulkRetired() !== null) {
+          <span role="status">Retired <strong data-testid="bulk-retired">{{ bulkRetired() }}</strong></span>
+        }
+        @if (bulkRetireError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       <ul aria-label="People on the sheet">
         @for (p of people.visible(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -464,6 +481,12 @@ export class PeopleSection {
   /** How many people the last bulk grade changed; null while one runs or before any. */
   protected readonly bulkGraded = signal<number | null>(null);
   protected readonly bulkGradeError = signal<string | null>(null);
+  /** The date the bulk retire applies from; blank takes the sheet's today. */
+  protected readonly bulkRetireFrom = signal('');
+  protected readonly bulkRetireBusy = signal(false);
+  /** How many people the last bulk retire retired; null while one runs or before any. */
+  protected readonly bulkRetired = signal<number | null>(null);
+  protected readonly bulkRetireError = signal<string | null>(null);
 
   constructor() {
     // Re-read the people each time a sheet is loaded (or re-loaded).
@@ -477,6 +500,8 @@ export class PeopleSection {
         this.selected.set(new Set());
         this.bulkGraded.set(null);
         this.bulkGradeError.set(null);
+        this.bulkRetired.set(null);
+        this.bulkRetireError.set(null);
         this.quickError.set(null);
         this.pasteError.set(null);
         this.importError.set(null);
@@ -543,6 +568,40 @@ export class PeopleSection {
       return next;
     });
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+  }
+
+  protected onBulkRetireFrom(e: Event): void {
+    this.bulkRetireFrom.set((e.target as HTMLInputElement).value);
+    this.bulkRetireError.set(null);
+  }
+
+  /** Retire the ticked people (those shown), in list order, from the date; shows how many were retired. */
+  protected async bulkRetire(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.bulkRetireBusy()) return;
+    this.bulkRetireBusy.set(true);
+    this.bulkRetired.set(null);
+    this.bulkRetireError.set(null);
+    this.rowError.set(null); // the bulk retire is the next action on the selected rows
+    try {
+      const picked = this.selected();
+      const ids = this.people.visible().filter((p) => picked.has(p.id)).map((p) => p.id);
+      if (ids.length === 0) {
+        this.bulkRetireError.set('Select at least one person to retire.');
+        return;
+      }
+      this.bulkRetired.set(await this.people.bulkRetire(ids, this.bulkRetireFrom()));
+      this.selected.set(new Set());
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.bulkRetireError.set(refusal ?? 'The selected people could not be retired.');
+    } finally {
+      this.bulkRetireBusy.set(false);
+    }
   }
 
   protected onBulkGrade(e: Event): void {

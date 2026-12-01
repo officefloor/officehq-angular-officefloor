@@ -311,6 +311,23 @@ export class People {
     return res.changed;
   }
 
+  /**
+   * Retire each of these people, in list order, from a date (blank: the sheet's today) as the row's
+   * retire would; the whole action is refused when any of it is. Returns how many were retired.
+   */
+  async bulkRetire(ids: number[], from: string): Promise<number> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ retired: number; people: Person[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/bulk-retire`, {
+        user,
+        from: from.trim() || null,
+        personIds: ids,
+      }),
+    );
+    for (const person of res.people) this.replace(sheetId, person);
+    return res.retired;
+  }
+
   /** Take a statement of the person: binds their counting claims to their figures now, or as of a date
    *  (yyyy-mm-dd) on or before the sheet's today; a blank date takes it now. */
   async statement(id: number, asOf = ''): Promise<void> {

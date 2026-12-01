@@ -1,0 +1,14 @@
+# Bulk retire (POST /api/sheets/{sheetId}/bulk-retire): retire each selected person, in list order,
+# from a date (blank: the sheet's today) exactly as the row's retire would, each audited as
+# PERSON_RETIRED followed by its rollup lines. Refused with 400 (nothing written) on a bad date or no
+# one selected, and 404 when a selected person is not on the sheet. Answers how many were retired.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkRetire
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyBulkRetire
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkRetired
+  govern: [ transaction ]
