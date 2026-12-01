@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ba32a5ffca38d6f8fc759bce5b6f72e2a57f11f1",
+  "reset_sha": "",
+  "preagent_sha": "8700062c807e1550dbd5ad6c3b6481b104a80c06",
+  "prev_sha": "8700062c807e1550dbd5ad6c3b6481b104a80c06",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7653246,
+    "input_tokens": 40,
+    "output_tokens": 8527,
+    "cache_read_tokens": 856603,
+    "cache_creation_tokens": 52913,
+    "num_turns": 21,
+    "duration_ms": 375798,
+    "duration_api_ms": 81834,
+    "model": "claude-opus-5-5",
+    "session_id": "c1d517b9-4618-4ab6-98ae-1a55c6914838",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an escalation gap setting, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Setting:** \"Escalate after\" is a whole number of days (0\u20139999), not dated, and blank means off. Saving it writes `SETTING_CHANGED key=escalate-after value=<days>`.\n- **Escalation:** when you remind a claim and its previous reminder was at least that many days before the sheet's today, the app writes an `ESCALATE` line straight after the `REMIND` line. It names the claim with the same fields as `REMIND`. A claim's first reminder can't escalate because there is no previous one.\n- **Once per claim:** each claim now records whether it has been escalated, so a claim escalates at most once, ever. This holds even if the gap is later changed or turned off and back on.\n- **No change otherwise:** a refused reminder writes nothing, as before.\n\n**What changed**\n- **Data:** `V87__escalate_after.sql` adds an `escalate_after` column to the sheet and an `escalated` flag to each claim.\n- **Server, settings:** the new value is added to the settings request, validation, save, stored value and response, following the same pattern as grace days.\n- **Server, reminders:** `ApplyClaimRemind` locks the claim and reads its previous reminder date before updating it, then decides whether to escalate. The new `ClaimRepository` methods are `lockReminded` and `escalate`.\n- **Front end:** the settings screen has a new field (`setting-escalate-after`), a display of the current value (`setting-escalate-after-current`), and a check that the value is a whole number, with the same wording the server uses.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7653246,
+        "num_turns": 21,
+        "duration_ms": 375798,
+        "duration_api_ms": 81834,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
