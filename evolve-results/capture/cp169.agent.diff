@@ -1,0 +1,309 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 56e9d04e..d0c72e60 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -53,7 +53,7 @@ export interface Person {
+   /** Every hold on the person, in the order they were added: their open claims dated within one, and
+    *  not bound by a statement, count in no live total. */
+   holds: HoldFrom[];
+-  /** The person's own terms (days): they fix the due-by of the person's new claims ahead of their grade's and
++  /** The person's own terms (days) in force on the sheet's today: they fix the due-by of the person's new claims ahead of their grade's and
+    *  the sheet's terms; null when they have none. */
+   terms: number | null;
+   /** The person's contact, trimmed and lower-cased; null when they have none. */
+@@ -290,9 +290,10 @@ export class People {
+ 
+   /**
+    * Save an edit of the person at the version its editor loaded, recording the grade from a date
+-   * (blank: the sheet's today) and the person's own terms (blank: none); throws PersonConflict when it moved on.
++   * (blank: the sheet's today) and the person's own terms (blank: none) from a date (blank: from the beginning
++   * of time, as the terms in force on other dates are kept otherwise); throws PersonConflict when it moved on.
+    */
+-  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, contact: string, version: number, tags = ''): Promise<void> {
++  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, contact: string, version: number, tags = '', termsFrom = ''): Promise<void> {
+     const { user, sheetId } = this.context();
+     let person: Person;
+     try {
+@@ -306,6 +307,7 @@ export class People {
+           terms: terms.trim() || null,
+           contact: contact.trim() || null,
+           tags: tags.trim() || null,
++          termsFrom: termsFrom.trim() || null,
+         }),
+       );
+     } catch (err: unknown) {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 68eb0902..0efd5ed9 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -118,6 +118,14 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+           [value]="terms()"
+           (input)="onTerms($event)"
+         />
++        <label for="person-form-terms-from">Terms from (blank: from the beginning)</label>
++        <input
++          id="person-form-terms-from"
++          type="date"
++          data-testid="person-form-terms-from"
++          [value]="termsFrom()"
++          (input)="onTermsFrom($event)"
++        />
+         <label for="person-form-contact">Contact (blank: none)</label>
+         <input
+           id="person-form-contact"
+@@ -513,6 +521,8 @@ export class PeopleSection {
+   protected readonly gradeFrom = signal('');
+   /** The person's own terms typed in (days); blank for none. */
+   protected readonly terms = signal('');
++  /** The date the typed terms apply from (yyyy-mm-dd); blank for from the beginning of time. */
++  protected readonly termsFrom = signal('');
+   /** The person's contact typed in; blank for none. */
+   protected readonly contact = signal('');
+   /** The person's tags typed in, comma separated; blank for none. */
+@@ -810,6 +820,11 @@ export class PeopleSection {
+     this.error.set(null);
+   }
+ 
++  protected onTermsFrom(e: Event): void {
++    this.termsFrom.set((e.target as HTMLInputElement).value);
++    this.error.set(null);
++  }
++
+   protected onTags(e: Event): void {
+     this.tags.set((e.target as HTMLInputElement).value);
+     this.error.set(null);
+@@ -1342,6 +1357,7 @@ export class PeopleSection {
+     this.name.set(p.name);
+     this.grade.set(this.gradeNow(p));
+     this.gradeFrom.set('');
++    this.termsFrom.set('');
+     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
+     this.contact.set(p.contact ?? '');
+     this.tags.set(p.tags ? p.tags.split(',').join(', ') : '');
+@@ -1360,6 +1376,7 @@ export class PeopleSection {
+     const grade = this.grade();
+     const gradeFrom = this.gradeFrom();
+     const terms = this.terms().trim();
++    const termsFrom = this.termsFrom().trim();
+     const contact = this.contact().trim();
+     const tags = this.tags().trim();
+     if (!name.trim()) {
+@@ -1378,7 +1395,7 @@ export class PeopleSection {
+     this.busy.set(true);
+     try {
+       if (id === null) await this.people.add(name, grade, terms, contact, tags);
+-      else await this.people.edit(id, name, grade, gradeFrom, terms, contact, this.editingVersion(), tags);
++      else await this.people.edit(id, name, grade, gradeFrom, terms, contact, this.editingVersion(), tags, termsFrom);
+       this.reset();
+     } catch (err: unknown) {
+       if (err instanceof PersonConflict) {
+@@ -1421,6 +1438,7 @@ export class PeopleSection {
+     this.grade.set('A');
+     this.gradeFrom.set('');
+     this.terms.set('');
++    this.termsFrom.set('');
+     this.contact.set('');
+     this.tags.set('');
+     this.error.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index ba22f9a7..3aab3178 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -171,14 +171,24 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * The terms (days) that fix a claim's due-by: the person's own terms, else those in force on its date for
++     * The terms (days) that fix a claim's due-by: the person's own terms in force on its date, else those in force on its date for
+      * the grade the person held on the date (the grade's own terms, else the sheet's terms).
+      */
+     private int termsOn(String sheetId, long personId, LocalDate date) {
+-        List<Integer> own = jdbc.queryForList("SELECT terms FROM person WHERE sheet_id = ? AND id = ? AND terms IS NOT NULL",
++        // the person's own terms recorded from the latest from-date on or before the date (none: the grade's)
++        List<java.util.Optional<Integer>> dated = jdbc.query("SELECT terms FROM person_terms WHERE sheet_id = ? AND person_id = ?"
++                + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY",
++                (rs, n) -> java.util.Optional.ofNullable((Integer) rs.getObject("terms")), sheetId, personId, Date.valueOf(date));
++        if (!dated.isEmpty()) {
++            if (dated.get(0).isPresent()) {
++                return dated.get(0).get();
++            }
++        } else {
++            List<Integer> own = jdbc.queryForList("SELECT terms FROM person WHERE sheet_id = ? AND id = ? AND terms IS NOT NULL",
+                 Integer.class, sheetId, personId);
+-        if (!own.isEmpty()) {
+-            return own.get(0);
++            if (!own.isEmpty()) {
++                return own.get(0);
++            }
+         }
+         List<String> grades = jdbc.query("SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
+                 + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index c29ccb27..c00f07df 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -46,7 +46,7 @@ public class ApplyPerson {
+ 
+     /**
+      * Save a checked edit of a stored person as the form does: name, grade (recorded from the from-date or the
+-     * sheet's today when given or changed), terms and contact, audited PERSON_EDITED and rolled up. False when the
++     * sheet's today when given or changed), terms (recorded from their from-date when given) and contact, audited PERSON_EDITED and rolled up. False when the
+      * stored person moved on past the request's version (nothing written).
+      */
+     static boolean edit(String id, long pid, PersonResponse stored, PersonRequest request, PersonRepository people,
+@@ -62,8 +62,12 @@ public class ApplyPerson {
+             people.setGrade(id, pid, request.grade(), from);
+         }
+         Integer terms = request.terms() == null ? null : Integer.valueOf(request.terms());
+-        boolean termsChanged = !java.util.Objects.equals(terms, stored.terms());
+-        if (termsChanged) {
++        // terms with a from-date are recorded from it; without one, terms changed from those the row showed are
++        // recorded from the beginning of time
++        boolean termsChanged = request.termsFrom() != null || !java.util.Objects.equals(terms, stored.terms());
++        if (request.termsFrom() != null) {
++            people.setTermsFrom(id, pid, terms, LocalDate.parse(request.termsFrom()));
++        } else if (termsChanged) {
+             people.setTerms(id, pid, terms);
+         }
+         boolean contactChanged = !java.util.Objects.equals(request.contact(), stored.contact());
+@@ -78,7 +82,7 @@ public class ApplyPerson {
+         fields.add("name=" + edited.name());
+         fields.add("grade=" + edited.grade());
+         if (termsChanged) {
+-            fields.add("terms=" + (terms == null ? "" : terms));
++            fields.add("terms=" + (edited.terms() == null ? "" : edited.terms()));
+         }
+         if (contactChanged) {
+             fields.add("contact=" + (request.contact() == null ? "" : request.contact()));
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index dd635623..53a5c681 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -16,11 +16,13 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class PersonRepository {
+ 
+-    /** The columns of a person, with the grade in force on the sheet's today. */
++    /** The columns of a person, with the grade and the own terms in force on the sheet's today. */
+     private static final String COLUMNS = "SELECT p.id, p.name, (SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
+             + " AND (g.from_date IS NULL OR g.from_date <= s.today) ORDER BY g.from_date DESC NULLS LAST"
+             + " FETCH FIRST 1 ROW ONLY) AS grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
+-            + " p.retired_from, p.terms, p.contact, p.origin_sheet, p.tags FROM person p JOIN sheet s ON s.id = p.sheet_id";
++            + " p.retired_from, CASE WHEN EXISTS (SELECT 1 FROM person_terms t WHERE t.person_id = p.id AND t.from_date <= s.today)"
++            + " THEN (SELECT t.terms FROM person_terms t WHERE t.person_id = p.id AND t.from_date <= s.today"
++            + " ORDER BY t.from_date DESC FETCH FIRST 1 ROW ONLY) ELSE p.terms END AS terms, p.contact, p.origin_sheet, p.tags FROM person p JOIN sheet s ON s.id = p.sheet_id";
+ 
+     private static final RowMapper<PersonResponse> ROW =
+             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
+@@ -332,6 +334,20 @@ public class PersonRepository {
+         jdbc.update("UPDATE person SET terms = ? WHERE sheet_id = ? AND id = ?", terms, sheetId, id);
+     }
+ 
++    /**
++     * Record the person's own terms (days; null: none) from a date, replacing those recorded from that same date;
++     * terms recorded from other dates are kept.
++     */
++    public void setTermsFrom(String sheetId, long id, Integer terms, java.time.LocalDate from) {
++        java.sql.Date fromDate = java.sql.Date.valueOf(from);
++        int updated = jdbc.update("UPDATE person_terms SET terms = ? WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
++                terms, sheetId, id, fromDate);
++        if (updated == 0) {
++            jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms) VALUES (?, ?, ?, ?)",
++                    sheetId, id, fromDate, terms);
++        }
++    }
++
+     /** Lock the person's row until the transaction ends; false when the sheet has no such person. */
+     public boolean lock(String sheetId, long id) {
+         return !jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND id = ? FOR UPDATE", Long.class,
+@@ -536,6 +552,7 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
++        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
+     }
+     /**
+@@ -556,6 +573,7 @@ public class PersonRepository {
+         jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?,"
+                 + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
+         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
++        jdbc.update("UPDATE person_terms SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+         jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+         jdbc.update("UPDATE person_snapshot SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);        // their tags go with them, noted as used on the other sheet
+@@ -594,6 +612,7 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
++        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", fromSheet, id);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+index d520ec4f..4906055d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -8,7 +8,15 @@ import jakarta.validation.constraints.NotBlank;
+  * its grade from the beginning of time whatever the from-date. An edit also gives the version of
+  * the person its editor loaded; terms are the person's own terms in whole days, blank or null for none; the save is refused when the stored person has moved on since. The contact is stored trimmed and
+  * lower-cased; blank or null for none. The tags are comma separated, each trimmed and lower-cased, repeats dropped,
+- * stored sorted ("a,b"); blank or null for none.
++ * stored sorted ("a,b"); blank or null for none. The terms from-date (yyyy-mm-dd) dates an edit's terms: they are
++ * recorded from that date, keeping those recorded from other dates; blank or null records them from the beginning of
++ * time. An add records its terms from the beginning of time whatever the terms from-date.
+  */
+-public record PersonRequest(@NotBlank String user, String name, String grade, Long version, String gradeFrom, String terms, String contact, String tags) {
++public record PersonRequest(@NotBlank String user, String name, String grade, Long version, String gradeFrom, String terms, String contact, String tags,
++        String termsFrom) {
++
++    /** A request with no terms from-date. */
++    public PersonRequest(String user, String name, String grade, Long version, String gradeFrom, String terms, String contact, String tags) {
++        this(user, name, grade, version, gradeFrom, terms, contact, tags, null);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index 44a3e05e..1ec14ac8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -44,6 +44,14 @@ public class ValidatePerson {
+             }
+             terms = String.valueOf(Integer.parseInt(terms));
+         }
++        String termsFrom = request.termsFrom() == null || request.termsFrom().isBlank() ? null : request.termsFrom().trim();
++        if (termsFrom != null) {
++            try {
++                termsFrom = LocalDate.parse(termsFrom).toString();
++            } catch (DateTimeParseException e) {
++                throw new InvalidPersonException("The terms' from-date must be a date (yyyy-mm-dd).");
++            }
++        }
+         String contact = request.contact() == null || request.contact().isBlank() ? null
+                 : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
+         String tags;
+@@ -53,6 +61,6 @@ public class ValidatePerson {
+             throw new InvalidPersonException(e.getMessage());
+         }
+         return new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms,
+-                contact, tags);
++                contact, tags, termsFrom);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V89__person_terms_from.sql b/src/main/resources/db/migration/V89__person_terms_from.sql
+new file mode 100644
+index 00000000..48408666
+--- /dev/null
++++ b/src/main/resources/db/migration/V89__person_terms_from.sql
+@@ -0,0 +1,12 @@
++-- A person's own terms are dated: each row records the person's terms (days; NULL: none, so the grade's or the
++-- sheet's terms apply) from a date. person.terms keeps the terms from the beginning of time. A claim uses the
++-- terms in force on its date (the row whose from-date is the latest on or before it, else person.terms); the list
++-- shows those in force on the sheet's today. A person has at most one row per from-date.
++CREATE TABLE person_terms (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    from_date DATE NOT NULL,
++    terms INTEGER,
++    CONSTRAINT person_terms_from UNIQUE (person_id, from_date)
++);
++CREATE INDEX person_terms_sheet ON person_terms (sheet_id, person_id);
