@@ -588,6 +588,11 @@ export class Claims {
    * today (days from its date): 0 to 30, 31 to 60, 61 or more. A claim dated after today is 0 to 30; n/a is skipped.
    */
   aged(personId: number, grades: GradeHistory): { d0to30: string; d31to60: string; d61: string } {
+    return agedFigures(this.agedCents(personId, grades));
+  }
+
+  /** A person's open due by age bucket, in cents (see {@link aged}). */
+  private agedCents(personId: number, grades: GradeHistory): number[] {
     const today = this.session.sheet()?.today;
     const cents = [0, 0, 0];
     for (const c of this.byPerson().get(personId) ?? []) {
@@ -597,7 +602,14 @@ export class Claims {
       const age = today ? daysBetween(c.date, today) : 0;
       cents[age <= 30 ? 0 : age <= 60 ? 1 : 2] += toCents(d);
     }
-    return { d0to30: formatCents(cents[0]), d31to60: formatCents(cents[1]), d61: formatCents(cents[2]) };
+    return cents;
+  }
+
+  /** The sheet's open due by age: everyone's age buckets added up, not trimmed. */
+  sheetAged(people: readonly { id: number; grades: GradeHistory }[]): { d0to30: string; d31to60: string; d61: string } {
+    const cents = [0, 0, 0];
+    for (const p of people) this.agedCents(p.id, p.grades).forEach((v, i) => (cents[i] += v));
+    return agedFigures(cents);
   }
 
   /** How many of a person's claims that count are overdue. */
@@ -1077,4 +1089,8 @@ export class Claims {
 function trimmedSum(figures: readonly number[]): number {
   const sum = figures.reduce((s, f) => s + f, 0);
   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+}
+
+function agedFigures(cents: number[]): { d0to30: string; d31to60: string; d61: string } {
+  return { d0to30: formatCents(cents[0]), d31to60: formatCents(cents[1]), d61: formatCents(cents[2]) };
 }

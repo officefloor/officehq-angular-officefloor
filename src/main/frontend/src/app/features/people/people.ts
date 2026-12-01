@@ -27,6 +27,12 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         Settled total <strong data-testid="rollup-settled-total">{{ claims.sheetSettledTotal(people.list()) | fig }}</strong>,
         open total <strong data-testid="rollup-open-total">{{ claims.sheetOpenTotal(people.list()) | fig }}</strong>
       </p>
+      @let sheetAges = claims.sheetAged(people.list());
+      <p>
+        Open due by age: 0–30 days <strong data-testid="rollup-aged-0-30">{{ sheetAges.d0to30 | fig }}</strong>,
+        31–60 days <strong data-testid="rollup-aged-31-60">{{ sheetAges.d31to60 | fig }}</strong>,
+        61+ days <strong data-testid="rollup-aged-61">{{ sheetAges.d61 | fig }}</strong>
+      </p>
       <p>Cut total <strong data-testid="rollup-cut-total">{{ poolCuts.sheetTotal() | fig }}</strong></p>
       <p>
         Overdue <strong data-testid="rollup-overdue-count">{{ claims.sheetOverdueCount(people.list()) }}</strong>
