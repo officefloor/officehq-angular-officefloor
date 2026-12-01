@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * Every person of the sheet and every other sheet of its tree (its topmost ancestor and all that ancestor's
  * descendants) whose name or an alias contains the text (case ignored): the sheet's own people first in list
- * order, then the other sheets' by sheet id, each as "<sheet id> <name> <due-total>".
+ * order, then the other sheets' by sheet id, each as "<sheet id> <name> (<grade in force on its sheet's today>) <due-total>".
  */
 public class LoadSearch {
     public void load(@PathVariable("sheetId") String sheetId,
@@ -35,7 +35,7 @@ public class LoadSearch {
             for (PersonResponse p : people.list(sheet)) {
                 if (matches(p, text)) {
                     Rollup.Figures f = figures.get(p.id());
-                    lines.add(sheet + " " + p.name() + " " + (f == null ? "n/a" : f.dueTotal()));
+                    lines.add(sheet + " " + p.name() + " (" + p.grade() + ") " + (f == null ? "n/a" : f.dueTotal()));
                 }
             }
         }

@@ -305,7 +305,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               (change)="onSelect(p, $event)"
             />
             <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
-            <span data-testid="person-name">{{ p.name }}</span>
+            <span data-testid="person-name">{{ nameWithGrade(p) }}</span>
             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
             <label [attr.for]="'person-inline-grade-' + p.id">Grade for {{ p.name }}</label>
             <select
@@ -996,6 +996,11 @@ export class PeopleSection {
     return (gradeOn(p.grades, this.session.sheet()?.today ?? '') ?? p.grade) as Grade;
   }
 
+  /** The name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */
+  protected nameWithGrade(p: Person): string {
+    return `${p.name} (${this.gradeNow(p)})`;
+  }
+
   protected onQuickName(e: Event): void {
     this.quickName.set((e.target as HTMLInputElement).value);
     this.quickError.set(null);
@@ -1360,7 +1365,7 @@ export class PeopleSection {
   }
 
   protected patronNames(id: number): string {
-    return (this.people.patrons().get(id) ?? []).map((o) => `${o.person.name} ${formatCents(o.share)}`).join(', ');
+    return (this.people.patrons().get(id) ?? []).map((o) => `${this.nameWithGrade(o.person)} ${formatCents(o.share)}`).join(', ');
   }
 
   protected onPatronPick(p: Person, e: Event): void {

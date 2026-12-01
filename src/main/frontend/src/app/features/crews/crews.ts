@@ -6,6 +6,7 @@ import { Claims } from '../claims/claims.service';
 import { formatCents } from '../claims/money';
 import { People } from '../people/people.service';
 import { Person } from '../people/people.service';
+import { gradeOn } from '../people/grades';
 import { Crew, Crews } from './crews.service';
 
 /** A crew's due-total in cents: the lead's and the members' due-totals added up, as their rows show
@@ -36,7 +37,7 @@ function refusal(err: unknown, fallback: string): string {
     @let c = crew();
     <h3>{{ c.name }}</h3>
     <p>
-      Lead <strong data-testid="crew-lead">{{ nameOf(c.leadId, c.lead) }}</strong>
+      Lead <strong data-testid="crew-lead">{{ leadName(c) }}</strong>
       — due total <strong data-testid="crew-due-total">{{ dueTotal() | fig }}</strong>
     </p>
     <ul [attr.aria-label]="'Members of ' + c.name">
@@ -69,6 +70,7 @@ export class CrewRow {
   protected readonly people = inject(People);
   private readonly crews = inject(Crews);
   private readonly claims = inject(Claims);
+  private readonly session = inject(Session);
   protected readonly personId = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -77,6 +79,14 @@ export class CrewRow {
 
   /** The lead's and the members' due-totals added up, as their rows show them; n/a skipped. */
   protected readonly dueTotal = computed(() => formatCents(crewDueCents(this.crew(), this.byId(), this.claims)));
+
+  /** The lead as the screen shows a name: "<name> (<grade in force on the sheet's today>)"; the plain
+   *  recorded name when they are no longer on the sheet. */
+  protected leadName(c: Crew): string {
+    const lead = c.leadId === null ? undefined : this.byId().get(c.leadId);
+    if (!lead) return c.lead;
+    return `${lead.name} (${gradeOn(lead.grades, this.session.sheet()?.today ?? '') ?? lead.grade})`;
+  }
 
   protected nameOf(id: number | null, fallback: string): string {
     return (id === null ? undefined : this.byId().get(id)?.name) ?? fallback;
