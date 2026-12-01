@@ -5,7 +5,21 @@ import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
 import { formatCents } from '../claims/money';
 import { People } from '../people/people.service';
+import { Person } from '../people/people.service';
 import { Crew, Crews } from './crews.service';
+
+/** A crew's due-total in cents: the lead's and the members' due-totals added up, as their rows show
+ *  them; n/a skipped, as is anyone no longer on the sheet. */
+export function crewDueCents(c: Crew, byId: Map<number, Person>, claims: Claims): number {
+  let cents = 0;
+  for (const id of [c.leadId, ...c.members.map((m) => m.personId)]) {
+    const person = byId.get(id);
+    if (!person) continue;
+    const due = claims.dueCents(person.id, person.grades);
+    if (due !== null) cents += due;
+  }
+  return cents;
+}
 
 function refusal(err: unknown, fallback: string): string {
   return err instanceof HttpErrorResponse && (err.status === 400 || err.status === 403 || err.status === 409)
@@ -62,17 +76,7 @@ export class CrewRow {
   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
 
   /** The lead's and the members' due-totals added up, as their rows show them; n/a skipped. */
-  protected readonly dueTotal = computed(() => {
-    const c = this.crew();
-    let cents = 0;
-    for (const id of [c.leadId, ...c.members.map((m) => m.personId)]) {
-      const person = this.byId().get(id);
-      if (!person) continue;
-      const due = this.claims.dueCents(person.id, person.grades);
-      if (due !== null) cents += due;
-    }
-    return formatCents(cents);
-  });
+  protected readonly dueTotal = computed(() => formatCents(crewDueCents(this.crew(), this.byId(), this.claims)));
 
   protected nameOf(id: number, fallback: string): string {
     return this.byId().get(id)?.name ?? fallback;

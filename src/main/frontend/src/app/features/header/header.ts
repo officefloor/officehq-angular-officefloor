@@ -5,6 +5,8 @@ import { Session } from '../../core/session';
 import { FigurePipe } from '../../core/locale';
 import { STATUSES } from '../summary/summary';
 import { formatCents, toCents } from '../claims/money';
+import { Crews } from '../crews/crews.service';
+import { crewDueCents } from '../crews/crews';
 
 // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
 // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
@@ -24,7 +26,8 @@ import { formatCents, toCents } from '../claims/money';
       <p>Overdue total <strong data-testid="header-overdue-total">{{ claims.sheetOverdueTotal(people.list()) | fig }}</strong></p>
       <p>
         My due total <strong data-testid="my-due-total">{{ mine()?.due ?? '' | fig }}</strong>,
-        my overdue total <strong data-testid="my-overdue-total">{{ mine()?.overdue ?? '' | fig }}</strong>
+        my overdue total <strong data-testid="my-overdue-total">{{ mine()?.overdue ?? '' | fig }}</strong>,
+        my crew total <strong data-testid="my-crew-due-total">{{ myCrewDue() ?? '' | fig }}</strong>
       </p>
       @if (consolidated(); as c) {
         <p>
@@ -41,6 +44,7 @@ export class HeaderCounters {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
   private readonly session = inject(Session);
+  private readonly crews = inject(Crews);
 
   /** The sheet's own figures, as shown above, with those of all its descendants added; a sheet with no
    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
@@ -68,6 +72,20 @@ export class HeaderCounters {
       due: this.claims.dueTotal(me.id, me.grades),
       overdue: this.claims.overdueTotal(me.id, me.grades),
     };
+  });
+
+  /** The due-totals of the crews led by a person whose name or an alias is the signed-in user's name,
+   *  added up (each crew as its row shows it); null when no such person leads a crew. */
+  protected readonly myCrewDue = computed(() => {
+    const key = (this.session.user() ?? '').trim().toLowerCase();
+    if (!key) return null;
+    const same = (n: string) => n.trim().toLowerCase() === key;
+    const list = this.people.list();
+    const mine = new Set(list.filter((p) => same(p.name) || (p.aliases ?? []).some(same)).map((p) => p.id));
+    const led = this.crews.list().filter((c) => mine.has(c.leadId));
+    if (!led.length) return null;
+    const byId = new Map(list.map((p) => [p.id, p]));
+    return formatCents(led.reduce((sum, c) => sum + crewDueCents(c, byId, this.claims), 0));
   });
 
   protected readonly byStatus = computed(() => {
