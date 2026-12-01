@@ -1,0 +1,47 @@
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 31ea4f89..f5ebf56e 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -11,7 +11,7 @@ import { Settings } from '../settings/settings.service';
+ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+ 
+ // The sheet at a glance, worked from the same figures the lists show: per grade, the people on it
+-// today (retired people left out), their due-totals added up and how many are active; per period, its due-total; per
++// today (retired people left out), their due-totals added up and how many are active; per period, its due-total and its change from the period before it by start date; per
+ // status, how many claims have it; per void reason on the sheet's list, how many VOID claims were voided with it; per tag ever used on the sheet, the due of the claims that count which carry it; per calendar month any claim is dated in, the due of the claims that count dated in it.
+ @Component({
+   selector: 'app-summary',
+@@ -37,13 +37,14 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const
+       <table>
+         <caption>By period</caption>
+         <thead>
+-          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
++          <tr><th scope="col">Period</th><th scope="col">Due total</th><th scope="col">Change</th></tr>
+         </thead>
+         <tbody>
+           @for (p of byPeriod(); track p.name) {
+             <tr>
+               <th scope="row">{{ p.name }}</th>
+               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
++              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
+             </tr>
+           }
+         </tbody>
+@@ -127,9 +128,14 @@ export class SummarySection {
+     });
+   });
+ 
+-  protected readonly byPeriod = computed(() =>
+-    this.periods.list().map((p) => ({ name: p.name, dueTotal: this.claims.shownPeriodDueTotal(p, this.people.list()) })),
+-  );
++  protected readonly byPeriod = computed(() => {
++    const rows = this.periods.list().map((p) => ({ name: p.name, from: p.from, dueTotal: this.claims.shownPeriodDueTotal(p, this.people.list()) }));
++    // Each period's change is its due-total minus that of the period before it by start date; the earliest shows nothing.
++    const byStart = [...rows].sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name));
++    const change = new Map<string, string>();
++    byStart.forEach((r, i) => change.set(r.name, i === 0 ? '' : formatCents(toCents(r.dueTotal) - toCents(byStart[i - 1].dueTotal))));
++    return rows.map((r) => ({ name: r.name, dueTotal: r.dueTotal, change: change.get(r.name) ?? '' }));
++  });
+ 
+   protected readonly byTag = computed(() =>
+     this.claims.usedTags().map((tag) => ({ tag, dueTotal: this.claims.tagDueTotal(tag, this.people.list()) })),
