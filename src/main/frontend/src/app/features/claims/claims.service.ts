@@ -97,9 +97,9 @@ export function statusAt(c: Claim, end: string): ClaimStatus | null {
   return found;
 }
 
-/** Whether a statement's bound figure holds the claim: it is bound, and not PENDING (which shows its live figure). */
+/** Whether a statement's bound figure holds the claim: it is bound (a PENDING claim like any other). */
 function bound(c: Claim): boolean {
-  return c.stated && c.status !== 'PENDING';
+  return c.stated;
 }
 
 /** A date (yyyy-mm-dd) moved on by a number of days, worked on the calendar alone (no time zone). */

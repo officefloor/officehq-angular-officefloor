@@ -192,9 +192,9 @@ public final class Dues {
         return "OPEN".equals(c.status()) || "PENDING".equals(c.status());
     }
 
-    /** Whether a statement's bound figure holds the claim: it is bound, and not PENDING (which shows its live figure). */
+    /** Whether a statement's bound figure holds the claim: it is bound (a PENDING claim like any other). */
     public static boolean bound(ClaimResponse c) {
-        return c.stated() && !"PENDING".equals(c.status());
+        return c.stated();
     }
 
     /**

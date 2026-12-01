@@ -162,8 +162,8 @@ public class ApplyClaimStatus {
             // held for a steward's review: who opened it is recorded, its number waits until it is reviewed
             claims.setOpenedBy(id, cid, change.user());
         } else if ("SETTLED".equals(change.to())) {
-            // an approved PENDING claim is bound by no statement: it is frozen at its live figure
-            claims.freezeDue(id, cid, "CLAIM_APPROVED".equals(change.event()));
+            // frozen at the figure its last statement bound it to, else its live figure (an approved PENDING claim too)
+            claims.freezeDue(id, cid);
         }
         if (settle) {
             // settled (or sent to PENDING) by a bulk settle: it joins that batch; one at a time: in none

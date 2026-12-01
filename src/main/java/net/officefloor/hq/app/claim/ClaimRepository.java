@@ -523,8 +523,8 @@ public class ClaimRepository {
     }
 
     /**
-     * Fix a claim's due as {@link #freezeDue(String, long)}, but when {@code live} (an approved PENDING claim,
-     * which was bound by no statement) from its live figure, whatever its last statement bound it to.
+     * Fix a claim's due as {@link #freezeDue(String, long)}, but when {@code live} (a re-settled claim,
+     * bound by no statement) from its live figure, whatever its last statement bound it to.
      */
     public void freezeDue(String sheetId, long id, boolean live) {
         ClaimResponse c = find(sheetId, id).orElse(null);
