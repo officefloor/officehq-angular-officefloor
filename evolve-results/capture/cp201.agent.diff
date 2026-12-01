@@ -1,0 +1,156 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 2852d2f0..6d465d34 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -8,6 +8,8 @@ import { formatCents, toCents } from '../claims/money';
+ import { Crews } from '../crews/crews.service';
+ import { crewDueCents } from '../crews/crews';
+ import { Settings } from '../settings/settings.service';
++import { GRADES } from '../people/people.service';
++import { gradeOn } from '../people/grades';
+ 
+ // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
+ // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
+@@ -42,6 +44,18 @@ import { Settings } from '../settings/settings.service';
+           due total <strong data-testid="consolidated-due-total">{{ c.due | fig }}</strong>,
+           overdue total <strong data-testid="consolidated-overdue-total">{{ c.overdue | fig }}</strong>
+         </p>
++        <p>
++          Consolidated due total by grade:
++          @for (g of c.grades; track g.grade) {
++            {{ g.grade }} <strong [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.due | fig }}</strong>
++          }
++        </p>
++        <p>
++          Consolidated claims by status:
++          @for (s of c.statuses; track s.status) {
++            {{ s.status }} <strong [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</strong>
++          }
++        </p>
+       }
+     </header>
+   `,
+@@ -75,17 +89,29 @@ export class HeaderCounters {
+     };
+   });
+ 
+-  /** The sheet's own figures, as shown above, with those of all its descendants added; a sheet with no
++  /** The sheet's own figures, as shown above (per grade and per status, as the summary shows them), with
++   *  those of all its descendants added; a sheet with no
+    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
+    *  stood at the end of that date. Absent until the descendants' figures have been read. */
+   protected readonly consolidated = computed(() => {
+     const d = this.people.descendants();
+     if (!d) return null;
+     const list = this.people.list();
++    const today = this.session.sheet()?.today ?? '';
+     return {
+       people: list.length + d.peopleCount,
+       due: formatCents(toCents(this.claims.sheetTrimmedDueTotal(list)) + toCents(d.dueTotal)),
+       overdue: formatCents(toCents(this.claims.sheetOverdueTotal(list)) + toCents(d.overdueTotal)),
++      grades: GRADES.map((grade) => {
++        const own = list
++          .filter((p) => p.retiredFrom === null && (gradeOn(p.grades, today) ?? p.grade) === grade)
++          .reduce((sum, p) => {
++            const due = this.claims.dueTotal(p.id, p.grades);
++            return due === 'n/a' ? sum : sum + toCents(due);
++          }, 0);
++        return { grade, due: formatCents(own + toCents(d.gradeDueTotals?.[grade] ?? '0.00')) };
++      }),
++      statuses: this.byStatus().map((s) => ({ status: s.status, count: s.count + (d.statusCounts?.[s.status] ?? 0) })),
+     };
+   });
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index b7043a97..efc49c89 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -21,6 +21,10 @@ export interface DescendantFigures {
+   ownPeopleCount?: number;
+   ownDueTotal?: string;
+   ownOverdueTotal?: string;
++  /** Per grade, the due-totals of the descendants' people on it (retired people left out), added up. */
++  gradeDueTotals?: Record<string, string>;
++  /** Per status, how many of the descendants' claims have it. */
++  statusCounts?: Record<string, number>;
+ }
+ 
+ export interface Person {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+index 7c98f4f3..95de97a3 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+@@ -4,8 +4,11 @@ package net.officefloor.hq.app.statement;
+  * The figures of a sheet's descendants (its children — the sheets naming it as their parent — their
+  * children, and so on), the sheet itself left out: the number of people on them, and each sheet's
+  * due-total and overdue-total as that sheet shows it, added up. The sheet's own figures as it stands now
+- * ({@code own*}) come with them, for a screen showing the sheet as of an earlier date.
++ * ({@code own*}) come with them, for a screen showing the sheet as of an earlier date. Per grade, the
++ * due-totals of the people on it on each sheet's today (retired people left out) added up over the
++ * descendants; per status, the count of the descendants' claims in it.
+  */
+ public record DescendantsResponse(int peopleCount, String dueTotal, String overdueTotal, int ownPeopleCount,
+-        String ownDueTotal, String ownOverdueTotal) {
++        String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
++        java.util.Map<String, Integer> statusCounts) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+index 1303d745..b42614af 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+@@ -6,6 +6,12 @@ import java.util.Deque;
+ import java.util.ArrayList;
+ import java.util.LinkedHashSet;
+ import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
+ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.hq.app.settings.SettingsRepository;
+@@ -19,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+  */
+ public class LoadDescendants {
+     public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
++            PersonRepository personRepository, ClaimRepository claimRepository,
+             @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
+             Out<DescendantsResponse> out) {
+         String id = sheetId.trim();
+@@ -40,15 +47,33 @@ public class LoadDescendants {
+             int people = 0;
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++            Map<String, BigDecimal> grades = new TreeMap<>();
++            Map<String, Integer> statuses = new TreeMap<>();
+             for (String child : descendants) {
+                 Rollup.Snapshot s = rollup.take(child);
+                 people += s.people().size();
++                for (PersonResponse p : personRepository.list(child)) {
++                    Rollup.Figures f = s.people().get(p.id());
++                    if (p.retiredFrom() != null || p.grade() == null || f == null || "n/a".equals(f.dueTotal())) {
++                        continue;
++                    }
++                    grades.merge(p.grade(), new BigDecimal(f.dueTotal()), BigDecimal::add);
++                }
++                for (ClaimResponse c : claimRepository.list(child)) {
++                    statuses.merge(c.status(), 1, Integer::sum);
++                }
+                 due = due.add(new BigDecimal(s.dueTotal()));
+                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+             }
+             Rollup.Snapshot own = rollup.take(id);
+             return new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+-                    own.dueTotal(), own.overdueTotal());
++                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses);
+         }));
+     }
++
++    private static Map<String, String> gradeTotals(Map<String, BigDecimal> grades) {
++        Map<String, String> out = new TreeMap<>();
++        grades.forEach((g, d) -> out.put(g, d.setScale(2).toPlainString()));
++        return out;
++    }
+ }
