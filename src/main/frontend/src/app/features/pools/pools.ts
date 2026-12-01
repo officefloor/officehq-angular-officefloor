@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { FigurePipe } from '../../core/locale';
 import { People } from '../people/people.service';
 import { PoolCuts, memberKey } from './pool-cuts';
+import { PeriodCuts, PoolHistory } from './pool-history';
 import { Pool, PoolMember, Pools, inForce } from './pools.service';
 
 export { memberKey };
@@ -34,6 +35,9 @@ function refusal(err: unknown, fallback: string): string {
           <span data-testid="pool-member-name">{{ m.pool !== null ? 'pool:' + m.pool : nameOf(m.personId, m.name) }}</span>:
           <span data-testid="pool-share">{{ m.share | fig }}</span>%
           — cut <span data-testid="pool-cut">{{ cuts().get(key(m)) ?? '' | fig }}</span>
+          @for (h of history(); track h.period) {
+            — {{ h.period }} <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cuts.get(p.name)?.get(key(m)) ?? '' | fig }}</span>
+          }
           @if (m.from !== null || m.to !== null) {
             <span>(from {{ m.from ?? '—' }} to {{ m.to ?? '—' }})</span>
           }
@@ -125,6 +129,8 @@ export class PoolRow {
 
   /** Each member's cut of this pool's pot (two decimals), by member key; empty when it has none. */
   readonly cuts = input<Map<string, string>>(new Map());
+  /** The periods ended by the sheet's today, each with every pool's members' cuts as they stood at its end. */
+  readonly history = input<PeriodCuts[]>([]);
 
   protected readonly allPools = computed(() => this.pools.list());
 
@@ -228,7 +234,7 @@ export class PoolRow {
         <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools as CSV</button>
       </p>
       @for (p of pools.list(); track p.name) {
-        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [cuts]="cuts().get(p.name) ?? noCuts" />
+        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [cuts]="cuts().get(p.name) ?? noCuts" [history]="history.periods()" />
       }
     </section>
   `,
@@ -239,6 +245,7 @@ export class PoolsSection {
 
   private readonly poolCuts = inject(PoolCuts);
   protected readonly cuts = this.poolCuts.byPool;
+  protected readonly history = inject(PoolHistory);
   private readonly session = inject(Session);
   private readonly people = inject(People);
   protected readonly name = signal('');

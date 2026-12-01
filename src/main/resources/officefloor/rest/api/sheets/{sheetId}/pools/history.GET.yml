@@ -1,0 +1,7 @@
+# The sheet's pools as they stood at the end of each period ended by the sheet's today
+# (GET /api/sheets/{sheetId}/pools/history): for each, the pools, the people's retirements and holds, and the pot.
+load:
+  class: net.officefloor.hq.app.pool.LoadPoolHistory
+  next: respond
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPoolHistory

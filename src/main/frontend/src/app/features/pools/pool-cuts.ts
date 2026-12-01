@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { heldOn } from '../people/grades';
+import { HoldFrom, heldOn } from '../people/grades';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
 import { Pool, PoolMember, Pools, inForce } from './pools.service';
@@ -31,6 +31,75 @@ function roundHalfEven(n: bigint, d: bigint): bigint {
   return q;
 }
 
+/** A person as the cuts need them: their retirement date (null when not retired) and their holds. */
+export interface CutPerson {
+  id: number;
+  retiredFrom: string | null;
+  holds?: readonly HoldFrom[] | null;
+}
+
+/**
+ * Each pool's members' cuts (two decimals), by pool name then member key, for the pools, people and pot given,
+ * with the day given as the sheet's today (see {@link PoolCuts.byPool}).
+ */
+export function cutsOf(
+  pools: readonly Pool[],
+  people: readonly CutPerson[],
+  pot: string | null,
+  today: string | null,
+): Map<string, Map<string, string>> {
+  const retiredIds = new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id));
+  const known = new Set(people.map((p) => p.id));
+  const isRetired = (m: PoolMember): boolean =>
+    m.pool === null && (m.personId !== null && known.has(m.personId) ? retiredIds.has(m.personId) : m.retired);
+  const heldIds = new Set(
+    people
+      .filter((p) => today !== null && heldOn(p.holds ?? [], today))
+      .map((p) => p.id),
+  );
+  const isHeld = (m: PoolMember): boolean => m.pool === null && m.personId !== null && heldIds.has(m.personId);
+  const byName = new Map(pools.map((p) => [p.name, p]));
+  const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.pool !== null).map((m) => m.pool as string)));
+  const out = new Map<string, Map<string, string>>();
+  const share = (pool: Pool, pot: bigint | null, depth: number): void => {
+    const cuts = new Map<string, string>();
+    out.set(pool.name, cuts);
+    // a member whose dates do not include the sheet's today is left out entirely: no share, no cut
+    const members = pool.members.filter((m) => inForce(m, today));
+    let total = 0n;
+    for (const m of members) total += toHundredths(m.share);
+    // a pool whose every member is retired has no cuts
+    const allRetired = members.length > 0 && members.every(isRetired);
+    const cents = new Map<string, bigint>();
+    if (pot !== null && total === 10000n && !allRetired) {
+      let sum = 0n;
+      let smallest: { key: string; cut: bigint } | null = null;
+      let lastWithShare: string | null = null;
+      const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
+      let cutTotal = 0n;
+      for (const m of members) cutTotal += cutShare(m);
+      for (const m of members) {
+        const s = cutShare(m);
+        const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
+        cents.set(memberKey(m), cut);
+        sum += cut;
+        if (s > 0n) lastWithShare = memberKey(m);
+        if (cut > 0n && (smallest === null || cut <= smallest.cut)) smallest = { key: memberKey(m), cut };
+      }
+      const to = smallest?.key ?? lastWithShare;
+      if (to !== null) cents.set(to, (cents.get(to) ?? 0n) + pot - sum);
+      for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
+    }
+    if (depth > pools.length) return;
+    for (const m of members) {
+      const child = m.pool !== null ? byName.get(m.pool) : undefined;
+      if (child) share(child, cents.get(memberKey(m)) ?? null, depth + 1);
+    }
+  };
+  for (const p of pools) if (!nested.has(p.name)) share(p, pot === null ? null : toHundredths(pot), 1);
+  return out;
+}
+
 /** The cuts of the sheet's pools, and each person's and the sheet's cut totals. */
 @Injectable({ providedIn: 'root' })
 export class PoolCuts {
@@ -50,62 +119,9 @@ export class PoolCuts {
    * non-zero it goes to the last member with a share, so the cuts total exactly the pot (when no member has a
    * share, each shows 0.00).
    */
-  readonly byPool = computed(() => {
-    const pools = this.pools.list();
-    const retiredIds = new Set(this.people.list().filter((p) => p.retiredFrom !== null).map((p) => p.id));
-    const known = new Set(this.people.list().map((p) => p.id));
-    const isRetired = (m: PoolMember): boolean =>
-      m.pool === null && (m.personId !== null && known.has(m.personId) ? retiredIds.has(m.personId) : m.retired);
-    const today = this.session.sheet()?.today ?? null;
-    const heldIds = new Set(
-      this.people
-        .list()
-        .filter((p) => today !== null && heldOn(p.holds ?? [], today))
-        .map((p) => p.id),
-    );
-    const isHeld = (m: PoolMember): boolean => m.pool === null && m.personId !== null && heldIds.has(m.personId);
-    const byName = new Map(pools.map((p) => [p.name, p]));
-    const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.pool !== null).map((m) => m.pool as string)));
-    const out = new Map<string, Map<string, string>>();
-    const share = (pool: Pool, pot: bigint | null, depth: number): void => {
-      const cuts = new Map<string, string>();
-      out.set(pool.name, cuts);
-      // a member whose dates do not include the sheet's today is left out entirely: no share, no cut
-      const members = pool.members.filter((m) => inForce(m, today));
-      let total = 0n;
-      for (const m of members) total += toHundredths(m.share);
-      // a pool whose every member is retired has no cuts
-      const allRetired = members.length > 0 && members.every(isRetired);
-      const cents = new Map<string, bigint>();
-      if (pot !== null && total === 10000n && !allRetired) {
-        let sum = 0n;
-        let smallest: { key: string; cut: bigint } | null = null;
-        let lastWithShare: string | null = null;
-        const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
-        let cutTotal = 0n;
-        for (const m of members) cutTotal += cutShare(m);
-        for (const m of members) {
-          const s = cutShare(m);
-          const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
-          cents.set(memberKey(m), cut);
-          sum += cut;
-          if (s > 0n) lastWithShare = memberKey(m);
-          if (cut > 0n && (smallest === null || cut <= smallest.cut)) smallest = { key: memberKey(m), cut };
-        }
-        const to = smallest?.key ?? lastWithShare;
-        if (to !== null) cents.set(to, (cents.get(to) ?? 0n) + pot - sum);
-        for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
-      }
-      if (depth > pools.length) return;
-      for (const m of members) {
-        const child = m.pool !== null ? byName.get(m.pool) : undefined;
-        if (child) share(child, cents.get(memberKey(m)) ?? null, depth + 1);
-      }
-    };
-    const pot = this.settings.pot();
-    for (const p of pools) if (!nested.has(p.name)) share(p, pot === null ? null : toHundredths(pot), 1);
-    return out;
-  });
+  readonly byPool = computed(() =>
+    cutsOf(this.pools.list(), this.people.list(), this.settings.pot(), this.session.sheet()?.today ?? null),
+  );
 
   /** Each person's cut total in hundredths, by person id: their cuts across every pool, a pool with no cuts adding nothing. */
   private readonly personCents = computed(() => {
