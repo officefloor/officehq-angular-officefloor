@@ -1,0 +1,64 @@
+{
+  "checkpoint": 207,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp207_year-end-rollover",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "108d95047c19781fbbdaedda64ef0fedf50bdedb",
+  "reset_sha": "",
+  "preagent_sha": "b9bddd052d2875b4c770844988e1288092b3ce48",
+  "prev_sha": "b9bddd052d2875b4c770844988e1288092b3ce48",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9980642000000001,
+    "input_tokens": 44,
+    "output_tokens": 13002,
+    "cache_read_tokens": 1077521,
+    "cache_creation_tokens": 65293,
+    "num_turns": 23,
+    "duration_ms": 626932,
+    "duration_api_ms": 124981,
+    "model": "claude-opus-5-5",
+    "session_id": "05d6fe63-072e-4653-90af-b43083f4295d",
+    "stop_reason": "success",
+    "result_text": "Year rollover works, and all 4 Playwright tests pass in `bin/e2e`, including the audit lines and the rollover refusals (bad year, a year with no periods, not a steward).\n\n**Server**\n- **New endpoint:** `POST /api/sheets/{sheetId}/rollover` in `resources/officefloor/rest/api/sheets/{sheetId}/rollover.POST.yml`. It runs `ValidateRollover`, then `RollOverYear` inside a transaction, then reuses `RespondWithPeriodsGenerated`.\n- **Shared generator:** I pulled the fiscal-year date range and the month-by-month period generation out of `GeneratePeriods` into helpers. The fiscal year generator and the rollover now use the same code, so the new year's periods and their `PERIOD_ADDED` lines come out exactly the same.\n- **`RollOverYear`:** It checks everything before writing anything:\n  1. The user must be a steward.\n  2. The old year must have at least one period. A period belongs to the year if it starts inside that fiscal year's dates.\n  3. It works out each person's open figure, using the same rules as the carried figure when a period closes. A claim counts if its due-by date falls in one of the old year's periods, it is OPEN or PENDING at the end of the last of those periods, and it counts under the live rules at that date.\n  4. It then generates the new year's periods and adds each figure to the opening balance of the new year's first period, writing an `OPENING_SET` line for each.\n  5. Last, it writes `ROLLOVER fy=FY<old> periods=<made>`.\n\n**Front end**\nIn the Periods section there is a year entry (`rollover-year`), a button (`rollover`), the count of periods made (`rollover-made`) and an error message (`rollover-error`). They behave like the other generate forms: the old count and error are cleared on each press, and the error clears when you edit the year.\n\n**Decisions for you:**\n- **People with no open figure get no `OPENING_SET` line.** The request says \"for each person\", so you might expect a `0.00` line for everyone; the test only covers people with a non-zero figure. It's a one-line change in `RollOverYear` if you want the zero lines.\n- **Rollover still runs if the new year already exists.** It works like the generator: months already on the sheet are skipped and the count says so. Carried figures still go into the new year's earliest period, so a second rollover of the same year would add them again. If you'd rather refuse that, I can add the check.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9980642000000001,
+        "num_turns": 23,
+        "duration_ms": 626932,
+        "duration_api_ms": 124981,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp207.agent.jsonl",
+  "agent_diff_file": "cp207.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
