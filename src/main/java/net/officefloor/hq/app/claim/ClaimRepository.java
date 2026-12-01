@@ -568,9 +568,9 @@ public class ClaimRepository {
         }
         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
         // a correction carries no late charge
+        BigDecimal base = figure == null || c.corrects() != null ? figure : Dues.floored(figure, floorOn(sheetId, c));
         BigDecimal due = figure == null || c.corrects() != null ? figure
-                : Dues.floored(figure.add(c.waived() ? BigDecimal.ZERO : Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId))),
-                        floorOn(sheetId, c));
+                : base.add(c.waived() ? BigDecimal.ZERO : Dues.lateCharge(base, c.date(), graceDueBy(sheetId, c), late(sheetId)));
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
 
@@ -587,7 +587,7 @@ public class ClaimRepository {
         return liveFigure(sheetId, c);
     }
 
-    /** A claim's live figure: its amount at its rate (not floored: the floor is applied last to the due); null when n/a. */
+    /** A claim's live figure: its amount at its rate (not floored: the floor is applied to the due, before the late charge); null when n/a. */
     private BigDecimal liveFigure(String sheetId, ClaimResponse c) {
         return rateDue(sheetId, c.id(), false, Dues.rounding(roundingDate(sheetId, c), late(sheetId)));
     }
@@ -639,9 +639,10 @@ public class ClaimRepository {
         if (figure == null || c.corrects() != null) {
             return figure; // a correction carries no floor and no late charge
         }
-        BigDecimal charged = Dues.open(c) && !c.waived() ? figure.add(Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId)))
-                : figure;
-        return Dues.floored(charged, floorOn(sheetId, c));
+        // the floor is applied first, and the late charge is worked out on the floored figure
+        BigDecimal base = Dues.floored(figure, floorOn(sheetId, c));
+        return Dues.open(c) && !c.waived() ? base.add(Dues.lateCharge(base, c.date(), graceDueBy(sheetId, c), late(sheetId)))
+                : base;
     }
 
     /** A claim's due-by plus the grace days in force on its date for the grade its person held on its date. */

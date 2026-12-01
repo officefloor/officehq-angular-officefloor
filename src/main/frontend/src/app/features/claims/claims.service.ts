@@ -354,8 +354,8 @@ export class Claims {
   /**
    * What is due on a claim: the figure fixed when it was settled, else the figure its person's last
    * statement bound it to, else its amount at the rate in force on the claim's date of the grade its
-   * person held on that date, with an open overdue claim's late charge on top, then raised to the floor
-   * in force on its date (a correction has neither), or n/a when no rate of that grade applies then.
+   * person held on that date raised to the floor in force on its date, with an open overdue claim's late
+   * charge worked out on that floored figure on top (a correction has neither), or n/a when no rate of that grade applies then.
    */
   due(c: Claim, grades: GradeHistory): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
@@ -363,11 +363,11 @@ export class Claims {
     if (bound(c)) return c.statedDue === null ? 'n/a' : formatCents(toCents(c.statedDue));
     const figure = this.figureCents(c, grades);
     if (figure === null) return 'n/a';
-    // a deferred claim is not overdue, so carries no late charge until it is due again
-    const charged = figure + (isOpen(c) && !this.deferred(c) ? this.lateCents(c, figure, grades) : 0);
-    if (c.corrects !== null) return formatCents(charged); // a correction has no floor
-    // the floor is applied last: the greater of the floor in force on the claim's date and figure plus charge
-    return formatCents(Math.max(charged, toCents(this.settings.floorOn(c.date))));
+    if (c.corrects !== null) return formatCents(figure); // a correction has neither floor nor late charge
+    // the floor is applied first: the greater of the floor in force on the claim's date and the figure
+    const base = Math.max(figure, toCents(this.settings.floorOn(c.date)));
+    // the late charge is worked out on the floored figure; a deferred claim is not overdue, so carries none until it is due again
+    return formatCents(base + (isOpen(c) && !this.deferred(c) ? this.lateCents(c, base, grades) : 0));
   }
 
   /**
@@ -379,7 +379,7 @@ export class Claims {
     const grade = gradeOn(grades, c.date);
     const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date, c.added ?? 0);
     if (rate === undefined) return null;
-    return dueCents(toCents(c.amount), rate, this.halfUp(c)); // not floored: the floor is applied last, in due()
+    return dueCents(toCents(c.amount), rate, this.halfUp(c)); // not floored: the floor is applied in due(), before the late charge
   }
 
   /**

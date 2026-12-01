@@ -13,7 +13,7 @@ import net.officefloor.hq.app.rate.RateResponse;
 /**
  * The figures the screen shows for a person's claims, worked the same way: a settled claim's fixed
  * due, else the figure its last statement bound it to, else its amount at the rate in force
- * on its date of the grade its person held on that date (rounded by its date against the policy date, two decimals), with any late charge, and then never below the floor; null (n/a) when there is none.
+ * on its date of the grade its person held on that date (rounded by its date against the policy date, two decimals), raised to the floor, with any late charge worked out on that floored figure; null (n/a) when there is none.
  */
 public final class Dues {
 
@@ -298,8 +298,8 @@ public final class Dues {
 
     /**
      * What is due on a claim as the screen shows it: a settled claim's fixed due, else its figure (the
-     * bound one, else the live one) with the late charge of an open overdue claim added on top, raised last to the
-     * floor in force on its date (a correction has neither floor nor charge).
+     * bound one, else the live one raised to the floor in force on its date) with the late charge of an open overdue
+     * claim, worked out on that floored figure, added on top (a correction has neither floor nor charge).
      */
     public BigDecimal due(ClaimResponse c, List<GradeFrom> grades) {
         if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
@@ -314,13 +314,14 @@ public final class Dues {
             return figure; // a correction carries no floor and no late charge
         }
         // a deferred claim is not overdue, so carries no late charge until it is due again
-        BigDecimal charged = open(c) && !c.deferred() && !c.waived() ? figure.add(lateCharge(figure, c.date(), graceDueBy(c, grades), late)) : figure;
-        return floored(charged, floor.apply(c.date()));
+        // the floor is applied first, and the late charge is worked out on the floored figure
+        BigDecimal base = floored(figure, floor.apply(c.date()));
+        return open(c) && !c.deferred() && !c.waived() ? base.add(lateCharge(base, c.date(), graceDueBy(c, grades), late)) : base;
     }
 
     /**
      * The figure under a claim's due, which a statement binds: the figure its last statement bound it to,
-     * else its amount at its grade's rate in force on its date (not floored: the floor is applied last); null when n/a. A
+     * else its amount at its grade's rate in force on its date (not floored: the floor is applied in due(), before the late charge); null when n/a. A
      * settled claim's fixed due stands in for it.
      */
     public BigDecimal figure(ClaimResponse c, List<GradeFrom> grades) {
@@ -336,7 +337,7 @@ public final class Dues {
         }
         BigDecimal rounded = new BigDecimal(c.amount()).multiply(rate).movePointLeft(2)
                 .setScale(2, rounding(roundingDate(c), late));
-        return rounded; // the floor is applied last, in due()
+        return rounded; // the floor is applied in due(), before the late charge
     }
 
     /**
