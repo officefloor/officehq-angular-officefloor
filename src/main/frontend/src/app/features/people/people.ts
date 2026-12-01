@@ -257,6 +257,20 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
+            <label [attr.for]="'person-inline-grade-' + p.id">Grade for {{ p.name }}</label>
+            <select
+              [id]="'person-inline-grade-' + p.id"
+              data-testid="person-inline-grade"
+              [value]="inlineGrades()[p.id] ?? gradeNow(p)"
+              (change)="onInlineGrade(p, $event)"
+            >
+              @for (g of grades; track g) {
+                <option [value]="g" [selected]="(inlineGrades()[p.id] ?? gradeNow(p)) === g">{{ g }}</option>
+              }
+            </select>
+            <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)">
+              Save grade<span class="visually-hidden"> of {{ p.name }}</span>
+            </button>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
             — tags <span data-testid="person-tags">{{ personTags(p) }}</span>
@@ -512,6 +526,10 @@ export class PeopleSection {
   private readonly aliasing = new Set<number>();
   /** The retirement date typed on each person's row, by id. */
   protected readonly retireDates = signal<Record<number, string>>({});
+  /** The grade chosen in each person's row select, by id; unset shows the grade in force. */
+  protected readonly inlineGrades = signal<Record<number, Grade>>({});
+  /** The people whose row grade save has been sent and not yet answered. */
+  private readonly inlineGrading = new Set<number>();
   /** The people whose retirement has been sent and not yet answered. */
   private readonly retiring = new Set<number>();
   /** The hold dates typed on each person's row, by id. */
@@ -1000,6 +1018,36 @@ export class PeopleSection {
       this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be moved.' });
     } finally {
       this.moving.delete(p.id);
+    }
+  }
+
+  protected onInlineGrade(p: Person, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value as Grade;
+    this.inlineGrades.update((d) => ({ ...d, [p.id]: value }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  /** Save the grade chosen on the row from the sheet's today, as the person form's save would. */
+  protected async saveInlineGrade(p: Person): Promise<void> {
+    if (this.inlineGrading.has(p.id)) return; // a second press before the first has answered
+    this.inlineGrading.add(p.id);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    try {
+      await this.people.inlineGrade(p.id, this.inlineGrades()[p.id] ?? (this.gradeNow(p) as Grade));
+      this.inlineGrades.update((d) => {
+        const { [p.id]: _, ...rest } = d;
+        return rest;
+      });
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The grade could not be saved.' });
+    } finally {
+      this.inlineGrading.delete(p.id);
     }
   }
 

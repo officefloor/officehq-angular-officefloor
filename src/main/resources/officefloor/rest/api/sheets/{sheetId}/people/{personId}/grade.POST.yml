@@ -1,0 +1,13 @@
+# Set a person's grade from the sheet's today straight from their row
+# (POST /api/sheets/{sheetId}/people/{personId}/grade), saved exactly as the person form's save:
+# PERSON_EDITED and the rollup lines. A viewer is refused. Responds with the person as stored now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateInlineGrade
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyInlineGrade
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

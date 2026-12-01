@@ -367,6 +367,13 @@ export class People {
     }
   }
 
+  /** Give the person a grade from the sheet's today, saved as the person form's save would. */
+  async inlineGrade(id: number, grade: Grade): Promise<void> {
+    const { user, sheetId } = this.context();
+    const person = await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/grade`, { user, grade }));
+    this.replace(sheetId, person);
+  }
+
   /** Retire the person from a date (yyyy-mm-dd); a blank date takes the sheet's today. */
   async retire(id: number, date: string): Promise<void> {
     const { user, sheetId } = this.context();

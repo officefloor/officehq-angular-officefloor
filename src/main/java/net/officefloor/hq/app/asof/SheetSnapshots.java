@@ -106,9 +106,31 @@ public class SheetSnapshots {
                 continue;
             }
             List<String> names = columns(table).stream().filter(c -> !c.generated).map(c -> c.name).toList();
-            String sql = "INSERT INTO " + table + " (" + String.join(", ", names) + ") VALUES ("
+            // a kept row may since have moved to another sheet keeping its key (a transferred person and their
+            // claims): it is taken back for this read, which is rolled back, rather than clashing with it
+            List<String> keys = primaryKey(table);
+            String sql = (keys.isEmpty() ? "INSERT INTO " : "MERGE INTO ") + table + " (" + String.join(", ", names)
+                    + ")" + (keys.isEmpty() ? "" : " KEY (" + String.join(", ", keys) + ")") + " VALUES ("
                     + names.stream().map(n -> "?").collect(Collectors.joining(", ")) + ")";
+            List<List<String>> uniques = uniqueKeys(table, keys);
             for (Map<String, String> r : rows) {
+                for (List<String> unique : uniques) {
+                    List<Object> args = new ArrayList<>();
+                    StringBuilder where = new StringBuilder();
+                    for (String column : unique) {
+                        where.append(where.length() == 0 ? "" : " AND ").append(column).append(" IS NOT DISTINCT FROM ?");
+                        args.add(r.get(column));
+                    }
+                    if (!keys.isEmpty()) {
+                        where.append(" AND NOT (");
+                        for (int k = 0; k < keys.size(); k++) {
+                            where.append(k == 0 ? "" : " AND ").append(keys.get(k)).append(" IS NOT DISTINCT FROM ?");
+                            args.add(r.get(keys.get(k)));
+                        }
+                        where.append(")");
+                    }
+                    jdbc.update("DELETE FROM " + table + " WHERE " + where, args.toArray());
+                }
                 jdbc.update(sql, names.stream().map(r::get).toArray());
             }
         }
@@ -140,6 +162,29 @@ public class SheetSnapshots {
     }
 
     private record Column(String name, boolean generated, boolean hasDefault, boolean nullable) {
+    }
+
+    /** The columns of the table's primary key, in key order; empty when it has none. */
+    private List<String> primaryKey(String table) {
+        return jdbc.queryForList("SELECT k.column_name FROM information_schema.table_constraints c "
+                + "JOIN information_schema.key_column_usage k ON k.constraint_schema = c.constraint_schema "
+                + "AND k.constraint_name = c.constraint_name "
+                + "WHERE c.table_schema = 'PUBLIC' AND c.table_name = ? AND c.constraint_type = 'PRIMARY KEY' "
+                + "ORDER BY k.ordinal_position", String.class, table);
+    }
+
+    /** The column lists of the table's unique indexes other than its primary key. */
+    private List<List<String>> uniqueKeys(String table, List<String> primaryKey) {
+        Map<String, List<String>> found = new LinkedHashMap<>();
+        jdbc.query("SELECT i.index_name, c.column_name FROM information_schema.indexes i "
+                + "JOIN information_schema.index_columns c ON c.index_schema = i.index_schema "
+                + "AND c.index_name = i.index_name AND c.table_name = i.table_name "
+                + "WHERE i.table_schema = 'PUBLIC' AND i.table_name = ? AND i.index_type_name = 'UNIQUE INDEX' "
+                + "ORDER BY i.index_name, c.ordinal_position",
+                (java.sql.ResultSet rs) -> {
+                    found.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }, table);
+        return found.values().stream().filter(columns -> !columns.equals(primaryKey)).toList();
     }
 
     private List<Column> columns(String table) {
