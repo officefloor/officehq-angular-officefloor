@@ -228,6 +228,30 @@ export class Claims {
   }
 
   /**
+   * A person's carried figure for a period: the due (as shown now) of their claims whose due-by falls in a
+   * period ending before this one starts and that count by the live rules, still open (OPEN or PENDING) by
+   * their status at the end of this period's last day; n/a skipped; with two decimals.
+   */
+  personPeriodCarried(
+    p: { from: string; to: string },
+    all: readonly { from: string; to: string }[],
+    person: { id: number; grades: GradeHistory },
+  ): string {
+    const earlier = all.filter((q) => q.to < p.from);
+    let sum = 0;
+    for (const c of this.byPerson().get(person.id) ?? []) {
+      const home = all.find((q) => q.from <= c.dueBy && c.dueBy <= q.to);
+      if (!home || !earlier.includes(home)) continue;
+      const status = statusAt(c, p.to);
+      if (status !== 'OPEN' && status !== 'PENDING') continue;
+      if (!this.liveAt(c, p.to)) continue;
+      const d = this.due(c, person.grades);
+      if (d !== 'n/a') sum += toCents(d);
+    }
+    return formatCents(sum);
+  }
+
+  /**
    * A person's due-total for a period as the screen shows it: the one fixed when the period was closed
    * (0.00 for a person added after that), else worked live.
    */

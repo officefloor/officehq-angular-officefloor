@@ -29,6 +29,9 @@ import { Settings } from '../settings/settings.service';
           {{ period.name }}:
           <strong [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
             claims.shownPersonPeriodDueTotal(period, { id: personId(), grades: personGrades() }) | fig
+          }}</strong>, carried
+          <strong [attr.data-testid]="'person-period-' + period.name + '-carried'">{{
+            claims.personPeriodCarried(period, periods.list(), { id: personId(), grades: personGrades() }) | fig
           }}</strong>
         </li>
       }
