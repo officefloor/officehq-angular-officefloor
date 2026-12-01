@@ -418,6 +418,11 @@ export class Claims {
   }
 
   /** A person's due-total, or n/a when their grade has no rate in force today and no settled claim keeps a figure. */
+  /** A person's due-total in cents as the row shows it; null when it reads n/a. */
+  dueCents(personId: number, grades: GradeHistory): number | null {
+    return this.personDueCents(personId, grades);
+  }
+
   dueTotal(personId: number, grades: GradeHistory): string {
     const cents = this.personDueCents(personId, grades);
     return cents === null ? 'n/a' : formatCents(cents);

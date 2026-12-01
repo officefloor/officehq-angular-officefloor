@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claims } from '../claims/claims.service';
 import { PersonClaims } from '../claims/person-claims';
@@ -151,6 +151,15 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         <label for="show-retired">Show retired</label>
       </p>
       <p>
+        <label for="sort-by">Sort by</label>
+        <select id="sort-by" data-testid="sort-by" [value]="sortKey()" (change)="onSortBy($event)">
+          <option value="added">added</option>
+          <option value="name">name</option>
+          <option value="grade">grade</option>
+          <option value="due-total">due-total</option>
+        </select>
+      </p>
+      <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people as CSV</button>
         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims as CSV</button>
       </p>
@@ -236,7 +245,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         }
       </form>
       <ul aria-label="People on the sheet">
-        @for (p of people.visible(); track p.id) {
+        @for (p of sorted(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
             <input
               type="checkbox"
@@ -436,6 +445,17 @@ export class PeopleSection {
   private readonly periods = inject(Periods);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
+  /** How this user's screen orders the list; the list order itself is untouched. */
+  protected readonly sortKey = signal<SortKey>('added');
+  /** The visible people in the chosen order; equal keys keep list order. */
+  protected readonly sorted = computed(() => {
+    const list = this.people.visible();
+    const key = this.sortKey();
+    if (key === 'added') return list;
+    const keyed = list.map((p, i) => ({ p, i, k: this.sortValue(p, key) }));
+    keyed.sort((a, b) => compareKeys(a.k, b.k) || a.i - b.i);
+    return keyed.map((x) => x.p);
+  });
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   /** The date the form's grade applies from; blank takes the sheet's today. */
@@ -766,6 +786,23 @@ export class PeopleSection {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  protected onSortBy(e: Event): void {
+    this.sortKey.set((e.target as HTMLSelectElement).value as SortKey);
+  }
+
+  private sortValue(p: Person, key: SortKey): string | number | null {
+    switch (key) {
+      case 'name':
+        return p.name.toLowerCase();
+      case 'grade':
+        return this.gradeNow(p);
+      case 'due-total':
+        return this.claims.dueCents(p.id, p.grades);
+      default:
+        return 0;
+    }
   }
 
   /** The grade in force on the sheet's today, as the row shows it. */
@@ -1272,4 +1309,14 @@ export class PeopleSection {
     this.tags.set('');
     this.error.set(null);
   }
+}
+
+type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+
+/** Ascending; null (n/a) sorts last. */
+function compareKeys(a: string | number | null, b: string | number | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a < b ? -1 : 1;
 }
