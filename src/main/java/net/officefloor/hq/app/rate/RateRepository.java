@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
-/** Stores the rates of each grade on each sheet: at most one per grade and from-date. */
+/** Stores the rates of each grade on each sheet: at most one in force per grade and from-date (the newest version; older versions are kept in rate_version). */
 @Repository
 public class RateRepository {
 
@@ -16,7 +16,7 @@ public class RateRepository {
         Date from = rs.getDate("from_date");
         Date to = rs.getDate("to_date");
         return new RateResponse(rs.getString("grade"), rs.getBigDecimal("rate").setScale(2).toPlainString(),
-                from == null ? null : from.toLocalDate().toString(), to == null ? null : to.toLocalDate().toString(), null);
+                from == null ? null : from.toLocalDate().toString(), to == null ? null : to.toLocalDate().toString(), null, rs.getInt("version"));
     };
 
     private final JdbcTemplate jdbc;
@@ -27,7 +27,7 @@ public class RateRepository {
 
     /** The sheet's rates, by grade then from-date (the one from the start first). */
     public List<RateResponse> list(String sheetId) {
-        return jdbc.query("SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ? "
+        return jdbc.query("SELECT grade, rate, from_date, to_date, version FROM rate WHERE sheet_id = ? "
                 + "ORDER BY grade, from_date NULLS FIRST", ROW, sheetId);
     }
 
@@ -35,14 +35,23 @@ public class RateRepository {
     public RateResponse set(String sheetId, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
         Date fromDate = from == null ? null : Date.valueOf(from);
         Date toDate = to == null ? null : Date.valueOf(to);
-        int updated = jdbc.update("UPDATE rate SET rate = ?, to_date = ? WHERE sheet_id = ? AND grade = ? "
-                + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", rate, toDate, sheetId, grade, fromDate);
-        if (updated == 0) {
-            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+        java.util.List<Integer> current = jdbc.queryForList("SELECT version FROM rate WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", Integer.class, sheetId, grade, fromDate);
+        int version = 1;
+        if (current.isEmpty()) {
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, 1)",
                     sheetId, grade, rate, fromDate, toDate);
+        } else {
+            // keep the value it replaces as an older version
+            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate, to_date) "
+                    + "SELECT sheet_id, grade, from_date, version, rate, to_date FROM rate WHERE sheet_id = ? AND grade = ? "
+                    + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", sheetId, grade, fromDate);
+            version = current.get(0) + 1;
+            jdbc.update("UPDATE rate SET rate = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ? "
+                    + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", rate, toDate, version, sheetId, grade, fromDate);
         }
         return new RateResponse(grade, rate.setScale(2).toPlainString(), from == null ? null : from.toString(),
-                to == null ? null : to.toString(), null);
+                to == null ? null : to.toString(), null, version);
     }
 
     /** How many levels up the parents a grade with no rate in force on a date looks for one. */

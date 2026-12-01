@@ -105,6 +105,7 @@ import { Rates } from './rates.service';
                     @if (r.to) {
                       through <span data-testid="rate-to">{{ r.to }}</span>
                     }
+                    (version <span data-testid="rate-version">{{ r.version ?? 1 }}</span>)
                   </li>
                 }
               </ul>

@@ -13,6 +13,8 @@ export interface Rate {
   to?: string | null;
   /** How many levels up the sheet's parents it comes from (1: the parent's); absent or 0 for the sheet's own. */
   level?: number | null;
+  /** How many versions it has been kept as; the newest (this one) is in force. */
+  version?: number | null;
 }
 
 /** How many levels up the parents a grade with no rate in force on a date looks for one. */
