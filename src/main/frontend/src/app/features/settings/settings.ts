@@ -21,7 +21,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'proofKinds' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'proofKinds' | 'defaultGrade' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -188,6 +188,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="proofKinds()"
           (input)="onProofKinds($event)"
           (focus)="onFocus('proofKinds')"
+        />
+        <label for="setting-default-grade">Default grade (A, B or C: the grade a quick-added person, or an import line with a blank grade, takes; blank: A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGrade()"
+          (input)="onDefaultGrade($event)"
+          (focus)="onFocus('defaultGrade')"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (whole days after a claim's due-by before it is overdue; blank: none)</label>
@@ -441,6 +449,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(none)</span>
         }
       </p>
+      <p>
+        Default grade:
+        <span data-testid="setting-default-grade-current">{{ settings.defaultGrade() ?? '' }}</span>
+        @if (settings.defaultGrade() === null) {
+          <span>(blank: A)</span>
+        }
+      </p>
       @for (g of grades; track g) {
         <p>
           Grace days for grade {{ g }} in force:
@@ -616,6 +631,7 @@ export class SettingsSection {
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
   protected readonly proofKinds = signal('');
+  protected readonly defaultGrade = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -655,6 +671,7 @@ export class SettingsSection {
         this.escalateAfter.set('');
         this.reviewSla.set('');
         this.proofKinds.set('');
+        this.defaultGrade.set('');
         this.pot.set('');
         this.alertThreshold.set('');
         this.parent.set('');
@@ -853,6 +870,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onDefaultGrade(e: Event): void {
+    this.defaultGrade.set((e.target as HTMLInputElement).value);
+    this.touched.add('defaultGrade');
+    this.settingsError.set(null);
+  }
+
   protected onPot(e: Event): void {
     this.pot.set((e.target as HTMLInputElement).value);
     this.touched.add('pot');
@@ -971,6 +994,8 @@ export class SettingsSection {
     if (!typed && slaDiffers) this.touched.add('reviewSla');
     const kindsDiffers = this.proofKinds().trim() !== (this.settings.proofKinds() ?? '');
     if (!typed && kindsDiffers) this.touched.add('proofKinds');
+    const defaultGradeDiffers = this.defaultGrade().trim() !== (this.settings.defaultGrade() ?? '');
+    if (!typed && defaultGradeDiffers) this.touched.add('defaultGrade');
     const entryDiffers = this.entryDate().trim() !== (this.settings.entryDate() ?? '');
     if (!typed && entryDiffers) this.touched.add('entryDate');
     const potDiffers = this.pot().trim() !== (this.settings.pot() ?? '');
@@ -979,7 +1004,7 @@ export class SettingsSection {
     if (!typed && alertDiffers) this.touched.add('alertThreshold');
     const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
     if (!typed && parentDiffers) this.touched.add('parent');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !kindsDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !kindsDiffers && !defaultGradeDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -1084,6 +1109,14 @@ export class SettingsSection {
         return;
       }
       change.proofKinds = kinds.join(',');
+    }
+    if (this.touched.has('defaultGrade')) {
+      const grade = this.defaultGrade().trim();
+      if (grade && !(this.grades as readonly string[]).includes(grade)) {
+        this.settingsError.set('The default grade must be A, B or C, or blank for A.');
+        return;
+      }
+      change.defaultGrade = grade;
     }
     if (this.touched.has('pot')) {
       const pot = this.pot().trim();

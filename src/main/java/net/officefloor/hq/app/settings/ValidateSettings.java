@@ -293,6 +293,17 @@ public class ValidateSettings {
             }
             proofKinds = kinds.isEmpty() ? null : String.join(",", kinds);
         }
+        boolean defaultGradeChanged = request.defaultGrade() != null;
+        String defaultGrade = null;
+        if (defaultGradeChanged) {
+            String text = request.defaultGrade().trim();
+            if (!text.isEmpty()) {
+                if (!GRADES.contains(text)) {
+                    throw new InvalidSettingException("The default grade must be A, B or C, or blank for A.");
+                }
+                defaultGrade = text;
+            }
+        }
         boolean entryChanged = request.entryDate() != null;
         java.time.LocalDate entryDate = null;
         if (entryChanged) {
@@ -371,7 +382,7 @@ public class ValidateSettings {
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
                 roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
-                slaChanged, sla, proofKindsChanged, proofKinds));
+                slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

@@ -24,6 +24,7 @@ public class ValidateImportPeople {
         Viewers.refuse(viewerSettings, sheetId, request.user());
         String user = request.user().trim();
         String text = request.text() == null ? "" : request.text();
+        String defaultGrade = viewerSettings.defaultGrade(sheetId.trim());
         String[] raw = text.split("\\r?\\n|\\r", -1);
         List<PersonRequest> people = new ArrayList<>();
         Set<String> names = new HashSet<>();
@@ -39,7 +40,7 @@ public class ValidateImportPeople {
             }
             PersonRequest person;
             try {
-                person = ValidatePerson.check(new PersonRequest(user, f[0], f[1].trim(), null, null,
+                person = ValidatePerson.check(new PersonRequest(user, f[0], f[1].trim().isEmpty() ? defaultGrade : f[1].trim(), null, null,
                         f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null));
             } catch (InvalidPersonException e) {
                 throw refused(n, e.getMessage());

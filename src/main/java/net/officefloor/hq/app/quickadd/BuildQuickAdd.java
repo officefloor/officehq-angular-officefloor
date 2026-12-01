@@ -21,20 +21,20 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * One change: every rule of the claim is checked before the person is created, so a refused
- * quick-add stores nothing and audits nothing. A new person takes grade A; the claim is a draft
+ * quick-add stores nothing and audits nothing. A new person takes the sheet's default grade; the claim is a draft
  * dated the sheet's entry date while set, else its today with an empty note.
  */
 public class BuildQuickAdd {
-    static final String NEW_GRADE = "A";
 
     public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd request, SheetRepository sheets,
             PersonRepository people, ClaimRepository claims, PeriodRepository periods, net.officefloor.hq.app.settings.SettingsRepository settings, Audit audit, Rollup rollup,
             Out<QuickAddResponse> out) throws SheetNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         LocalDate today = settings.newClaimDate(id, sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id)));
+        String newGrade = settings.defaultGrade(id);
         Optional<PersonResponse> found = people.findByName(id, request.name());
         ClosedPeriods.refuse(periods, id, found.isPresent() ? claims.dueByFor(id, found.get().id(), today)
-                : claims.dueByForNew(id, NEW_GRADE, today));
+                : claims.dueByForNew(id, newGrade, today));
         PersonResponse person;
         if (found.isPresent()) {
             person = found.get();
@@ -45,7 +45,7 @@ public class BuildQuickAdd {
                         + " is already a name or alias in this sheet's tree.");
             }
             Rollup.Snapshot before = rollup.take(id);
-            person = people.add(id, request.name(), NEW_GRADE);
+            person = people.add(id, request.name(), newGrade);
             audit.change("PERSON_ADDED", id, request.user(), "name=" + person.name(), "grade=" + person.grade());
             rollup.record(id, request.user(), before);
         }

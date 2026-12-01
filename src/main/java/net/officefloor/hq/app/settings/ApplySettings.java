@@ -98,6 +98,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=proof-kinds",
                     "value=" + (request.proofKinds() == null ? "" : request.proofKinds()));
         }
+        if (request.defaultGradeChanged()) {
+            settings.setDefaultGrade(id, request.defaultGrade());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=default-grade",
+                    "value=" + (request.defaultGrade() == null ? "" : request.defaultGrade()));
+        }
         if (request.entryDateChanged()) {
             settings.setEntryDate(id, request.entryDate());
             audit.change("SETTING_CHANGED", id, request.user(), "key=entry-date",

@@ -47,6 +47,8 @@ export interface SheetSettings {
   reviewSla?: number | null;
   /** The proof kinds a claim above the proof threshold needs a proof of each of, in order; empty when none. */
   proofKinds?: string[];
+  /** The grade a quick-added person or an import line with a blank grade takes; null when blank (A). */
+  defaultGrade?: string | null;
   /** The pot (two decimals) shared out among the members of each balanced pool; null when there is none. */
   pot?: string | null;
   /** The alert threshold (two decimals), not dated; null when off. */
@@ -120,6 +122,8 @@ export interface SettingsChange {
   reviewSla?: string;
   /** Comma separated proof kinds (receipt, photo); blank: none. */
   proofKinds?: string;
+  /** One of the grades; blank: A. */
+  defaultGrade?: string;
   /** Blank: no pot. */
   pot?: string;
   /** Blank: alert threshold off. */
@@ -183,6 +187,8 @@ export class Settings {
   readonly reviewSla = signal<string | null>(null);
   /** The proof kinds, comma separated; null when none or while being read. */
   readonly proofKinds = signal<string | null>(null);
+  /** The default grade; null when blank (A) or while being read. */
+  readonly defaultGrade = signal<string | null>(null);
   /** The pot (two decimals); null when there is none or while being read. */
   readonly pot = signal<string | null>(null);
   /** The alert threshold (two decimals); null when off or while being read. */
@@ -319,6 +325,7 @@ export class Settings {
     this.escalateAfter.set(s?.escalateAfter === null || s?.escalateAfter === undefined ? null : String(s.escalateAfter));
     this.reviewSla.set(s?.reviewSla === null || s?.reviewSla === undefined ? null : String(s.reviewSla));
     this.proofKinds.set(s?.proofKinds && s.proofKinds.length > 0 ? s.proofKinds.join(',') : null);
+    this.defaultGrade.set(s?.defaultGrade ?? null);
     this.pot.set(s?.pot ?? null);
     this.alertThreshold.set(s?.alertThreshold ?? null);
     this.parent.set(s?.parent ?? null);

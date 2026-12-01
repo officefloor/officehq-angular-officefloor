@@ -25,6 +25,7 @@ import jakarta.validation.constraints.NotBlank;
  * the one in force on its date goes to REVIEW when opened.
  * The review SLA (review-sla) is whole days, blank for none; it is not dated.
  * The proof kinds (proof-kinds) are a comma separated list of kinds (receipt, photo), blank for none; not dated.
+ * The default grade (default-grade) is one of the grades (A, B, C), blank for A; it is not dated.
  * The rounding mode (rounding, dated) is half-up or half-even, blank for none (the policy date decides).
  */
 public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap, String proofThreshold,
@@ -33,5 +34,5 @@ public record SettingsRequest(@NotBlank String user, String clerkLimit, String f
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot,
         String alertThreshold,
         String parent, String fiscalStartMonth, String rounding, String reviewThreshold, String escalateAfter,
-        String reviewSla, String proofKinds) {
+        String reviewSla, String proofKinds, String defaultGrade) {
 }

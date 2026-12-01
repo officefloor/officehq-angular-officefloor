@@ -368,6 +368,24 @@ public class SettingsRepository {
         return List.of(found.get(0).split(","));
     }
 
+    /** The sheet's default grade as stored; null when blank. */
+    public String storedDefaultGrade(String sheetId) {
+        List<String> found = jdbc.query("SELECT default_grade FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getString("default_grade"), sheetId);
+        return found.isEmpty() || found.get(0) == null || found.get(0).isBlank() ? null : found.get(0);
+    }
+
+    /** The grade a quick-added person or an import line with a blank grade takes: the default grade, A when blank. */
+    public String defaultGrade(String sheetId) {
+        String grade = storedDefaultGrade(sheetId);
+        return grade == null ? "A" : grade;
+    }
+
+    /** Set the sheet's default grade (null: blank, A). */
+    public void setDefaultGrade(String sheetId, String grade) {
+        jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade, sheetId);
+    }
+
     /** Set the sheet's proof kinds, comma separated (null: none). */
     public void setProofKinds(String sheetId, String kinds) {
         jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds, sheetId);
@@ -555,7 +573,7 @@ public class SettingsRepository {
                 templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 alertThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
-                reviewSla(sheetId).orElse(null), proofKinds(sheetId));
+                reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId));
     }
 
     /** The sheet's void reasons, in the order added. */
