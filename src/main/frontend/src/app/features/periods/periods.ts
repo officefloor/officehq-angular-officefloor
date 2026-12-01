@@ -5,7 +5,7 @@ import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
-import { Periods } from './periods.service';
+import { PeriodAction, Periods } from './periods.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -137,6 +137,18 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             >
               Reopen
             </button>
+            — locked <span data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</span>
+            <button type="button" data-testid="period-lock" [disabled]="closing() === p.name" (click)="act(p.name, 'lock')">
+              Lock
+            </button>
+            <button
+              type="button"
+              data-testid="period-unlock"
+              [disabled]="closing() === p.name"
+              (click)="act(p.name, 'unlock')"
+            >
+              Unlock
+            </button>
             @if (rowError()?.name === p.name) {
               <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
             }
@@ -147,6 +159,20 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
   `,
 })
 export class PeriodsSection {
+  private static readonly ACTIONS: Record<PeriodAction, (periods: Periods, name: string) => Promise<void>> = {
+    close: (p, n) => p.close(n),
+    'soft-close': (p, n) => p.softClose(n),
+    reopen: (p, n) => p.reopen(n),
+    lock: (p, n) => p.lock(n),
+    unlock: (p, n) => p.unlock(n),
+  };
+  private static readonly DONE: Record<PeriodAction, string> = {
+    close: 'closed',
+    'soft-close': 'soft-closed',
+    reopen: 'reopened',
+    lock: 'locked',
+    unlock: 'unlocked',
+  };
   protected readonly periods = inject(Periods);
   protected readonly claims = inject(Claims);
   protected readonly people = inject(People);
@@ -191,22 +217,18 @@ export class PeriodsSection {
     return this.act(name, 'reopen');
   }
 
-  private async act(name: string, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
+  protected async act(name: string, action: PeriodAction): Promise<void> {
     if (this.closing()) return;
     this.rowError.set(null);
     this.closing.set(name);
     try {
-      await (action === 'close'
-        ? this.periods.close(name)
-        : action === 'soft-close'
-          ? this.periods.softClose(name)
-          : this.periods.reopen(name));
+      await PeriodsSection.ACTIONS[action](this.periods, name);
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
           ? err.error
           : null;
-      this.rowError.set({ name, message: refusal ?? (action === 'close' ? 'The period could not be closed.' : action === 'soft-close' ? 'The period could not be soft-closed.' : 'The period could not be reopened.') });
+      this.rowError.set({ name, message: refusal ?? `The period could not be ${PeriodsSection.DONE[action]}.` });
     } finally {
       this.closing.set(null);
     }

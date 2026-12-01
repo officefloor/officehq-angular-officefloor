@@ -1,0 +1,12 @@
+# Unlock a period (PUT /api/sheets/{sheetId}/periods/{name}/unlock): a locked period cannot be reopened.
+# Only a steward may; anyone else, a period not on the sheet, or one not locked is refused with 400.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: unlock
+unlock:
+  class: net.officefloor.hq.app.period.UnlockPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

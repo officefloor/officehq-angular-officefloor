@@ -26,7 +26,12 @@ export interface Period {
   /** Each person's opening balance for the period (the amounts pasted as opening balances), by person id; it adds
    *  to their carried figure while the period is open. */
   personOpening?: Readonly<Record<string, string>>;
+  /** Whether a steward has locked the period: a locked period cannot be reopened. */
+  locked?: boolean;
 }
+
+/** An action taken on a period's row. */
+export type PeriodAction = 'close' | 'soft-close' | 'reopen' | 'lock' | 'unlock';
 
 /** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */
 @Injectable({ providedIn: 'root' })
@@ -70,7 +75,17 @@ export class Periods {
     await this.change(name, 'reopen');
   }
 
-  private async change(name: string, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
+  /** Lock a period so it cannot be reopened. Rejects when the store refuses it (not a steward, or already locked). */
+  async lock(name: string): Promise<void> {
+    await this.change(name, 'lock');
+  }
+
+  /** Unlock a locked period. Rejects when the store refuses it (not a steward, or not locked). */
+  async unlock(name: string): Promise<void> {
+    await this.change(name, 'unlock');
+  }
+
+  private async change(name: string, action: PeriodAction): Promise<void> {
     const user = this.session.user();
     const sheet = this.session.sheet();
     if (!user || !sheet) throw new Error('Load a sheet first.');

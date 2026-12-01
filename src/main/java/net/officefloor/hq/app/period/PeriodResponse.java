@@ -9,11 +9,24 @@ import java.util.Map;
  * it is soft-closed (its figures fixed as for a close, but its claims can still be changed; not closed),
  * and the most OPEN or PENDING claims a person may have in it (null for no cap), and each person's carried
  * figure for it fixed when it was closed or soft-closed, by person id (empty while open), and each person's
- * opening balance for it (the amounts pasted as opening balances, added to their carried figure), by person id.
+ * opening balance for it (the amounts pasted as opening balances, added to their carried figure), by person id,
+ * and whether a steward has locked it (a locked period cannot be reopened).
  */
 public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
         Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
-        Map<Long, String> personOpening) {
+        Map<Long, String> personOpening, boolean locked) {
+
+    public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+            Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
+            Map<Long, String> personOpening) {
+        this(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, personOpening, false);
+    }
+
+    /** The same period, locked or not. */
+    public PeriodResponse withLocked(boolean locked) {
+        return new PeriodResponse(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried,
+                personOpening, locked);
+    }
 
     public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
             Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried) {

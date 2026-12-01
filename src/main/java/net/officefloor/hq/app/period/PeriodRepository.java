@@ -20,7 +20,8 @@ public class PeriodRepository {
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
             rs.getBoolean("closed"),
             rs.getBigDecimal("closed_total") == null ? null : rs.getBigDecimal("closed_total").setScale(2).toPlainString(),
-            Map.of(), rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap"));
+            Map.of(), rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap"), Map.of(), Map.of(),
+            rs.getBoolean("locked"));
 
     private final JdbcTemplate jdbc;
 
@@ -30,7 +31,7 @@ public class PeriodRepository {
 
     /** The sheet's periods, by from-date. */
     public List<PeriodResponse> list(String sheetId) {
-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date, id",
                 ROW, sheetId);
         Map<String, Map<Long, String>> totals = new LinkedHashMap<>();
         Map<String, Map<Long, String>> carried = new LinkedHashMap<>();
@@ -56,7 +57,7 @@ public class PeriodRepository {
     private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals, Map<Long, String> carried,
             Map<Long, String> openings) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft(), p.cap(),
-                carried, openings);
+                carried, openings, p.locked());
     }
 
     /** Add an amount to a person's opening balance for the sheet's period of a name. */
@@ -112,14 +113,14 @@ public class PeriodRepository {
 
     /** The sheet's period whose dates contain the date, locked until the transaction ends; empty when none. */
     public Optional<PeriodResponse> lockContaining(String sheetId, LocalDate date) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period "
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period "
                 + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? ORDER BY from_date LIMIT 1 FOR UPDATE", ROW,
                 sheetId, Date.valueOf(date), Date.valueOf(date)).stream().findFirst();
     }
 
     /** The sheet's period of a name (without regard to case), locked until the transaction ends; empty when none. */
     public Optional<PeriodResponse> lockByName(String sheetId, String name) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? "
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? "
                 + "AND name_key = ? FOR UPDATE", ROW, sheetId, name.trim().toLowerCase(Locale.ROOT)).stream().findFirst();
     }
 
@@ -167,6 +168,19 @@ public class PeriodRepository {
                 sheetId, name.toLowerCase(Locale.ROOT));
     }
 
+    /** Lock or unlock a period: a locked period cannot be reopened. */
+    public void setLocked(String sheetId, String name, boolean locked) {
+        jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND name_key = ?", locked, sheetId,
+                name.toLowerCase(Locale.ROOT));
+    }
+
+    /** Whether the sheet's period of a name is locked (false when there is none). */
+    public boolean locked(String sheetId, String name) {
+        List<Boolean> found = jdbc.queryForList("SELECT locked FROM period WHERE sheet_id = ? AND name_key = ?",
+                Boolean.class, sheetId, name.trim().toLowerCase(Locale.ROOT));
+        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
+    }
+
     /** Whether the sheet's period whose dates contain the date is soft-closed. */
     public boolean softClosedOn(String sheetId, LocalDate date) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND from_date <= ? "
@@ -179,7 +193,7 @@ public class PeriodRepository {
      * containing the date are locked, so a claim change and a close of its period run one after the other.
      */
     public String closedOn(String sheetId, LocalDate date) {
-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period "
+        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period "
                 + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? FOR UPDATE", ROW, sheetId,
                 Date.valueOf(date), Date.valueOf(date));
         return found.stream().filter(PeriodResponse::closed).map(PeriodResponse::name).findFirst().orElse(null);

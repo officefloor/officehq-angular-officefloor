@@ -27,6 +27,9 @@ public class ReopenPeriod {
         if (!settings.allowed(id, "reopen", user)) {
             throw new InvalidPeriodException("Your role (" + settings.roleOf(id, user) + ") may not reopen a period on this sheet.");
         }
+        if (current.locked()) {
+            throw new InvalidPeriodException("The period " + current.name() + " is locked; unlock it before reopening it.");
+        }
         if (!current.fixed()) {
             throw new InvalidPeriodException("The period " + current.name() + " is not closed.");
         }
