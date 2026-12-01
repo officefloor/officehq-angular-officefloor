@@ -14,6 +14,7 @@ import { AuditViewerSection } from '../audit/audit-viewer';
 import { PoolsSection } from '../pools/pools';
 import { TreeSearchSection } from '../search/tree-search';
 import { UserLocaleSection } from '../locale/locale';
+import { UserColumnsSection } from '../columns/columns';
 
 /** The store's refusal message, or the fallback when it gave none. */
 function errorText(err: unknown, fallback: string): string {
@@ -24,12 +25,13 @@ function errorText(err: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, TreeSearchSection, AuditViewerSection, UserLocaleSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, TreeSearchSection, AuditViewerSection, UserLocaleSection, UserColumnsSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
         <app-user-locale />
+        <app-user-columns />
         <form (submit)="load($event)">
           <label for="sheet-id">Sheet id</label>
           <input

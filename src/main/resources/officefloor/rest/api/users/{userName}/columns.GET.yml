@@ -1,0 +1,8 @@
+# A user's people-list columns (GET /api/users/{userName}/columns): those switched off; none when never chosen.
+load:
+  class: net.officefloor.hq.app.columns.LoadUserColumns
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.columns.RespondWithUserColumns
+  govern: [ readonly-transaction ]

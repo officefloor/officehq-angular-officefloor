@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { UserColumns } from '../../core/columns';
 import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
 import { PersonClaims } from '../claims/person-claims';
@@ -291,10 +292,10 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)">
               Save grade<span class="visually-hidden"> of {{ p.name }}</span>
             </button>
-            — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
-            — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+            @if (show()('terms')) {— terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>}
+            @if (show()('contact')) {— contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>}
             — tags <span data-testid="person-tags">{{ personTags(p) }}</span>
-            — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+            @if (show()('aliases')) {— aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>}
             — from sheet <span data-testid="person-origin">{{ p.originSheet ?? '' }}</span>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) | fig }}</span>
@@ -319,9 +320,9 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
             <span>
-              Statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
-              — last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' | fig }}</span>
-              on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+              @if (show()('statement-count')) {Statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>}
+              @if (show()('stated-total')) {— last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' | fig }}</span>}
+              @if (show()('statement-date')) {on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>}
             </span>
             <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
             <input
@@ -338,7 +339,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               Cancel last statement<span class="visually-hidden"> of {{ p.name }}</span>
             </button>
             <span>
-              Retired <span data-testid="person-retired">{{ p.retiredFrom === null ? 'no' : 'yes' }}</span>
+              @if (show()('retired')) {Retired <span data-testid="person-retired">{{ p.retiredFrom === null ? 'no' : 'yes' }}</span>}
               from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
             </span>
             <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
@@ -370,7 +371,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               </ul>
             }
             <span>
-              On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+              @if (show()('hold')) {On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>}
             </span>
             <span>
               Active <span data-testid="person-active">{{ claims.isActive(p.id) ? 'yes' : 'no' }}</span>
@@ -411,8 +412,8 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               Hold<span class="visually-hidden"> {{ p.name }}</span>
             </button>
             <span>
-              Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>
-              — backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) | fig }}</span>
+              @if (show()('patrons')) {Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>}
+              @if (show()('backing')) {— backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) | fig }}</span>}
             </span>
             <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
             <select
@@ -482,6 +483,8 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
 export class PeopleSection {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
+  /** Whether the signed-in user's screen shows a people-list column. */
+  protected readonly show = inject(UserColumns).shown;
   protected readonly poolCuts = inject(PoolCuts);
   private readonly periods = inject(Periods);
   private readonly session = inject(Session);

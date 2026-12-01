@@ -1,0 +1,11 @@
+# Save a user's people-list columns (PUT /api/users/{userName}/columns): those switched off, kept per user. No audit line.
+validate:
+  class: net.officefloor.hq.app.columns.ValidateUserColumns
+  next: save
+save:
+  class: net.officefloor.hq.app.columns.SaveUserColumns
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.columns.RespondWithUserColumns
+  govern: [ transaction ]

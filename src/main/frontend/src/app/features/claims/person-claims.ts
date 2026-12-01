@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { UserColumns } from '../../core/columns';
 import { FigurePipe } from '../../core/locale';
 import { Claim, ClaimAction, Claims, tagsOf } from './claims.service';
 import { Periods } from '../periods/periods.service';
@@ -16,8 +17,8 @@ import { Settings } from '../settings/settings.service';
   imports: [FigurePipe],
   host: { '(document:pointerdown)': 'onPagePress($event)' },
   template: `
-    <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) | fig }}</strong></p>
-    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) | fig }}</strong></p>
+    @if (show()('claimed')) {<p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) | fig }}</strong></p>}
+    @if (show()('due-total')) {<p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) | fig }}</strong></p>}
     <p>
       Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) | fig }}</strong>,
       open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) | fig }}</strong>
@@ -32,10 +33,10 @@ import { Settings } from '../settings/settings.service';
         </li>
       }
     </ul>
-    <p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) | fig }}</strong></p>
+    @if (show()('excess')) {<p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) | fig }}</strong></p>}
     <p>
-      Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>
-      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) | fig }}</strong>
+      Overdue @if (show()('overdue-count')) {<strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>}
+      totalling @if (show()('overdue-total')) {<strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) | fig }}</strong>}
     </p>
     @let ages = claims.aged(personId(), personGrades());
     <p>
@@ -294,6 +295,8 @@ import { Settings } from '../settings/settings.service';
 })
 export class PersonClaims {
   protected readonly claims = inject(Claims);
+  /** Whether the signed-in user's screen shows a people-list column. */
+  protected readonly show = inject(UserColumns).shown;
   protected readonly periods = inject(Periods);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
