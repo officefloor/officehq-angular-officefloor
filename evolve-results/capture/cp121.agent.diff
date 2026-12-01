@@ -1,0 +1,148 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 838961cb..e112707d 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -39,6 +39,8 @@ export interface Person {
+   statementDate: string | null;
+   /** The date the person is retired from (yyyy-mm-dd); null when not retired. Set at all, they count as retired. */
+   retiredFrom: string | null;
++  /** The sheet the person was transferred from; null when they were never transferred. */
++  originSheet: string | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** Every hold on the person, in the order they were added: their open claims dated within one, and
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ba9bdc48..26457e84 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -212,6 +212,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
++            — from sheet <span data-testid="person-origin">{{ p.originSheet ?? '' }}</span>
+             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
+             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
+             <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>
+diff --git a/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java b/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java
+index 8156c85d..57ae5b75 100644
+--- a/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java
++++ b/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java
+@@ -1,15 +1,23 @@
+ package net.officefloor.hq.app.audit;
+ 
++import java.util.ArrayList;
++import java.util.List;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** Reads the sheet's lines from the audit file (it is not a second record), optionally about one person. */
++/** Reads the sheet's lines from the audit file (it is not a second record), optionally about one person;
++ * for a person transferred in, followed by the lines about them on the sheet they came from. */
+ public class LoadAuditLines {
+     public void load(@PathVariable("sheetId") String sheetId,
+-            @RequestParam(name = "name", required = false) String name, Audit audit,
++            @RequestParam(name = "name", required = false) String name, Audit audit, PersonRepository people,
+             Out<AuditLinesResponse> out) {
+-        out.set(new AuditLinesResponse(audit.linesFor(sheetId.trim(), name)));
++        String id = sheetId.trim();
++        List<String> lines = new ArrayList<>(audit.linesFor(id, name));
++        // a person transferred in: after this sheet's lines about them, the lines about them on the sheet they came from
++        people.originOf(id, name).ifPresent(origin -> lines.addAll(audit.linesFor(origin, name)));
++        out.set(new AuditLinesResponse(lines));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 979522a5..bc958ebc 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -20,7 +20,7 @@ public class PersonRepository {
+     private static final String COLUMNS = "SELECT p.id, p.name, (SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
+             + " AND (g.from_date IS NULL OR g.from_date <= s.today) ORDER BY g.from_date DESC NULLS LAST"
+             + " FETCH FIRST 1 ROW ONLY) AS grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
+-            + " p.retired_from, p.terms, p.contact FROM person p JOIN sheet s ON s.id = p.sheet_id";
++            + " p.retired_from, p.terms, p.contact, p.origin_sheet FROM person p JOIN sheet s ON s.id = p.sheet_id";
+ 
+     private static final RowMapper<PersonResponse> ROW =
+             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
+@@ -28,7 +28,7 @@ public class PersonRepository {
+                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
+                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
+                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
+-                    false);
++                    false, rs.getString("origin_sheet"));
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -472,9 +472,19 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+-                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
++        jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
++                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
+         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+     }
++
++    /** The sheet the person by this name (compared as names are compared) on this sheet was transferred from, if any. */
++    public java.util.Optional<String> originOf(String sheetId, String name) {
++        if (name == null || name.isBlank()) {
++            return java.util.Optional.empty();
++        }
++        return jdbc.queryForList("SELECT origin_sheet FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
++                + " AND origin_sheet IS NOT NULL", String.class, sheetId, name)
++                .stream().findFirst();
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index c0709c82..ca02d69c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -8,29 +8,30 @@ package net.officefloor.hq.app.person;
+  * start first, then by from-date; {@code holds} every hold, in the order they were added;
+  * {@code terms} the person's own terms in days (null: none); {@code contact} their contact (null: none);
+  * {@code aliases} the other names they go by, sorted as names are compared; {@code clashing} whether their name
+- * or an alias is already a name or alias on another sheet of the sheet's tree (its ancestors and descendants).
++ * or an alias is already a name or alias on another sheet of the sheet's tree (its ancestors and descendants);
++ * {@code originSheet} the sheet they were transferred from (null: never transferred).
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, String retiredFrom, boolean held, java.util.List<GradeFrom> grades,
+         java.util.List<HoldFrom> holds, Integer terms, String contact,
+-        java.util.List<String> aliases, boolean clashing) {
++        java.util.List<String> aliases, boolean clashing, String originSheet) {
+ 
+     /** This person with these recorded grades and holds. */
+     public PersonResponse with(java.util.List<GradeFrom> grades, java.util.List<HoldFrom> holds) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing);
++                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing, originSheet);
+     }
+ 
+     /** This person with these aliases. */
+     public PersonResponse withAliases(java.util.List<String> aliases) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                held, grades, holds, terms, contact, aliases, clashing);
++                held, grades, holds, terms, contact, aliases, clashing, originSheet);
+     }
+ 
+     /** This person, clashing or not with a name or alias elsewhere in the sheet's tree. */
+     public PersonResponse withClashing(boolean clashing) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                held, grades, holds, terms, contact, aliases, clashing);
++                held, grades, holds, terms, contact, aliases, clashing, originSheet);
+     }
+ 
+     /**
+diff --git a/src/main/resources/db/migration/V69__person_origin_sheet.sql b/src/main/resources/db/migration/V69__person_origin_sheet.sql
+new file mode 100644
+index 00000000..77617d1e
+--- /dev/null
++++ b/src/main/resources/db/migration/V69__person_origin_sheet.sql
+@@ -0,0 +1,2 @@
++-- The sheet a person was transferred from (null: never transferred). A later transfer replaces it.
++ALTER TABLE person ADD COLUMN origin_sheet VARCHAR(255);
