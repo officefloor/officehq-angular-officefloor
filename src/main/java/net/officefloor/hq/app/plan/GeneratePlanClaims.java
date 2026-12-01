@@ -64,6 +64,20 @@ public class GeneratePlanClaims {
         out.set(new PlansGenerated(made.size(), List.copyOf(made), plans.list(id)));
     }
 
+    /** The first (at most) count plan dates after today and on or before the plan's end, as yyyy-mm-dd. */
+    static List<String> nextDates(PlanResponse plan, LocalDate today, int count) {
+        List<String> next = new ArrayList<>();
+        for (LocalDate date : planDates(plan, LocalDate.parse(plan.end()))) {
+            if (date.isAfter(today)) {
+                next.add(date.toString());
+                if (next.size() == count) {
+                    break;
+                }
+            }
+        }
+        return next;
+    }
+
     /**
      * The plan's dates up to the last: the start then every N days, or for a monthly plan its day in every month from
      * the start's month (a day beyond the month's length on its last day), dates before the start left out.

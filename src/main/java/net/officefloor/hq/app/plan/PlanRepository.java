@@ -16,7 +16,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PlanRepository {
     private static final String SELECT = "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date, "
-            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated FROM plan p ";
+            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated, "
+            + "(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) AS sheet_today FROM plan p ";
 
     private final JdbcTemplate jdbc;
 
@@ -25,11 +26,13 @@ public class PlanRepository {
     }
 
     private static PlanResponse row(java.sql.ResultSet rs) throws java.sql.SQLException {
-        return new PlanResponse(rs.getLong("id"), rs.getLong("person_id"),
+        PlanResponse plan = new PlanResponse(rs.getLong("id"), rs.getLong("person_id"),
                 rs.getBigDecimal("amount").setScale(2).toPlainString(),
                 rs.getDate("start_date").toLocalDate().toString(), (Integer) rs.getObject("every_days", Integer.class),
                 (Integer) rs.getObject("day_of_month", Integer.class),
-                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"));
+                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of());
+        Date today = rs.getDate("sheet_today");
+        return today == null ? plan : plan.withNextDates(GeneratePlanClaims.nextDates(plan, today.toLocalDate(), 5));
     }
 
     /** The sheet's plans, in the order they were added. */

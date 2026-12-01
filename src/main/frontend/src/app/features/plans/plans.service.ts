@@ -17,6 +17,8 @@ export interface Plan {
   end: string;
   /** How many claims the plan has made so far. */
   generated: number;
+  /** The first five plan dates after the sheet's today and on or before the end (yyyy-mm-dd). */
+  nextDates: string[];
 }
 
 /** The plans on the active sheet, in the order they were added; re-read each time a sheet is loaded. */
@@ -32,6 +34,8 @@ export class Plans {
   constructor() {
     effect(() => {
       this.session.loads();
+      // The next dates depend on the sheet's today, so re-read when it changes.
+      this.session.sheet()?.today;
       untracked(() => this.reload().catch(() => this.list.set([])));
     });
   }
