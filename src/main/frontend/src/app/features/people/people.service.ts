@@ -234,8 +234,8 @@ export class People {
   }
 
   /**
-   * Paste claims, one line each of name,amount,date,note, as DRAFT claims for the named people;
-   * every line is checked first and the whole paste is refused when any fails. Returns how many were added.
+   * Paste claims, one line each of name,amount,date,note, each added (or a matching DRAFT updated) and opened
+   * for the named people; the whole paste is refused when any line fails. Returns how many lines went through.
    */
   async pasteClaims(text: string): Promise<number> {
     const { user, sheetId } = this.context();
@@ -245,7 +245,15 @@ export class People {
         { user, text },
       ),
     );
-    if (this.session.sheet()?.id === sheetId) this.claims.list.update((l) => [...[...res.claims].reverse(), ...l]);
+    if (this.session.sheet()?.id === sheetId) {
+      this.claims.list.update((l) => {
+        const byId = new Map(res.claims.map((c) => [c.id, c]));
+        const updated = l.map((c) => byId.get(c.id) ?? c);
+        const known = new Set(l.map((c) => c.id));
+        const added = res.claims.filter((c) => !known.has(c.id)).reverse();
+        return [...added, ...updated];
+      });
+    }
     return res.added;
   }
 

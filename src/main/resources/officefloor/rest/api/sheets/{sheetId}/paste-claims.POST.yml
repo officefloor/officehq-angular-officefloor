@@ -1,9 +1,14 @@
 # Paste claims (POST /api/sheets/{sheetId}/paste-claims): each non-blank line is name,amount,date,note
 # (the note may hold commas; a blank date takes the sheet's today; the note may be absent). Every line
 # is checked first by the claim form's rules, for a person on the sheet of that name (ignoring case and
-# surrounding spaces); when any line fails the paste is refused with 400 and nothing is added. Otherwise
-# a DRAFT claim is added per line, in order, each audited as CLAIM_ADDED. A note ending " #<ref>" gives
-# the claim that reference; a reference already on the sheet, or repeated in the paste, refuses the paste.
+# surrounding spaces). A line whose date and note match one of the person's claims as they stood before the
+# paste (never another line of it; void and deleted claims never match) updates the newest such DRAFT to the
+# line's amount (CLAIM_EDITED when it changes); a line whose matches hold no DRAFT is an error. Any other
+# line adds a claim (CLAIM_ADDED). Each, in paste order, is then opened by the user exactly as the open button
+# would (CLAIM_OPENED with its number and the rollup lines). All or nothing: any refusal - a line's check or
+# the open's own (a note required, a period's cap, a permission) - refuses the whole paste with 400 and writes
+# nothing. A note ending " #<ref>" gives the claim that reference; a reference already on another claim of the
+# sheet, or repeated in the paste, refuses the paste. Answers how many lines went through and their claims.
 validate:
   class: net.officefloor.hq.app.paste.ValidatePasteClaims
   next: build

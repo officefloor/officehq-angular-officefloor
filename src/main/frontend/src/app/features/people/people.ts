@@ -50,7 +50,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
         <textarea id="paste-claims" data-testid="paste-claims" rows="3" [value]="pasteText()" (input)="onPasteText($event)"></textarea>
         <button type="submit" data-testid="paste-submit" [disabled]="pasteBusy()">Paste claims</button>
         @if (pasteAdded() !== null) {
-          <p>Added <strong data-testid="paste-added">{{ pasteAdded() }}</strong></p>
+          <p>Went through <strong data-testid="paste-added">{{ pasteAdded() }}</strong></p>
         }
         @if (pasteError(); as err) {
           <p role="alert" data-testid="paste-error">{{ err }}</p>
@@ -523,7 +523,7 @@ export class PeopleSection {
   protected readonly pasteText = signal('');
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasteBusy = signal(false);
-  /** How many claims the last paste added; null while a paste runs or before any. */
+  /** How many lines the last paste put through; null while a paste runs or before any. */
   protected readonly pasteAdded = signal<number | null>(null);
   private readonly plans = inject(Plans);
   /** How many claims the last generate made; null while one runs or before any. */
