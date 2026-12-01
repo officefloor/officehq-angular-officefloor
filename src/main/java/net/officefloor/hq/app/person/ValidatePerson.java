@@ -44,6 +44,14 @@ public class ValidatePerson {
             }
             terms = String.valueOf(Integer.parseInt(terms));
         }
+        String termsFrom = request.termsFrom() == null || request.termsFrom().isBlank() ? null : request.termsFrom().trim();
+        if (termsFrom != null) {
+            try {
+                termsFrom = LocalDate.parse(termsFrom).toString();
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("The terms' from-date must be a date (yyyy-mm-dd).");
+            }
+        }
         String contact = request.contact() == null || request.contact().isBlank() ? null
                 : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
         String tags;
@@ -53,6 +61,6 @@ public class ValidatePerson {
             throw new InvalidPersonException(e.getMessage());
         }
         return new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms,
-                contact, tags);
+                contact, tags, termsFrom);
     }
 }

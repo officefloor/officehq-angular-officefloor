@@ -118,6 +118,14 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           [value]="terms()"
           (input)="onTerms($event)"
         />
+        <label for="person-form-terms-from">Terms from (blank: from the beginning)</label>
+        <input
+          id="person-form-terms-from"
+          type="date"
+          data-testid="person-form-terms-from"
+          [value]="termsFrom()"
+          (input)="onTermsFrom($event)"
+        />
         <label for="person-form-contact">Contact (blank: none)</label>
         <input
           id="person-form-contact"
@@ -513,6 +521,8 @@ export class PeopleSection {
   protected readonly gradeFrom = signal('');
   /** The person's own terms typed in (days); blank for none. */
   protected readonly terms = signal('');
+  /** The date the typed terms apply from (yyyy-mm-dd); blank for from the beginning of time. */
+  protected readonly termsFrom = signal('');
   /** The person's contact typed in; blank for none. */
   protected readonly contact = signal('');
   /** The person's tags typed in, comma separated; blank for none. */
@@ -807,6 +817,11 @@ export class PeopleSection {
 
   protected onTerms(e: Event): void {
     this.terms.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  protected onTermsFrom(e: Event): void {
+    this.termsFrom.set((e.target as HTMLInputElement).value);
     this.error.set(null);
   }
 
@@ -1342,6 +1357,7 @@ export class PeopleSection {
     this.name.set(p.name);
     this.grade.set(this.gradeNow(p));
     this.gradeFrom.set('');
+    this.termsFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
     this.tags.set(p.tags ? p.tags.split(',').join(', ') : '');
@@ -1360,6 +1376,7 @@ export class PeopleSection {
     const grade = this.grade();
     const gradeFrom = this.gradeFrom();
     const terms = this.terms().trim();
+    const termsFrom = this.termsFrom().trim();
     const contact = this.contact().trim();
     const tags = this.tags().trim();
     if (!name.trim()) {
@@ -1378,7 +1395,7 @@ export class PeopleSection {
     this.busy.set(true);
     try {
       if (id === null) await this.people.add(name, grade, terms, contact, tags);
-      else await this.people.edit(id, name, grade, gradeFrom, terms, contact, this.editingVersion(), tags);
+      else await this.people.edit(id, name, grade, gradeFrom, terms, contact, this.editingVersion(), tags, termsFrom);
       this.reset();
     } catch (err: unknown) {
       if (err instanceof PersonConflict) {
@@ -1421,6 +1438,7 @@ export class PeopleSection {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.termsFrom.set('');
     this.contact.set('');
     this.tags.set('');
     this.error.set(null);

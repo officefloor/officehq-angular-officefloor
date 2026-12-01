@@ -16,11 +16,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PersonRepository {
 
-    /** The columns of a person, with the grade in force on the sheet's today. */
+    /** The columns of a person, with the grade and the own terms in force on the sheet's today. */
     private static final String COLUMNS = "SELECT p.id, p.name, (SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
             + " AND (g.from_date IS NULL OR g.from_date <= s.today) ORDER BY g.from_date DESC NULLS LAST"
             + " FETCH FIRST 1 ROW ONLY) AS grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
-            + " p.retired_from, p.terms, p.contact, p.origin_sheet, p.tags FROM person p JOIN sheet s ON s.id = p.sheet_id";
+            + " p.retired_from, CASE WHEN EXISTS (SELECT 1 FROM person_terms t WHERE t.person_id = p.id AND t.from_date <= s.today)"
+            + " THEN (SELECT t.terms FROM person_terms t WHERE t.person_id = p.id AND t.from_date <= s.today"
+            + " ORDER BY t.from_date DESC FETCH FIRST 1 ROW ONLY) ELSE p.terms END AS terms, p.contact, p.origin_sheet, p.tags FROM person p JOIN sheet s ON s.id = p.sheet_id";
 
     private static final RowMapper<PersonResponse> ROW =
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
@@ -332,6 +334,20 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET terms = ? WHERE sheet_id = ? AND id = ?", terms, sheetId, id);
     }
 
+    /**
+     * Record the person's own terms (days; null: none) from a date, replacing those recorded from that same date;
+     * terms recorded from other dates are kept.
+     */
+    public void setTermsFrom(String sheetId, long id, Integer terms, java.time.LocalDate from) {
+        java.sql.Date fromDate = java.sql.Date.valueOf(from);
+        int updated = jdbc.update("UPDATE person_terms SET terms = ? WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
+                terms, sheetId, id, fromDate);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms) VALUES (?, ?, ?, ?)",
+                    sheetId, id, fromDate, terms);
+        }
+    }
+
     /** Lock the person's row until the transaction ends; false when the sheet has no such person. */
     public boolean lock(String sheetId, long id) {
         return !jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND id = ? FOR UPDATE", Long.class,
@@ -536,6 +552,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
     }
     /**
@@ -556,6 +573,7 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?,"
                 + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person_terms SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_snapshot SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);        // their tags go with them, noted as used on the other sheet
@@ -594,6 +612,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", fromSheet, id);
     }
 

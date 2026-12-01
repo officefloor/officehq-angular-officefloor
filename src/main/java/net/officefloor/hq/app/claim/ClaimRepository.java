@@ -171,14 +171,24 @@ public class ClaimRepository {
     }
 
     /**
-     * The terms (days) that fix a claim's due-by: the person's own terms, else those in force on its date for
+     * The terms (days) that fix a claim's due-by: the person's own terms in force on its date, else those in force on its date for
      * the grade the person held on the date (the grade's own terms, else the sheet's terms).
      */
     private int termsOn(String sheetId, long personId, LocalDate date) {
-        List<Integer> own = jdbc.queryForList("SELECT terms FROM person WHERE sheet_id = ? AND id = ? AND terms IS NOT NULL",
+        // the person's own terms recorded from the latest from-date on or before the date (none: the grade's)
+        List<java.util.Optional<Integer>> dated = jdbc.query("SELECT terms FROM person_terms WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> java.util.Optional.ofNullable((Integer) rs.getObject("terms")), sheetId, personId, Date.valueOf(date));
+        if (!dated.isEmpty()) {
+            if (dated.get(0).isPresent()) {
+                return dated.get(0).get();
+            }
+        } else {
+            List<Integer> own = jdbc.queryForList("SELECT terms FROM person WHERE sheet_id = ? AND id = ? AND terms IS NOT NULL",
                 Integer.class, sheetId, personId);
-        if (!own.isEmpty()) {
-            return own.get(0);
+            if (!own.isEmpty()) {
+                return own.get(0);
+            }
         }
         List<String> grades = jdbc.query("SELECT g.grade FROM person_grade g WHERE g.person_id = ? "
                 + "AND (g.from_date IS NULL OR g.from_date <= ?) ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",

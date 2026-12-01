@@ -53,7 +53,7 @@ export interface Person {
   /** Every hold on the person, in the order they were added: their open claims dated within one, and
    *  not bound by a statement, count in no live total. */
   holds: HoldFrom[];
-  /** The person's own terms (days): they fix the due-by of the person's new claims ahead of their grade's and
+  /** The person's own terms (days) in force on the sheet's today: they fix the due-by of the person's new claims ahead of their grade's and
    *  the sheet's terms; null when they have none. */
   terms: number | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
@@ -290,9 +290,10 @@ export class People {
 
   /**
    * Save an edit of the person at the version its editor loaded, recording the grade from a date
-   * (blank: the sheet's today) and the person's own terms (blank: none); throws PersonConflict when it moved on.
+   * (blank: the sheet's today) and the person's own terms (blank: none) from a date (blank: from the beginning
+   * of time, as the terms in force on other dates are kept otherwise); throws PersonConflict when it moved on.
    */
-  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, contact: string, version: number, tags = ''): Promise<void> {
+  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, contact: string, version: number, tags = '', termsFrom = ''): Promise<void> {
     const { user, sheetId } = this.context();
     let person: Person;
     try {
@@ -306,6 +307,7 @@ export class People {
           terms: terms.trim() || null,
           contact: contact.trim() || null,
           tags: tags.trim() || null,
+          termsFrom: termsFrom.trim() || null,
         }),
       );
     } catch (err: unknown) {

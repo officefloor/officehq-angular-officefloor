@@ -46,7 +46,7 @@ public class ApplyPerson {
 
     /**
      * Save a checked edit of a stored person as the form does: name, grade (recorded from the from-date or the
-     * sheet's today when given or changed), terms and contact, audited PERSON_EDITED and rolled up. False when the
+     * sheet's today when given or changed), terms (recorded from their from-date when given) and contact, audited PERSON_EDITED and rolled up. False when the
      * stored person moved on past the request's version (nothing written).
      */
     static boolean edit(String id, long pid, PersonResponse stored, PersonRequest request, PersonRepository people,
@@ -62,8 +62,12 @@ public class ApplyPerson {
             people.setGrade(id, pid, request.grade(), from);
         }
         Integer terms = request.terms() == null ? null : Integer.valueOf(request.terms());
-        boolean termsChanged = !java.util.Objects.equals(terms, stored.terms());
-        if (termsChanged) {
+        // terms with a from-date are recorded from it; without one, terms changed from those the row showed are
+        // recorded from the beginning of time
+        boolean termsChanged = request.termsFrom() != null || !java.util.Objects.equals(terms, stored.terms());
+        if (request.termsFrom() != null) {
+            people.setTermsFrom(id, pid, terms, LocalDate.parse(request.termsFrom()));
+        } else if (termsChanged) {
             people.setTerms(id, pid, terms);
         }
         boolean contactChanged = !java.util.Objects.equals(request.contact(), stored.contact());
@@ -78,7 +82,7 @@ public class ApplyPerson {
         fields.add("name=" + edited.name());
         fields.add("grade=" + edited.grade());
         if (termsChanged) {
-            fields.add("terms=" + (terms == null ? "" : terms));
+            fields.add("terms=" + (edited.terms() == null ? "" : edited.terms()));
         }
         if (contactChanged) {
             fields.add("contact=" + (request.contact() == null ? "" : request.contact()));
