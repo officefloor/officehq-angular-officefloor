@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "878b6fe17d6f3e070b6ed2005a1ffc1dfe2ecb6d",
+  "reset_sha": "",
+  "preagent_sha": "0dcf84cba74f9f767335888ec7ebe9c341ff2b75",
+  "prev_sha": "0dcf84cba74f9f767335888ec7ebe9c341ff2b75",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1873153999999997,
+    "input_tokens": 48,
+    "output_tokens": 11061,
+    "cache_read_tokens": 1476717,
+    "cache_creation_tokens": 83820,
+    "num_turns": 24,
+    "duration_ms": 391389,
+    "duration_api_ms": 105994,
+    "model": "claude-opus-5-5",
+    "session_id": "91ffc46b-4444-4f52-9c0b-16914e9f56a8",
+    "stop_reason": "success",
+    "result_text": "Claims can now be held and released with a toggle on the claim. `bin/e2e` builds and runs the acceptance spec, and all 4 tests pass.\n\n**How it works**\n- **Stored data:** a new migration `V99__claim_held.sql` adds a `held` column to claims, false by default.\n- **Server:** a new endpoint `PUT /api/sheets/{sheetId}/claims/{claimId}/hold` flips the flag, built the same way as the existing waive and defer endpoints. Holding writes `CLAIM_HELD` and releasing writes `CLAIM_RELEASED`, each with person, amount, date and number (when it has one). A rollup line follows only if figures moved.\n- **Refusals:** a claim that isn't OPEN or PENDING is refused with an error on the claim, and nothing is written.\n- **Totals:** I changed the one rule the server uses to decide whether a claim counts in a live total, in `Dues.live`, plus its two front-end equivalents in `claims.service.ts`. An unbound OPEN or PENDING claim that is held now drops out of every live total, exactly as a held person's claims do. A figure bound by a statement stays in. Rollups, period totals, statements and the screen's totals all use these rules, so they all treat held claims the same way.\n- **Screen:** each claim shows `held yes/no` (`claim-held`) and a Hold/Release button (`claim-hold`).\n\n**Choices I made where the request was silent**\n- **Viewers are refused**, as with the other claim actions.\n- **No closed-period check.** A claim in a closed period can still be held, unlike defer. Holding one could change the live figure for a period that's already closed. Say if you'd rather refuse it.\n- **The flag stays after the status changes.** A held claim that is later settled or voided still shows `held yes`; the spec expects this.\n- **Hold dates don't apply.** A statement taken \"as of\" a past date uses the claim's held state now, because a claim hold has no dates.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1873153999999997,
+        "num_turns": 24,
+        "duration_ms": 391389,
+        "duration_api_ms": 105994,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
