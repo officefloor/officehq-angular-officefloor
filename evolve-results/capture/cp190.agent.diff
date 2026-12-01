@@ -1,0 +1,133 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 594ca6f5..a844daa7 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -796,6 +796,26 @@ export class Claims {
+     return { redated, refused };
+   }
+ 
++  /**
++   * Void every ticked claim, one at a time in list order, exactly as voiding its row would (with the
++   * given reason, when the sheet has void reasons); one the store refuses is left as it is. Answers
++   * how many were voided and how many refused; clears the ticks.
++   */
++  async bulkVoid(personOrder: readonly number[], reason?: string): Promise<{ voided: number; refused: number }> {
++    let voided = 0;
++    let refused = 0;
++    for (const id of this.selectedInOrder(personOrder)) {
++      try {
++        await this.changeStatus(id, 'void', reason);
++        voided++;
++      } catch {
++        refused++;
++      }
++    }
++    this.selected.set(new Set());
++    return { voided, refused };
++  }
++
+   /** Apply one status action to every ticked claim in list order; counts those done and refused. */
+   private async bulkStatus(
+     personOrder: readonly number[],
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3507505b..8b08ab0a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -10,6 +10,7 @@ import { Periods } from '../periods/periods.service';
+ import { PoolCuts } from '../pools/pool-cuts';
+ import { PersonPlans } from '../plans/person-plans';
+ import { Plans } from '../plans/plans.service';
++import { Settings } from '../settings/settings.service';
+ import { gradeOn } from './grades';
+ import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
+ 
+@@ -214,6 +215,26 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+           </span>
+         }
+       </p>
++      <p>
++        @if (settings.voidReasons().length > 0) {
++          <label for="bulk-void-reason">Void reason for selected claims</label>
++          <select id="bulk-void-reason" data-testid="bulk-void-reason" (change)="onBulkVoidReason($event)">
++            <option value="" [selected]="bulkVoidReason() === ''">(choose a reason)</option>
++            @for (r of settings.voidReasons(); track r) {
++              <option [value]="r" [selected]="bulkVoidReason() === r">{{ r }}</option>
++            }
++          </select>
++        }
++        <button type="button" data-testid="bulk-void" [disabled]="bulkBusy()" (click)="bulkVoid()">
++          Void selected claims
++        </button>
++        @if (bulkVoidResult(); as r) {
++          <span role="status">
++            Voided <strong data-testid="bulk-voided">{{ r.voided }}</strong>,
++            refused <strong data-testid="bulk-void-refused">{{ r.refused }}</strong>
++          </span>
++        }
++      </p>
+       <p>
+         <label for="bulk-redate-date">Re-date selected claims to</label>
+         <input
+@@ -523,6 +544,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+ export class PeopleSection {
+   protected readonly people = inject(People);
+   protected readonly claims = inject(Claims);
++  protected readonly settings = inject(Settings);
+   /** Whether the signed-in user's screen shows a people-list column. */
+   protected readonly show = inject(UserColumns).shown;
+   protected readonly poolCuts = inject(PoolCuts);
+@@ -632,6 +654,10 @@ export class PeopleSection {
+   protected readonly bulkRedateDate = signal('');
+   /** How many claims the last bulk re-date re-dated and refused; cleared while one runs. */
+   protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
++  /** The void reason chosen for a bulk void ('' for none). */
++  protected readonly bulkVoidReason = signal('');
++  /** How many claims the last bulk void voided and refused; cleared while one runs. */
++  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+   /** The ids of the people ticked for a bulk grade. */
+   protected readonly selected = signal<ReadonlySet<number>>(new Set());
+   protected readonly bulkGradeValue = signal<Grade>('A');
+@@ -658,6 +684,7 @@ export class PeopleSection {
+         this.bulkSettleResult.set(null);
+         this.bulkReassignResult.set(null);
+         this.bulkRedateResult.set(null);
++        this.bulkVoidResult.set(null);
+         this.selected.set(new Set());
+         this.bulkGraded.set(null);
+         this.bulkGradeError.set(null);
+@@ -746,6 +773,35 @@ export class PeopleSection {
+     }
+   }
+ 
++  protected onBulkVoidReason(e: Event): void {
++    this.bulkVoidReason.set((e.target as HTMLSelectElement).value);
++  }
++
++  /**
++   * Void the ticked claims in list order, each as its row's void would. While the sheet has void
++   * reasons one must be chosen; without it every ticked claim is refused.
++   */
++  protected async bulkVoid(): Promise<void> {
++    if (this.bulkBusy()) return;
++    this.bulkBusy.set(true);
++    this.bulkVoidResult.set(null);
++    try {
++      const reasons = this.settings.voidReasons();
++      const order = this.people.list().map((p) => p.id);
++      if (reasons.length === 0) {
++        this.bulkVoidResult.set(await this.claims.bulkVoid(order));
++      } else if (reasons.includes(this.bulkVoidReason())) {
++        this.bulkVoidResult.set(await this.claims.bulkVoid(order, this.bulkVoidReason()));
++      } else {
++        const refused = this.claims.selected().size;
++        this.claims.selected.set(new Set());
++        this.bulkVoidResult.set({ voided: 0, refused });
++      }
++    } finally {
++      this.bulkBusy.set(false);
++    }
++  }
++
+   protected onSelect(p: Person, e: Event): void {
+     const checked = (e.target as HTMLInputElement).checked;
+     this.selected.update((s) => {
