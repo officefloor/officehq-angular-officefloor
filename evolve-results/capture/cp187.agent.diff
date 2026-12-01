@@ -1,0 +1,437 @@
+diff --git a/src/main/frontend/src/app/features/pools/pool-cuts.ts b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+index 2e7833aa..b2bf42b5 100644
+--- a/src/main/frontend/src/app/features/pools/pool-cuts.ts
++++ b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { heldOn } from '../people/grades';
++import { HoldFrom, heldOn } from '../people/grades';
+ import { People } from '../people/people.service';
+ import { Settings } from '../settings/settings.service';
+ import { Pool, PoolMember, Pools, inForce } from './pools.service';
+@@ -31,6 +31,75 @@ function roundHalfEven(n: bigint, d: bigint): bigint {
+   return q;
+ }
+ 
++/** A person as the cuts need them: their retirement date (null when not retired) and their holds. */
++export interface CutPerson {
++  id: number;
++  retiredFrom: string | null;
++  holds?: readonly HoldFrom[] | null;
++}
++
++/**
++ * Each pool's members' cuts (two decimals), by pool name then member key, for the pools, people and pot given,
++ * with the day given as the sheet's today (see {@link PoolCuts.byPool}).
++ */
++export function cutsOf(
++  pools: readonly Pool[],
++  people: readonly CutPerson[],
++  pot: string | null,
++  today: string | null,
++): Map<string, Map<string, string>> {
++  const retiredIds = new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id));
++  const known = new Set(people.map((p) => p.id));
++  const isRetired = (m: PoolMember): boolean =>
++    m.pool === null && (m.personId !== null && known.has(m.personId) ? retiredIds.has(m.personId) : m.retired);
++  const heldIds = new Set(
++    people
++      .filter((p) => today !== null && heldOn(p.holds ?? [], today))
++      .map((p) => p.id),
++  );
++  const isHeld = (m: PoolMember): boolean => m.pool === null && m.personId !== null && heldIds.has(m.personId);
++  const byName = new Map(pools.map((p) => [p.name, p]));
++  const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.pool !== null).map((m) => m.pool as string)));
++  const out = new Map<string, Map<string, string>>();
++  const share = (pool: Pool, pot: bigint | null, depth: number): void => {
++    const cuts = new Map<string, string>();
++    out.set(pool.name, cuts);
++    // a member whose dates do not include the sheet's today is left out entirely: no share, no cut
++    const members = pool.members.filter((m) => inForce(m, today));
++    let total = 0n;
++    for (const m of members) total += toHundredths(m.share);
++    // a pool whose every member is retired has no cuts
++    const allRetired = members.length > 0 && members.every(isRetired);
++    const cents = new Map<string, bigint>();
++    if (pot !== null && total === 10000n && !allRetired) {
++      let sum = 0n;
++      let smallest: { key: string; cut: bigint } | null = null;
++      let lastWithShare: string | null = null;
++      const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
++      let cutTotal = 0n;
++      for (const m of members) cutTotal += cutShare(m);
++      for (const m of members) {
++        const s = cutShare(m);
++        const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
++        cents.set(memberKey(m), cut);
++        sum += cut;
++        if (s > 0n) lastWithShare = memberKey(m);
++        if (cut > 0n && (smallest === null || cut <= smallest.cut)) smallest = { key: memberKey(m), cut };
++      }
++      const to = smallest?.key ?? lastWithShare;
++      if (to !== null) cents.set(to, (cents.get(to) ?? 0n) + pot - sum);
++      for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
++    }
++    if (depth > pools.length) return;
++    for (const m of members) {
++      const child = m.pool !== null ? byName.get(m.pool) : undefined;
++      if (child) share(child, cents.get(memberKey(m)) ?? null, depth + 1);
++    }
++  };
++  for (const p of pools) if (!nested.has(p.name)) share(p, pot === null ? null : toHundredths(pot), 1);
++  return out;
++}
++
+ /** The cuts of the sheet's pools, and each person's and the sheet's cut totals. */
+ @Injectable({ providedIn: 'root' })
+ export class PoolCuts {
+@@ -50,62 +119,9 @@ export class PoolCuts {
+    * non-zero it goes to the last member with a share, so the cuts total exactly the pot (when no member has a
+    * share, each shows 0.00).
+    */
+-  readonly byPool = computed(() => {
+-    const pools = this.pools.list();
+-    const retiredIds = new Set(this.people.list().filter((p) => p.retiredFrom !== null).map((p) => p.id));
+-    const known = new Set(this.people.list().map((p) => p.id));
+-    const isRetired = (m: PoolMember): boolean =>
+-      m.pool === null && (m.personId !== null && known.has(m.personId) ? retiredIds.has(m.personId) : m.retired);
+-    const today = this.session.sheet()?.today ?? null;
+-    const heldIds = new Set(
+-      this.people
+-        .list()
+-        .filter((p) => today !== null && heldOn(p.holds ?? [], today))
+-        .map((p) => p.id),
+-    );
+-    const isHeld = (m: PoolMember): boolean => m.pool === null && m.personId !== null && heldIds.has(m.personId);
+-    const byName = new Map(pools.map((p) => [p.name, p]));
+-    const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.pool !== null).map((m) => m.pool as string)));
+-    const out = new Map<string, Map<string, string>>();
+-    const share = (pool: Pool, pot: bigint | null, depth: number): void => {
+-      const cuts = new Map<string, string>();
+-      out.set(pool.name, cuts);
+-      // a member whose dates do not include the sheet's today is left out entirely: no share, no cut
+-      const members = pool.members.filter((m) => inForce(m, today));
+-      let total = 0n;
+-      for (const m of members) total += toHundredths(m.share);
+-      // a pool whose every member is retired has no cuts
+-      const allRetired = members.length > 0 && members.every(isRetired);
+-      const cents = new Map<string, bigint>();
+-      if (pot !== null && total === 10000n && !allRetired) {
+-        let sum = 0n;
+-        let smallest: { key: string; cut: bigint } | null = null;
+-        let lastWithShare: string | null = null;
+-        const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
+-        let cutTotal = 0n;
+-        for (const m of members) cutTotal += cutShare(m);
+-        for (const m of members) {
+-          const s = cutShare(m);
+-          const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
+-          cents.set(memberKey(m), cut);
+-          sum += cut;
+-          if (s > 0n) lastWithShare = memberKey(m);
+-          if (cut > 0n && (smallest === null || cut <= smallest.cut)) smallest = { key: memberKey(m), cut };
+-        }
+-        const to = smallest?.key ?? lastWithShare;
+-        if (to !== null) cents.set(to, (cents.get(to) ?? 0n) + pot - sum);
+-        for (const [k, c] of cents) cuts.set(k, fromHundredths(c));
+-      }
+-      if (depth > pools.length) return;
+-      for (const m of members) {
+-        const child = m.pool !== null ? byName.get(m.pool) : undefined;
+-        if (child) share(child, cents.get(memberKey(m)) ?? null, depth + 1);
+-      }
+-    };
+-    const pot = this.settings.pot();
+-    for (const p of pools) if (!nested.has(p.name)) share(p, pot === null ? null : toHundredths(pot), 1);
+-    return out;
+-  });
++  readonly byPool = computed(() =>
++    cutsOf(this.pools.list(), this.people.list(), this.settings.pot(), this.session.sheet()?.today ?? null),
++  );
+ 
+   /** Each person's cut total in hundredths, by person id: their cuts across every pool, a pool with no cuts adding nothing. */
+   private readonly personCents = computed(() => {
+diff --git a/src/main/frontend/src/app/features/pools/pool-history.ts b/src/main/frontend/src/app/features/pools/pool-history.ts
+new file mode 100644
+index 00000000..90edf655
+--- /dev/null
++++ b/src/main/frontend/src/app/features/pools/pool-history.ts
+@@ -0,0 +1,66 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++import { CutPerson, cutsOf } from './pool-cuts';
++import { Pool } from './pools.service';
++
++/** The pools, people and pot as they stood at the end of a period (its to-date the sheet's today then). */
++interface PeriodPools {
++  period: string;
++  today: string;
++  pot: string | null;
++  pools: Pool[];
++  people: CutPerson[];
++}
++
++/** A period ended by the sheet's today, with each pool's members' cuts as they stood at its end. */
++export interface PeriodCuts {
++  period: string;
++  /** By pool name then member key; a member with no cut then is absent. */
++  cuts: Map<string, Map<string, string>>;
++}
++
++/**
++ * The cut history: for every period whose to-date is on or before the sheet's today, each pool member's cut as
++ * it stood at the end of that period (the pool, its members, the pot and the holds as they were then).
++ */
++@Injectable({ providedIn: 'root' })
++export class PoolHistory {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private request = 0;
++
++  private readonly raw = signal<PeriodPools[]>([]);
++
++  /** The periods ended by the sheet's today, by to-date (earliest first), with their cuts. */
++  readonly periods = computed<PeriodCuts[]>(() =>
++    [...this.raw()]
++      .sort((a, b) => (a.today < b.today ? -1 : a.today > b.today ? 1 : 0))
++      .map((p) => ({ period: p.period, cuts: cutsOf(p.pools, p.people, p.pot, p.today) })),
++  );
++
++  constructor() {
++    effect(() => {
++      this.session.loads();
++      this.session.sheet()?.today;
++      untracked(() => void this.session.track(this.reload()));
++    });
++  }
++
++  /** Re-read the history from the store; empties it until it arrives. */
++  async reload(): Promise<void> {
++    const token = ++this.request;
++    this.raw.set([]);
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ periods: PeriodPools[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/pools/history`),
++      );
++      if (token === this.request && this.session.sheet()?.id === sheet.id) this.raw.set(res.periods);
++    } catch {
++      // the history stays empty
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index ed802917..1d93586c 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
+ import { FigurePipe } from '../../core/locale';
+ import { People } from '../people/people.service';
+ import { PoolCuts, memberKey } from './pool-cuts';
++import { PeriodCuts, PoolHistory } from './pool-history';
+ import { Pool, PoolMember, Pools, inForce } from './pools.service';
+ 
+ export { memberKey };
+@@ -34,6 +35,9 @@ function refusal(err: unknown, fallback: string): string {
+           <span data-testid="pool-member-name">{{ m.pool !== null ? 'pool:' + m.pool : nameOf(m.personId, m.name) }}</span>:
+           <span data-testid="pool-share">{{ m.share | fig }}</span>%
+           — cut <span data-testid="pool-cut">{{ cuts().get(key(m)) ?? '' | fig }}</span>
++          @for (h of history(); track h.period) {
++            — {{ h.period }} <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cuts.get(p.name)?.get(key(m)) ?? '' | fig }}</span>
++          }
+           @if (m.from !== null || m.to !== null) {
+             <span>(from {{ m.from ?? '—' }} to {{ m.to ?? '—' }})</span>
+           }
+@@ -125,6 +129,8 @@ export class PoolRow {
+ 
+   /** Each member's cut of this pool's pot (two decimals), by member key; empty when it has none. */
+   readonly cuts = input<Map<string, string>>(new Map());
++  /** The periods ended by the sheet's today, each with every pool's members' cuts as they stood at its end. */
++  readonly history = input<PeriodCuts[]>([]);
+ 
+   protected readonly allPools = computed(() => this.pools.list());
+ 
+@@ -228,7 +234,7 @@ export class PoolRow {
+         <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools as CSV</button>
+       </p>
+       @for (p of pools.list(); track p.name) {
+-        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [cuts]="cuts().get(p.name) ?? noCuts" />
++        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [cuts]="cuts().get(p.name) ?? noCuts" [history]="history.periods()" />
+       }
+     </section>
+   `,
+@@ -239,6 +245,7 @@ export class PoolsSection {
+ 
+   private readonly poolCuts = inject(PoolCuts);
+   protected readonly cuts = this.poolCuts.byPool;
++  protected readonly history = inject(PoolHistory);
+   private readonly session = inject(Session);
+   private readonly people = inject(People);
+   protected readonly name = signal('');
+diff --git a/src/main/java/net/officefloor/hq/app/pool/LoadPoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/LoadPoolHistory.java
+new file mode 100644
+index 00000000..8a5d7246
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/LoadPoolHistory.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.pool;
++
++import net.officefloor.hq.app.asof.AsOfView;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++public class LoadPoolHistory {
++    public void load(@PathVariable("sheetId") String sheetId, PoolHistory history,
++            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, Out<PoolHistoryResponse> out) {
++        out.set(new PoolHistoryResponse(history.history(sheetId.trim(), asOf)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
+new file mode 100644
+index 00000000..a300530e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
+@@ -0,0 +1,86 @@
++package net.officefloor.hq.app.pool;
++
++import java.sql.Date;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.List;
++import net.officefloor.hq.app.asof.AsOfView;
++import net.officefloor.hq.app.asof.SheetSnapshots;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.period.PeriodResponse;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Service;
++import org.springframework.transaction.PlatformTransactionManager;
++import org.springframework.transaction.TransactionDefinition;
++import org.springframework.transaction.support.TransactionTemplate;
++
++/**
++ * The pools as they stood at the end of each period whose to-date is on or before the sheet's today (or the
++ * screen's as-of date): the pools, their members, the people (retirement and holds) and the pot as they were then,
++ * with that day as the sheet's today. Read in a transaction of its own that is always rolled back.
++ */
++@Service
++public class PoolHistory {
++
++    private final SheetSnapshots snapshots;
++    private final PoolRepository pools;
++    private final PeriodRepository periods;
++    private final PersonRepository people;
++    private final SettingsRepository settings;
++    private final JdbcTemplate jdbc;
++    private final TransactionTemplate rolledBack;
++
++    public PoolHistory(SheetSnapshots snapshots, PoolRepository pools, PeriodRepository periods,
++            PersonRepository people, SettingsRepository settings, JdbcTemplate jdbc,
++            PlatformTransactionManager transactions) {
++        this.snapshots = snapshots;
++        this.pools = pools;
++        this.periods = periods;
++        this.people = people;
++        this.settings = settings;
++        this.jdbc = jdbc;
++        this.rolledBack = new TransactionTemplate(transactions);
++        this.rolledBack.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
++    }
++
++    public List<PoolHistoryResponse.PeriodPools> history(String sheetId, String asOf) {
++        LocalDate asOfDate = AsOfView.date(asOf);
++        List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
++        if (found.isEmpty()) {
++            return List.of();
++        }
++        LocalDate today = asOfDate != null ? asOfDate : found.get(0).toLocalDate();
++        // only start the (rolled back) read when some period has ended by today
++        List<PeriodResponse> ended = periods.list(sheetId).stream()
++                .filter(p -> p.to() != null && !LocalDate.parse(p.to()).isAfter(today)).toList();
++        if (ended.isEmpty() && asOfDate == null) {
++            return List.of();
++        }
++        return rolledBack.execute(status -> {
++            status.setRollbackOnly();
++            List<PeriodResponse> list = ended;
++            if (asOfDate != null) {
++                snapshots.putBack(sheetId, asOfDate);
++                list = periods.list(sheetId).stream()
++                        .filter(p -> p.to() != null && !LocalDate.parse(p.to()).isAfter(asOfDate)).toList();
++            }
++            // latest first: each put back is of an earlier day than the one before it
++            List<PeriodResponse> latestFirst = new ArrayList<>(list);
++            latestFirst.sort(Comparator.comparing(PeriodResponse::to).reversed());
++            List<PoolHistoryResponse.PeriodPools> out = new ArrayList<>();
++            for (PeriodResponse period : latestFirst) {
++                LocalDate end = LocalDate.parse(period.to());
++                snapshots.putBack(sheetId, end);
++                List<PoolHistoryResponse.PersonThen> then = people.list(sheetId).stream()
++                        .map(p -> new PoolHistoryResponse.PersonThen(p.id(), p.retiredFrom(), p.holds())).toList();
++                String pot = settings.pot(sheetId).map(v -> v.setScale(2).toPlainString()).orElse(null);
++                out.add(new PoolHistoryResponse.PeriodPools(period.name(), period.to(), pot, pools.list(sheetId),
++                        then));
++            }
++            return out;
++        });
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
+new file mode 100644
+index 00000000..195aa16f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.pool;
++
++import java.util.List;
++import net.officefloor.hq.app.person.HoldFrom;
++
++/** The pools as they stood at the end of each period ended by the sheet's today. */
++public record PoolHistoryResponse(List<PeriodPools> periods) {
++
++    /** A person as they stood then: their retirement date (null when not retired) and their holds. */
++    public record PersonThen(long id, String retiredFrom, List<HoldFrom> holds) {
++    }
++
++    /** The pools, the people and the pot as they stood at the end of the period's to-date (its today then). */
++    public record PeriodPools(String period, String today, String pot, List<PoolResponse> pools,
++            List<PersonThen> people) {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolHistory.java
+new file mode 100644
+index 00000000..16059a66
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/RespondWithPoolHistory.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.pool;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithPoolHistory {
++    public void respond(@Val PoolHistoryResponse history, ObjectResponse<PoolHistoryResponse> response) {
++        response.send(history);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools/history.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools/history.GET.yml
+new file mode 100644
+index 00000000..1efaad8b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools/history.GET.yml
+@@ -0,0 +1,7 @@
++# The sheet's pools as they stood at the end of each period ended by the sheet's today
++# (GET /api/sheets/{sheetId}/pools/history): for each, the pools, the people's retirements and holds, and the pot.
++load:
++  class: net.officefloor.hq.app.pool.LoadPoolHistory
++  next: respond
++respond:
++  class: net.officefloor.hq.app.pool.RespondWithPoolHistory
