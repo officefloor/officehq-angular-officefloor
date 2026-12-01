@@ -30,9 +30,9 @@ public class PlanRepository {
                 rs.getBigDecimal("amount").setScale(2).toPlainString(),
                 rs.getDate("start_date").toLocalDate().toString(), (Integer) rs.getObject("every_days", Integer.class),
                 (Integer) rs.getObject("day_of_month", Integer.class),
-                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of(), false);
+                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of(), false, List.of());
         List<PlanPause> pauses = pauses(plan.id());
-        plan = plan.withPaused(pauses.stream().anyMatch(p -> p.resumedOn() == null));
+        plan = plan.withPaused(pauses.stream().anyMatch(p -> p.resumedOn() == null)).withChanges(changes(plan.id()));
         Date today = rs.getDate("sheet_today");
         return today == null ? plan
                 : plan.withNextDates(GeneratePlanClaims.nextDates(plan, pauses, today.toLocalDate(), 5));
@@ -75,6 +75,21 @@ public class PlanRepository {
                 (rs, n) -> new PlanPause(rs.getDate("paused_on").toLocalDate(),
                         rs.getDate("resumed_on") == null ? null : rs.getDate("resumed_on").toLocalDate()),
                 planId);
+    }
+
+    /** The plan's amount changes, oldest first. */
+    public List<PlanChange> changes(long planId) {
+        return jdbc.query("SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id",
+                (rs, n) -> new PlanChange(rs.getDate("changed_on").toLocalDate().toString(),
+                        rs.getBigDecimal("amount").setScale(2).toPlainString()),
+                planId);
+    }
+
+    /** Change the plan's amount as of the day given; the claims generated from then on take it. */
+    public void changeAmount(String sheetId, long planId, BigDecimal amount, LocalDate on) {
+        jdbc.update("UPDATE plan SET amount = ? WHERE sheet_id = ? AND id = ?", amount, sheetId, planId);
+        jdbc.update("INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)", sheetId,
+                planId, Date.valueOf(on), amount);
     }
 
     public void pause(String sheetId, long planId, LocalDate on) {

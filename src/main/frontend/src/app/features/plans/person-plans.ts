@@ -24,6 +24,17 @@ type PlanField = 'amount' | 'start' | 'every' | 'day' | 'end';
           <button type="button" data-testid="plan-resume" [disabled]="rowBusy() === pl.id" (click)="pause(pl.id, false)">
             Resume<span class="visually-hidden"> plan from {{ pl.start }}</span>
           </button>
+          <label [attr.for]="'plan-new-amount-' + pl.id">New amount<span class="visually-hidden"> for plan from {{ pl.start }}</span></label>
+          <input [id]="'plan-new-amount-' + pl.id" data-testid="plan-amount" inputmode="decimal"
+            [value]="amounts()[pl.id] ?? ''" (input)="onAmount(pl.id, $event)" />
+          <button type="button" data-testid="plan-amount-save" [disabled]="rowBusy() === pl.id" (click)="saveAmount(pl.id)">
+            Save amount<span class="visually-hidden"> of plan from {{ pl.start }}</span>
+          </button>
+          <ol [attr.aria-label]="'Amount changes of plan from ' + pl.start">
+            @for (c of pl.changes; track $index) {
+              <li data-testid="plan-change-line">{{ c.date }} amount={{ c.amount }}</li>
+            }
+          </ol>
           @if (rowErrors()[pl.id]; as err) {
             <span role="alert" data-testid="plan-error">{{ err }}</span>
           }
@@ -76,6 +87,7 @@ export class PersonPlans {
   protected readonly busy = signal(false);
   protected readonly rowErrors = signal<Record<number, string>>({});
   protected readonly rowBusy = signal<number | null>(null);
+  protected readonly amounts = signal<Record<number, string>>({});
 
   constructor() {
     effect(() => {
@@ -91,6 +103,33 @@ export class PersonPlans {
     const value = (e.target as HTMLInputElement).value;
     this.form.update((f) => ({ ...f, [field]: value }));
     this.error.set(null);
+  }
+
+  protected onAmount(planId: number, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.amounts.update((m) => ({ ...m, [planId]: value }));
+    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
+  }
+
+  protected async saveAmount(planId: number): Promise<void> {
+    if (this.rowBusy() !== null) return;
+    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
+    const amount = (this.amounts()[planId] ?? '').trim();
+    if (!amount) {
+      this.rowErrors.update((m) => ({ ...m, [planId]: 'Enter the new amount.' }));
+      return;
+    }
+    this.rowBusy.set(planId);
+    try {
+      await this.plans.setAmount(planId, amount);
+      this.amounts.update(({ [planId]: _, ...rest }) => rest);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error ? err.error : null;
+      this.rowErrors.update((m) => ({ ...m, [planId]: refusal ?? 'The amount could not be changed.' }));
+    } finally {
+      this.rowBusy.set(null);
+    }
   }
 
   protected async pause(planId: number, on: boolean): Promise<void> {

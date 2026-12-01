@@ -21,6 +21,8 @@ export interface Plan {
   nextDates: string[];
   /** Whether the plan is paused now: its dates from the day paused until resumed are skipped. */
   paused: boolean;
+  /** The plan's amount changes, oldest first: the day made (yyyy-mm-dd) and the new amount. */
+  changes: { date: string; amount: string }[];
 }
 
 /** The plans on the active sheet, in the order they were added; re-read each time a sheet is loaded. */
@@ -68,6 +70,15 @@ export class Plans {
         `/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/${on ? 'pause' : 'resume'}`,
         { user },
       ),
+    );
+    if (this.session.sheet()?.id === sheetId) this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
+  }
+
+  /** Change a plan's amount as of the sheet's today. Rejects when the store refuses it. */
+  async setAmount(planId: number, amount: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const plan = await firstValueFrom(
+      this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/amount`, { user, amount }),
     );
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
   }
