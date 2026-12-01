@@ -170,6 +170,8 @@ export class Claims {
   readonly usedMonths = computed(() => [...new Set(this.list().map((c) => c.date.slice(0, 7)))].sort());
   /** Each person's holds, by person id: their open claims dated within one, unbound, count in no live total. */
   readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
+  /** The people whose retirement date the sheet's today has reached: their open, unbound claims leave claimed. */
+  readonly retired = signal<ReadonlySet<number>>(new Set());
 
   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
    *  statement, dated within a hold of its person. */
@@ -336,10 +338,14 @@ export class Claims {
   /**
    * The claims that count toward claimed: ones that count and are not deferred, leaving out corrections. A hold
    * (the person's or the claim's own) does not take a claim out of claimed; only its due figures leave the totals.
+   * Once the sheet's today reaches a person's retirement date, their open, unbound claims leave claimed too.
    */
-  private readonly claimedList = computed(() =>
-    this.list().filter((c) => counts(c) && !this.deferred(c) && c.corrects === null),
-  );
+  private readonly claimedList = computed(() => {
+    const retired = this.retired();
+    return this.list().filter(
+      (c) => counts(c) && !this.deferred(c) && c.corrects === null && !(retired.has(c.personId) && isOpen(c) && !c.stated),
+    );
+  });
 
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {

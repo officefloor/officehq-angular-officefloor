@@ -161,8 +161,8 @@ public class ApplyClaimStatus {
                 throw new InvalidClaimException("A SETTLED claim can be voided only within 7 days of its settlement.");
             }
         }
-        if (approve && !steward) {
-            throw new InvalidClaimException("Only a steward can approve a PENDING claim.");
+        if (approve && !steward && !people.approverOf(id, current.personId()).filter(change.user()::equals).isPresent()) {
+            throw new InvalidClaimException("Only a steward or the person's approver can approve a PENDING claim.");
         }
         if (settle && !steward) {
             java.time.LocalDate today = sheets.today(id).orElse(null);

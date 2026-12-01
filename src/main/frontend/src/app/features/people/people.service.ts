@@ -50,6 +50,8 @@ export interface Person {
   originSheet: string | null;
   /** The reason of the person's flag while the sheet's today is on or before its until-date; null when none is in force. */
   flag?: string | null;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; null when none. */
+  approver?: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** Every hold on the person, in the order they were added: their open claims dated within one, and
@@ -173,6 +175,13 @@ export class People {
             const retired = p.retiredFrom !== null && today !== null && today >= p.retiredFrom;
             return [p.id, retired ? [...holds, { from: null, to: null }] : holds];
           }),
+        ),
+      );
+      this.claims.retired.set(
+        new Set(
+          this.list()
+            .filter((p) => p.retiredFrom !== null && today !== null && today >= p.retiredFrom)
+            .map((p) => p.id),
         ),
       );
     });
@@ -428,6 +437,15 @@ export class People {
     const { user, sheetId } = this.context();
     const person = await firstValueFrom(
       this.http.post<Person>(`${this.base(sheetId)}/${id}/flag`, { user, reason, until: until.trim() || null }),
+    );
+    this.replace(sheetId, person);
+  }
+
+  /** Set the person's approver (blank: none); rejects when the store refuses it. */
+  async setApprover(id: number, approver: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const person = await firstValueFrom(
+      this.http.post<Person>(`${this.base(sheetId)}/${id}/approver`, { user, approver: approver.trim() }),
     );
     this.replace(sheetId, person);
   }

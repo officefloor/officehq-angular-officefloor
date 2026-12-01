@@ -23,7 +23,7 @@ public class PersonRepository {
             + " p.retired_from, CASE WHEN EXISTS (SELECT 1 FROM person_terms t WHERE t.person_id = p.id AND t.from_date <= s.today)"
             + " THEN (SELECT t.terms FROM person_terms t WHERE t.person_id = p.id AND t.from_date <= s.today"
             + " ORDER BY t.from_date DESC FETCH FIRST 1 ROW ONLY) ELSE p.terms END AS terms, p.contact, p.origin_sheet, p.tags,"
-            + " CASE WHEN p.flag_until IS NOT NULL AND s.today <= p.flag_until THEN p.flag_reason END AS flag_shown FROM person p JOIN sheet s ON s.id = p.sheet_id";
+            + " CASE WHEN p.flag_until IS NOT NULL AND s.today <= p.flag_until THEN p.flag_reason END AS flag_shown, p.approver FROM person p JOIN sheet s ON s.id = p.sheet_id";
 
     private static final RowMapper<PersonResponse> ROW =
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
@@ -32,7 +32,7 @@ public class PersonRepository {
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
                     false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"), List.of(), List.of(),
-                    rs.getString("flag_shown"));
+                    rs.getString("flag_shown"), rs.getString("approver"));
 
     private final JdbcTemplate jdbc;
 
@@ -683,6 +683,17 @@ public class PersonRepository {
     public java.util.Optional<String> flagInForce(String sheetId, long id) {
         return jdbc.queryForList("SELECT p.flag_reason FROM person p JOIN sheet s ON s.id = p.sheet_id"
                 + " WHERE p.sheet_id = ? AND p.id = ? AND p.flag_until IS NOT NULL AND s.today <= p.flag_until",
+                String.class, sheetId, id).stream().findFirst();
+    }
+
+    /** Set the person's approver (null: none). */
+    public void setApprover(String sheetId, long id, String approver) {
+        jdbc.update("UPDATE person SET approver = ? WHERE sheet_id = ? AND id = ?", approver, sheetId, id);
+    }
+
+    /** The person's approver; empty when they have none. */
+    public java.util.Optional<String> approverOf(String sheetId, long id) {
+        return jdbc.queryForList("SELECT approver FROM person WHERE sheet_id = ? AND id = ? AND approver IS NOT NULL",
                 String.class, sheetId, id).stream().findFirst();
     }
 }

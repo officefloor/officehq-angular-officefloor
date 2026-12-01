@@ -476,6 +476,18 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-flag" (click)="flag(p)">
               Flag<span class="visually-hidden"> {{ p.name }}</span>
             </button>
+            <span>Approver <span data-testid="person-approver">{{ p.approver ?? '' }}</span></span>
+            <label [attr.for]="'person-approver-input-' + p.id">Approver user</label>
+            <input
+              [id]="'person-approver-input-' + p.id"
+              type="text"
+              data-testid="person-approver-input"
+              [value]="approverEntries()[p.id] ?? ''"
+              (input)="onApproverEntry(p, $event)"
+            />
+            <button type="button" data-testid="person-approver-save" (click)="saveApprover(p)">
+              Set approver<span class="visually-hidden"> of {{ p.name }}</span>
+            </button>
             <span>
               @if (show()('patrons')) {Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>}
               @if (show()('backing')) {— backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) | fig }}</span>}
@@ -641,6 +653,10 @@ export class PeopleSection {
   protected readonly flagEntries = signal<Record<number, { reason: string; until: string }>>({});
   /** The people whose flag has been sent and not yet answered. */
   private readonly flagging = new Set<number>();
+  /** The approver typed on each person's row, by id. */
+  protected readonly approverEntries = signal<Record<number, string>>({});
+  /** The people whose approver has been sent and not yet answered. */
+  private readonly approving = new Set<number>();
   /** The people whose hold has been sent and not yet answered. */
   private readonly holding = new Set<number>();
   /** The people whose watch has been sent and not yet answered. */
@@ -1336,6 +1352,32 @@ export class PeopleSection {
     }
   }
 
+  protected onApproverEntry(p: Person, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.approverEntries.update((d) => ({ ...d, [p.id]: value }));
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  protected async saveApprover(p: Person): Promise<void> {
+    if (this.approving.has(p.id)) return; // a second press before the first has answered
+    this.approving.add(p.id);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    try {
+      await this.people.setApprover(p.id, this.approverEntries()[p.id] ?? '');
+      this.approverEntries.update((d) => ({ ...d, [p.id]: '' }));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The approver could not be set.' });
+    } finally {
+      this.approving.delete(p.id);
+    }
+  }
+
   protected async watch(p: Person): Promise<void> {
     if (this.watching.has(p.id)) return; // a second press before the first has answered
     this.watching.add(p.id);
@@ -1588,6 +1630,7 @@ export class PeopleSection {
     this.statementDates.set({});
     this.holdDates.set({});
     this.flagEntries.set({});
+    this.approverEntries.set({});
     this.patronPicks.set({});
     this.aliasInputs.set({});
     this.editingId.set(null);

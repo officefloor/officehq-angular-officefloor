@@ -65,12 +65,15 @@ public class Rollup {
             List<ClaimResponse> mine = new ArrayList<>();
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            boolean retired = p.retiredFrom() != null && today != null && today.compareTo(p.retiredFrom()) >= 0;
             for (ClaimResponse c : all) {
                 if (c.personId() != p.id()) {
                     continue;
                 }
-                // a held claim stays in claimed: only its due figures leave the totals
-                if (Dues.claimedLive(c) && c.corrects() == null) { // a correction is not part of claimed
+                // a held claim stays in claimed: only its due figures leave the totals; but once the sheet's today
+                // reaches the person's retirement date, their open, unbound claims leave claimed too
+                if (Dues.claimedLive(c) && c.corrects() == null // a correction is not part of claimed
+                        && !(retired && Dues.open(c) && !c.stated())) {
                     claimed = claimed.add(new BigDecimal(c.amount()));
                 }
                 if (Dues.live(c, p.liveHolds(today))) {

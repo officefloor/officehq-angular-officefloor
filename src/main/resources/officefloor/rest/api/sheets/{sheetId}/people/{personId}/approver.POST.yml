@@ -1,0 +1,12 @@
+# Set a person's approver (blank: none), who may approve or reject the person's PENDING claims as a steward may
+# (POST /api/sheets/{sheetId}/people/{personId}/approver). Responds with the person as stored now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateApprover
+  next: set
+set:
+  class: net.officefloor.hq.app.person.SetApprover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]
