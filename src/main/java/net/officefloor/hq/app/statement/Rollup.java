@@ -66,11 +66,15 @@ public class Rollup {
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             for (ClaimResponse c : all) {
-                if (c.personId() == p.id() && Dues.live(c, p.liveHolds(today))) {
+                if (c.personId() != p.id()) {
+                    continue;
+                }
+                // a held claim stays in claimed: only its due figures leave the totals
+                if (Dues.claimedLive(c) && c.corrects() == null) { // a correction is not part of claimed
+                    claimed = claimed.add(new BigDecimal(c.amount()));
+                }
+                if (Dues.live(c, p.liveHolds(today))) {
                     mine.add(c);
-                    if (c.corrects() == null) { // a correction is not part of claimed
-                        claimed = claimed.add(new BigDecimal(c.amount()));
-                    }
                     if (today != null && dues.overdue(c, p.grades(), today)) {
                         BigDecimal d = dues.due(c, p.grades());
                         if (d != null) {

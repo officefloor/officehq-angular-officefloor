@@ -333,8 +333,13 @@ export class Claims {
     return formatCents(cents);
   }
 
-  /** The claims that count toward claimed: live ones, leaving out corrections. */
-  private readonly claimedList = computed(() => this.list().filter((c) => this.live(c) && c.corrects === null));
+  /**
+   * The claims that count toward claimed: ones that count and are not deferred, leaving out corrections. A hold
+   * (the person's or the claim's own) does not take a claim out of claimed; only its due figures leave the totals.
+   */
+  private readonly claimedList = computed(() =>
+    this.list().filter((c) => counts(c) && !this.deferred(c) && c.corrects === null),
+  );
 
   /** Each person's claimed, in cents. */
   readonly claimedCents = computed(() => {

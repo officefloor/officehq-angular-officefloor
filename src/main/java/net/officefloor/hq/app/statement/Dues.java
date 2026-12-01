@@ -198,13 +198,21 @@ public final class Dues {
     }
 
     /**
-     * Whether a claim counts toward the live totals (claimed, due-totals, a period's total): it
+     * Whether a claim counts toward the live due figures (due-totals, a period's total): it
      * counts, it is not deferred, and it is not an open claim, unbound by a statement, dated within one of its
      * person's holds or held by its own toggle.
      */
     public static boolean live(ClaimResponse c, java.util.List<net.officefloor.hq.app.person.HoldFrom> holds) {
         return counts(c) && !c.deferred()
                 && !(open(c) && !c.stated() && (c.held() || net.officefloor.hq.app.person.HoldFrom.any(holds, c.date())));
+    }
+
+    /**
+     * Whether a claim counts toward claimed (and the claimed-total): it counts and it is not deferred. A hold (the
+     * person's or the claim's own) does not take a claim out of claimed; only its due figures leave the totals.
+     */
+    public static boolean claimedLive(ClaimResponse c) {
+        return counts(c) && !c.deferred();
     }
 
     /**
