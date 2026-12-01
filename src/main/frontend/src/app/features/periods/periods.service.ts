@@ -126,6 +126,13 @@ export class Periods {
     return this.generateWith({ fiscalYear });
   }
 
+  /** Generate the four calendar quarters of a year (yyyy; blank is the sheet's today's year) as periods named
+   *  yyyy-Q1 to yyyy-Q4, leaving out quarters already named or overlapping a period. Resolves to how many were
+   *  made; rejects when the store refuses it. */
+  async generateQuarters(quarterYear: string): Promise<number> {
+    return this.generateWith({ quarterYear });
+  }
+
   /** Paste opening balances, one name,period,amount per line. Resolves to how many lines went through;
    *  rejects when the store refuses the paste (any line in error refuses the whole paste). */
   async importOpenings(text: string): Promise<number> {
@@ -144,7 +151,7 @@ export class Periods {
     return result.imported;
   }
 
-  private async generateWith(body: { from?: string; to?: string; fiscalYear?: string }): Promise<number> {
+  private async generateWith(body: { from?: string; to?: string; fiscalYear?: string; quarterYear?: string }): Promise<number> {
     const user = this.session.user();
     const sheet = this.session.sheet();
     if (!user || !sheet) throw new Error('Load a sheet first.');

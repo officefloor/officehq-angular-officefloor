@@ -22,6 +22,10 @@ public class GeneratePeriods {
             Out<PeriodsGenerated> result) throws SheetNotFoundException, InvalidPeriodException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+        if (request.quarterYear() != null) {
+            quarters(id, request, today, periods, audit, result);
+            return;
+        }
         LocalDate from;
         LocalDate to;
         if (request.fiscalYear() != null) {
@@ -46,6 +50,36 @@ public class GeneratePeriods {
             String name = String.format("%04d-%02d", m.getYear(), m.getMonthValue());
             LocalDate start = m.atDay(1);
             LocalDate end = m.atEndOfMonth();
+            if (periods.nameTaken(id, name) || periods.overlapping(id, start, end) != null) {
+                continue;
+            }
+            PeriodResponse added = periods.add(id, name, start, end);
+            audit.change("PERIOD_ADDED", id, request.user(), "period=" + added.name(), "from=" + added.from(),
+                    "to=" + added.to());
+            made++;
+        }
+        result.set(new PeriodsGenerated(made, periods.list(id)));
+    }
+
+    /** The four calendar quarters of a year, named yyyy-Q1 to yyyy-Q4, each added as the period form would add it. */
+    private static void quarters(String id, ValidPeriodGenerate request, LocalDate today, PeriodRepository periods,
+            Audit audit, Out<PeriodsGenerated> result) throws InvalidPeriodException {
+        String text = request.quarterYear();
+        int year;
+        if (text.isEmpty()) {
+            year = today.getYear();
+        } else if (text.matches("\\d{4}")) {
+            year = Integer.parseInt(text);
+        } else {
+            throw new InvalidPeriodException("The year must be a year (yyyy).");
+        }
+        periods.lockSheet(id);
+        int made = 0;
+        for (int q = 1; q <= 4; q++) {
+            YearMonth first = YearMonth.of(year, q * 3 - 2);
+            String name = String.format("%04d-Q%d", year, q);
+            LocalDate start = first.atDay(1);
+            LocalDate end = first.plusMonths(2).atEndOfMonth();
             if (periods.nameTaken(id, name) || periods.overlapping(id, start, end) != null) {
                 continue;
             }

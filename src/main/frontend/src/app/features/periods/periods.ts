@@ -68,6 +68,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
         />
         <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
       </form>
+      <form (submit)="generateQuarters($event)" aria-label="Generate a year's quarterly periods">
+        <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
+        <input
+          id="period-generate-quarters-year"
+          data-testid="period-generate-quarters-year"
+          inputmode="numeric"
+          [value]="genQuarterYear()"
+          (input)="onGenField($event, genQuarterYear)"
+        />
+        <button type="submit" data-testid="period-generate-quarters" [disabled]="generating()">Generate quarters</button>
+      </form>
       <form (submit)="generateFy($event)" aria-label="Generate a fiscal year's monthly periods">
         <label for="period-generate-fy-year">Fiscal year (yyyy)</label>
         <input
@@ -188,6 +199,7 @@ export class PeriodsSection {
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
   protected readonly genFy = signal('');
+  protected readonly genQuarterYear = signal('');
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal<string | null>(null);
   protected readonly generating = signal(false);
@@ -369,10 +381,35 @@ export class PeriodsSection {
     }
   }
 
+  protected async generateQuarters(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const year = this.genQuarterYear().trim();
+    if (year && !/^\d{4}$/.test(year)) {
+      this.genError.set('The year must be a year (yyyy).');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generateQuarters(year));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.genError.set(refusal ?? 'The periods could not be generated.');
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
   private reset(): void {
     this.genFrom.set('');
     this.genTo.set('');
     this.genFy.set('');
+    this.genQuarterYear.set('');
     this.generated.set(null);
     this.genError.set(null);
     this.openingText.set('');

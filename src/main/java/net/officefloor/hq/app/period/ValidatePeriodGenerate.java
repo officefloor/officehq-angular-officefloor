@@ -15,6 +15,7 @@ public class ValidatePeriodGenerate {
         Viewers.refuse(viewerSettings, sheetId, request.user());
         body.set(new ValidPeriodGenerate(request.user().trim(), request.from() == null ? "" : request.from().trim(),
                 request.to() == null ? "" : request.to().trim(),
-                request.fiscalYear() == null ? null : request.fiscalYear().trim()));
+                request.fiscalYear() == null ? null : request.fiscalYear().trim(),
+                request.quarterYear() == null ? null : request.quarterYear().trim()));
     }
 }

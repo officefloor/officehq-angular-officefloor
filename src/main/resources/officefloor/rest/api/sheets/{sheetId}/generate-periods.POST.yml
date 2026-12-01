@@ -5,6 +5,8 @@
 # today; a date that is not a date, or a to-date before the from-date, is refused with 400.
 # Given a fiscal year (yyyy) instead, its twelve months are generated, from the sheet's fiscal start
 # month in that year; a fiscal year that is not a year is refused with 400.
+# Given a quarter year (yyyy; blank is the sheet's today's year) instead, its four calendar quarters are
+# generated, named yyyy-Q1 to yyyy-Q4, left out as above; a quarter year that is not a year is refused with 400.
 validate:
   class: net.officefloor.hq.app.period.ValidatePeriodGenerate
   next: generate
