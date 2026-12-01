@@ -1,0 +1,105 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
+index 123aeab1..5031c9f7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
+@@ -3,7 +3,6 @@ package net.officefloor.hq.app.claim;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.util.List;
+-import java.util.Locale;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
+@@ -67,15 +66,7 @@ public class ApplyClaimSplit {
+         // the split-off claim carries the original's tags
+         claims.setTags(id, nid, current.tags());
+         claims.changeStatus(id, nid, List.of("DRAFT"), "OPEN");
+-        String number;
+-        LocalDate from = settings.periodNumberingFrom(id).orElse(null);
+-        if (from != null && !today.isBefore(from)) {
+-            String period = periods.containing(id, LocalDate.parse(added.dueBy()));
+-            number = period == null ? claims.assignPeriodNumber(id, nid, "x", "X")
+-                    : claims.assignPeriodNumber(id, nid, "p:" + period.toLowerCase(Locale.ROOT), period);
+-        } else {
+-            number = claims.assignNumber(id, nid);
+-        }
++        String number = ClaimNumbering.assignNext(id, nid, added.dueBy(), sheets, claims, periods, settings);
+         claims.setOpenedBy(id, nid, change.user());
+         claims.setSplitFrom(id, nid, current.number());
+         // a split is judged by the original claim alone: the split-off part is a late entry when the original is
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+index 4eaeabc6..26b49301 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+@@ -9,6 +9,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
+ /**
+  * Gives a claim the next number of the sequence it is numbered in: the one its sheet shares with its tree, or, once per-period numbering is on
+  * (the sheet's today on or after its from-date), the sequence of the period its due-by falls in ("X" when none).
++ * The tree's sequence restarts each fiscal year (of the sheet's fiscal start month) that the due-by falls in: "FY<yyyy>-<n>".
+  * Counters only go up, so a number given out is never given out again.
+  */
+ public final class ClaimNumbering {
+@@ -24,6 +25,9 @@ public final class ClaimNumbering {
+             return period == null ? claims.assignPeriodNumber(sheetId, claimId, "x", "X")
+                     : claims.assignPeriodNumber(sheetId, claimId, "p:" + period.toLowerCase(Locale.ROOT), period);
+         }
+-        return claims.assignNumber(sheetId, claimId);
++        LocalDate placed = LocalDate.parse(dueBy);
++        int start = settings.fiscalStartMonth(sheetId);
++        int fiscalYear = placed.getMonthValue() >= start ? placed.getYear() : placed.getYear() - 1;
++        return claims.assignFiscalNumber(sheetId, claimId, fiscalYear);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 89f885be..33b09237 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -394,6 +394,35 @@ public class ClaimRepository {
+         return text;
+     }
+ 
++    /**
++     * Give a claim the next number of its tree's sequence for a fiscal year: "FY<yyyy>-<n>", counting from 1 within
++     * that fiscal year, the counter shared by every sheet of the tree (each sheet keeps the last number it gave).
++     */
++    public String assignFiscalNumber(String sheetId, long id, int fiscalYear) {
++        String key = "fy:" + fiscalYear;
++        int last = 0;
++        for (String member : tree(sheetId)) {
++            jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", String.class, member);
++            List<Integer> found = jdbc.queryForList(
++                    "SELECT last_number FROM claim_sequence WHERE sheet_id = ? AND seq_key = ?", Integer.class, member, key);
++            for (Integer n : found) {
++                if (n != null && n > last) {
++                    last = n;
++                }
++            }
++        }
++        int number = last + 1;
++        int updated = jdbc.update("UPDATE claim_sequence SET last_number = ? WHERE sheet_id = ? AND seq_key = ?",
++                number, sheetId, key);
++        if (updated == 0) {
++            jdbc.update("INSERT INTO claim_sequence (sheet_id, seq_key, last_number) VALUES (?, ?, ?)", sheetId, key,
++                    number);
++        }
++        String text = "FY" + fiscalYear + "-" + number;
++        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", text, sheetId, id);
++        return text;
++    }
++
+     /** The ids of the sheets of the sheet's tree: its topmost ancestor and every descendant of it, sorted. */
+     private List<String> tree(String sheetId) {
+         java.util.Set<String> up = new java.util.HashSet<>();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index d8cecb1e..1ef56a1d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,7 +1,7 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen shows it: amount with two decimals, date as yyyy-mm-dd, status DRAFT, OPEN, SETTLED or VOID,
+- * number given when opened: the next number of the sheet's tree (shared by every sheet of the tree), or with period numbering on "<period>-<n>" / "X-<n>" (null for a draft; a voided claim keeps its number), settledDue the due fixed when it was settled
++ * number given when opened: "FY<yyyy>-<n>", the next number of the sheet's tree for the fiscal year its due-by falls in (shared by every sheet of the tree; a claim opened before keeps its plain number), or with period numbering on "<period>-<n>" / "X-<n>" (null for a draft; a voided claim keeps its number), settledDue the due fixed when it was settled
+  * (null when it is not settled, or was settled while its grade had no rate), openedBy the user who opened it
+  * (null for a claim never opened), stated whether the claim is bound to a figure by its person's last statement,
+  * statedDue that bound figure (null when unbound, or when the figure was n/a), and corrects the number of the
