@@ -1,0 +1,527 @@
+diff --git a/src/main/frontend/src/app/core/columns.ts b/src/main/frontend/src/app/core/columns.ts
+new file mode 100644
+index 00000000..33518149
+--- /dev/null
++++ b/src/main/frontend/src/app/core/columns.ts
+@@ -0,0 +1,88 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, computed, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from './session';
++
++/** The people-list columns a user may switch off, in the order the chooser lists them. */
++export const COLUMNS = [
++  'claimed',
++  'due-total',
++  'statement-count',
++  'stated-total',
++  'statement-date',
++  'overdue-count',
++  'overdue-total',
++  'patrons',
++  'backing',
++  'hold',
++  'retired',
++  'terms',
++  'contact',
++  'aliases',
++  'excess',
++] as const;
++export type ColumnId = (typeof COLUMNS)[number];
++
++interface ColumnsBody {
++  user: string;
++  hidden: string[];
++}
++
++/** The signed-in user's choice of people-list columns, saved per user in the store (all shown until chosen). */
++@Injectable({ providedIn: 'root' })
++export class UserColumns {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  /** The columns switched off on this user's screen. */
++  readonly hidden = signal<ReadonlySet<string>>(new Set());
++  /** Counts changes made on this screen, so a read started before one does not undo it. */
++  private changes = 0;
++  /** Saves run one after another, so the store ends with the last choice. */
++  private saving: Promise<unknown> = Promise.resolve();
++
++  readonly shown = computed(() => {
++    const hidden = this.hidden();
++    return (column: ColumnId) => !hidden.has(column);
++  });
++
++  constructor() {
++    // re-read on signing in and on each sheet load, so the screen follows what is saved for the user
++    effect(() => {
++      const user = this.session.user();
++      this.session.loads();
++      if (user) void this.load(user);
++      else this.hidden.set(new Set());
++    });
++  }
++
++  private async load(user: string): Promise<void> {
++    const at = this.changes;
++    try {
++      await this.saving;
++      const res = await firstValueFrom(this.http.get<ColumnsBody>(`/api/users/${encodeURIComponent(user)}/columns`));
++      if (this.session.user() === user && this.changes === at) this.hidden.set(new Set(res.hidden ?? []));
++    } catch {
++      // keep the columns shown
++    }
++  }
++
++  /** Switch a column on or off on this user's screen, and save the choice. */
++  set(column: ColumnId, show: boolean): Promise<void> {
++    const user = this.session.user();
++    if (!user) return Promise.reject(new Error('Sign in first.'));
++    const next = new Set(this.hidden());
++    if (show) next.delete(column);
++    else next.add(column);
++    this.hidden.set(next);
++    this.changes++;
++    const hidden = COLUMNS.filter((c) => next.has(c));
++    const save = this.saving
++      .catch(() => undefined)
++      .then(() =>
++        firstValueFrom(this.http.put<ColumnsBody>(`/api/users/${encodeURIComponent(user)}/columns`, { hidden })),
++      );
++    this.saving = save.catch(() => undefined);
++    return save.then(() => undefined);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 97b71ba3..6c22f09d 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,6 +1,7 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, ElementRef, WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
+ import { Session } from '../../core/session';
++import { UserColumns } from '../../core/columns';
+ import { FigurePipe } from '../../core/locale';
+ import { Claim, ClaimAction, Claims, tagsOf } from './claims.service';
+ import { Periods } from '../periods/periods.service';
+@@ -16,8 +17,8 @@ import { Settings } from '../settings/settings.service';
+   imports: [FigurePipe],
+   host: { '(document:pointerdown)': 'onPagePress($event)' },
+   template: `
+-    <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) | fig }}</strong></p>
+-    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) | fig }}</strong></p>
++    @if (show()('claimed')) {<p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) | fig }}</strong></p>}
++    @if (show()('due-total')) {<p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) | fig }}</strong></p>}
+     <p>
+       Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) | fig }}</strong>,
+       open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) | fig }}</strong>
+@@ -32,10 +33,10 @@ import { Settings } from '../settings/settings.service';
+         </li>
+       }
+     </ul>
+-    <p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) | fig }}</strong></p>
++    @if (show()('excess')) {<p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) | fig }}</strong></p>}
+     <p>
+-      Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>
+-      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) | fig }}</strong>
++      Overdue @if (show()('overdue-count')) {<strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>}
++      totalling @if (show()('overdue-total')) {<strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) | fig }}</strong>}
+     </p>
+     @let ages = claims.aged(personId(), personGrades());
+     <p>
+@@ -294,6 +295,8 @@ import { Settings } from '../settings/settings.service';
+ })
+ export class PersonClaims {
+   protected readonly claims = inject(Claims);
++  /** Whether the signed-in user's screen shows a people-list column. */
++  protected readonly show = inject(UserColumns).shown;
+   protected readonly periods = inject(Periods);
+   readonly personId = input.required<number>();
+   readonly personName = input.required<string>();
+diff --git a/src/main/frontend/src/app/features/columns/columns.ts b/src/main/frontend/src/app/features/columns/columns.ts
+new file mode 100644
+index 00000000..8f55ced9
+--- /dev/null
++++ b/src/main/frontend/src/app/features/columns/columns.ts
+@@ -0,0 +1,41 @@
++import { Component, inject, signal } from '@angular/core';
++import { COLUMNS, ColumnId, UserColumns } from '../../core/columns';
++
++/** The signed-in user's choice of which people-list columns their screen shows. Saved per user; no audit line. */
++@Component({
++  selector: 'app-user-columns',
++  template: `
++    <fieldset>
++      <legend>Columns of the people list</legend>
++      @for (c of columns; track c) {
++        <span>
++          <input
++            type="checkbox"
++            [id]="'column-' + c"
++            [attr.data-testid]="'column-' + c"
++            [checked]="userColumns.shown()(c)"
++            (change)="toggle(c, $event)"
++          />
++          <label [for]="'column-' + c">{{ c }}</label>
++        </span>
++      }
++      @if (error(); as err) {
++        <p role="alert" data-testid="columns-error">{{ err }}</p>
++      }
++    </fieldset>
++  `,
++})
++export class UserColumnsSection {
++  protected readonly userColumns = inject(UserColumns);
++  protected readonly columns = COLUMNS;
++  protected readonly error = signal<string | null>(null);
++
++  protected async toggle(column: ColumnId, event: Event): Promise<void> {
++    this.error.set(null);
++    try {
++      await this.userColumns.set(column, (event.target as HTMLInputElement).checked);
++    } catch {
++      this.error.set('The columns could not be saved.');
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 1486a96e..7d96919e 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -14,6 +14,7 @@ import { AuditViewerSection } from '../audit/audit-viewer';
+ import { PoolsSection } from '../pools/pools';
+ import { TreeSearchSection } from '../search/tree-search';
+ import { UserLocaleSection } from '../locale/locale';
++import { UserColumnsSection } from '../columns/columns';
+ 
+ /** The store's refusal message, or the fallback when it gave none. */
+ function errorText(err: unknown, fallback: string): string {
+@@ -24,12 +25,13 @@ function errorText(err: unknown, fallback: string): string {
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, TreeSearchSection, AuditViewerSection, UserLocaleSection],
++  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, TreeSearchSection, AuditViewerSection, UserLocaleSection, UserColumnsSection],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+         <app-user-locale />
++        <app-user-columns />
+         <form (submit)="load($event)">
+           <label for="sheet-id">Sheet id</label>
+           <input
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 9dee70e2..8180f08f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,6 +1,7 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+ import { Session } from '../../core/session';
++import { UserColumns } from '../../core/columns';
+ import { FigurePipe } from '../../core/locale';
+ import { Claims } from '../claims/claims.service';
+ import { PersonClaims } from '../claims/person-claims';
+@@ -291,10 +292,10 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+             <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)">
+               Save grade<span class="visually-hidden"> of {{ p.name }}</span>
+             </button>
+-            — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+-            — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
++            @if (show()('terms')) {— terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>}
++            @if (show()('contact')) {— contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>}
+             — tags <span data-testid="person-tags">{{ personTags(p) }}</span>
+-            — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
++            @if (show()('aliases')) {— aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>}
+             — from sheet <span data-testid="person-origin">{{ p.originSheet ?? '' }}</span>
+             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
+             — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) | fig }}</span>
+@@ -319,9 +320,9 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+               Edit<span class="visually-hidden"> {{ p.name }}</span>
+             </button>
+             <span>
+-              Statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+-              — last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' | fig }}</span>
+-              on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
++              @if (show()('statement-count')) {Statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>}
++              @if (show()('stated-total')) {— last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' | fig }}</span>}
++              @if (show()('statement-date')) {on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>}
+             </span>
+             <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
+             <input
+@@ -338,7 +339,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+               Cancel last statement<span class="visually-hidden"> of {{ p.name }}</span>
+             </button>
+             <span>
+-              Retired <span data-testid="person-retired">{{ p.retiredFrom === null ? 'no' : 'yes' }}</span>
++              @if (show()('retired')) {Retired <span data-testid="person-retired">{{ p.retiredFrom === null ? 'no' : 'yes' }}</span>}
+               from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+             </span>
+             <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
+@@ -370,7 +371,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+               </ul>
+             }
+             <span>
+-              On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
++              @if (show()('hold')) {On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>}
+             </span>
+             <span>
+               Active <span data-testid="person-active">{{ claims.isActive(p.id) ? 'yes' : 'no' }}</span>
+@@ -411,8 +412,8 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+               Hold<span class="visually-hidden"> {{ p.name }}</span>
+             </button>
+             <span>
+-              Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>
+-              — backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) | fig }}</span>
++              @if (show()('patrons')) {Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>}
++              @if (show()('backing')) {— backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) | fig }}</span>}
+             </span>
+             <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
+             <select
+@@ -482,6 +483,8 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+ export class PeopleSection {
+   protected readonly people = inject(People);
+   protected readonly claims = inject(Claims);
++  /** Whether the signed-in user's screen shows a people-list column. */
++  protected readonly show = inject(UserColumns).shown;
+   protected readonly poolCuts = inject(PoolCuts);
+   private readonly periods = inject(Periods);
+   private readonly session = inject(Session);
+diff --git a/src/main/java/net/officefloor/hq/app/columns/ColumnsRepository.java b/src/main/java/net/officefloor/hq/app/columns/ColumnsRepository.java
+new file mode 100644
+index 00000000..3518553d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/ColumnsRepository.java
+@@ -0,0 +1,39 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores which people-list columns each user switched off. A user who never chose sees them all. */
++@Repository
++public class ColumnsRepository {
++
++    /** The people-list columns a user may switch off. */
++    public static final List<String> COLUMNS = List.of("claimed", "due-total", "statement-count", "stated-total",
++            "statement-date", "overdue-count", "overdue-total", "patrons", "backing", "hold", "retired", "terms",
++            "contact", "aliases", "excess");
++
++    private final JdbcTemplate jdbc;
++
++    public ColumnsRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The columns the user switched off, in column order. */
++    public List<String> hidden(String user) {
++        List<String> found = jdbc.queryForList("SELECT hidden FROM user_columns WHERE user_name = ?", String.class, user);
++        if (found.isEmpty()) return List.of();
++        Set<String> off = Set.of(found.get(0).isEmpty() ? new String[0] : found.get(0).split(","));
++        List<String> result = new ArrayList<>();
++        for (String c : COLUMNS) if (off.contains(c)) result.add(c);
++        return result;
++    }
++
++    /** Save the columns the user switched off. */
++    public void save(String user, List<String> hidden) {
++        jdbc.update("MERGE INTO user_columns (user_name, hidden) KEY (user_name) VALUES (?, ?)", user,
++                String.join(",", hidden));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/HandleInvalidColumns.java b/src/main/java/net/officefloor/hq/app/columns/HandleInvalidColumns.java
+new file mode 100644
+index 00000000..466d8aeb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/HandleInvalidColumns.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleInvalidColumns {
++    public void handle(@Parameter InvalidColumnsException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/InvalidColumnsException.java b/src/main/java/net/officefloor/hq/app/columns/InvalidColumnsException.java
+new file mode 100644
+index 00000000..e17c6007
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/InvalidColumnsException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.columns;
++
++/** The columns given are not ones a user may switch off. */
++public class InvalidColumnsException extends Exception {
++    public InvalidColumnsException(String value) {
++        super("'" + value + "' is not a column of the people list.");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/LoadUserColumns.java b/src/main/java/net/officefloor/hq/app/columns/LoadUserColumns.java
+new file mode 100644
+index 00000000..392d319c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/LoadUserColumns.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** The user's people-list columns (none switched off when never chosen). */
++public class LoadUserColumns {
++    public void load(@PathVariable("userName") String userName, ColumnsRepository repository,
++            Out<UserColumnsResponse> found) {
++        String user = userName == null ? "" : userName.trim();
++        found.set(new UserColumnsResponse(user, repository.hidden(user)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/RespondWithUserColumns.java b/src/main/java/net/officefloor/hq/app/columns/RespondWithUserColumns.java
+new file mode 100644
+index 00000000..0866759b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/RespondWithUserColumns.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithUserColumns {
++    public void respond(@Val UserColumnsResponse columns, ObjectResponse<UserColumnsResponse> response) {
++        response.send(columns);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/SaveUserColumns.java b/src/main/java/net/officefloor/hq/app/columns/SaveUserColumns.java
+new file mode 100644
+index 00000000..4542bca0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/SaveUserColumns.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Save the user's people-list columns. It is a preference of the screen, so it writes no audit line. */
++public class SaveUserColumns {
++    public void save(@Val UserColumnsResponse chosen, ColumnsRepository repository) {
++        repository.save(chosen.user(), chosen.hidden());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/UserColumnsRequest.java b/src/main/java/net/officefloor/hq/app/columns/UserColumnsRequest.java
+new file mode 100644
+index 00000000..d09b024b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/UserColumnsRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++
++/** Body of a change to a user's people-list columns: those switched off. */
++public record UserColumnsRequest(List<String> hidden) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/UserColumnsResponse.java b/src/main/java/net/officefloor/hq/app/columns/UserColumnsResponse.java
+new file mode 100644
+index 00000000..913de30e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/UserColumnsResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++
++/** A user's people-list columns as the screen uses them: those switched off. */
++public record UserColumnsResponse(String user, List<String> hidden) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/ValidateUserColumns.java b/src/main/java/net/officefloor/hq/app/columns/ValidateUserColumns.java
+new file mode 100644
+index 00000000..2ff67b5f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/ValidateUserColumns.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Each column switched off must be one of the people list's columns. */
++public class ValidateUserColumns {
++    public void validate(@PathVariable("userName") String userName, @RequestBody UserColumnsRequest request,
++            Out<UserColumnsResponse> chosen) throws InvalidColumnsException {
++        String user = userName == null ? "" : userName.trim();
++        if (user.isEmpty()) throw new InvalidColumnsException("");
++        List<String> given = request == null || request.hidden() == null ? List.of() : request.hidden();
++        for (String c : given) {
++            if (c == null || !ColumnsRepository.COLUMNS.contains(c.trim())) throw new InvalidColumnsException(String.valueOf(c));
++        }
++        List<String> hidden = new ArrayList<>();
++        for (String c : ColumnsRepository.COLUMNS) {
++            if (given.stream().anyMatch(g -> g.trim().equals(c))) hidden.add(c);
++        }
++        chosen.set(new UserColumnsResponse(user, hidden));
++    }
++}
+diff --git a/src/main/resources/db/migration/V85__user_columns.sql b/src/main/resources/db/migration/V85__user_columns.sql
+new file mode 100644
+index 00000000..23da0fb3
+--- /dev/null
++++ b/src/main/resources/db/migration/V85__user_columns.sql
+@@ -0,0 +1,6 @@
++-- Each user's choice of people-list columns: the columns they switched off, comma-separated. Kept per user
++-- across every sheet; a user with no row sees every column.
++CREATE TABLE user_columns (
++    user_name VARCHAR(255) PRIMARY KEY,
++    hidden VARCHAR(1024) NOT NULL
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.columns.InvalidColumnsException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.columns.InvalidColumnsException.yml
+new file mode 100644
+index 00000000..edc5e1e2
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.columns.InvalidColumnsException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.columns.HandleInvalidColumns
+diff --git a/src/main/resources/officefloor/rest/api/users/{userName}/columns.GET.yml b/src/main/resources/officefloor/rest/api/users/{userName}/columns.GET.yml
+new file mode 100644
+index 00000000..eb33aa8d
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{userName}/columns.GET.yml
+@@ -0,0 +1,8 @@
++# A user's people-list columns (GET /api/users/{userName}/columns): those switched off; none when never chosen.
++load:
++  class: net.officefloor.hq.app.columns.LoadUserColumns
++  govern: [ readonly-transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.columns.RespondWithUserColumns
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/users/{userName}/columns.PUT.yml b/src/main/resources/officefloor/rest/api/users/{userName}/columns.PUT.yml
+new file mode 100644
+index 00000000..08384092
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{userName}/columns.PUT.yml
+@@ -0,0 +1,11 @@
++# Save a user's people-list columns (PUT /api/users/{userName}/columns): those switched off, kept per user. No audit line.
++validate:
++  class: net.officefloor.hq.app.columns.ValidateUserColumns
++  next: save
++save:
++  class: net.officefloor.hq.app.columns.SaveUserColumns
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.columns.RespondWithUserColumns
++  govern: [ transaction ]
