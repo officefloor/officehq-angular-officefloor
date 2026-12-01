@@ -58,6 +58,8 @@ export interface Claim {
   lines?: string[];
   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never settled. */
   batch?: number | null;
+  /** The order claims were added in, across every sheet: a forward-only rate applies only to claims added after it was saved. */
+  added?: number;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -326,7 +328,7 @@ export class Claims {
   private figureCents(c: Claim, grades: GradeHistory): number | null {
     if (bound(c)) return c.statedDue === null ? null : toCents(c.statedDue);
     const grade = gradeOn(grades, c.date);
-    const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date);
+    const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date, c.added ?? 0);
     if (rate === undefined) return null;
     return dueCents(toCents(c.amount), rate, this.halfUp(c)); // not floored: the floor is applied last, in due()
   }

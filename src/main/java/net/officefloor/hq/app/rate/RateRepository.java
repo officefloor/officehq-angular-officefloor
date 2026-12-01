@@ -16,7 +16,8 @@ public class RateRepository {
         Date from = rs.getDate("from_date");
         Date to = rs.getDate("to_date");
         return new RateResponse(rs.getString("grade"), rs.getBigDecimal("rate").setScale(2).toPlainString(),
-                from == null ? null : from.toLocalDate().toString(), to == null ? null : to.toLocalDate().toString(), null, rs.getInt("version"));
+                from == null ? null : from.toLocalDate().toString(), to == null ? null : to.toLocalDate().toString(), null, rs.getInt("version"),
+                (Long) rs.getObject("forward_after", Long.class), (Long) rs.getObject("kept_through", Long.class));
     };
 
     private final JdbcTemplate jdbc;
@@ -27,37 +28,62 @@ public class RateRepository {
 
     /** The sheet's rates, by grade then from-date (the one from the start first). */
     public List<RateResponse> list(String sheetId) {
-        return jdbc.query("SELECT grade, rate, from_date, to_date, version FROM rate WHERE sheet_id = ? "
-                + "ORDER BY grade, from_date NULLS FIRST", ROW, sheetId);
+        return jdbc.query("SELECT grade, rate, from_date, to_date, version, forward_after, CAST(NULL AS BIGINT) AS kept_through "
+                + "FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST", ROW, sheetId);
     }
 
-    /** Set (or replace) a grade's rate for a from-date (null: from the beginning of time), through a to-date (null: no end). */
-    public RateResponse set(String sheetId, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
+    /** The sheet's older versions still kept for the claims added before a forward-only rate replaced them. */
+    public List<RateResponse> kept(String sheetId) {
+        return jdbc.query("SELECT grade, rate, from_date, to_date, version, forward_after, kept_through FROM rate_version "
+                + "WHERE sheet_id = ? AND kept_through IS NOT NULL ORDER BY grade, from_date NULLS FIRST, version", ROW, sheetId);
+    }
+
+    /** The sheet's rates and the older versions it keeps (see {@link #kept}). */
+    private List<RateResponse> withKept(String sheetId) {
+        List<RateResponse> out = new java.util.ArrayList<>(list(sheetId));
+        out.addAll(kept(sheetId));
+        return out;
+    }
+
+    /**
+     * Set (or replace) a grade's rate for a from-date (null: from the beginning of time), through a to-date (null: no
+     * end). A forward-only rate applies only to the claims added after it is saved; the version it replaces is kept
+     * for the claims added before. A rate that is not forward-only applies to every claim, and no older version of it
+     * is kept for any.
+     */
+    public RateResponse set(String sheetId, String grade, BigDecimal rate, LocalDate from, LocalDate to, boolean forward) {
+        Long after = forward ? jdbc.queryForObject("SELECT NEXT VALUE FOR claim_added_seq", Long.class) : null;
         Date fromDate = from == null ? null : Date.valueOf(from);
         Date toDate = to == null ? null : Date.valueOf(to);
         java.util.List<Integer> current = jdbc.queryForList("SELECT version FROM rate WHERE sheet_id = ? AND grade = ? "
                 + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", Integer.class, sheetId, grade, fromDate);
         int version = 1;
         if (current.isEmpty()) {
-            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, 1)",
-                    sheetId, grade, rate, fromDate, toDate);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date, version, forward_after) "
+                    + "VALUES (?, ?, ?, ?, ?, 1, ?)", sheetId, grade, rate, fromDate, toDate, after);
         } else {
-            // keep the value it replaces as an older version
-            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate, to_date) "
-                    + "SELECT sheet_id, grade, from_date, version, rate, to_date FROM rate WHERE sheet_id = ? AND grade = ? "
-                    + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", sheetId, grade, fromDate);
+            if (!forward) {
+                // applies to every claim: no older version is kept for any
+                jdbc.update("UPDATE rate_version SET kept_through = NULL WHERE sheet_id = ? AND grade = ? "
+                        + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", sheetId, grade, fromDate);
+            }
+            // keep the value it replaces as an older version (still applying to the claims added before a forward-only one)
+            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate, to_date, forward_after, kept_through) "
+                    + "SELECT sheet_id, grade, from_date, version, rate, to_date, forward_after, CAST(? AS BIGINT) FROM rate "
+                    + "WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)",
+                    after, sheetId, grade, fromDate);
             version = current.get(0) + 1;
-            jdbc.update("UPDATE rate SET rate = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ? "
-                    + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", rate, toDate, version, sheetId, grade, fromDate);
+            jdbc.update("UPDATE rate SET rate = ?, to_date = ?, version = ?, forward_after = ? WHERE sheet_id = ? AND grade = ? "
+                    + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", rate, toDate, version, after, sheetId, grade, fromDate);
         }
         return new RateResponse(grade, rate.setScale(2).toPlainString(), from == null ? null : from.toString(),
-                to == null ? null : to.toString(), null, version);
+                to == null ? null : to.toString(), null, version, after, null);
     }
 
     /** How many levels up the parents a grade with no rate in force on a date looks for one. */
     public static final int PARENT_LEVELS = 3;
 
-    /** The rates of the sheet's parent, its parent's parent and so on, up to three levels up, each marked with its level. */
+    /** The rates of the sheet's parent, its parent's parent and so on, up to three levels up, each marked with its level (with the older versions each keeps). */
     public List<RateResponse> inherited(String sheetId) {
         List<RateResponse> out = new java.util.ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheetId));
@@ -69,7 +95,7 @@ public class RateRepository {
                 break;
             }
             current = parent.get(0);
-            for (RateResponse r : list(current)) {
+            for (RateResponse r : withKept(current)) {
                 out.add(r.at(level));
             }
         }
@@ -78,7 +104,7 @@ public class RateRepository {
 
     /** The sheet's own rates followed by those inherited from its parents: what its dues are worked from. */
     public List<RateResponse> effective(String sheetId) {
-        List<RateResponse> out = new java.util.ArrayList<>(list(sheetId));
+        List<RateResponse> out = new java.util.ArrayList<>(withKept(sheetId));
         out.addAll(inherited(sheetId));
         return out;
     }

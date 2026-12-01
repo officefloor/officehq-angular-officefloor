@@ -21,7 +21,7 @@ public class ApplyRateImport {
         }
         List<RateResponse> set = new ArrayList<>();
         for (ValidRate r : request.rates()) {
-            set.add(ApplyRate.set(id, r, rates, audit, rollup));
+            set.add(ApplyRate.set(id, r, sheets, rates, audit, rollup));
         }
         result.set(new RateImportResponse(set.size(), set));
     }

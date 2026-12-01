@@ -245,8 +245,18 @@ public final class Dues {
 
     /** The grade's rate in force on a date (yyyy-mm-dd): the latest from on or before it, unless its to-date has passed; when the sheet has none in force, its parent's, then the parent's parent, up to three levels up; null when none applies. */
     BigDecimal rateOn(String grade, String date) {
+        return rateOn(grade, date, null);
+    }
+
+    /**
+     * The grade's rate on a date for a claim with the given added mark (null: the rate in force, without regard to
+     * forward-only rates): as {@link #rateOn(String, String)}, taking only the rates that apply to that claim — a
+     * forward-only rate only to a claim added after it was saved, and an older version it replaced only to the
+     * claims added before.
+     */
+    BigDecimal rateOn(String grade, String date, Long added) {
         for (int level = 0; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS; level++) {
-            BigDecimal rate = rateOn(grade, date, level);
+            BigDecimal rate = rateOn(grade, date, added, level);
             if (rate != null) {
                 return rate;
             }
@@ -255,11 +265,11 @@ public final class Dues {
     }
 
     /** The grade's rate in force on a date from the sheet's own rates (level 0) or those of a parent that many levels up. */
-    private BigDecimal rateOn(String grade, String date, int level) {
+    private BigDecimal rateOn(String grade, String date, Long added, int level) {
         RateResponse found = null;
-        for (RateResponse r : rates) { // by grade, then from-date with the one from the start first
-            if (r.depth() == level && grade != null && r.grade().equals(grade)
-                    && (r.from() == null || r.from().compareTo(date) <= 0)) {
+        for (RateResponse r : rates) {
+            if (r.depth() == level && grade != null && r.grade().equals(grade) && r.appliesTo(added)
+                    && (r.from() == null || r.from().compareTo(date) <= 0) && (found == null || later(r, found))) {
                 found = r;
             }
         }
@@ -267,6 +277,11 @@ public final class Dues {
             return null; // the rate that would apply ended before the date
         }
         return new BigDecimal(found.rate());
+    }
+
+    /** Whether a rate's from-date is after another's (one from the beginning of time is before every other). */
+    private static boolean later(RateResponse r, RateResponse than) {
+        return r.from() != null && (than.from() == null || r.from().compareTo(than.from()) > 0);
     }
 
     /**
@@ -299,7 +314,7 @@ public final class Dues {
         if (bound(c)) {
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
-        BigDecimal rate = rateOn(GradeFrom.on(grades, c.date()), c.date());
+        BigDecimal rate = rateOn(GradeFrom.on(grades, c.date()), c.date(), c.added());
         if (rate == null) {
             return null;
         }

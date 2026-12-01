@@ -186,12 +186,13 @@ export class People {
     this.claims.storedTags.set([]);
     this.rates.set([]);
     this.rates.setInherited([]);
+    this.rates.setKept([]);
     this.periods.set([]);
     this.descendants.set(null);
     const sheet = this.session.sheet();
     if (!sheet) return;
     const [res, descendants] = await Promise.all([
-      firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[]; tags?: string[]; inheritedRates?: Rate[] }>(this.base(sheet.id))),
+      firstValueFrom(this.http.get<{ people: Person[]; claims: Claim[]; rates: Rate[]; periods: Period[]; patrons: PatronLink[]; watches: WatchLink[]; tags?: string[]; inheritedRates?: Rate[]; keptRates?: Rate[] }>(this.base(sheet.id))),
       firstValueFrom(this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheet.id)}/descendants`)),
     ]);
     if (token === this.request && this.session.sheet()?.id === sheet.id) {
@@ -200,6 +201,7 @@ export class People {
       this.claims.storedTags.set(res.tags ?? []);
       this.rates.set(res.rates);
       this.rates.setInherited(res.inheritedRates ?? []);
+      this.rates.setKept(res.keptRates ?? []);
       this.periods.set(res.periods);
       this.list.set(res.people);
       this.patronLinks.set(res.patrons ?? []);

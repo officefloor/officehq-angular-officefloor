@@ -15,16 +15,40 @@ export interface Rate {
   level?: number | null;
   /** How many versions it has been kept as; the newest (this one) is in force. */
   version?: number | null;
+  /** For a forward-only rate, the claim-added mark it was saved at: it applies only to claims added after (a greater added). */
+  after?: number | null;
+  /** For an older version replaced by a forward-only rate, the mark it is kept through: it still applies to claims added up to it. */
+  through?: number | null;
+}
+
+/**
+ * Whether a rate applies to a claim with the given added mark: a forward-only rate only to claims added after it
+ * was saved, an older kept version only to those added before its replacement. Without a mark (the rate in force),
+ * the versions in force apply, whether forward-only or not.
+ */
+function appliesTo(r: Rate, added: number | undefined): boolean {
+  const through = r.through ?? null;
+  if (added === undefined) return through === null;
+  const after = r.after ?? null;
+  return (after === null || added > after) && (through === null || added <= through);
+}
+
+/** Whether a rate's from-date is after another's (one from the start is before every other). */
+function later(r: Rate, than: Rate): boolean {
+  return r.from !== null && (than.from === null || r.from > than.from);
 }
 
 /** How many levels up the parents a grade with no rate in force on a date looks for one. */
 const PARENT_LEVELS = 3;
 
-/** The rate in force on a date among one sheet's rates of a grade (ordered by from-date, the one from the start first). */
-function inForce(rates: Rate[], date: string): string | undefined {
+/**
+ * The rate in force on a date among one sheet's rates of a grade, taking only those that apply to a claim with
+ * the given added mark (none: the rate in force without regard to forward-only rates).
+ */
+function inForce(rates: Rate[], date: string, added?: number): string | undefined {
   let found: Rate | undefined;
   for (const r of rates) {
-    if (r.from === null || r.from <= date) found = r;
+    if (appliesTo(r, added) && (r.from === null || r.from <= date) && (!found || later(r, found))) found = r;
   }
   if (found?.to && found.to < date) return undefined;
   return found?.rate;
@@ -48,6 +72,19 @@ export class Rates {
   readonly list = signal<Rate[]>([]);
   /** The rates of the sheet's parents up to three levels up, each marked with its level. */
   readonly inherited = signal<Rate[]>([]);
+  /** The sheet's older rate versions kept for the claims added before a forward-only rate replaced them. */
+  readonly kept = signal<Rate[]>([]);
+
+  /** Each grade's kept older versions. */
+  private readonly keptByGrade = computed(() => {
+    const out = new Map<string, Rate[]>();
+    for (const r of this.kept()) {
+      const l = out.get(r.grade);
+      if (l) l.push(r);
+      else out.set(r.grade, [r]);
+    }
+    return out;
+  });
 
   /** The inherited rates by level, then grade, ordered as byGrade. */
   private readonly inheritedByLevel = computed(() => {
@@ -91,13 +128,16 @@ export class Rates {
    * The grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or
    * before it, else the one from the start; undefined when none applies, or when that one's
    * to-date is before the date. When the sheet has none in force, its parent's, then the parent's
-   * parent, up to three levels up.
+   * parent, up to three levels up. Given a claim's added mark, only the rates that apply to that claim are
+   * taken: a forward-only rate applies only to claims added after it was saved, and the older version it
+   * replaced keeps applying to those added before.
    */
-  rateOn(grade: string, date: string): string | undefined {
-    const own = inForce(this.byGrade().get(grade) ?? [], date);
+  rateOn(grade: string, date: string, added?: number): string | undefined {
+    const mine = this.byGrade().get(grade) ?? [];
+    const own = inForce(added === undefined ? mine : [...mine, ...(this.keptByGrade().get(grade) ?? [])], date, added);
     if (own !== undefined) return own;
     for (let level = 1; level <= PARENT_LEVELS; level++) {
-      const r = inForce(this.inheritedByLevel().get(level)?.get(grade) ?? [], date);
+      const r = inForce(this.inheritedByLevel().get(level)?.get(grade) ?? [], date, added);
       if (r !== undefined) return r;
     }
     return undefined;
@@ -109,6 +149,26 @@ export class Rates {
 
   setInherited(rates: Rate[]): void {
     this.inherited.set(rates);
+  }
+
+  setKept(rates: Rate[]): void {
+    this.kept.set(rates);
+  }
+
+  /** Take a saved rate into the list in place of the one of its grade and from-date, keeping that one as needed. */
+  private take(saved: Rate): void {
+    const same = (r: Rate) => r.grade === saved.grade && r.from === saved.from;
+    const replaced = this.list().find(same);
+    const after = saved.after ?? null;
+    // a forward-only rate keeps the version it replaces for the claims added before; any other keeps none
+    this.kept.update((k) =>
+      after === null
+        ? k.filter((r) => !same(r))
+        : replaced
+          ? [...k, { ...replaced, through: after }]
+          : k,
+    );
+    this.list.update((l) => [...l.filter((r) => !same(r)), saved]);
   }
 
   /** Set a grade's rate from a date (blank: from the start) through a date (blank: no end). Rejects when the store refuses it. */
@@ -123,7 +183,7 @@ export class Rates {
       ),
     );
     if (this.session.sheet()?.id === sheet.id) {
-      this.list.update((l) => [...l.filter((r) => r.grade !== saved.grade || r.from !== saved.from), saved]);
+      this.take(saved);
     }
   }
 
@@ -143,7 +203,7 @@ export class Rates {
     );
     if (this.session.sheet()?.id === sheet.id) {
       for (const saved of res.rates) {
-        this.list.update((l) => [...l.filter((r) => r.grade !== saved.grade || r.from !== saved.from), saved]);
+        this.take(saved);
       }
     }
     return res.set;

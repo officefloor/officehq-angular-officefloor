@@ -14,6 +14,7 @@ public class RespondWithPeople {
             AsOfView view, ObjectResponse<PeopleResponse> response) {
         String id = sheetId.trim();
         response.send(view.read(id, asOf, () -> new PeopleResponse(people.list(id), claims.list(id), rates.list(id),
-                periods.list(id), people.patrons(id), people.watches(id), claims.usedTags(id), rates.inherited(id))));
+                periods.list(id), people.patrons(id), people.watches(id), claims.usedTags(id), rates.inherited(id),
+                rates.kept(id))));
     }
 }

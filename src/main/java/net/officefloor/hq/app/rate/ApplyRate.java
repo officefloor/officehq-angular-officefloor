@@ -15,13 +15,19 @@ public class ApplyRate {
         if (sheets.today(id).isEmpty()) {
             throw new SheetNotFoundException(id);
         }
-        rate.set(set(id, request, rates, audit, rollup));
+        rate.set(set(id, request, sheets, rates, audit, rollup));
     }
 
-    /** Sets one checked rate on an existing sheet, writing RATE_SET and the rollups it changed. */
-    static RateResponse set(String id, ValidRate request, RateRepository rates, Audit audit, Rollup rollup) {
+    /**
+     * Sets one checked rate on an existing sheet, writing RATE_SET and the rollups it changed. A rate with a
+     * from-date on or after the sheet's today is forward-only: it applies only to the claims added after it.
+     */
+    static RateResponse set(String id, ValidRate request, SheetRepository sheets, RateRepository rates, Audit audit,
+            Rollup rollup) {
         Rollup.Snapshot before = rollup.take(id);
-        RateResponse set = rates.set(id, request.grade(), request.rate(), request.from(), request.to());
+        java.time.LocalDate today = sheets.today(id).orElse(null);
+        boolean forward = request.from() != null && today != null && !request.from().isBefore(today);
+        RateResponse set = rates.set(id, request.grade(), request.rate(), request.from(), request.to(), forward);
         java.util.List<String> fields = new java.util.ArrayList<>();
         fields.add("grade=" + set.grade());
         fields.add("rate=" + set.rate());
