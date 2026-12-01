@@ -20,6 +20,10 @@ import { formatCents, toCents } from '../claims/money';
       </p>
       <p>Due total <strong data-testid="header-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
       <p>Overdue total <strong data-testid="header-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong></p>
+      <p>
+        My due total <strong data-testid="my-due-total">{{ mine()?.due ?? '' }}</strong>,
+        my overdue total <strong data-testid="my-overdue-total">{{ mine()?.overdue ?? '' }}</strong>
+      </p>
       @if (consolidated(); as c) {
         <p>
           Consolidated (this sheet and its descendants):
@@ -55,6 +59,20 @@ export class HeaderCounters {
       people: list.length + d.peopleCount,
       due: formatCents(toCents(this.claims.sheetTrimmedDueTotal(list)) + toCents(d.dueTotal)),
       overdue: formatCents(toCents(this.claims.sheetOverdueTotal(list)) + toCents(d.overdueTotal)),
+    };
+  });
+
+  /** The signed-in user's own figures: those of the person on the sheet whose name or an alias is the
+   *  user's name (compared trimmed and ignoring case, as names are); null when there is no such person. */
+  protected readonly mine = computed(() => {
+    const key = (this.session.user() ?? '').trim().toLowerCase();
+    if (!key) return null;
+    const same = (n: string) => n.trim().toLowerCase() === key;
+    const me = this.people.list().find((p) => same(p.name) || (p.aliases ?? []).some(same));
+    if (!me) return null;
+    return {
+      due: this.claims.dueTotal(me.id, me.grades),
+      overdue: this.claims.overdueTotal(me.id, me.grades),
     };
   });
 
