@@ -1,0 +1,64 @@
+{
+  "checkpoint": 170,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp170_rate-calendar",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6447f18faf2703b921c135b91139e5312a58961c",
+  "reset_sha": "",
+  "preagent_sha": "a8a3c702ec1bb337e78d70cff287e1c4934811b5",
+  "prev_sha": "a8a3c702ec1bb337e78d70cff287e1c4934811b5",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9918833999999999,
+    "input_tokens": 52,
+    "output_tokens": 10061,
+    "cache_read_tokens": 1313397,
+    "cache_creation_tokens": 65972,
+    "num_turns": 26,
+    "duration_ms": 602379,
+    "duration_api_ms": 106333,
+    "model": "claude-opus-5-5",
+    "session_id": "e0b3965b-c1c2-4727-995d-afc38dc27345",
+    "stop_reason": "success",
+    "result_text": "The rate calendar is in, and all 4 tests in `bin/e2e` now pass. To get there I also had to change how crews behave, which goes beyond the request (details below).\n\n**The rate calendar (what you asked for)**\n- In the Rates section there's now a table with one row per grade (A, B, C) and one column per month of the year the sheet's \"today\" falls in. Each cell shows the rate in force on the 1st of that month, or `n/a` if there isn't one. Cells are tagged `rate-month-<grade>-<yyyy-mm>`.\n- It uses the same lookup as the existing \"in force today\" figure, so start and end dates and rates inherited from parent sheets behave the same way. It needed no server or database changes.\n- The code is in `features/rates/rates.service.ts` and `features/rates/rates.ts`.\n\n**The crew change (beyond the request)**\nThe third scenario test failed on something unrelated to rates. When a crew's lead was transferred to another sheet, the app deleted the whole crew. The test expects the crew to stay with no lead, its remaining member to hold 100% of the share, and the lead to show blank. I changed it to do that:\n- **Database:** a new migration, `V90__crew_lead_optional.sql`, lets a crew have no lead.\n- **Moving a person to another sheet** (both the plain move and the merge into someone there): the app now clears the crew's lead instead of deleting the crew, and removes only that person's own crew memberships.\n- **Crew list and crew-as-pool view:** a crew with no lead still appears. Its shares are split among the members, and a crew with no lead and no members no longer causes a division-by-zero error.\n- **Front end:** the crew row, the crew due-total and the header's \"my crew\" total all handle a missing lead.\n\nThis changes how crews behave in the product, not just the rate screen, so you may want to look at it on its own.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9918833999999999,
+        "num_turns": 26,
+        "duration_ms": 602379,
+        "duration_api_ms": 106333,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp170.agent.jsonl",
+  "agent_diff_file": "cp170.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
