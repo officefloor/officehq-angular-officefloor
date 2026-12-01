@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1fe1d4f4..86881873 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -23,6 +23,28 @@ export class Session {
+    *  set, every read is of the sheet as it stood at the end of that date (it stands in for the sheet's
+    *  today), and the store refuses every change. It belongs to this screen only. */
+   readonly asOf = signal<string | null>(null);
++  /** How many sheet loads and re-reads of the sheet's data are in flight. */
++  private reading = 0;
++
++  /** Count a sheet load or re-read as in flight until it is done. */
++  track<T>(read: Promise<T>): Promise<T> {
++    this.reading++;
++    return read.finally(() => this.reading--);
++  }
++
++  /**
++   * Resolve once no sheet load or re-read is in flight — those a load starts included — so what is built from
++   * the loaded data (an export, say) uses the sheet as this screen now shows it (as of its as-of date, if set).
++   */
++  async settled(): Promise<void> {
++    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
++    const deadline = Date.now() + 15_000;
++    let quiet = 0;
++    while (quiet < 2 && Date.now() < deadline) {
++      await tick();
++      quiet = this.reading === 0 ? quiet + 1 : 0;
++    }
++  }
+ 
+   signIn(name: string): void {
+     this.user.set(name);
+@@ -34,8 +56,8 @@ export class Session {
+   async loadSheet(id: string): Promise<void> {
+     const user = this.user();
+     if (!user) throw new Error('Sign in first.');
+-    const sheet = await firstValueFrom(
+-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { user }),
++    const sheet = await this.track(
++      firstValueFrom(this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, { user })),
+     );
+     this.sheet.set(sheet);
+     this.loads.update((n) => n + 1);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 8180f08f..5f7b363f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -624,7 +624,7 @@ export class PeopleSection {
+         this.pasteAdded.set(null);
+         this.generated.set(null);
+         this.generateError.set(null);
+-        this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
++        this.session.track(this.people.reload()).catch(() => this.error.set('The people could not be loaded.'));
+       });
+     });
+   }
+@@ -822,7 +822,8 @@ export class PeopleSection {
+    * Download the people as CSV: a header, then one line per person in list order (retired people
+    * included) with the grade in force today, the retired-from date or nothing, and the due-total as shown.
+    */
+-  protected exportCsv(): void {
++  protected async exportCsv(): Promise<void> {
++    await this.session.settled();
+     const lines = [['name', 'grade', 'retired-from', 'due-total']];
+     for (const p of this.people.list()) {
+       lines.push([p.name, this.gradeNow(p), p.retiredFrom ?? '', this.claims.dueTotal(p.id, p.grades)]);
+@@ -834,7 +835,8 @@ export class PeopleSection {
+    * Download the claims as CSV: a header, then one line per claim, people in list order (retired
+    * people included) and each person's claims oldest first, with the figures as the rows show them.
+    */
+-  protected exportClaimsCsv(): void {
++  protected async exportClaimsCsv(): Promise<void> {
++    await this.session.settled();
+     const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
+     for (const p of this.people.list()) {
+       const mine = [...(this.claims.byPerson().get(p.id) ?? [])].reverse();
+diff --git a/src/main/frontend/src/app/features/pools/pools.service.ts b/src/main/frontend/src/app/features/pools/pools.service.ts
+index d9d04529..62699424 100644
+--- a/src/main/frontend/src/app/features/pools/pools.service.ts
++++ b/src/main/frontend/src/app/features/pools/pools.service.ts
+@@ -49,7 +49,7 @@ export class Pools {
+   constructor() {
+     effect(() => {
+       this.session.loads();
+-      untracked(() => void this.reload());
++      untracked(() => void this.session.track(this.reload()));
+     });
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 984b521e..ed802917 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -260,7 +260,8 @@ export class PoolsSection {
+    * Download the pools as CSV: a header, then one line per member, pools and members in the order added, a pool
+    * member as pool:<name>, and the cut as shown (empty when none).
+    */
+-  protected exportCsv(): void {
++  protected async exportCsv(): Promise<void> {
++    await this.session.settled();
+     const byId = new Map(this.people.list().map((p) => [p.id, p.name]));
+     const lines = [['pool', 'member', 'share', 'cut']];
+     for (const p of this.pools.list()) {
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index c0b18711..7c9e6011 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -274,7 +274,7 @@ export class Settings {
+   constructor() {
+     effect(() => {
+       this.session.loads();
+-      untracked(() => void this.reload());
++      untracked(() => void this.session.track(this.reload()));
+     });
+   }
+ 

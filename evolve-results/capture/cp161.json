@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e48bf9f43cd3551b1d05f41145946084023df70e",
+  "reset_sha": "",
+  "preagent_sha": "1763e346026640075ab69bc2280bad8cfb22d1fe",
+  "prev_sha": "1763e346026640075ab69bc2280bad8cfb22d1fe",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7165436,
+    "input_tokens": 44,
+    "output_tokens": 8097,
+    "cache_read_tokens": 862578,
+    "cache_creation_tokens": 47739,
+    "num_turns": 22,
+    "duration_ms": 733645,
+    "duration_api_ms": 91730,
+    "model": "claude-opus-5-5",
+    "session_id": "ceae9a01-51e5-4fdf-acb9-72606b4e5218",
+    "stop_reason": "success",
+    "result_text": "When you export people, claims or pools while an as-of date is set, the file now uses the as-of figures. All 4 tests in `bin/e2e` pass, including the new \"as of exports\" test.\n\n**Cause:** the three exports are built in the browser from the data already loaded on screen. Setting the as-of date shows the date straight away, but the sheet and its data are re-read from the store a moment later. An export clicked in that gap used the old figures. That's why the test got `Ada,A,,2.00` and Ben's 2026-03-05 retirement instead of the 2026-03-01 values. The server already returned correct as-of data, so no server or database change was needed.\n\n**Fix (front end only):**\n- **`core/session.ts`:** two new methods. `track(promise)` counts a sheet load or data re-read as in progress until it finishes. `settled()` waits until nothing is in progress, including re-reads that a load starts just after it finishes. It gives up after 15 seconds and exports with whatever is loaded.\n- **What gets tracked:** the sheet load itself, plus the re-reads of the people list (with its claims, rates and periods), the pools and the settings (the pot setting feeds the pool cuts).\n- **The three exports** (`exportCsv` and `exportClaimsCsv` in `people.ts`, `exportCsv` in `pools.ts`) now wait for `settled()` before building the file. This also covers exporting right after clearing the as-of date or reloading the sheet.\n\nThe build crashed twice with exit code 139 (a segfault) during `npm ci` / `npm run build`. It happened before my change as well, and passed on retry, so it looks like a problem with this machine rather than the code.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7165436,
+        "num_turns": 22,
+        "duration_ms": 733645,
+        "duration_api_ms": 91730,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
