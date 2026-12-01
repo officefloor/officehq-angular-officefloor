@@ -20,34 +20,35 @@ package net.officefloor.hq.app.claim;
  * "<label> <qty> x <unit>" (a claim with lines has their quantities times unit amounts added up for its amount), and added
  * the order claims were added in, across every sheet (a forward-only rate applies only to claims added after it was saved), and waived whether a steward waived its late charge
  * (a waived claim bears no late charge, whatever its overdue state), and photoProofs how many of its proofs are photos
- * (the rest are receipts). */
+ * (the rest are receipts), and held whether the claim is held by its own toggle (while OPEN or PENDING and unbound by
+ * a statement it counts in no live total, as a held person's claims do). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
         boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags, String voidReason,
-        java.util.List<String> comments, Integer batch, java.util.List<String> lines, long added, boolean waived, int photoProofs) {
+        java.util.List<String> comments, Integer batch, java.util.List<String> lines, long added, boolean waived, int photoProofs, boolean held) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held);
     }
 
     /** This claim with its comments, oldest first: "<user> on <date>: <text>". */
     public ClaimResponse withComments(java.util.List<String> comments) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held);
     }
 
     /** This claim with its lines, in the order added: "<label> <qty> x <unit>". */
     public ClaimResponse withLines(java.util.List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held);
     }
 
     /** This claim taken at another status (to judge whether it counted then). */
     public ClaimResponse withStatus(String status) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held);
     }
 }

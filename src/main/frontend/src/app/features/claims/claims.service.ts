@@ -40,6 +40,8 @@ export interface Claim {
   proofs: number;
   /** How many of its proofs are photos; the rest are receipts. */
   photoProofs: number;
+  /** Whether the claim is held by its own toggle: while OPEN or PENDING and unbound it counts in no live total. */
+  held?: boolean;
   /** The number of the claim this one was split from; null for a claim not split off another. */
   splitFrom: string | null;
   /** The user whose open editor locks the claim for everyone else; null when no editor holds it. */
@@ -172,7 +174,7 @@ export class Claims {
   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
    *  statement, dated within a hold of its person. */
   private live(c: Claim): boolean {
-    return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
+    return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && (!!c.held || heldOn(this.holds().get(c.personId) ?? [], c.date)));
   }
 
   /** Whether a person is active: they have an open (OPEN or PENDING) claim that counts toward the live totals,
@@ -192,7 +194,7 @@ export class Claims {
     const status = statusAt(c, end);
     if (status === null) return false;
     const then = { ...c, status };
-    return counts(then) && !this.deferred(c) && !(isOpen(then) && !c.stated && heldOn(this.holds().get(c.personId) ?? [], c.date));
+    return counts(then) && !this.deferred(c) && !(isOpen(then) && !c.stated && (!!c.held || heldOn(this.holds().get(c.personId) ?? [], c.date)));
   }
 
   /** Each person's claims, newest first (a claim moved to a person is listed as their newest). */
@@ -915,6 +917,15 @@ export class Claims {
   async redate(id: number, date: string): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/redate`, { user, date }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Hold or release (a toggle) an OPEN or PENDING claim; the store refuses any other status. */
+  async hold(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/hold`, { user }));
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }
