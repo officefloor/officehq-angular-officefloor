@@ -1,0 +1,75 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
+index 712c9c66..f94ab3c5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
+@@ -73,7 +73,8 @@ public class ApplyClaimSplit {
+         // the split-off claim carries the original's tags
+         claims.setTags(id, nid, current.tags());
+         claims.changeStatus(id, nid, List.of("DRAFT"), "OPEN");
+-        String number = ClaimNumbering.assignNext(id, nid, added.dueBy(), sheets, claims, periods, settings);
++        // the split-off claim has no number until it is settled
++        String number = null;
+         claims.setOpenedBy(id, nid, change.user());
+         claims.setSplitFrom(id, nid, current.number());
+         // a split is judged by the original claim alone: the split-off part is a late entry when the original is
+@@ -84,10 +85,19 @@ public class ApplyClaimSplit {
+         String name = people.name(id, current.personId()).orElse("");
+         ClaimResponse original = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
+         ClaimResponse created = claims.find(id, nid).orElseThrow();
+-        audit.change("CLAIM_SPLIT", id, change.user(), "person=" + name, "amount=" + original.amount(),
+-                "date=" + original.date(), "number=" + original.number(), "into=" + number);
+-        audit.change("CLAIM_OPENED", id, change.user(), "person=" + name, "amount=" + created.amount(),
+-                "date=" + created.date(), "number=" + number);
++        List<String> splitFields = new java.util.ArrayList<>(
++                List.of("person=" + name, "amount=" + original.amount(), "date=" + original.date()));
++        if (original.number() != null) {
++            splitFields.add("number=" + original.number());
++        }
++        splitFields.add("into=" + (number == null ? "" : number));
++        audit.change("CLAIM_SPLIT", id, change.user(), splitFields.toArray(String[]::new));
++        List<String> openedFields = new java.util.ArrayList<>(
++                List.of("person=" + name, "amount=" + created.amount(), "date=" + created.date()));
++        if (number != null) {
++            openedFields.add("number=" + number);
++        }
++        audit.change("CLAIM_OPENED", id, change.user(), openedFields.toArray(String[]::new));
+         rollup.record(id, change.user(), before);
+         return new ClaimSplitResponse(original, created);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index e5563587..9fce1398 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -192,7 +192,7 @@ public class ApplyClaimStatus {
+         // the claim row is now locked by this transaction, so its number can be read and changed safely
+         String number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
+         if (opening) {
+-            number = ClaimNumbering.assignNext(id, cid, current.dueBy(), sheets, claims, periods, settings);
++            // its number waits until it is settled or approved
+             if ("CLAIM_OPENED".equals(change.event())) {
+                 claims.setOpenedBy(id, cid, change.user());
+             }
+@@ -200,6 +200,10 @@ public class ApplyClaimStatus {
+             // held for a steward's review: who opened it is recorded, its number waits until it is reviewed
+             claims.setOpenedBy(id, cid, change.user());
+         } else if ("SETTLED".equals(change.to())) {
++            if (number == null && !"SETTLED".equals(current.status()) && current.dueBy() != null) {
++                // settled or approved: given the next number of its sequence, by the date that places it now
++                number = ClaimNumbering.assignNext(id, cid, current.dueBy(), sheets, claims, periods, settings);
++            }
+             // frozen at the figure its last statement bound it to, else its live figure (an approved PENDING claim too)
+             claims.freezeDue(id, cid);
+             if (then != null && "CLAIM_SETTLED".equals(change.event())) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index c6de6c07..687e6967 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,7 +1,7 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen shows it: amount with two decimals, date as yyyy-mm-dd, status DRAFT, OPEN, REVIEW (opened above the review threshold, awaiting a steward; no number yet), SETTLED or VOID,
+- * number given when opened: "FY<yyyy>-<n>", the next number of the sheet's tree for the fiscal year its due-by falls in (shared by every sheet of the tree; a claim opened before keeps its plain number), or with period numbering on "<period>-<n>" / "X-<n>" (null for a draft; a voided claim keeps its number), settledDue the due fixed when it was settled
++ * number given when settled or approved (none while OPEN, PENDING or REVIEW; a claim numbered when it was opened keeps that number): "FY<yyyy>-<n>", the next number of the sheet's tree for the fiscal year its due-by falls in (shared by every sheet of the tree; a claim opened before keeps its plain number), or with period numbering on "<period>-<n>" / "X-<n>" (null for a draft; a voided claim keeps its number), settledDue the due fixed when it was settled
+  * (null when it is not settled, or was settled while its grade had no rate), openedBy the user who opened it
+  * (null for a claim never opened), stated whether the claim is bound to a figure by its person's last statement,
+  * statedDue that bound figure (null when unbound, or when the figure was n/a), and corrects the number of the
