@@ -796,6 +796,26 @@ export class Claims {
     return { redated, refused };
   }
 
+  /**
+   * Void every ticked claim, one at a time in list order, exactly as voiding its row would (with the
+   * given reason, when the sheet has void reasons); one the store refuses is left as it is. Answers
+   * how many were voided and how many refused; clears the ticks.
+   */
+  async bulkVoid(personOrder: readonly number[], reason?: string): Promise<{ voided: number; refused: number }> {
+    let voided = 0;
+    let refused = 0;
+    for (const id of this.selectedInOrder(personOrder)) {
+      try {
+        await this.changeStatus(id, 'void', reason);
+        voided++;
+      } catch {
+        refused++;
+      }
+    }
+    this.selected.set(new Set());
+    return { voided, refused };
+  }
+
   /** Apply one status action to every ticked claim in list order; counts those done and refused. */
   private async bulkStatus(
     personOrder: readonly number[],
