@@ -222,6 +222,9 @@ export class PoolRow {
           <p role="alert" data-testid="pool-form-error">{{ err }}</p>
         }
       </form>
+      <p>
+        <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools as CSV</button>
+      </p>
       @for (p of pools.list(); track p.name) {
         <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [cuts]="cuts().get(p.name) ?? noCuts" />
       }
@@ -235,6 +238,7 @@ export class PoolsSection {
   private readonly poolCuts = inject(PoolCuts);
   protected readonly cuts = this.poolCuts.byPool;
   private readonly session = inject(Session);
+  private readonly people = inject(People);
   protected readonly name = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -248,6 +252,30 @@ export class PoolsSection {
         this.error.set(null);
       });
     });
+  }
+
+  /**
+   * Download the pools as CSV: a header, then one line per member, pools and members in the order added, a pool
+   * member as pool:<name>, and the cut as shown (empty when none).
+   */
+  protected exportCsv(): void {
+    const byId = new Map(this.people.list().map((p) => [p.id, p.name]));
+    const lines = [['pool', 'member', 'share', 'cut']];
+    for (const p of this.pools.list()) {
+      const cuts = this.cuts().get(p.name) ?? this.noCuts;
+      for (const m of p.members) {
+        const name = m.pool !== null ? `pool:${m.pool}` : ((m.personId !== null ? byId.get(m.personId) : undefined) ?? m.name);
+        lines.push([p.name, name, m.share, cuts.get(memberKey(m)) ?? '']);
+      }
+    }
+    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pools-${this.session.sheet()?.id ?? 'sheet'}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   protected onName(e: Event): void {

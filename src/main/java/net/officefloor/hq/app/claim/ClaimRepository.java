@@ -34,10 +34,11 @@ public class ClaimRepository {
             (Integer) rs.getObject("settle_batch", Integer.class));
 
     /**
-     * Whether a claim is deferred now: OPEN, with a deferred-until date after its sheet's today. Worked in
+     * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
+     * deferred-until date after its sheet's today. Worked in
      * the query so every figure taken in the same transaction sees the sheet's today as it now stands.
      */
-    private static final String DEFERRED = "(status = 'OPEN' AND defer_until IS NOT NULL AND defer_until > "
+    private static final String DEFERRED = "(status IN ('OPEN', 'VOID') AND defer_until IS NOT NULL AND defer_until > "
             + "(SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)) AS deferred";
 
     private final JdbcTemplate jdbc;

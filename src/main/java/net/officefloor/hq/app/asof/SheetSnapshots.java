@@ -20,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
  * rolled back, to show the sheet as of an earlier date.
  *
  * <p>The tables are found from the schema: every table with a {@code sheet_id} column (but the kept states
- * themselves), plus the tables keyed only by a period, so a table added later is kept without change here.
+ * themselves), plus the tables keyed only by a period or a plan, so a table added later is kept without change here.
  */
 @Repository
 public class SheetSnapshots {
@@ -31,8 +31,10 @@ public class SheetSnapshots {
     /** Tables put back first (the ones others refer to), in this order; the rest follow. */
     private static final List<String> PARENTS_FIRST = List.of("PERSON", "PERIOD", "CLAIM");
 
-    /** Tables without a sheet_id, scoped to the sheet through the period they belong to. */
-    private static final Map<String, String> BY_PERIOD = Map.of("PERIOD_PERSON_TOTAL", "PERIOD_ID");
+    /** Tables without a sheet_id, scoped to the sheet through the row they belong to: column, then its table. */
+    private static final Map<String, List<String>> BY_PARENT = new LinkedHashMap<>(Map.of(
+            "PERIOD_PERSON_TOTAL", List.of("PERIOD_ID", "PERIOD"),
+            "PLAN_CLAIM", List.of("PLAN_ID", "PLAN")));
 
     /** The sheet's own columns that are never put back (its identity and who created it). */
     private static final Set<String> SHEET_FIXED = Set.of("ID", "CREATED_BY");
@@ -113,8 +115,9 @@ public class SheetSnapshots {
     }
 
     private String scope(String table) {
-        String byPeriod = BY_PERIOD.get(table);
-        return byPeriod == null ? "sheet_id = ?" : byPeriod + " IN (SELECT id FROM period WHERE sheet_id = ?)";
+        List<String> parent = BY_PARENT.get(table);
+        return parent == null ? "sheet_id = ?"
+                : parent.get(0) + " IN (SELECT id FROM " + parent.get(1) + " WHERE sheet_id = ?)";
     }
 
     /** The tables a sheet's rows are kept from, the ones others refer to first. */
@@ -132,7 +135,7 @@ public class SheetSnapshots {
                 out.add(table);
             }
         }
-        out.addAll(BY_PERIOD.keySet());
+        out.addAll(BY_PARENT.keySet());
         return out;
     }
 
