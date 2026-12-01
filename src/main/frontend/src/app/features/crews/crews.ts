@@ -13,7 +13,7 @@ import { Crew, Crews } from './crews.service';
 export function crewDueCents(c: Crew, byId: Map<number, Person>, claims: Claims): number {
   let cents = 0;
   for (const id of [c.leadId, ...c.members.map((m) => m.personId)]) {
-    const person = byId.get(id);
+    const person = id === null ? undefined : byId.get(id);
     if (!person) continue;
     const due = claims.dueCents(person.id, person.grades);
     if (due !== null) cents += due;
@@ -78,8 +78,8 @@ export class CrewRow {
   /** The lead's and the members' due-totals added up, as their rows show them; n/a skipped. */
   protected readonly dueTotal = computed(() => formatCents(crewDueCents(this.crew(), this.byId(), this.claims)));
 
-  protected nameOf(id: number, fallback: string): string {
-    return this.byId().get(id)?.name ?? fallback;
+  protected nameOf(id: number | null, fallback: string): string {
+    return (id === null ? undefined : this.byId().get(id)?.name) ?? fallback;
   }
 
   protected onPerson(e: Event): void {

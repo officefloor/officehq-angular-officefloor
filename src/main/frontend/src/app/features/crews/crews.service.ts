@@ -10,10 +10,11 @@ export interface CrewMember {
   name: string;
 }
 
-/** A crew of the sheet: its name, its lead (a person of the sheet) and its members in the order they joined. */
+/** A crew of the sheet: its name, its lead (a person of the sheet; null and blank once
+ *  the lead has left the sheet) and its members in the order they joined. */
 export interface Crew {
   name: string;
-  leadId: number;
+  leadId: number | null;
   lead: string;
   members: CrewMember[];
 }

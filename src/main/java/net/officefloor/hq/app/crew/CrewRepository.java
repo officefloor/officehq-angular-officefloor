@@ -39,10 +39,11 @@ public class CrewRepository {
     public List<CrewResponse> list(String sheetId) {
         Map<Long, String[]> crews = new LinkedHashMap<>();
         Map<Long, Long> leads = new LinkedHashMap<>();
-        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead FROM crew c JOIN person p ON p.id = c.lead_id "
+        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead FROM crew c LEFT JOIN person p ON p.id = c.lead_id "
                 + "WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
-                    crews.put(rs.getLong("id"), new String[] { rs.getString("name"), rs.getString("lead") });
-                    leads.put(rs.getLong("id"), rs.getLong("lead_id"));
+                    crews.put(rs.getLong("id"), new String[] { rs.getString("name"),
+                            rs.getString("lead") == null ? "" : rs.getString("lead") });
+                    leads.put(rs.getLong("id"), rs.getObject("lead_id", Long.class));
                 }, sheetId);
         Map<Long, List<CrewMemberResponse>> members = new LinkedHashMap<>();
         jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id "

@@ -93,6 +93,27 @@ import { Rates } from './rates.service';
           <p role="alert" data-testid="import-rates-error">{{ err }}</p>
         }
       </form>
+      <table aria-label="Rate calendar: each grade's rate in force on the first day of each month">
+        <caption>Rate calendar (rate in force on the 1st of each month)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of rates.calendarMonths(); track m) {
+              <th scope="col">{{ m }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades; track g) {
+            <tr>
+              <th scope="row">{{ g }}</th>
+              @for (m of rates.calendarMonths(); track m) {
+                <td [attr.data-testid]="'rate-month-' + g + '-' + m">{{ rates.calendar().get(g)?.get(m) ?? 'n/a' | fig }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
       <ul aria-label="Rate of each grade">
         @for (g of grades; track g) {
           <li>

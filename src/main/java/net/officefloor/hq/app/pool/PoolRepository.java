@@ -143,10 +143,13 @@ public class PoolRepository {
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<Object[]>> people = new LinkedHashMap<>();
         jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead, p.retired_from FROM crew c "
-                + "JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+                + "LEFT JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
                     names.put(rs.getLong("id"), rs.getString("name"));
-                    people.computeIfAbsent(rs.getLong("id"), k -> new ArrayList<>()).add(new Object[] {
-                            rs.getLong("lead_id"), rs.getString("lead"), rs.getDate("retired_from") != null });
+                    List<Object[]> mine = people.computeIfAbsent(rs.getLong("id"), k -> new ArrayList<>());
+                    if (rs.getObject("lead_id") != null) { // a lead-less crew shares among its members
+                        mine.add(new Object[] { rs.getLong("lead_id"), rs.getString("lead"),
+                                rs.getDate("retired_from") != null });
+                    }
                 }, sheetId);
         jdbc.query("SELECT m.crew_id, m.person_id, p.name, p.retired_from FROM crew_member m "
                 + "JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
@@ -161,7 +164,8 @@ public class PoolRepository {
         for (Map.Entry<Long, String> crew : names.entrySet()) {
             List<Object[]> mine = people.get(crew.getKey());
             int n = mine.size();
-            BigDecimal each = hundred.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
+            BigDecimal each = n == 0 ? BigDecimal.ZERO
+                    : hundred.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
             BigDecimal lead = hundred.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
             List<PoolMemberResponse> members = new ArrayList<>();
             BigDecimal total = BigDecimal.ZERO.setScale(2);

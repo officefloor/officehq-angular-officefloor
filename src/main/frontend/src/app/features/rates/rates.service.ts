@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { GRADES } from '../people/people.service';
 
 export interface Rate {
   grade: string;
@@ -120,6 +121,27 @@ export class Rates {
     for (const g of grades) {
       const r = this.rateOn(g, today);
       if (r !== undefined) out.set(g, r);
+    }
+    return out;
+  });
+
+  /** The months (yyyy-mm) of the calendar year of the sheet's today, January first. */
+  readonly calendarMonths = computed(() => {
+    const year = (this.session.sheet()?.today ?? '').slice(0, 4);
+    if (!/^\d{4}$/.test(year)) return [];
+    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  });
+
+  /** Each grade's rate in force on the first day of each calendar month, keyed by grade then month; absent when none. */
+  readonly calendar = computed(() => {
+    const out = new Map<string, Map<string, string>>();
+    for (const g of GRADES) {
+      const months = new Map<string, string>();
+      for (const m of this.calendarMonths()) {
+        const r = this.rateOn(g, `${m}-01`);
+        if (r !== undefined) months.set(m, r);
+      }
+      out.set(g, months);
     }
     return out;
   });

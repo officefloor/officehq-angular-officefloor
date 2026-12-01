@@ -82,7 +82,7 @@ export class HeaderCounters {
     const same = (n: string) => n.trim().toLowerCase() === key;
     const list = this.people.list();
     const mine = new Set(list.filter((p) => same(p.name) || (p.aliases ?? []).some(same)).map((p) => p.id));
-    const led = this.crews.list().filter((c) => mine.has(c.leadId));
+    const led = this.crews.list().filter((c) => c.leadId !== null && mine.has(c.leadId));
     if (!led.length) return null;
     const byId = new Map(list.map((p) => [p.id, p]));
     return formatCents(led.reduce((sum, c) => sum + crewDueCents(c, byId, this.claims), 0));

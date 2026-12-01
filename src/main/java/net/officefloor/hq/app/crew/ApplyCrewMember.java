@@ -18,7 +18,7 @@ public class ApplyCrewMember {
                 .orElseThrow(() -> new InvalidCrewException("The sheet has no crew named " + request.crew() + "."));
         String name = people.name(id, request.personId())
                 .orElseThrow(() -> new InvalidCrewException("The person is not on the sheet."));
-        if (crew.leadId() == request.personId()) {
+        if (crew.leadId() != null && crew.leadId() == request.personId()) {
             throw new InvalidCrewException(name + " leads the crew.");
         }
         if (crew.members().stream().anyMatch(m -> m.personId() == request.personId())) {
