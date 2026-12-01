@@ -26,8 +26,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class Rollup {
 
-    /** A person's figures: claimed, due-total ("n/a" when none) and overdue-total. */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    /**
+     * A person's figures: claimed, due-total ("n/a" when none) and overdue-total, and their score (the due of their
+     * SETTLED claims that count divided by 100, minus 5 per overdue claim that counts, rounded half to even).
+     */
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score) {
     }
 
     /** The figures of every person on a sheet, by id in the order they were added, and the sheet's totals. */
@@ -65,6 +68,8 @@ public class Rollup {
             List<ClaimResponse> mine = new ArrayList<>();
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            BigDecimal settled = BigDecimal.ZERO.setScale(2);
+            int overdueCount = 0;
             boolean retired = p.retiredFrom() != null && today != null && today.compareTo(p.retiredFrom()) >= 0;
             for (ClaimResponse c : all) {
                 if (c.personId() != p.id()) {
@@ -78,7 +83,14 @@ public class Rollup {
                 }
                 if (Dues.live(c, p.liveHolds(today))) {
                     mine.add(c);
+                    if ("SETTLED".equals(c.status())) {
+                        BigDecimal d = dues.due(c, p.grades());
+                        if (d != null) {
+                            settled = settled.add(d);
+                        }
+                    }
                     if (today != null && dues.overdue(c, p.grades(), today)) {
+                        overdueCount++;
                         BigDecimal d = dues.due(c, p.grades());
                         if (d != null) {
                             overdue = overdue.add(d);
@@ -93,10 +105,27 @@ public class Rollup {
                 dueFigures.add(due);
             }
             figures.put(p.id(), new Figures(p.name(), claimed.toPlainString(),
-                    due == null ? "n/a" : due.toPlainString(), overdue.toPlainString()));
+                    due == null ? "n/a" : due.toPlainString(), overdue.toPlainString(),
+                    score(settled, overdueCount)));
         }
         return new Snapshot(figures, claimedTotal.toPlainString(), trimmedSum(dueFigures).toPlainString(),
                 trimmedSum(overdueFigures).toPlainString());
+    }
+
+    /** A score: the settled figures divided by 100, minus 5 per overdue claim, rounded half to even. */
+    static String score(BigDecimal settled, int overdueCount) {
+        return settled.divide(BigDecimal.valueOf(100)).subtract(BigDecimal.valueOf(5L * overdueCount))
+                .setScale(0, java.math.RoundingMode.HALF_EVEN).toPlainString();
+    }
+
+    /**
+     * Record each person's score as it stands in {@code snapshot} on the day being left, one SCORE line per person in
+     * list order.
+     */
+    public void scores(String sheetId, String user, Snapshot snapshot) {
+        for (Figures f : snapshot.people().values()) {
+            audit.change("SCORE", sheetId, user, "name=" + f.name(), "score=" + f.score());
+        }
     }
 
     /** The figures added up, leaving out the single highest and lowest when there are three or more. */

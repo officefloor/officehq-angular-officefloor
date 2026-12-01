@@ -32,6 +32,10 @@ public class ApplySheetToday {
             was.ifPresent(end -> snapshots.keep(id, end));
             // each person's due-total as it stood on the day being left, before any period closes
             if (was.isPresent()) {
+                // while the score log is on, each person's score as it stood on the day being left comes first
+                if (settings.scoreLog(id)) {
+                    rollup.scores(id, user, before);
+                }
                 rollup.snapshot(id, user, was.get(), before);
             }
             // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it

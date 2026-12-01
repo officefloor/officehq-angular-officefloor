@@ -21,7 +21,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'scoreMid' | 'scoreHigh' | 'proofKinds' | 'defaultGrade' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'scoreLog' | 'scoreMid' | 'scoreHigh' | 'proofKinds' | 'defaultGrade' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -199,6 +199,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="reviewSla()"
           (input)="onReviewSla($event)"
           (focus)="onFocus('reviewSla')"
+        />
+        <label for="setting-score-log">Score log (on: changing today writes each person's score; blank: off)</label>
+        <input
+          id="setting-score-log"
+          data-testid="setting-score-log"
+          [value]="scoreLog()"
+          (input)="onScoreLog($event)"
+          (focus)="onFocus('scoreLog')"
         />
         <label for="setting-score-mid">Mid score threshold (whole number; a score at or above it is MID; blank: unset)</label>
         <input
@@ -489,6 +497,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Score log:
+        <span data-testid="setting-score-log-current">{{ settings.scoreLog() ?? '' }}</span>
+        @if (settings.scoreLog() === null) {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Mid score threshold:
         <span data-testid="setting-score-mid-current">{{ settings.scoreMid() ?? '' }}</span>
         @if (settings.scoreMid() === null) {
@@ -696,6 +711,7 @@ export class SettingsSection {
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly scoreLog = signal('');
   protected readonly scoreMid = signal('');
   protected readonly scoreHigh = signal('');
   protected readonly proofKinds = signal('');
@@ -738,6 +754,7 @@ export class SettingsSection {
         this.graceDays.set('');
         this.escalateAfter.set('');
         this.reviewSla.set('');
+        this.scoreLog.set('');
         this.scoreMid.set('');
         this.scoreHigh.set('');
         this.proofKinds.set('');
@@ -959,6 +976,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onScoreLog(e: Event): void {
+    this.scoreLog.set((e.target as HTMLInputElement).value);
+    this.touched.add('scoreLog');
+    this.settingsError.set(null);
+  }
+
   protected onScoreMid(e: Event): void {
     this.scoreMid.set((e.target as HTMLInputElement).value);
     this.touched.add('scoreMid');
@@ -1106,6 +1129,8 @@ export class SettingsSection {
     if (!typed && escalateDiffers) this.touched.add('escalateAfter');
     const slaDiffers = this.reviewSla().trim() !== (this.settings.reviewSla() ?? '');
     if (!typed && slaDiffers) this.touched.add('reviewSla');
+    const scoreLogDiffers = this.scoreLog().trim() !== (this.settings.scoreLog() ?? '');
+    if (!typed && scoreLogDiffers) this.touched.add('scoreLog');
     const scoreMidDiffers = this.scoreMid().trim() !== (this.settings.scoreMid() ?? '');
     if (!typed && scoreMidDiffers) this.touched.add('scoreMid');
     const scoreHighDiffers = this.scoreHigh().trim() !== (this.settings.scoreHigh() ?? '');
@@ -1122,7 +1147,7 @@ export class SettingsSection {
     if (!typed && alertDiffers) this.touched.add('alertThreshold');
     const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
     if (!typed && parentDiffers) this.touched.add('parent');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !scoreMidDiffers && !scoreHighDiffers && !kindsDiffers && !defaultGradeDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !scoreLogDiffers && !scoreMidDiffers && !scoreHighDiffers && !kindsDiffers && !defaultGradeDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -1228,6 +1253,14 @@ export class SettingsSection {
         return;
       }
       change.reviewSla = days;
+    }
+    if (this.touched.has('scoreLog')) {
+      const value = this.scoreLog().trim();
+      if (value && value !== 'on') {
+        this.settingsError.set('The score log must be on, or blank for off.');
+        return;
+      }
+      change.scoreLog = value;
     }
     if (this.touched.has('scoreMid')) {
       const value = this.scoreMid().trim();

@@ -97,6 +97,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=review-sla",
                     "value=" + (request.reviewSla() == null ? "" : request.reviewSla().toString()));
         }
+        if (request.scoreLogChanged()) {
+            settings.setScoreLog(id, request.scoreLog());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=score-log",
+                    "value=" + (request.scoreLog() ? "on" : ""));
+        }
         if (request.scoreMidChanged()) {
             settings.setScoreMid(id, request.scoreMid());
             audit.change("SETTING_CHANGED", id, request.user(), "key=score-mid",

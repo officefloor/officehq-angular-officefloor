@@ -299,6 +299,15 @@ public class ValidateSettings {
                 sla = Integer.valueOf(text);
             }
         }
+        boolean scoreLogChanged = request.scoreLog() != null;
+        boolean scoreLog = false;
+        if (scoreLogChanged) {
+            String text = request.scoreLog().trim();
+            if (!text.isEmpty() && !"on".equals(text)) {
+                throw new InvalidSettingException("The score log must be on, or blank for off.");
+            }
+            scoreLog = !text.isEmpty();
+        }
         boolean scoreMidChanged = request.scoreMid() != null;
         Integer scoreMid = scoreMidChanged ? score(request.scoreMid(), "mid") : null;
         boolean scoreHighChanged = request.scoreHigh() != null;
@@ -409,7 +418,7 @@ public class ValidateSettings {
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
                 roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
                 slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade, gradeClerkLimit,
-                scoreMidChanged, scoreMid, scoreHighChanged, scoreHigh));
+                scoreMidChanged, scoreMid, scoreHighChanged, scoreHigh, scoreLogChanged, scoreLog));
     }
 
     /** A score threshold typed as a whole number; null when blank (unset). */

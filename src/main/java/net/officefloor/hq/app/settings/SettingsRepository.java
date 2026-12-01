@@ -430,6 +430,18 @@ public class SettingsRepository {
         return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
     }
 
+    /** Whether the sheet's score log is on. */
+    public boolean scoreLog(String sheetId) {
+        List<Boolean> found = jdbc.query("SELECT score_log FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getBoolean("score_log"), sheetId);
+        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
+    }
+
+    /** Turn the sheet's score log on or off. */
+    public void setScoreLog(String sheetId, boolean on) {
+        jdbc.update("UPDATE sheet SET score_log = ? WHERE id = ?", on, sheetId);
+    }
+
     /** Set the sheet's mid score threshold (null: unset). */
     public void setScoreMid(String sheetId, Integer value) {
         jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", value, sheetId);
@@ -623,7 +635,7 @@ public class SettingsRepository {
                 alertThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
                 reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId),
-                scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null));
+                scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null), scoreLog(sheetId));
     }
 
     /** The sheet's void reasons, in the order added. */
