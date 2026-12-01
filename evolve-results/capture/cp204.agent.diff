@@ -1,0 +1,164 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 5dc47f8d..b0aa8e38 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -1093,7 +1093,7 @@ export class Claims {
+ }
+ 
+ /** The figures added up, leaving out the single highest and lowest when there are three or more. */
+-function trimmedSum(figures: readonly number[]): number {
++export function trimmedSum(figures: readonly number[]): number {
+   const sum = figures.reduce((s, f) => s + f, 0);
+   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+ }
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 6d465d34..0bf8d9fb 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -1,5 +1,5 @@
+ import { Component, computed, inject } from '@angular/core';
+-import { Claims } from '../claims/claims.service';
++import { Claims, trimmedSum } from '../claims/claims.service';
+ import { People } from '../people/people.service';
+ import { Session } from '../../core/session';
+ import { FigurePipe } from '../../core/locale';
+@@ -90,7 +90,9 @@ export class HeaderCounters {
+   });
+ 
+   /** The sheet's own figures, as shown above (per grade and per status, as the summary shows them), with
+-   *  those of all its descendants added; a sheet with no
++   *  those of all its descendants added. The due- and overdue-totals are trimmed once over every person of the
++   *  tree (the single highest and lowest figure left out when three or more have one); the people count counts
++   *  people whose names or aliases match (as names are compared) across the tree once; a sheet with no
+    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
+    *  stood at the end of that date. Absent until the descendants' figures have been read. */
+   protected readonly consolidated = computed(() => {
+@@ -98,10 +100,21 @@ export class HeaderCounters {
+     if (!d) return null;
+     const list = this.people.list();
+     const today = this.session.sheet()?.today ?? '';
++    const others = d.people ?? [];
++    const everyone = [
++      ...list.map((p) => ({
++        names: [p.name, ...(p.aliases ?? [])],
++        due: this.claims.dueTotal(p.id, p.grades),
++        overdue: this.claims.overdueTotal(p.id, p.grades),
++      })),
++      ...others.map((p) => ({ names: [p.name, ...(p.aliases ?? [])], due: p.dueTotal, overdue: p.overdueTotal })),
++    ];
++    const dues = everyone.filter((p) => p.due !== 'n/a').map((p) => toCents(p.due));
++    const overdues = everyone.map((p) => toCents(p.overdue));
+     return {
+-      people: list.length + d.peopleCount,
+-      due: formatCents(toCents(this.claims.sheetTrimmedDueTotal(list)) + toCents(d.dueTotal)),
+-      overdue: formatCents(toCents(this.claims.sheetOverdueTotal(list)) + toCents(d.overdueTotal)),
++      people: d.people ? distinctPeople(everyone.map((p) => p.names)) : list.length + d.peopleCount,
++      due: formatCents(trimmedSum(dues)),
++      overdue: formatCents(trimmedSum(overdues)),
+       grades: GRADES.map((grade) => {
+         const own = list
+           .filter((p) => p.retiredFrom === null && (gradeOn(p.grades, today) ?? p.grade) === grade)
+@@ -151,3 +164,27 @@ export class HeaderCounters {
+     }));
+   });
+ }
++
++/** How many distinct people there are when those sharing a name or alias (compared trimmed and ignoring case, as
++ *  names are) are one person — matching carried through, so two people each matching a third are one. */
++function distinctPeople(people: readonly (readonly string[])[]): number {
++  const parent = people.map((_, i) => i);
++  const find = (i: number): number => {
++    while (parent[i] !== i) {
++      parent[i] = parent[parent[i]];
++      i = parent[i];
++    }
++    return i;
++  };
++  const byKey = new Map<string, number>();
++  people.forEach((names, i) => {
++    for (const n of names) {
++      const key = n.trim().toLowerCase();
++      if (!key) continue;
++      const j = byKey.get(key);
++      if (j === undefined) byKey.set(key, i);
++      else parent[find(i)] = find(j);
++    }
++  });
++  return people.filter((_, i) => find(i) === i).length;
++}
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index efc49c89..90d0e6fb 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -25,6 +25,17 @@ export interface DescendantFigures {
+   gradeDueTotals?: Record<string, string>;
+   /** Per status, how many of the descendants' claims have it. */
+   statusCounts?: Record<string, number>;
++  /** Each descendant person, every sheet's: name, aliases and their own figures as their sheet shows them. */
++  people?: DescendantPerson[];
++}
++
++/** A person on a descendant sheet, with their due-total ("n/a" when none) and overdue-total. */
++export interface DescendantPerson {
++  sheet: string;
++  name: string;
++  aliases: string[];
++  dueTotal: string;
++  overdueTotal: string;
+ }
+ 
+ export interface Person {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+index 95de97a3..96638271 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+@@ -6,9 +6,17 @@ package net.officefloor.hq.app.statement;
+  * due-total and overdue-total as that sheet shows it, added up. The sheet's own figures as it stands now
+  * ({@code own*}) come with them, for a screen showing the sheet as of an earlier date. Per grade, the
+  * due-totals of the people on it on each sheet's today (retired people left out) added up over the
+- * descendants; per status, the count of the descendants' claims in it.
++ * descendants; per status, the count of the descendants' claims in it. {@code people} holds each
++ * descendant person (every sheet's, in tree order): their name and aliases and their own due-total ("n/a"
++ * when none) and overdue-total — so the tree's figures can be trimmed once over all its people, and people
++ * matching by name or alias counted once.
+  */
+ public record DescendantsResponse(int peopleCount, String dueTotal, String overdueTotal, int ownPeopleCount,
+         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+-        java.util.Map<String, Integer> statusCounts) {
++        java.util.Map<String, Integer> statusCounts, java.util.List<DescendantPerson> people) {
++
++    /** A person on a descendant sheet: their name, their aliases and their figures as their sheet shows them. */
++    public record DescendantPerson(String sheet, String name, java.util.List<String> aliases, String dueTotal,
++            String overdueTotal) {
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+index b42614af..b750fb97 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+@@ -49,11 +49,16 @@ public class LoadDescendants {
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             Map<String, BigDecimal> grades = new TreeMap<>();
+             Map<String, Integer> statuses = new TreeMap<>();
++            List<DescendantsResponse.DescendantPerson> persons = new ArrayList<>();
+             for (String child : descendants) {
+                 Rollup.Snapshot s = rollup.take(child);
+                 people += s.people().size();
+                 for (PersonResponse p : personRepository.list(child)) {
+                     Rollup.Figures f = s.people().get(p.id());
++                    if (f != null) {
++                        persons.add(new DescendantsResponse.DescendantPerson(child, p.name(),
++                                p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal()));
++                    }
+                     if (p.retiredFrom() != null || p.grade() == null || f == null || "n/a".equals(f.dueTotal())) {
+                         continue;
+                     }
+@@ -67,7 +72,7 @@ public class LoadDescendants {
+             }
+             Rollup.Snapshot own = rollup.take(id);
+             return new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+-                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses);
++                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses, persons);
+         }));
+     }
+ 
