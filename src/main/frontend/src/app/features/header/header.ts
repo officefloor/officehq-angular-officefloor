@@ -8,6 +8,8 @@ import { formatCents, toCents } from '../claims/money';
 import { Crews } from '../crews/crews.service';
 import { crewDueCents } from '../crews/crews';
 import { Settings } from '../settings/settings.service';
+import { GRADES } from '../people/people.service';
+import { gradeOn } from '../people/grades';
 
 // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
 // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
@@ -42,6 +44,18 @@ import { Settings } from '../settings/settings.service';
           due total <strong data-testid="consolidated-due-total">{{ c.due | fig }}</strong>,
           overdue total <strong data-testid="consolidated-overdue-total">{{ c.overdue | fig }}</strong>
         </p>
+        <p>
+          Consolidated due total by grade:
+          @for (g of c.grades; track g.grade) {
+            {{ g.grade }} <strong [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.due | fig }}</strong>
+          }
+        </p>
+        <p>
+          Consolidated claims by status:
+          @for (s of c.statuses; track s.status) {
+            {{ s.status }} <strong [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</strong>
+          }
+        </p>
       }
     </header>
   `,
@@ -75,17 +89,29 @@ export class HeaderCounters {
     };
   });
 
-  /** The sheet's own figures, as shown above, with those of all its descendants added; a sheet with no
+  /** The sheet's own figures, as shown above (per grade and per status, as the summary shows them), with
+   *  those of all its descendants added; a sheet with no
    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
    *  stood at the end of that date. Absent until the descendants' figures have been read. */
   protected readonly consolidated = computed(() => {
     const d = this.people.descendants();
     if (!d) return null;
     const list = this.people.list();
+    const today = this.session.sheet()?.today ?? '';
     return {
       people: list.length + d.peopleCount,
       due: formatCents(toCents(this.claims.sheetTrimmedDueTotal(list)) + toCents(d.dueTotal)),
       overdue: formatCents(toCents(this.claims.sheetOverdueTotal(list)) + toCents(d.overdueTotal)),
+      grades: GRADES.map((grade) => {
+        const own = list
+          .filter((p) => p.retiredFrom === null && (gradeOn(p.grades, today) ?? p.grade) === grade)
+          .reduce((sum, p) => {
+            const due = this.claims.dueTotal(p.id, p.grades);
+            return due === 'n/a' ? sum : sum + toCents(due);
+          }, 0);
+        return { grade, due: formatCents(own + toCents(d.gradeDueTotals?.[grade] ?? '0.00')) };
+      }),
+      statuses: this.byStatus().map((s) => ({ status: s.status, count: s.count + (d.statusCounts?.[s.status] ?? 0) })),
     };
   });
 

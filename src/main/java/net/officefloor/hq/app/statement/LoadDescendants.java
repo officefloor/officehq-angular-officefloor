@@ -6,6 +6,12 @@ import java.util.Deque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonResponse;
 import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.hq.app.settings.SettingsRepository;
@@ -19,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 public class LoadDescendants {
     public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
+            PersonRepository personRepository, ClaimRepository claimRepository,
             @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
             Out<DescendantsResponse> out) {
         String id = sheetId.trim();
@@ -40,15 +47,33 @@ public class LoadDescendants {
             int people = 0;
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            Map<String, BigDecimal> grades = new TreeMap<>();
+            Map<String, Integer> statuses = new TreeMap<>();
             for (String child : descendants) {
                 Rollup.Snapshot s = rollup.take(child);
                 people += s.people().size();
+                for (PersonResponse p : personRepository.list(child)) {
+                    Rollup.Figures f = s.people().get(p.id());
+                    if (p.retiredFrom() != null || p.grade() == null || f == null || "n/a".equals(f.dueTotal())) {
+                        continue;
+                    }
+                    grades.merge(p.grade(), new BigDecimal(f.dueTotal()), BigDecimal::add);
+                }
+                for (ClaimResponse c : claimRepository.list(child)) {
+                    statuses.merge(c.status(), 1, Integer::sum);
+                }
                 due = due.add(new BigDecimal(s.dueTotal()));
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
             }
             Rollup.Snapshot own = rollup.take(id);
             return new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
-                    own.dueTotal(), own.overdueTotal());
+                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses);
         }));
+    }
+
+    private static Map<String, String> gradeTotals(Map<String, BigDecimal> grades) {
+        Map<String, String> out = new TreeMap<>();
+        grades.forEach((g, d) -> out.put(g, d.setScale(2).toPlainString()));
+        return out;
     }
 }

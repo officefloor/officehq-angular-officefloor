@@ -21,6 +21,10 @@ export interface DescendantFigures {
   ownPeopleCount?: number;
   ownDueTotal?: string;
   ownOverdueTotal?: string;
+  /** Per grade, the due-totals of the descendants' people on it (retired people left out), added up. */
+  gradeDueTotals?: Record<string, string>;
+  /** Per status, how many of the descendants' claims have it. */
+  statusCounts?: Record<string, number>;
 }
 
 export interface Person {
