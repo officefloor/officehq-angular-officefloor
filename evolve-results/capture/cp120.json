@@ -1,0 +1,72 @@
+{
+  "checkpoint": 120,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp120_hold-pauses-cuts",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    106,
+    115,
+    119
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp115_nested-pools.spec.ts::nested pools",
+    "cp119_cut-totals.spec.ts::cut totals"
+  ],
+  "request": {
+    "spec": "A person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bbeac3a34e2440db6dae6794e12cbeef759fb379",
+  "reset_sha": "",
+  "preagent_sha": "b8f5a86b8045f354df88ca5ed0aa5513e0c9cf77",
+  "prev_sha": "b8f5a86b8045f354df88ca5ed0aa5513e0c9cf77",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.46986039999999996,
+    "input_tokens": 26,
+    "output_tokens": 3908,
+    "cache_read_tokens": 451142,
+    "cache_creation_tokens": 37671,
+    "num_turns": 13,
+    "duration_ms": 296912,
+    "duration_api_ms": 43561,
+    "model": "claude-opus-5-5",
+    "session_id": "cbb25e92-8346-462d-9295-0f92430b420a",
+    "stop_reason": "success",
+    "result_text": "I've made the change, and all 4 tests in `bin/e2e` pass.\n\nPool cuts are worked out on the front end, so the whole change is in `src/main/frontend/src/app/features/pools/pool-cuts.ts`. I didn't need to change the database, the server or the audit records.\n\n- **Who gets no cut:** a person gets 0.00 from every pool when one of their holds includes the sheet's today. Holds with no start or no end date count. A pool that is a member of another pool is never treated as held.\n- **How the rest is shared:** each remaining member's cut is the pot times their share, divided by the total share of the members who still get a cut, rounded half to even. Retired members were already left out and still are. Any remainder goes to the largest share among those members, as before. If nobody is left with a cut, everyone shows 0.00.\n- **Total share and balance:** the pool's total share and its balanced check are worked out as before, so a hold doesn't change them.\n\nIn the main test, when Ben (30) is on hold, Ada (50) and Cam (20) get 7.14 and 2.86 of a 10.00 pot. When Ada is also on hold, Cam gets the full 10.00. After today moves past the holds that have ended, Ada's open-ended hold still applies, so Ben gets 6.00 and Cam 4.00.\n\nOn the person row, \"On hold\" still shows \"yes\" when the person has any hold at all, even one that has ended. That is the existing behaviour and the test expects it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.46986039999999996,
+        "num_turns": 13,
+        "duration_ms": 296912,
+        "duration_api_ms": 43561,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp120.agent.jsonl",
+  "agent_diff_file": "cp120.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
