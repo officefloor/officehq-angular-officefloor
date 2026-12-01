@@ -1,0 +1,260 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 4cc46c46..5e4629f3 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -367,6 +367,13 @@ export class People {
+     }
+   }
+ 
++  /** Give the person a grade from the sheet's today, saved as the person form's save would. */
++  async inlineGrade(id: number, grade: Grade): Promise<void> {
++    const { user, sheetId } = this.context();
++    const person = await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/grade`, { user, grade }));
++    this.replace(sheetId, person);
++  }
++
+   /** Retire the person from a date (yyyy-mm-dd); a blank date takes the sheet's today. */
+   async retire(id: number, date: string): Promise<void> {
+     const { user, sheetId } = this.context();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6e00c759..7a0fe23d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -257,6 +257,20 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+             <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
+             <span data-testid="person-name">{{ p.name }}</span>
+             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
++            <label [attr.for]="'person-inline-grade-' + p.id">Grade for {{ p.name }}</label>
++            <select
++              [id]="'person-inline-grade-' + p.id"
++              data-testid="person-inline-grade"
++              [value]="inlineGrades()[p.id] ?? gradeNow(p)"
++              (change)="onInlineGrade(p, $event)"
++            >
++              @for (g of grades; track g) {
++                <option [value]="g" [selected]="(inlineGrades()[p.id] ?? gradeNow(p)) === g">{{ g }}</option>
++              }
++            </select>
++            <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)">
++              Save grade<span class="visually-hidden"> of {{ p.name }}</span>
++            </button>
+             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+             — tags <span data-testid="person-tags">{{ personTags(p) }}</span>
+@@ -512,6 +526,10 @@ export class PeopleSection {
+   private readonly aliasing = new Set<number>();
+   /** The retirement date typed on each person's row, by id. */
+   protected readonly retireDates = signal<Record<number, string>>({});
++  /** The grade chosen in each person's row select, by id; unset shows the grade in force. */
++  protected readonly inlineGrades = signal<Record<number, Grade>>({});
++  /** The people whose row grade save has been sent and not yet answered. */
++  private readonly inlineGrading = new Set<number>();
+   /** The people whose retirement has been sent and not yet answered. */
+   private readonly retiring = new Set<number>();
+   /** The hold dates typed on each person's row, by id. */
+@@ -1003,6 +1021,36 @@ export class PeopleSection {
+     }
+   }
+ 
++  protected onInlineGrade(p: Person, e: Event): void {
++    const value = (e.target as HTMLSelectElement).value as Grade;
++    this.inlineGrades.update((d) => ({ ...d, [p.id]: value }));
++    if (this.rowError()?.id === p.id) this.rowError.set(null);
++    if (this.patronError()?.id === p.id) this.patronError.set(null);
++  }
++
++  /** Save the grade chosen on the row from the sheet's today, as the person form's save would. */
++  protected async saveInlineGrade(p: Person): Promise<void> {
++    if (this.inlineGrading.has(p.id)) return; // a second press before the first has answered
++    this.inlineGrading.add(p.id);
++    this.rowError.set(null);
++    this.patronError.set(null);
++    try {
++      await this.people.inlineGrade(p.id, this.inlineGrades()[p.id] ?? (this.gradeNow(p) as Grade));
++      this.inlineGrades.update((d) => {
++        const { [p.id]: _, ...rest } = d;
++        return rest;
++      });
++    } catch (err: unknown) {
++      const refusal =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
++          ? err.error
++          : null;
++      this.rowError.set({ id: p.id, message: refusal ?? 'The grade could not be saved.' });
++    } finally {
++      this.inlineGrading.delete(p.id);
++    }
++  }
++
+   protected async retire(p: Person): Promise<void> {
+     if (this.retiring.has(p.id)) return; // a second press before the first has answered
+     this.retiring.add(p.id);
+diff --git a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+index 9ef1047b..56bea6d8 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
++++ b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+@@ -106,9 +106,31 @@ public class SheetSnapshots {
+                 continue;
+             }
+             List<String> names = columns(table).stream().filter(c -> !c.generated).map(c -> c.name).toList();
+-            String sql = "INSERT INTO " + table + " (" + String.join(", ", names) + ") VALUES ("
++            // a kept row may since have moved to another sheet keeping its key (a transferred person and their
++            // claims): it is taken back for this read, which is rolled back, rather than clashing with it
++            List<String> keys = primaryKey(table);
++            String sql = (keys.isEmpty() ? "INSERT INTO " : "MERGE INTO ") + table + " (" + String.join(", ", names)
++                    + ")" + (keys.isEmpty() ? "" : " KEY (" + String.join(", ", keys) + ")") + " VALUES ("
+                     + names.stream().map(n -> "?").collect(Collectors.joining(", ")) + ")";
++            List<List<String>> uniques = uniqueKeys(table, keys);
+             for (Map<String, String> r : rows) {
++                for (List<String> unique : uniques) {
++                    List<Object> args = new ArrayList<>();
++                    StringBuilder where = new StringBuilder();
++                    for (String column : unique) {
++                        where.append(where.length() == 0 ? "" : " AND ").append(column).append(" IS NOT DISTINCT FROM ?");
++                        args.add(r.get(column));
++                    }
++                    if (!keys.isEmpty()) {
++                        where.append(" AND NOT (");
++                        for (int k = 0; k < keys.size(); k++) {
++                            where.append(k == 0 ? "" : " AND ").append(keys.get(k)).append(" IS NOT DISTINCT FROM ?");
++                            args.add(r.get(keys.get(k)));
++                        }
++                        where.append(")");
++                    }
++                    jdbc.update("DELETE FROM " + table + " WHERE " + where, args.toArray());
++                }
+                 jdbc.update(sql, names.stream().map(r::get).toArray());
+             }
+         }
+@@ -142,6 +164,29 @@ public class SheetSnapshots {
+     private record Column(String name, boolean generated, boolean hasDefault, boolean nullable) {
+     }
+ 
++    /** The columns of the table's primary key, in key order; empty when it has none. */
++    private List<String> primaryKey(String table) {
++        return jdbc.queryForList("SELECT k.column_name FROM information_schema.table_constraints c "
++                + "JOIN information_schema.key_column_usage k ON k.constraint_schema = c.constraint_schema "
++                + "AND k.constraint_name = c.constraint_name "
++                + "WHERE c.table_schema = 'PUBLIC' AND c.table_name = ? AND c.constraint_type = 'PRIMARY KEY' "
++                + "ORDER BY k.ordinal_position", String.class, table);
++    }
++
++    /** The column lists of the table's unique indexes other than its primary key. */
++    private List<List<String>> uniqueKeys(String table, List<String> primaryKey) {
++        Map<String, List<String>> found = new LinkedHashMap<>();
++        jdbc.query("SELECT i.index_name, c.column_name FROM information_schema.indexes i "
++                + "JOIN information_schema.index_columns c ON c.index_schema = i.index_schema "
++                + "AND c.index_name = i.index_name AND c.table_name = i.table_name "
++                + "WHERE i.table_schema = 'PUBLIC' AND i.table_name = ? AND i.index_type_name = 'UNIQUE INDEX' "
++                + "ORDER BY i.index_name, c.ordinal_position",
++                (java.sql.ResultSet rs) -> {
++                    found.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(rs.getString(2));
++                }, table);
++        return found.values().stream().filter(columns -> !columns.equals(primaryKey)).toList();
++    }
++
+     private List<Column> columns(String table) {
+         return jdbc.query("SELECT column_name, is_generated, generation_expression, column_default, is_nullable "
+                 + "FROM information_schema.columns WHERE table_schema = 'PUBLIC' AND table_name = ? "
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java b/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java
+new file mode 100644
+index 00000000..438f5038
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyInlineGrade.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Saves a row's grade exactly as the person form would with the grade from the sheet's today: the person's
++ * other fields kept, the version raised (so an editor open on the old version is refused), PERSON_EDITED
++ * and the rollup lines for the figures that moved.
++ */
++public class ApplyInlineGrade {
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @Val InlineGradeRequest request, PersonRepository people, SheetRepository sheets, Audit audit,
++            Rollup rollup, Out<PersonResponse> person) throws PersonNotFoundException {
++        String id = sheetId.trim();
++        long pid;
++        try {
++            pid = Long.parseLong(personId.trim());
++        } catch (NumberFormatException e) {
++            throw new PersonNotFoundException(id, personId);
++        }
++        if (!people.lock(id, pid)) {
++            throw new PersonNotFoundException(id, personId);
++        }
++        PersonResponse stored = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
++        String today = sheets.today(id).orElseThrow(() -> new PersonNotFoundException(id, personId)).toString();
++        PersonRequest edit = new PersonRequest(request.user(), stored.name(), request.grade(), stored.version(),
++                today, stored.terms() == null ? null : String.valueOf(stored.terms()), stored.contact(), stored.tags());
++        ApplyPerson.edit(id, pid, stored, edit, people, sheets, audit, rollup);
++        person.set(people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/InlineGradeRequest.java b/src/main/java/net/officefloor/hq/app/person/InlineGradeRequest.java
+new file mode 100644
+index 00000000..71e945bc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/InlineGradeRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.constraints.NotBlank;
++
++/** Body of a row's grade save: the signed-in user and the grade (A, B or C), recorded from the sheet's today. */
++public record InlineGradeRequest(@NotBlank String user, String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateInlineGrade.java b/src/main/java/net/officefloor/hq/app/person/ValidateInlineGrade.java
+new file mode 100644
+index 00000000..298af5b2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateInlineGrade.java
+@@ -0,0 +1,22 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.validation.Valid;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import net.officefloor.hq.app.settings.ViewerRefusedException;
++import net.officefloor.hq.app.settings.Viewers;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Checks a row's grade save before anything is written: a viewer is refused, and the grade must be A, B or C. */
++public class ValidateInlineGrade {
++    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
++            @RequestBody @Valid InlineGradeRequest request, Out<InlineGradeRequest> body)
++            throws InvalidPersonException, ViewerRefusedException {
++        Viewers.refuse(viewerSettings, sheetId, request.user());
++        if (request.grade() == null || !ValidatePerson.GRADES.contains(request.grade().trim())) {
++            throw new InvalidPersonException("The grade must be A, B or C.");
++        }
++        body.set(new InlineGradeRequest(request.user().trim(), request.grade().trim()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml
+new file mode 100644
+index 00000000..2585c284
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml
+@@ -0,0 +1,13 @@
++# Set a person's grade from the sheet's today straight from their row
++# (POST /api/sheets/{sheetId}/people/{personId}/grade), saved exactly as the person form's save:
++# PERSON_EDITED and the rollup lines. A viewer is refused. Responds with the person as stored now.
++validate:
++  class: net.officefloor.hq.app.person.ValidateInlineGrade
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.ApplyInlineGrade
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithPerson
++  govern: [ transaction ]
