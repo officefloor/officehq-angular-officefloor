@@ -43,6 +43,8 @@ export interface Person {
   retirements: PastRetirement[];
   /** The person's snapshot lines ("<day left> <due-total>"), one per SNAPSHOT written for them, oldest first. */
   snapshots?: string[];
+  /** The person's statement lines ("<statement date> <due-total>"), one per statement still standing, oldest first. */
+  statements?: string[];
   /** The sheet the person was transferred from; null when they were never transferred. */
   originSheet: string | null;
   /** Whether the person has any hold. */

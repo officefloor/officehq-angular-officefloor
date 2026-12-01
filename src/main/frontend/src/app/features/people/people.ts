@@ -370,6 +370,13 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
                 }
               </ul>
             }
+            @if ((p.statements ?? []).length > 0) {
+              <ul aria-label="Statements">
+                @for (s of p.statements; track $index) {
+                  <li data-testid="person-statement-line-line">{{ s }}</li>
+                }
+              </ul>
+            }
             <span>
               @if (show()('hold')) {On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>}
             </span>

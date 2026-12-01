@@ -28,7 +28,7 @@ public class PersonRepository {
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
-                    false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"), List.of());
+                    false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"), List.of(), List.of());
 
     private final JdbcTemplate jdbc;
 
@@ -264,6 +264,15 @@ public class PersonRepository {
                     snapshots.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
                             .add(rs.getDate("snapshot_day").toLocalDate() + " " + rs.getString("due_total"));
                 }, sheetId);
+        Map<Long, List<String>> statements = new HashMap<>();
+        jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+                + " ORDER BY person_id, statement_date NULLS FIRST, id",
+                rs -> {
+                    String due = rs.getString("due_total");
+                    statements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add((rs.getDate("statement_date") == null ? "" : rs.getDate("statement_date").toLocalDate() + " ")
+                                    + (due == null ? "n/a" : due));
+                }, sheetId);
         Map<Long, List<String>> aliases = new HashMap<>();
         java.util.Set<String> treeKeys = treeKeys(sheetId);
         java.util.Set<Long> clashing = new java.util.HashSet<>();
@@ -285,7 +294,8 @@ public class PersonRepository {
                 .map(p -> p.with(grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()))
                         .withAliases(aliases.getOrDefault(p.id(), List.of())).withClashing(clashing.contains(p.id()))
                         .withRetirements(retirements.getOrDefault(p.id(), List.of()))
-                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())))
+                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of()))
+                        .withStatements(statements.getOrDefault(p.id(), List.of())))
                 .toList();
     }
 

@@ -66,6 +66,19 @@ public class SheetSnapshots {
      * then — with the date as its today. Only call inside a transaction that is rolled back.
      */
     public void putBack(String sheetId, LocalDate date) {
+        putBack(sheetId, date, false);
+    }
+
+    /**
+     * Put a parent sheet back as it stood at the end of the date, for the rates a child falls back to: as
+     * {@link #putBack(String, LocalDate)}, but when nothing of the parent was kept by then it is left as it
+     * stands (its rates are dated in their own right) rather than emptied.
+     */
+    public void putBackParent(String sheetId, LocalDate date) {
+        putBack(sheetId, date, true);
+    }
+
+    private void putBack(String sheetId, LocalDate date, boolean keepWhenNoneKept) {
         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
         if (found.isEmpty()) {
             return;
@@ -73,6 +86,9 @@ public class SheetSnapshots {
         if (found.get(0).toLocalDate().isAfter(date)) {
             List<String> kept = jdbc.queryForList("SELECT state FROM sheet_snapshot WHERE sheet_id = ? AND today <= ? "
                     + "ORDER BY id DESC FETCH FIRST 1 ROW ONLY", String.class, sheetId, Date.valueOf(date));
+            if (kept.isEmpty() && keepWhenNoneKept) {
+                return;
+            }
             Map<String, List<Map<String, String>>> state = kept.isEmpty() ? Map.of()
                     : JSON.readValue(kept.get(0), STATE);
             replace(sheetId, state);

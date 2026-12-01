@@ -78,7 +78,7 @@ public class AsOfView {
                 if (others.contains(current)) {
                     break;
                 }
-                snapshots.putBack(current, date);
+                snapshots.putBackParent(current, date);
             }
             return read.get();
         });
