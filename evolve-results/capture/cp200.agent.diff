@@ -1,0 +1,149 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index da570af4..5dc47f8d 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -40,7 +40,7 @@ export interface Claim {
+   proofs: number;
+   /** How many of its proofs are photos; the rest are receipts. */
+   photoProofs: number;
+-  /** Whether the claim is held by its own toggle: while OPEN or PENDING and unbound it counts in no live total. */
++  /** Whether the claim is held by its own toggle (it still counts in every total). */
+   held?: boolean;
+   /** The number of the claim this one was split from; null for a claim not split off another. */
+   splitFrom: string | null;
+@@ -168,7 +168,8 @@ export class Claims {
+   );
+ 
+   readonly usedMonths = computed(() => [...new Set(this.list().map((c) => c.date.slice(0, 7)))].sort());
+-  /** Each person's holds, by person id: their open claims dated within one, unbound, count in no live total. */
++  /** Each person's retirement as a hold over every date, by person id: once it applies, their open, unbound
++   *  claims count in no live total. A person's own holds and a claim's hold count in every total. */
+   readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
+   /** The people whose retirement date the sheet's today has reached: their open, unbound claims leave claimed. */
+   readonly retired = signal<ReadonlySet<number>>(new Set());
+@@ -176,7 +177,7 @@ export class Claims {
+   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
+    *  statement, dated within a hold of its person. */
+   private live(c: Claim): boolean {
+-    return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && (!!c.held || heldOn(this.holds().get(c.personId) ?? [], c.date)));
++    return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && (heldOn(this.holds().get(c.personId) ?? [], c.date)));
+   }
+ 
+   /** Whether a person is active: they have an open (OPEN or PENDING) claim that counts toward the live totals,
+@@ -196,7 +197,7 @@ export class Claims {
+     const status = statusAt(c, end);
+     if (status === null) return false;
+     const then = { ...c, status };
+-    return counts(then) && !this.deferred(c) && !(isOpen(then) && !c.stated && (!!c.held || heldOn(this.holds().get(c.personId) ?? [], c.date)));
++    return counts(then) && !this.deferred(c) && !(isOpen(then) && !c.stated && (heldOn(this.holds().get(c.personId) ?? [], c.date)));
+   }
+ 
+   /** Each person's claims, newest first (a claim moved to a person is listed as their newest). */
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 18f3e9e5..b7043a97 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -164,16 +164,16 @@ export class People {
+   );
+ 
+   constructor() {
+-    // The claims' live totals leave out the unbound open claims dated within a hold of their person — and,
+-    // once the sheet's today reaches a person's retirement date, all of theirs, as a hold over every date would.
++    // A hold no longer takes claims out of any total (it only removes the person's cut in the pools); but once
++    // the sheet's today reaches a person's retirement date, their unbound open claims leave the live totals,
++    // as a hold over every date would.
+     effect(() => {
+       const today = this.session.sheet()?.today ?? null;
+       this.claims.holds.set(
+         new Map(
+           this.list().map((p) => {
+-            const holds = p.holds ?? [];
+             const retired = p.retiredFrom !== null && today !== null && today >= p.retiredFrom;
+-            return [p.id, retired ? [...holds, { from: null, to: null }] : holds];
++            return [p.id, retired ? [{ from: null, to: null }] : []];
+           }),
+         ),
+       );
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 98a6c1c2..c6de6c07 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -21,7 +21,7 @@ package net.officefloor.hq.app.claim;
+  * the order claims were added in, across every sheet (a forward-only rate applies only to claims added after it was saved), and waived whether a steward waived its late charge
+  * (a waived claim bears no late charge, whatever its overdue state), and photoProofs how many of its proofs are photos
+  * (the rest are receipts), and held whether the claim is held by its own toggle (while OPEN or PENDING and unbound by
+- * a statement it counts in no live total, as a held person's claims do). */
++ * a statement; it still counts in every total, as a held person's claims do). */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
+         String number, String settledDue, String openedBy, boolean stated, String statedDue,
+         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 84edce5e..96b9f1ab 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -62,14 +62,13 @@ public record PersonResponse(long id, String name, String grade, long version, i
+ 
+     /**
+      * The holds that keep this person's open, unbound claims out of the live totals on the sheet's today
+-     * (yyyy-mm-dd): their own holds and, once today has reached their retirement date, one over every date.
++     * (yyyy-mm-dd): none while they are not retired (their own holds count in every total, and only take their cut
++     * in the pools), and once today has reached their retirement date, one over every date.
+      */
+     public java.util.List<HoldFrom> liveHolds(String today) {
+         if (retiredFrom == null || today == null || today.compareTo(retiredFrom) < 0) {
+-            return holds;
++            return java.util.List.of();
+         }
+-        java.util.List<HoldFrom> all = new java.util.ArrayList<>(holds == null ? java.util.List.of() : holds);
+-        all.add(new HoldFrom(null, null));
+-        return all;
++        return java.util.List.of(new HoldFrom(null, null));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 11624b5a..95198224 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -199,12 +199,13 @@ public final class Dues {
+ 
+     /**
+      * Whether a claim counts toward the live due figures (due-totals, a period's total): it
+-     * counts, it is not deferred, and it is not an open claim, unbound by a statement, dated within one of its
+-     * person's holds or held by its own toggle.
++     * counts, it is not deferred, and it is not an open claim, unbound by a statement, dated within one of the
++     * given holds (a retired person's hold over every date). A person's own holds and a claim's own hold no
++     * longer take it out of any total; they only matter to the pools' cuts.
+      */
+     public static boolean live(ClaimResponse c, java.util.List<net.officefloor.hq.app.person.HoldFrom> holds) {
+         return counts(c) && !c.deferred()
+-                && !(open(c) && !c.stated() && (c.held() || net.officefloor.hq.app.person.HoldFrom.any(holds, c.date())));
++                && !(open(c) && !c.stated() && net.officefloor.hq.app.person.HoldFrom.any(holds, c.date()));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 79eccaa9..01ef774d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -70,7 +70,7 @@ public class Rollup {
+                 if (c.personId() != p.id()) {
+                     continue;
+                 }
+-                // a held claim stays in claimed: only its due figures leave the totals; but once the sheet's today
++                // a held claim (or a held person's) counts in every total; but once the sheet's today
+                 // reaches the person's retirement date, their open, unbound claims leave claimed too
+                 if (Dues.claimedLive(c) && c.corrects() == null // a correction is not part of claimed
+                         && !(retired && Dues.open(c) && !c.stated())) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index dd013eba..f113842d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -73,7 +73,7 @@ public class TakeStatement {
+         if (asOf == null || asOf.equals(today)) {
+             date = today;
+             Dues dues = new Dues(rates.effective(id), settings.floors(id), settings.late(id, today), claims.numberDates(id));
+-            // a held person's open claims dated within a hold (and unbound) are left out: they count in no live figure
++            // a retired person's open, unbound claims are left out: they count in no live figure (a hold does not)
+             List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.liveHolds(today.toString())))
+                     .toList();
+             BigDecimal total = Dues.capped(dues.dueTotal(live, person.grades(), today.toString()),
