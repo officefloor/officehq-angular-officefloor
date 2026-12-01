@@ -36,9 +36,26 @@ public class PersonRepository {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's people in the order they were added. */
+    /** The sheet's people in list order (by their positions; new people go to the end). */
     public List<PersonResponse> list(String sheetId) {
-        return withGrades(sheetId, jdbc.query(COLUMNS + " WHERE p.sheet_id = ? ORDER BY p.id", ROW, sheetId));
+        return withGrades(sheetId, jdbc.query(COLUMNS + " WHERE p.sheet_id = ? ORDER BY p.list_position, p.id", ROW,
+                sheetId));
+    }
+
+    /** The ids of the sheet's people in list order. */
+    public List<Long> order(String sheetId) {
+        return jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id", Long.class,
+                sheetId);
+    }
+
+    /** Swap the list positions of two people on the sheet. */
+    public void swapPositions(String sheetId, long a, long b) {
+        Long pa = jdbc.queryForObject("SELECT list_position FROM person WHERE sheet_id = ? AND id = ?", Long.class,
+                sheetId, a);
+        Long pb = jdbc.queryForObject("SELECT list_position FROM person WHERE sheet_id = ? AND id = ?", Long.class,
+                sheetId, b);
+        jdbc.update("UPDATE person SET list_position = ? WHERE sheet_id = ? AND id = ?", pb, sheetId, a);
+        jdbc.update("UPDATE person SET list_position = ? WHERE sheet_id = ? AND id = ?", pa, sheetId, b);
     }
 
     /**
@@ -455,8 +472,8 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL"
-                + " WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+                + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
     }

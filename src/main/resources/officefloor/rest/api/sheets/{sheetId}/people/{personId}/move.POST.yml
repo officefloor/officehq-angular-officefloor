@@ -1,0 +1,13 @@
+# Move a person one place up or down the sheet's list (POST /api/sheets/{sheetId}/people/{personId}/move),
+# swapping them with their neighbour; the top person cannot move up nor the bottom one down.
+# Responds with the sheet's people in their new order.
+validate:
+  class: net.officefloor.hq.app.person.ValidateMove
+  next: move
+move:
+  class: net.officefloor.hq.app.person.MovePerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithMoved
+  govern: [ transaction ]

@@ -222,6 +222,12 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             <button type="button" data-testid="person-alias-add" (click)="addAlias(p)">
               Add alias<span class="visually-hidden"> to {{ p.name }}</span>
             </button>
+            <button type="button" data-testid="person-move-up" (click)="move(p, 'up')">
+              Up<span class="visually-hidden"> move {{ p.name }} up the list</span>
+            </button>
+            <button type="button" data-testid="person-move-down" (click)="move(p, 'down')">
+              Down<span class="visually-hidden"> move {{ p.name }} down the list</span>
+            </button>
             <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)">
               Edit<span class="visually-hidden"> {{ p.name }}</span>
             </button>
@@ -551,6 +557,7 @@ export class PeopleSection {
     this.bulkGradeBusy.set(true);
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
+    this.rowError.set(null); // the bulk grade is the next action on the selected rows
     try {
       const picked = this.selected();
       const ids = this.people.visible().filter((p) => picked.has(p.id)).map((p) => p.id);
@@ -774,6 +781,27 @@ export class PeopleSection {
     this.retireDates.update((d) => ({ ...d, [p.id]: value }));
     if (this.rowError()?.id === p.id) this.rowError.set(null);
     if (this.patronError()?.id === p.id) this.patronError.set(null);
+  }
+
+  /** The people whose move has been sent and not yet answered. */
+  private readonly moving = new Set<number>();
+
+  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    if (this.moving.has(p.id)) return; // a second press before the first has answered
+    this.moving.add(p.id);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    try {
+      await this.people.move(p.id, direction);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be moved.' });
+    } finally {
+      this.moving.delete(p.id);
+    }
   }
 
   protected async retire(p: Person): Promise<void> {

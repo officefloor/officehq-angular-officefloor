@@ -83,7 +83,7 @@ export class PersonConflict extends Error {
   }
 }
 
-/** The people on the active sheet, in the order they were added. */
+/** The people on the active sheet, in list order (by their positions; new people go to the end). */
 @Injectable({ providedIn: 'root' })
 export class People {
   private readonly http = inject(HttpClient);
@@ -357,6 +357,15 @@ export class People {
       }),
     );
     this.replace(sheetId, person);
+  }
+
+  /** Move the person one place up or down the list; rejects when the store refuses it (top up, bottom down). */
+  async move(id: number, direction: 'up' | 'down'): Promise<void> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ people: Person[] }>(`${this.base(sheetId)}/${id}/move`, { user, direction }),
+    );
+    if (this.session.sheet()?.id === sheetId) this.list.set(res.people);
   }
 
   /** Give the person an alias; rejects when the store refuses it. */
