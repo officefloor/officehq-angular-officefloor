@@ -252,6 +252,20 @@ public class ClaimRepository {
         return n != null && n > 0;
     }
 
+    /**
+     * What remains of the person's SETTLED claim of the given number: its amount less the amounts of the
+     * corrections made against it (VOID or DELETED ones, and the claim {@code exclude}, left out).
+     */
+    public java.math.BigDecimal remainingOf(String sheetId, long personId, String number, long exclude) {
+        java.math.BigDecimal target = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim "
+                + "WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'",
+                java.math.BigDecimal.class, sheetId, personId, number);
+        java.math.BigDecimal corrected = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim "
+                + "WHERE sheet_id = ? AND person_id = ? AND corrects = ? AND id <> ? "
+                + "AND status NOT IN ('VOID', 'DELETED')", java.math.BigDecimal.class, sheetId, personId, number, exclude);
+        return target.add(corrected);
+    }
+
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
         return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",

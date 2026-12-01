@@ -37,7 +37,7 @@ public class ApplyClaim {
         // an edit leaves the due-by as it was fixed, so the claim stays in the period it belongs to
         ClosedPeriods.refuse(periods, id, current);
         Retirement.refuse(people, id, current.personId(), date);
-        Corrections.refuse(claims, id, current.personId(), request.corrects());
+        Corrections.refuse(claims, id, current.personId(), request.corrects(), request.amount(), cid);
         ClaimRefs.refuseTakenRef(claims, id, request.ref(), cid);
         // a claim with lines takes its amount from them: an edit may not type another
         if (claims.hasLines(id, cid) && new java.math.BigDecimal(current.amount()).compareTo(request.amount()) != 0) {

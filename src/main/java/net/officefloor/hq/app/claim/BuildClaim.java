@@ -29,7 +29,7 @@ public class BuildClaim {
         LocalDate date = request.date() == null ? settings.newClaimDate(id, today) : request.date();
         ClosedPeriods.refuse(periods, id, claims.dueByFor(id, pid, date));
         Retirement.refuse(people, id, pid, date);
-        Corrections.refuse(claims, id, pid, request.corrects());
+        Corrections.refuse(claims, id, pid, request.corrects(), request.amount(), 0);
         ClaimRefs.refuseTakenRef(claims, id, request.ref(), 0);
         Rollup.Snapshot before = rollup.take(id);
         ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note(), request.corrects(),

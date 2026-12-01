@@ -71,11 +71,11 @@ public class SheetSnapshots {
 
     /**
      * Put a parent sheet back as it stood at the end of the date, for the rates a child falls back to: as
-     * {@link #putBack(String, LocalDate)}, but when nothing of the parent was kept by then it is left as it
-     * stands (its rates are dated in their own right) rather than emptied.
+     * {@link #putBack(String, LocalDate)} — when nothing of the parent was kept by then it held nothing then,
+     * so a child falls back to no rate of it.
      */
     public void putBackParent(String sheetId, LocalDate date) {
-        putBack(sheetId, date, true);
+        putBack(sheetId, date, false);
     }
 
     private void putBack(String sheetId, LocalDate date, boolean keepWhenNoneKept) {
