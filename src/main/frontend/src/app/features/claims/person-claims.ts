@@ -9,12 +9,13 @@ import { CLAIM_AMOUNT_PATTERN } from './money';
 import { GradeHistory } from '../people/grades';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
+import { ClaimTimeline } from './claim-timeline';
 
 // A person's claims: their claimed total, a form that adds a claim or edits the one opened, and
 // the claims, newest first.
 @Component({
   selector: 'app-person-claims',
-  imports: [FigurePipe],
+  imports: [FigurePipe, ClaimTimeline],
   host: { '(document:pointerdown)': 'onPagePress($event)' },
   template: `
     @if (show()('claimed')) {<p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) | fig }}</strong></p>}
@@ -143,6 +144,7 @@ import { Settings } from '../settings/settings.service';
               <li data-testid="claim-lines-line">{{ line }}</li>
             }
           </ol>
+          <app-claim-timeline [claimId]="c.id" [label]="'claim ' + c.amount + ' on ' + c.date" />
           <label [for]="'claim-line-label-' + c.id">Line label</label>
           <input
             [id]="'claim-line-label-' + c.id"

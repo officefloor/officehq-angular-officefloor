@@ -1,0 +1,8 @@
+# A claim's timeline (GET /api/sheets/{sheetId}/claims/{claimId}/timeline): its audit lines, newest first,
+# exactly as the audit file holds them — those carrying its number (number=<its number>); for a claim with
+# no number, those carrying no number that name its person, amount and date together. 404 for no such claim.
+load:
+  class: net.officefloor.hq.app.audit.LoadClaimTimeline
+  next: respond
+respond:
+  class: net.officefloor.hq.app.audit.RespondWithAuditLines

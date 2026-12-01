@@ -121,6 +121,59 @@ public class Audit {
         return out;
     }
 
+    /**
+     * A claim's timeline: the lines the file holds for a sheet, newest first, exactly as written. For a claim
+     * with a number, those carrying {@code number=<number>}; for one with none, those carrying no number that
+     * name its person, amount and date together ({@code person=}, {@code amount=}, {@code date=}).
+     */
+    public synchronized java.util.List<String> claimLines(String sheetId, String number, String person, String amount,
+            String date) {
+        java.util.List<String> all;
+        try {
+            all = Files.exists(file) ? Files.readAllLines(file, StandardCharsets.UTF_8) : java.util.List.of();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        String sheetField = "sheet=" + sheetId;
+        String key = person == null ? "" : person.trim().toLowerCase(java.util.Locale.ROOT);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            String line = all.get(i);
+            if (line.isEmpty()) continue;
+            String[] tokens = line.split(" ", 3);
+            if (tokens.length < 2 || !tokens[1].equals(sheetField)) continue;
+            java.util.Map<String, String> f = fields(line);
+            boolean about;
+            if (number != null && !number.isBlank()) {
+                about = number.equals(f.get("number"));
+            } else {
+                String named = f.get("person");
+                about = !f.containsKey("number") && named != null
+                        && named.toLowerCase(java.util.Locale.ROOT).equals(key) && amount.equals(f.get("amount"))
+                        && date.equals(f.get("date"));
+            }
+            if (about) out.add(line);
+        }
+        return out;
+    }
+
+    /** A line's fields (after the event), each value trimmed and running up to the next field; the first of a key wins. */
+    private static java.util.Map<String, String> fields(String line) {
+        java.util.regex.Matcher m = FIELD.matcher(line);
+        java.util.List<int[]> spans = new java.util.ArrayList<>();
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        while (m.find()) {
+            spans.add(new int[] { m.start(), m.end() });
+            keys.add(m.group(1));
+        }
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        for (int i = 0; i < spans.size(); i++) {
+            int end = i + 1 < spans.size() ? spans.get(i + 1)[0] : line.length();
+            out.putIfAbsent(keys.get(i), line.substring(spans.get(i)[1], end).trim());
+        }
+        return out;
+    }
+
     private static final java.util.regex.Pattern FIELD = java.util.regex.Pattern.compile(" ([A-Za-z][A-Za-z0-9-]*)=");
 
     /** Whether a line carries name=<key> or person=<key>; a value runs up to the next field. */
