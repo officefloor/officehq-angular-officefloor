@@ -1,0 +1,7 @@
+# The sheet's activity (GET /api/sheets/{sheetId}/activity), read from the audit file: for every user and
+# every event in the sheet's lines, one line "<user> <EVENT> <count>", sorted by user then event.
+load:
+  class: net.officefloor.hq.app.audit.LoadActivity
+  next: respond
+respond:
+  class: net.officefloor.hq.app.audit.RespondWithAuditLines

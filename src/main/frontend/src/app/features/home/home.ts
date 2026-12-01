@@ -11,6 +11,7 @@ import { VoidReasonsSection } from '../settings/void-reasons';
 import { TemplatesSection } from '../settings/templates';
 import { SummarySection } from '../summary/summary';
 import { AuditViewerSection } from '../audit/audit-viewer';
+import { ActivitySection } from '../audit/activity';
 import { PoolsSection } from '../pools/pools';
 import { CrewsSection } from '../crews/crews';
 import { NotesSection } from '../notes/notes';
@@ -27,7 +28,7 @@ function errorText(err: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, UserLocaleSection, UserColumnsSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, UserLocaleSection, UserColumnsSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -111,6 +112,7 @@ function errorText(err: unknown, fallback: string): string {
           <app-notes />
           <app-tree-search />
           <app-audit-viewer />
+          <app-activity />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }
