@@ -497,12 +497,16 @@ public class PersonRepository {
             }
         }
         // fixed period figures follow the claims
-        for (Map<String, Object> t : jdbc.queryForList("SELECT period_id, total FROM period_person_total WHERE person_id = ?", fromId)) {
+        for (Map<String, Object> t : jdbc.queryForList("SELECT period_id, total, carried FROM period_person_total WHERE person_id = ?", fromId)) {
             int added = jdbc.update("UPDATE period_person_total SET total = total + ? WHERE period_id = ? AND person_id = ?",
                     t.get("total"), t.get("period_id"), intoId);
+            if (added > 0 && t.get("carried") != null) {
+                jdbc.update("UPDATE period_person_total SET carried = COALESCE(carried, 0) + ? WHERE period_id = ? AND person_id = ?",
+                        t.get("carried"), t.get("period_id"), intoId);
+            }
             if (added == 0) {
-                jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)",
-                        t.get("period_id"), intoId, t.get("total"));
+                jdbc.update("INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)",
+                        t.get("period_id"), intoId, t.get("total"), t.get("carried"));
             }
         }
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);

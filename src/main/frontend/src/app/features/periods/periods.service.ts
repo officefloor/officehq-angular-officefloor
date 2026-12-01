@@ -20,6 +20,9 @@ export interface Period {
   personTotals: Readonly<Record<string, string>>;
   /** The most OPEN or PENDING claims a person may have in it; null for no cap. */
   cap?: number | null;
+  /** Each person's carried figure for the period fixed when it was closed or soft-closed, by person id; empty
+   *  while it is open (and for a period fixed before carried figures were kept). */
+  personCarried?: Readonly<Record<string, string>>;
 }
 
 /** The periods of the active sheet, by from-date; filled with the people when a sheet is loaded. */

@@ -33,16 +33,23 @@ public class PeriodRepository {
         List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date, id",
                 ROW, sheetId);
         Map<String, Map<Long, String>> totals = new LinkedHashMap<>();
-        jdbc.query("SELECT p.name, t.person_id, t.total FROM period_person_total t JOIN period p ON p.id = t.period_id "
+        Map<String, Map<Long, String>> carried = new LinkedHashMap<>();
+        jdbc.query("SELECT p.name, t.person_id, t.total, t.carried FROM period_person_total t JOIN period p ON p.id = t.period_id "
                 + "WHERE p.sheet_id = ? ORDER BY t.person_id", rs -> {
                     totals.computeIfAbsent(rs.getString("name"), k -> new LinkedHashMap<>()).put(rs.getLong("person_id"),
                             rs.getBigDecimal("total").setScale(2).toPlainString());
+                    if (rs.getBigDecimal("carried") != null) {
+                        carried.computeIfAbsent(rs.getString("name"), k -> new LinkedHashMap<>()).put(rs.getLong("person_id"),
+                                rs.getBigDecimal("carried").setScale(2).toPlainString());
+                    }
                 }, sheetId);
-        return found.stream().map(p -> withTotals(p, totals.getOrDefault(p.name(), Map.of()))).toList();
+        return found.stream().map(p -> withTotals(p, totals.getOrDefault(p.name(), Map.of()),
+                carried.getOrDefault(p.name(), Map.of()))).toList();
     }
 
-    private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals) {
-        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft(), p.cap());
+    private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals, Map<Long, String> carried) {
+        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft(), p.cap(),
+                carried);
     }
 
     /** Lock the sheet's row so that periods are added to it one at a time. */
@@ -103,14 +110,24 @@ public class PeriodRepository {
 
     /** Close (or, when soft, soft-close) a period, fixing its due-total and each person's due-total for it. */
     public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals, boolean soft) {
+        close(sheetId, name, total, personTotals, Map.of(), soft);
+    }
+
+    /**
+     * Close (or, when soft, soft-close) a period, fixing its due-total and each person's due-total and carried
+     * figure for it.
+     */
+    public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals,
+            Map<Long, BigDecimal> personCarried, boolean soft) {
         String key = name.toLowerCase(Locale.ROOT);
         jdbc.update("UPDATE period SET closed = ?, soft_closed = ?, closed_total = ? WHERE sheet_id = ? AND name_key = ?",
                 !soft, soft, total, sheetId, key);
         jdbc.update("DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)",
                 sheetId, key);
         for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet()) {
-            jdbc.update("INSERT INTO period_person_total (period_id, person_id, total) "
-                    + "SELECT id, ?, ? FROM period WHERE sheet_id = ? AND name_key = ?", e.getKey(), e.getValue(), sheetId, key);
+            jdbc.update("INSERT INTO period_person_total (period_id, person_id, total, carried) "
+                    + "SELECT id, ?, ?, ? FROM period WHERE sheet_id = ? AND name_key = ?", e.getKey(), e.getValue(),
+                    personCarried.get(e.getKey()), sheetId, key);
         }
     }
 

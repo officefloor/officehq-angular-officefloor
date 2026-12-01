@@ -45,6 +45,14 @@ public class AsOfView {
 
     /** Read the sheet as it stands (no as-of date) or as it stood at the end of the as-of date. */
     public <T> T read(String sheetId, String asOf, Supplier<T> read) {
+        return read(sheetId, java.util.List.of(), asOf, read);
+    }
+
+    /**
+     * Read the sheet and the other sheets given (its descendants) as they stand (no as-of date) or each as it
+     * stood at the end of the as-of date, with that date as each sheet's today.
+     */
+    public <T> T read(String sheetId, java.util.Collection<String> others, String asOf, Supplier<T> read) {
         LocalDate date = date(asOf);
         if (date == null) {
             return read.get();
@@ -52,6 +60,11 @@ public class AsOfView {
         return rolledBack.execute(status -> {
             status.setRollbackOnly();
             snapshots.putBack(sheetId, date);
+            for (String other : others) {
+                if (!other.equals(sheetId)) {
+                    snapshots.putBack(other, date);
+                }
+            }
             // the parents whose rates the sheet falls back to are read as they stood then, too
             java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(sheetId));
             String current = sheetId;
@@ -62,6 +75,9 @@ public class AsOfView {
                     break;
                 }
                 current = parent.get(0);
+                if (others.contains(current)) {
+                    break;
+                }
                 snapshots.putBack(current, date);
             }
             return read.get();

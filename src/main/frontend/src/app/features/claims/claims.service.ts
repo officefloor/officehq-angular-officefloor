@@ -230,13 +230,17 @@ export class Claims {
   /**
    * A person's carried figure for a period: the due (as shown now) of their claims whose due-by falls in a
    * period ending before this one starts and that count by the live rules, still open (OPEN or PENDING) by
-   * their status at the end of this period's last day; n/a skipped; with two decimals.
+   * their status at the end of this period's last day; n/a skipped; with two decimals. In a closed (or
+   * soft-closed) period, the figure fixed when it was closed (0.00 for a person added after that).
    */
   personPeriodCarried(
-    p: { from: string; to: string },
+    p: { from: string; to: string; closed?: boolean; soft?: boolean; personCarried?: Readonly<Record<string, string>> },
     all: readonly { from: string; to: string }[],
     person: { id: number; grades: GradeHistory },
   ): string {
+    if ((p.closed || p.soft) && Object.keys(p.personCarried ?? {}).length > 0) {
+      return formatCents(toCents(p.personCarried?.[String(person.id)] ?? '0.00'));
+    }
     const earlier = all.filter((q) => q.to < p.from);
     let sum = 0;
     for (const c of this.byPerson().get(person.id) ?? []) {

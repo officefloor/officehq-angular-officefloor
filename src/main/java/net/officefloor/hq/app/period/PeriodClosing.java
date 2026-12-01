@@ -67,7 +67,37 @@ public final class PeriodClosing {
                 personTotals.merge(c.personId(), d, BigDecimal::add);
             }
         }
-        periods.close(id, current.name(), total, personTotals, soft);
+        // each person's carried figure: the due of their claims whose due-by falls in a period ending before this
+        // one starts, that count by the live rules and are still open (OPEN or PENDING) at the end of its last day
+        List<PeriodResponse> all = periods.list(id);
+        Map<Long, BigDecimal> personCarried = new LinkedHashMap<>();
+        for (Long personId : grades.keySet()) {
+            personCarried.put(personId, BigDecimal.ZERO.setScale(2));
+        }
+        for (ClaimResponse c : claims.list(id)) {
+            List<GradeFrom> grade = grades.get(c.personId());
+            if (grade == null) {
+                continue;
+            }
+            PeriodResponse home = all.stream()
+                    .filter(q -> q.from().compareTo(c.dueBy()) <= 0 && c.dueBy().compareTo(q.to()) <= 0).findFirst()
+                    .orElse(null);
+            if (home == null || home.to().compareTo(current.from()) >= 0) {
+                continue;
+            }
+            String status = Dues.statusAt(c, current.to());
+            if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+                continue;
+            }
+            if (!Dues.liveAt(c, held.get(c.personId()), current.to())) {
+                continue;
+            }
+            BigDecimal d = dues.due(c, grade);
+            if (d != null) {
+                personCarried.merge(c.personId(), d, BigDecimal::add);
+            }
+        }
+        periods.close(id, current.name(), total, personTotals, personCarried, soft);
         if (soft) {
             audit.change("PERIOD_SOFT_CLOSED", id, user, "period=" + current.name(), "total=" + total.toPlainString());
         } else if (auto) {
@@ -78,6 +108,8 @@ public final class PeriodClosing {
         }
         return new PeriodResponse(current.name(), current.from(), current.to(), !soft, total.toPlainString(),
                 personTotals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft, current.cap());
+                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)), soft, current.cap(),
+                personCarried.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                        e -> e.getValue().setScale(2).toPlainString(), (a, b) -> a, LinkedHashMap::new)));
     }
 }
