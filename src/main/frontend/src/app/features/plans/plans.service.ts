@@ -4,13 +4,16 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims.service';
 
-/** A person's plan: a DRAFT claim of the amount every N days from the start up to the end. */
+/** A person's plan: a DRAFT claim of the amount every N days (or on a day of every month) from the start up to the end. */
 export interface Plan {
   id: number;
   personId: number;
   amount: string;
   start: string;
-  every: number;
+  /** Every N days, or null for a monthly plan. */
+  every: number | null;
+  /** The day of the month (1 to 31) a monthly plan runs on, or null. */
+  day: number | null;
   end: string;
   /** How many claims the plan has made so far. */
   generated: number;
@@ -43,7 +46,7 @@ export class Plans {
   }
 
   /** Add a plan to a person. Rejects when the store refuses it. */
-  async add(personId: number, f: { amount: string; start: string; every: string; end: string }): Promise<void> {
+  async add(personId: number, f: { amount: string; start: string; every: string; day: string; end: string }): Promise<void> {
     const { user, sheetId } = this.context();
     const plan = await firstValueFrom(
       this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${personId}/plans`, { user, ...f }),

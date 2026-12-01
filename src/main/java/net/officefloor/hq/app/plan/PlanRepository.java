@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 /** Stores each sheet's plans and the dates each plan has made its claim for. */
 @Repository
 public class PlanRepository {
-    private static final String SELECT = "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
+    private static final String SELECT = "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date, "
             + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated FROM plan p ";
 
     private final JdbcTemplate jdbc;
@@ -27,7 +27,8 @@ public class PlanRepository {
     private static PlanResponse row(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new PlanResponse(rs.getLong("id"), rs.getLong("person_id"),
                 rs.getBigDecimal("amount").setScale(2).toPlainString(),
-                rs.getDate("start_date").toLocalDate().toString(), rs.getInt("every_days"),
+                rs.getDate("start_date").toLocalDate().toString(), (Integer) rs.getObject("every_days", Integer.class),
+                (Integer) rs.getObject("day_of_month", Integer.class),
                 rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"));
     }
 
@@ -36,18 +37,20 @@ public class PlanRepository {
         return jdbc.query(SELECT + "WHERE p.sheet_id = ? ORDER BY p.id", (rs, n) -> row(rs), sheetId);
     }
 
-    public PlanResponse add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+    public PlanResponse add(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
+            LocalDate end) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, day_of_month, end_date) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
             ps.setDate(4, Date.valueOf(start));
-            ps.setInt(5, every);
-            ps.setDate(6, Date.valueOf(end));
+            ps.setObject(5, every, java.sql.Types.INTEGER);
+            ps.setObject(6, day, java.sql.Types.INTEGER);
+            ps.setDate(7, Date.valueOf(end));
             return ps;
         }, keys);
         long id = keys.getKey().longValue();

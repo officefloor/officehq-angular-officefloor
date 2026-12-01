@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { Session } from '../../core/session';
 import { Plans } from './plans.service';
 
-type PlanField = 'amount' | 'start' | 'every' | 'end';
+type PlanField = 'amount' | 'start' | 'every' | 'day' | 'end';
 
 /** A person's plans and the form that adds one. */
 @Component({
@@ -12,7 +12,9 @@ type PlanField = 'amount' | 'start' | 'every' | 'end';
     <ul [attr.aria-label]="'Plans of ' + personName()">
       @for (pl of mine(); track pl.id) {
         <li [attr.data-testid]="'plan-row-' + pl.id">
-          {{ pl.amount }} from {{ pl.start }} every {{ pl.every }} days to {{ pl.end }} —
+          {{ pl.amount }} from {{ pl.start }}
+          @if (pl.day !== null) { monthly on day {{ pl.day }} } @else { every {{ pl.every }} days }
+          to {{ pl.end }} —
           made <span data-testid="plan-generated">{{ pl.generated }}</span>
         </li>
       }
@@ -27,6 +29,9 @@ type PlanField = 'amount' | 'start' | 'every' | 'end';
       <label [attr.for]="'plan-every-' + personId()">every (days)</label>
       <input [id]="'plan-every-' + personId()" data-testid="plan-form-every" inputmode="numeric"
         [value]="form().every" (input)="on('every', $event)" />
+      <label [attr.for]="'plan-day-' + personId()">or monthly on day</label>
+      <input [id]="'plan-day-' + personId()" data-testid="plan-form-day" inputmode="numeric"
+        [value]="form().day" (input)="on('day', $event)" />
       <label [attr.for]="'plan-end-' + personId()">end</label>
       <input [id]="'plan-end-' + personId()" type="date" data-testid="plan-form-end"
         [value]="form().end" (input)="on('end', $event)" />
@@ -55,7 +60,7 @@ export class PersonPlans {
   private readonly plans = inject(Plans);
   private readonly session = inject(Session);
   protected readonly mine = computed(() => this.plans.list().filter((p) => p.personId === this.personId()));
-  protected readonly form = signal<Record<PlanField, string>>({ amount: '', start: '', every: '', end: '' });
+  protected readonly form = signal<Record<PlanField, string>>({ amount: '', start: '', every: '', day: '', end: '' });
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -88,7 +93,7 @@ export class PersonPlans {
     this.busy.set(true);
     try {
       await this.plans.add(this.personId(), f);
-      this.form.set({ amount: '', start: '', every: '', end: '' });
+      this.form.set({ amount: '', start: '', every: '', day: '', end: '' });
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error ? err.error : null;

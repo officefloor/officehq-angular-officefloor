@@ -15,7 +15,7 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Checks a plan's shape: the amount by the claim form's rule, every a whole number of at least 1, the dates. */
+/** Checks a plan's shape: the amount by the claim form's rule, every a whole number of at least 1 or a day of the month from 1 to 31, the dates. */
 public class ValidatePlan {
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
@@ -31,15 +31,29 @@ public class ValidatePlan {
             throw new InvalidPlanException(e.getMessage());
         }
         String everyText = request.every() == null ? "" : request.every().trim();
-        if (!everyText.matches("\\d{1,6}") || Integer.parseInt(everyText) < 1) {
-            throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
+        String dayText = request.day() == null ? "" : request.day().trim();
+        Integer every = null;
+        Integer day = null;
+        if (!dayText.isEmpty()) {
+            if (!everyText.isEmpty()) {
+                throw new InvalidPlanException("A plan runs either every N days or on a day of the month, not both.");
+            }
+            if (!dayText.matches("\\d{1,2}") || Integer.parseInt(dayText) < 1 || Integer.parseInt(dayText) > 31) {
+                throw new InvalidPlanException("The day of the month must be a whole number from 1 to 31.");
+            }
+            day = Integer.parseInt(dayText);
+        } else {
+            if (!everyText.matches("\\d{1,6}") || Integer.parseInt(everyText) < 1) {
+                throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
+            }
+            every = Integer.parseInt(everyText);
         }
         LocalDate start = date(request.start(), "start");
         LocalDate end = date(request.end(), "end");
         if (end == null) {
             throw new InvalidPlanException("A plan needs an end date.");
         }
-        body.set(new ValidPlan(request.user().trim(), amount, start, Integer.parseInt(everyText), end));
+        body.set(new ValidPlan(request.user().trim(), amount, start, every, day, end));
     }
 
     private static LocalDate date(String value, String which) throws InvalidPlanException {

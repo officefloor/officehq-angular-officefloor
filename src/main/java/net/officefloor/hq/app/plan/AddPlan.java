@@ -28,9 +28,10 @@ public class AddPlan {
         if (request.end().isBefore(start)) {
             throw new InvalidPlanException("The plan's end must not be before its start.");
         }
-        PlanResponse added = plans.add(id, pid, request.amount(), start, request.every(), request.end());
+        PlanResponse added = plans.add(id, pid, request.amount(), start, request.every(), request.day(), request.end());
         audit.change("PLAN_ADDED", id, request.user(), "name=" + name, "amount=" + added.amount(),
-                "start=" + added.start(), "every=" + added.every(), "end=" + added.end());
+                "start=" + added.start(), added.day() != null ? "day=" + added.day() : "every=" + added.every(),
+                "end=" + added.end());
         plan.set(added);
     }
 }
