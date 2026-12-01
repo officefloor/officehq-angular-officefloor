@@ -1,4 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
+import { Session } from '../../core/session';
+import { heldOn } from '../people/grades';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
 import { Pool, PoolMember, Pools } from './pools.service';
@@ -35,13 +37,16 @@ export class PoolCuts {
   private readonly pools = inject(Pools);
   private readonly people = inject(People);
   private readonly settings = inject(Settings);
+  private readonly session = inject(Session);
 
   /**
    * Each pool's members' cuts (two decimals), by pool name then member key. A pool that is a member of none has
    * the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when that pool
    * has no cuts). While a pool is balanced and has a pot, each member's cut is the pot times their share over
-   * 100, rounded half to even to the cent; a retired person cuts 0.00. The remainder (the pot less the cuts) goes
-   * to the member with the largest share, the earliest added on a tie, so the cuts total exactly the pot.
+   * the shares of the members with a cut, rounded half to even to the cent; a retired person, and a person with a
+   * hold in force on the sheet's today, cuts 0.00. The remainder (the pot less the cuts) goes to the member with
+   * a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot (when no member
+   * has a cut, each shows 0.00).
    */
   readonly byPool = computed(() => {
     const pools = this.pools.list();
@@ -49,6 +54,14 @@ export class PoolCuts {
     const known = new Set(this.people.list().map((p) => p.id));
     const isRetired = (m: PoolMember): boolean =>
       m.pool === null && (m.personId !== null && known.has(m.personId) ? retiredIds.has(m.personId) : m.retired);
+    const today = this.session.sheet()?.today ?? null;
+    const heldIds = new Set(
+      this.people
+        .list()
+        .filter((p) => today !== null && heldOn(p.holds ?? [], today))
+        .map((p) => p.id),
+    );
+    const isHeld = (m: PoolMember): boolean => m.pool === null && m.personId !== null && heldIds.has(m.personId);
     const byName = new Map(pools.map((p) => [p.name, p]));
     const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.pool !== null).map((m) => m.pool as string)));
     const out = new Map<string, Map<string, string>>();
@@ -61,9 +74,12 @@ export class PoolCuts {
       if (pot !== null && total === 10000n) {
         let sum = 0n;
         let largest: { key: string; share: bigint } | null = null;
+        const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));
+        let cutTotal = 0n;
+        for (const m of pool.members) cutTotal += cutShare(m);
         for (const m of pool.members) {
-          const s = isRetired(m) ? 0n : toHundredths(m.share);
-          const cut = s === 0n ? 0n : roundHalfEven(pot * s, 10000n);
+          const s = cutShare(m);
+          const cut = s === 0n ? 0n : roundHalfEven(pot * s, cutTotal);
           cents.set(memberKey(m), cut);
           sum += cut;
           if (s > 0n && (largest === null || s > largest.share)) largest = { key: memberKey(m), share: s };
