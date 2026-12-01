@@ -62,14 +62,13 @@ public record PersonResponse(long id, String name, String grade, long version, i
 
     /**
      * The holds that keep this person's open, unbound claims out of the live totals on the sheet's today
-     * (yyyy-mm-dd): their own holds and, once today has reached their retirement date, one over every date.
+     * (yyyy-mm-dd): none while they are not retired (their own holds count in every total, and only take their cut
+     * in the pools), and once today has reached their retirement date, one over every date.
      */
     public java.util.List<HoldFrom> liveHolds(String today) {
         if (retiredFrom == null || today == null || today.compareTo(retiredFrom) < 0) {
-            return holds;
+            return java.util.List.of();
         }
-        java.util.List<HoldFrom> all = new java.util.ArrayList<>(holds == null ? java.util.List.of() : holds);
-        all.add(new HoldFrom(null, null));
-        return all;
+        return java.util.List.of(new HoldFrom(null, null));
     }
 }

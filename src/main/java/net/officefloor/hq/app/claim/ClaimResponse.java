@@ -21,7 +21,7 @@ package net.officefloor.hq.app.claim;
  * the order claims were added in, across every sheet (a forward-only rate applies only to claims added after it was saved), and waived whether a steward waived its late charge
  * (a waived claim bears no late charge, whatever its overdue state), and photoProofs how many of its proofs are photos
  * (the rest are receipts), and held whether the claim is held by its own toggle (while OPEN or PENDING and unbound by
- * a statement it counts in no live total, as a held person's claims do). */
+ * a statement; it still counts in every total, as a held person's claims do). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,

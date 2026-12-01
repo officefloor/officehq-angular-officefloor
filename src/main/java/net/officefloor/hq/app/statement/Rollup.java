@@ -70,7 +70,7 @@ public class Rollup {
                 if (c.personId() != p.id()) {
                     continue;
                 }
-                // a held claim stays in claimed: only its due figures leave the totals; but once the sheet's today
+                // a held claim (or a held person's) counts in every total; but once the sheet's today
                 // reaches the person's retirement date, their open, unbound claims leave claimed too
                 if (Dues.claimedLive(c) && c.corrects() == null // a correction is not part of claimed
                         && !(retired && Dues.open(c) && !c.stated())) {

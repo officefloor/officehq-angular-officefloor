@@ -73,7 +73,7 @@ public class TakeStatement {
         if (asOf == null || asOf.equals(today)) {
             date = today;
             Dues dues = new Dues(rates.effective(id), settings.floors(id), settings.late(id, today), claims.numberDates(id));
-            // a held person's open claims dated within a hold (and unbound) are left out: they count in no live figure
+            // a retired person's open, unbound claims are left out: they count in no live figure (a hold does not)
             List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.liveHolds(today.toString())))
                     .toList();
             BigDecimal total = Dues.capped(dues.dueTotal(live, person.grades(), today.toString()),

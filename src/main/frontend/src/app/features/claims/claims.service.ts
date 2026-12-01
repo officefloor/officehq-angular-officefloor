@@ -40,7 +40,7 @@ export interface Claim {
   proofs: number;
   /** How many of its proofs are photos; the rest are receipts. */
   photoProofs: number;
-  /** Whether the claim is held by its own toggle: while OPEN or PENDING and unbound it counts in no live total. */
+  /** Whether the claim is held by its own toggle (it still counts in every total). */
   held?: boolean;
   /** The number of the claim this one was split from; null for a claim not split off another. */
   splitFrom: string | null;
@@ -168,7 +168,8 @@ export class Claims {
   );
 
   readonly usedMonths = computed(() => [...new Set(this.list().map((c) => c.date.slice(0, 7)))].sort());
-  /** Each person's holds, by person id: their open claims dated within one, unbound, count in no live total. */
+  /** Each person's retirement as a hold over every date, by person id: once it applies, their open, unbound
+   *  claims count in no live total. A person's own holds and a claim's hold count in every total. */
   readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
   /** The people whose retirement date the sheet's today has reached: their open, unbound claims leave claimed. */
   readonly retired = signal<ReadonlySet<number>>(new Set());
@@ -176,7 +177,7 @@ export class Claims {
   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
    *  statement, dated within a hold of its person. */
   private live(c: Claim): boolean {
-    return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && (!!c.held || heldOn(this.holds().get(c.personId) ?? [], c.date)));
+    return counts(c) && !this.deferred(c) && !(isOpen(c) && !c.stated && (heldOn(this.holds().get(c.personId) ?? [], c.date)));
   }
 
   /** Whether a person is active: they have an open (OPEN or PENDING) claim that counts toward the live totals,
@@ -196,7 +197,7 @@ export class Claims {
     const status = statusAt(c, end);
     if (status === null) return false;
     const then = { ...c, status };
-    return counts(then) && !this.deferred(c) && !(isOpen(then) && !c.stated && (!!c.held || heldOn(this.holds().get(c.personId) ?? [], c.date)));
+    return counts(then) && !this.deferred(c) && !(isOpen(then) && !c.stated && (heldOn(this.holds().get(c.personId) ?? [], c.date)));
   }
 
   /** Each person's claims, newest first (a claim moved to a person is listed as their newest). */
