@@ -298,7 +298,7 @@ public final class Dues {
             return figure; // a correction carries no floor and no late charge
         }
         // a deferred claim is not overdue, so carries no late charge until it is due again
-        BigDecimal charged = open(c) && !c.deferred() ? figure.add(lateCharge(figure, c.date(), graceDueBy(c, grades), late)) : figure;
+        BigDecimal charged = open(c) && !c.deferred() && !c.waived() ? figure.add(lateCharge(figure, c.date(), graceDueBy(c, grades), late)) : figure;
         return floored(charged, floor.apply(c.date()));
     }
 

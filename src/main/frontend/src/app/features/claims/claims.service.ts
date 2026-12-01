@@ -46,6 +46,8 @@ export interface Claim {
   lateEntry?: boolean;
   /** The last day (yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
   reminded?: string | null;
+  /** Whether a steward waived the claim's late charge: a waived claim bears no late charge, whatever its overdue state. */
+  waived?: boolean;
   /** The claim's external reference, unique on the sheet without regard to case; null when none was given. */
   ref?: string | null;
   /** The claim's tags, sorted and comma separated ("a,b"); null when it has none. */
@@ -378,6 +380,7 @@ export class Claims {
   private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
     const today = this.session.sheet()?.today;
     if (!today || c.corrects !== null) return 0; // a correction carries no late charge
+    if (c.waived) return 0; // a waived claim bears no late charge
     const dueBy = this.graceDueBy(c, grades);
     const days = daysBetween(dueBy, today);
     const periods = days > 0 ? Math.floor(days / 30) : 0;
@@ -908,6 +911,15 @@ export class Claims {
   async redate(id: number, date: string): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/redate`, { user, date }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge (a steward only); the store refuses anyone else, any other status, or a claim already waived. */
+  async waive(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/waive`, { user }));
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }

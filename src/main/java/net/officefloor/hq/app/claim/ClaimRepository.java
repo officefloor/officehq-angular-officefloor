@@ -31,7 +31,7 @@ public class ClaimRepository {
             rs.getBoolean("late_entry"),
             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
             rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"), List.of(),
-            (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"));
+            (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"));
 
     /**
      * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
@@ -52,7 +52,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
                 + "ORDER BY listed DESC", ROW, sheetId));
     }
 
@@ -278,7 +278,7 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id)).stream().findFirst();
     }
 
@@ -349,6 +349,14 @@ public class ClaimRepository {
     public boolean escalate(String sheetId, long id) {
         return jdbc.update("UPDATE claim SET escalated = TRUE WHERE sheet_id = ? AND id = ? AND escalated = FALSE",
                 sheetId, id) == 1;
+    }
+
+    /**
+     * Waive a claim's late charge: only while it is OPEN or PENDING and not already waived; false when refused.
+     */
+    public boolean waive(String sheetId, long id) {
+        return jdbc.update("UPDATE claim SET waived = TRUE WHERE sheet_id = ? AND id = ? "
+                + "AND status IN ('OPEN', 'PENDING') AND waived = FALSE", sheetId, id) == 1;
     }
 
     /**
@@ -534,7 +542,7 @@ public class ClaimRepository {
         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
         // a correction carries no late charge
         BigDecimal due = figure == null || c.corrects() != null ? figure
-                : Dues.floored(figure.add(Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId))),
+                : Dues.floored(figure.add(c.waived() ? BigDecimal.ZERO : Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId))),
                         floorOn(sheetId, c));
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
@@ -596,7 +604,7 @@ public class ClaimRepository {
         if (figure == null || c.corrects() != null) {
             return figure; // a correction carries no floor and no late charge
         }
-        BigDecimal charged = Dues.open(c) ? figure.add(Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId)))
+        BigDecimal charged = Dues.open(c) && !c.waived() ? figure.add(Dues.lateCharge(figure, c.date(), graceDueBy(sheetId, c), late(sheetId)))
                 : figure;
         return Dues.floored(charged, floorOn(sheetId, c));
     }
@@ -655,7 +663,7 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, " + DEFERRED + " FROM claim "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, " + DEFERRED + " FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId));
     }
 

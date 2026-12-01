@@ -130,6 +130,7 @@ import { ClaimTimeline } from './claim-timeline';
           — review late <span data-testid="claim-review-late">{{ claims.reviewLate(c) ? 'yes' : 'no' }}</span>
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
+          — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
           <ol class="claim-log" aria-label="Status log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -187,6 +188,9 @@ import { ClaimTimeline } from './claim-timeline';
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
             </button>
           }
+          <button type="button" data-testid="claim-waive" (click)="waive(c)">
+            Waive late charge<span class="visually-hidden"> of claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <button type="button" data-testid="claim-remind" (click)="remind(c)">
             Remind<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
@@ -627,6 +631,23 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be commented.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  protected async waive(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.acting.add(c.id);
+    this.actionError.set(null);
+    try {
+      await this.claims.waive(c.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? "The claim's late charge could not be waived." });
     } finally {
       this.acting.delete(c.id);
     }
