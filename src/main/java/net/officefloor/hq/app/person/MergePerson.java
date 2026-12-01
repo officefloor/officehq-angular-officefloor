@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class MergePerson {
     public void merge(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val MergeRequest request, SheetRepository sheets, PersonRepository people, SettingsRepository settings,
-            Audit audit, Rollup rollup, Out<PersonResponse> merged)
+            Audit audit, Rollup rollup, net.officefloor.hq.app.plan.PlanRepository plans, Out<PersonResponse> merged)
             throws SheetNotFoundException, PersonNotFoundException, InvalidPersonException {
         String id = sheetId.trim();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -59,6 +59,7 @@ public class MergePerson {
         }
         Rollup.Snapshot before = rollup.take(id);
         people.merge(id, pid, intoId);
+        plans.movePerson(id, pid, intoId);
         audit.change("PERSON_MERGED", id, request.user(), "from=" + from.name(), "into=" + into.name());
         rollup.record(id, request.user(), before);
         merged.set(people.find(id, intoId).orElseThrow());

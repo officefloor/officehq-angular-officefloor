@@ -1,0 +1,76 @@
+package net.officefloor.hq.app.plan;
+
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
+
+/** Stores each sheet's plans and the dates each plan has made its claim for. */
+@Repository
+public class PlanRepository {
+    private static final String SELECT = "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
+            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated FROM plan p ";
+
+    private final JdbcTemplate jdbc;
+
+    public PlanRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private static PlanResponse row(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new PlanResponse(rs.getLong("id"), rs.getLong("person_id"),
+                rs.getBigDecimal("amount").setScale(2).toPlainString(),
+                rs.getDate("start_date").toLocalDate().toString(), rs.getInt("every_days"),
+                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"));
+    }
+
+    /** The sheet's plans, in the order they were added. */
+    public List<PlanResponse> list(String sheetId) {
+        return jdbc.query(SELECT + "WHERE p.sheet_id = ? ORDER BY p.id", (rs, n) -> row(rs), sheetId);
+    }
+
+    public PlanResponse add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
+                    new String[] { "ID" });
+            ps.setString(1, sheetId);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, amount);
+            ps.setDate(4, Date.valueOf(start));
+            ps.setInt(5, every);
+            ps.setDate(6, Date.valueOf(end));
+            return ps;
+        }, keys);
+        long id = keys.getKey().longValue();
+        return jdbc.query(SELECT + "WHERE p.id = ?", (rs, n) -> row(rs), id).get(0);
+    }
+
+    /** The plan dates the plan has made its claim for. */
+    public Set<LocalDate> datesMade(long planId) {
+        Set<LocalDate> out = new HashSet<>();
+        jdbc.query("SELECT claim_date FROM plan_claim WHERE plan_id = ?",
+                rs -> {
+                    out.add(rs.getDate("claim_date").toLocalDate());
+                }, planId);
+        return out;
+    }
+
+    public void recordMade(long planId, LocalDate date, long claimId) {
+        jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId, Date.valueOf(date),
+                claimId);
+    }
+
+    /** A person merged into another: their plans become the other's. */
+    public void movePerson(String sheetId, long fromId, long intoId) {
+        jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+    }
+}

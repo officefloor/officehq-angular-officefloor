@@ -1,0 +1,5 @@
+# The sheet's plans, in the order they were added, each with how many claims it has made
+# (GET /api/sheets/{sheetId}/plans).
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlans
+  govern: [ readonly-transaction ]

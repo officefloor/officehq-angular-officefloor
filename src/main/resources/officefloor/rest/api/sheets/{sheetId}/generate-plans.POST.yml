@@ -1,0 +1,12 @@
+# Generate the plans' claims (POST /api/sheets/{sheetId}/generate-plans): see GeneratePlanClaims.
+# Responds with how many were made, the claims made in order, and the plans as they stand now.
+validate:
+  class: net.officefloor.hq.app.plan.ValidatePlanGenerate
+  next: generate
+generate:
+  class: net.officefloor.hq.app.plan.GeneratePlanClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlansGenerated
+  govern: [ transaction ]

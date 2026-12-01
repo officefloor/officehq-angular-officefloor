@@ -1,0 +1,66 @@
+package net.officefloor.hq.app.plan;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.ClaimRefs;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.claim.ClosedPeriods;
+import net.officefloor.hq.app.claim.InvalidClaimException;
+import net.officefloor.hq.app.claim.LateEntries;
+import net.officefloor.hq.app.claim.Retirement;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.sheet.SheetNotFoundException;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.statement.Rollup;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * For every plan on the sheet, in the order added, a DRAFT claim of the plan's amount with an empty note for each plan
+ * date (the start, then every N days) up to the end and the sheet's today that has none yet. A date the claim form
+ * refuses (a closed period, a retirement) is skipped, to be tried again next time. Each claim is audited as CLAIM_ADDED.
+ */
+public class GeneratePlanClaims {
+    public void generate(@PathVariable("sheetId") String sheetId, @Val PlanGenerateRequest request,
+            SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+            PlanRepository plans, Audit audit, Rollup rollup, Out<PlansGenerated> out) throws SheetNotFoundException {
+        String id = sheetId.trim();
+        LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+        List<ClaimResponse> made = new ArrayList<>();
+        for (PlanResponse plan : plans.list(id)) {
+            String name = people.name(id, plan.personId()).orElse(null);
+            if (name == null) {
+                continue;
+            }
+            LocalDate end = LocalDate.parse(plan.end());
+            LocalDate last = end.isBefore(today) ? end : today;
+            java.util.Set<LocalDate> done = plans.datesMade(plan.id());
+            for (LocalDate date = LocalDate.parse(plan.start()); !date.isAfter(last); date = date.plusDays(plan.every())) {
+                if (done.contains(date)) {
+                    continue;
+                }
+                try {
+                    ClosedPeriods.refuse(periods, id, claims.dueByFor(id, plan.personId(), date));
+                    Retirement.refuse(people, id, plan.personId(), date);
+                } catch (InvalidClaimException e) {
+                    continue;
+                }
+                Rollup.Snapshot before = rollup.take(id);
+                ClaimResponse claim = claims.add(id, plan.personId(), new java.math.BigDecimal(plan.amount()), date, "",
+                        null, null);
+                plans.recordMade(plan.id(), date, claim.id());
+                audit.change("CLAIM_ADDED", id, request.user(), ClaimRefs.addedFields(name, claim));
+                LateEntries.record(periods, claims, audit, id, request.user(), name, claim);
+                claims.log(id, claim.id(), request.user());
+                rollup.record(id, request.user(), before);
+                made.add(claims.find(id, claim.id()).orElse(claim));
+            }
+        }
+        out.set(new PlansGenerated(made.size(), List.copyOf(made), plans.list(id)));
+    }
+}

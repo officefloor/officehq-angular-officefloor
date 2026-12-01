@@ -6,13 +6,15 @@ import { PersonClaims } from '../claims/person-claims';
 import { formatCents } from '../claims/money';
 import { Periods } from '../periods/periods.service';
 import { PoolCuts } from '../pools/pool-cuts';
+import { PersonPlans } from '../plans/person-plans';
+import { Plans } from '../plans/plans.service';
 import { gradeOn } from './grades';
 import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims],
+  imports: [PersonClaims, PersonPlans],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -54,6 +56,17 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           <p role="alert" data-testid="paste-error">{{ err }}</p>
         }
       </form>
+      <section aria-label="Plans">
+        <button type="button" data-testid="plan-generate" [disabled]="generateBusy()" (click)="generatePlans()">
+          Generate plan claims
+        </button>
+        @if (generated() !== null) {
+          <p>Made <strong data-testid="plan-generated-count">{{ generated() }}</strong></p>
+        }
+        @if (generateError(); as err) {
+          <p role="alert" data-testid="plan-generate-error">{{ err }}</p>
+        }
+      </section>
       <form (submit)="importPeople($event)" aria-label="Import people">
         <label for="import-people">People to import (name,grade,terms,contact per line)</label>
         <textarea id="import-people" data-testid="import-people" rows="3" [value]="importText()" (input)="onImportText($event)"></textarea>
@@ -390,6 +403,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             @if (rowError()?.id === p.id) {
               <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
             }
+            <app-person-plans [personId]="p.id" [personName]="p.name" />
             <app-person-claims [personId]="p.id" [personName]="p.name" [personGrades]="p.grades" />
           </li>
         }
@@ -441,6 +455,11 @@ export class PeopleSection {
   protected readonly pasteBusy = signal(false);
   /** How many claims the last paste added; null while a paste runs or before any. */
   protected readonly pasteAdded = signal<number | null>(null);
+  private readonly plans = inject(Plans);
+  /** How many claims the last generate made; null while one runs or before any. */
+  protected readonly generated = signal<number | null>(null);
+  protected readonly generateError = signal<string | null>(null);
+  protected readonly generateBusy = signal(false);
   /** The refusal of the last action taken on a person's row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   /** The refusal of the last patron added on a person's row. */
@@ -520,6 +539,8 @@ export class PeopleSection {
         this.importError.set(null);
         this.importAdded.set(null);
         this.pasteAdded.set(null);
+        this.generated.set(null);
+        this.generateError.set(null);
         this.people.reload().catch(() => this.error.set('The people could not be loaded.'));
       });
     });
@@ -799,6 +820,22 @@ export class PeopleSection {
       this.importError.set(refusal ?? 'The people could not be imported.');
     } finally {
       this.importBusy.set(false);
+    }
+  }
+
+  /** Make a DRAFT claim for every plan date due that has none yet. */
+  protected async generatePlans(): Promise<void> {
+    if (this.generateBusy()) return;
+    this.generateError.set(null);
+    this.generated.set(null);
+    this.generateBusy.set(true);
+    try {
+      this.generated.set(await this.plans.generate());
+    } catch (err: unknown) {
+      const refusal = err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error ? err.error : null;
+      this.generateError.set(refusal ?? 'The plans could not be generated.');
+    } finally {
+      this.generateBusy.set(false);
     }
   }
 

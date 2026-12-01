@@ -1,0 +1,13 @@
+# Add a plan to a person (POST /api/sheets/{sheetId}/people/{personId}/plans): an amount (the claim form's
+# rule), a start (blank: the sheet's today), every N days (a whole number, at least 1) and an end, not before
+# the start. A refusal is a 400 and writes nothing. Audited as PLAN_ADDED.
+validate:
+  class: net.officefloor.hq.app.plan.ValidatePlan
+  next: add
+add:
+  class: net.officefloor.hq.app.plan.AddPlan
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlan
+  govern: [ transaction ]
