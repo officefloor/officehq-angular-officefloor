@@ -1,0 +1,113 @@
+diff --git a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+index 18a84d60..da2daaf2 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
++++ b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+@@ -71,11 +71,11 @@ public class SheetSnapshots {
+ 
+     /**
+      * Put a parent sheet back as it stood at the end of the date, for the rates a child falls back to: as
+-     * {@link #putBack(String, LocalDate)}, but when nothing of the parent was kept by then it is left as it
+-     * stands (its rates are dated in their own right) rather than emptied.
++     * {@link #putBack(String, LocalDate)} — when nothing of the parent was kept by then it held nothing then,
++     * so a child falls back to no rate of it.
+      */
+     public void putBackParent(String sheetId, LocalDate date) {
+-        putBack(sheetId, date, true);
++        putBack(sheetId, date, false);
+     }
+ 
+     private void putBack(String sheetId, LocalDate date, boolean keepWhenNoneKept) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index dce0efcc..a7aed74d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -37,7 +37,7 @@ public class ApplyClaim {
+         // an edit leaves the due-by as it was fixed, so the claim stays in the period it belongs to
+         ClosedPeriods.refuse(periods, id, current);
+         Retirement.refuse(people, id, current.personId(), date);
+-        Corrections.refuse(claims, id, current.personId(), request.corrects());
++        Corrections.refuse(claims, id, current.personId(), request.corrects(), request.amount(), cid);
+         ClaimRefs.refuseTakenRef(claims, id, request.ref(), cid);
+         // a claim with lines takes its amount from them: an edit may not type another
+         if (claims.hasLines(id, cid) && new java.math.BigDecimal(current.amount()).compareTo(request.amount()) != 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index 52715fca..6b9cc173 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -29,7 +29,7 @@ public class BuildClaim {
+         LocalDate date = request.date() == null ? settings.newClaimDate(id, today) : request.date();
+         ClosedPeriods.refuse(periods, id, claims.dueByFor(id, pid, date));
+         Retirement.refuse(people, id, pid, date);
+-        Corrections.refuse(claims, id, pid, request.corrects());
++        Corrections.refuse(claims, id, pid, request.corrects(), request.amount(), 0);
+         ClaimRefs.refuseTakenRef(claims, id, request.ref(), 0);
+         Rollup.Snapshot before = rollup.take(id);
+         ClaimResponse added = claims.add(id, pid, request.amount(), date, request.note(), request.corrects(),
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 03cbe4a6..1d93d2aa 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -252,6 +252,20 @@ public class ClaimRepository {
+         return n != null && n > 0;
+     }
+ 
++    /**
++     * What remains of the person's SETTLED claim of the given number: its amount less the amounts of the
++     * corrections made against it (VOID or DELETED ones, and the claim {@code exclude}, left out).
++     */
++    public java.math.BigDecimal remainingOf(String sheetId, long personId, String number, long exclude) {
++        java.math.BigDecimal target = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim "
++                + "WHERE sheet_id = ? AND person_id = ? AND claim_number = ? AND status = 'SETTLED'",
++                java.math.BigDecimal.class, sheetId, personId, number);
++        java.math.BigDecimal corrected = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim "
++                + "WHERE sheet_id = ? AND person_id = ? AND corrects = ? AND id <> ? "
++                + "AND status NOT IN ('VOID', 'DELETED')", java.math.BigDecimal.class, sheetId, personId, number, exclude);
++        return target.add(corrected);
++    }
++
+     /** A claim on the sheet; empty when there is none. */
+     public Optional<ClaimResponse> find(String sheetId, long id) {
+         return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Corrections.java b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+index 23d1798c..358fe1b7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Corrections.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+@@ -1,16 +1,33 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** The rule for a correction: it names, by number, a SETTLED claim of the same person. */
++import java.math.BigDecimal;
++
++/**
++ * The rule for a correction: it names, by number, a SETTLED claim of the same person, and may not exceed what
++ * remains of it.
++ */
+ final class Corrections {
+     private Corrections() {
+     }
+ 
+-    /** Refuse a correction naming no SETTLED claim of the person; nothing to check when it corrects none. */
+-    static void refuse(ClaimRepository claims, String sheetId, long personId, String corrects)
+-            throws InvalidClaimException {
+-        if (corrects != null && !claims.settledOf(sheetId, personId, corrects)) {
++    /**
++     * Refuse a correction naming no SETTLED claim of the person, or one larger than what remains of that claim (its
++     * amount less the live corrections already made against it, leaving out the claim {@code self} being edited);
++     * nothing to check when it corrects none.
++     */
++    static void refuse(ClaimRepository claims, String sheetId, long personId, String corrects, BigDecimal amount,
++            long self) throws InvalidClaimException {
++        if (corrects == null) {
++            return;
++        }
++        if (!claims.settledOf(sheetId, personId, corrects)) {
+             throw new InvalidClaimException("A correction must name a SETTLED claim of the same person; claim "
+                     + corrects + " is not one.");
+         }
++        BigDecimal remaining = claims.remainingOf(sheetId, personId, corrects, self);
++        if (amount != null && amount.negate().compareTo(remaining) > 0) {
++            throw new InvalidClaimException("A correction may not exceed what remains of claim " + corrects + ": "
++                    + remaining.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + ".");
++        }
+     }
+ }
