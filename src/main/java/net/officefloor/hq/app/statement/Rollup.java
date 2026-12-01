@@ -28,7 +28,7 @@ public class Rollup {
 
     /**
      * A person's figures: claimed, due-total ("n/a" when none) and overdue-total, and their score (the due of their
-     * SETTLED claims that count divided by 100, minus 5 per overdue claim that counts, rounded half to even).
+     * SETTLED claims that count and correct nothing, divided by 100, minus 5 per overdue claim that counts, rounded half to even).
      */
     record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score) {
     }
@@ -83,7 +83,7 @@ public class Rollup {
                 }
                 if (Dues.live(c, p.liveHolds(today))) {
                     mine.add(c);
-                    if ("SETTLED".equals(c.status())) {
+                    if ("SETTLED".equals(c.status()) && c.corrects() == null) { // a correction is not scored
                         BigDecimal d = dues.due(c, p.grades());
                         if (d != null) {
                             settled = settled.add(d);

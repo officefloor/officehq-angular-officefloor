@@ -479,17 +479,21 @@ export class Claims {
    * due-total (before the cap), split into SETTLED ones (at their frozen figures) and open (OPEN or
    * PENDING) ones; n/a figures are skipped.
    */
-  private personSplitCents(personId: number, grades: GradeHistory): { settled: number; open: number } {
+  private personSplitCents(personId: number, grades: GradeHistory): { settled: number; open: number; scored: number } {
     let settled = 0;
     let open = 0;
+    let scored = 0;
     for (const c of this.byPerson().get(personId) ?? []) {
       if (!this.live(c)) continue;
       const d = this.due(c, grades);
       if (d === 'n/a') continue;
-      if (c.status === 'SETTLED') settled += toCents(d);
-      else if (isOpen(c)) open += toCents(d);
+      if (c.status === 'SETTLED') {
+        settled += toCents(d);
+        // a correction does not count toward the score
+        if (!c.corrects) scored += toCents(d);
+      } else if (isOpen(c)) open += toCents(d);
     }
-    return { settled, open };
+    return { settled, open, scored };
   }
 
   /** A person's settled-total: the due of their SETTLED claims that count. */
@@ -498,12 +502,12 @@ export class Claims {
   }
 
   /**
-   * A person's score: their settled figures (the due of their SETTLED claims that count) divided by 100, minus 5
+   * A person's score: their settled figures (the due of their SETTLED claims that count and correct nothing) divided by 100, minus 5
    * for every overdue claim of theirs that counts, rounded half to even to a whole number.
    */
   score(personId: number, grades: GradeHistory): string {
     // in hundredths of a cent of score units: settled cents / 10000 - 5 per overdue claim
-    const scaled = this.personSplitCents(personId, grades).settled - 50000 * this.personOverdue(personId, grades).count;
+    const scaled = this.personSplitCents(personId, grades).scored - 50000 * this.personOverdue(personId, grades).count;
     const q = Math.floor(scaled / 10000);
     const r = scaled - q * 10000;
     const n = r > 5000 || (r === 5000 && q % 2 !== 0) ? q + 1 : q;
