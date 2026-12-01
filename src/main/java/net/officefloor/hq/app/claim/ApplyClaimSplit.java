@@ -73,7 +73,8 @@ public class ApplyClaimSplit {
         // the split-off claim carries the original's tags
         claims.setTags(id, nid, current.tags());
         claims.changeStatus(id, nid, List.of("DRAFT"), "OPEN");
-        String number = ClaimNumbering.assignNext(id, nid, added.dueBy(), sheets, claims, periods, settings);
+        // the split-off claim has no number until it is settled
+        String number = null;
         claims.setOpenedBy(id, nid, change.user());
         claims.setSplitFrom(id, nid, current.number());
         // a split is judged by the original claim alone: the split-off part is a late entry when the original is
@@ -84,10 +85,19 @@ public class ApplyClaimSplit {
         String name = people.name(id, current.personId()).orElse("");
         ClaimResponse original = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         ClaimResponse created = claims.find(id, nid).orElseThrow();
-        audit.change("CLAIM_SPLIT", id, change.user(), "person=" + name, "amount=" + original.amount(),
-                "date=" + original.date(), "number=" + original.number(), "into=" + number);
-        audit.change("CLAIM_OPENED", id, change.user(), "person=" + name, "amount=" + created.amount(),
-                "date=" + created.date(), "number=" + number);
+        List<String> splitFields = new java.util.ArrayList<>(
+                List.of("person=" + name, "amount=" + original.amount(), "date=" + original.date()));
+        if (original.number() != null) {
+            splitFields.add("number=" + original.number());
+        }
+        splitFields.add("into=" + (number == null ? "" : number));
+        audit.change("CLAIM_SPLIT", id, change.user(), splitFields.toArray(String[]::new));
+        List<String> openedFields = new java.util.ArrayList<>(
+                List.of("person=" + name, "amount=" + created.amount(), "date=" + created.date()));
+        if (number != null) {
+            openedFields.add("number=" + number);
+        }
+        audit.change("CLAIM_OPENED", id, change.user(), openedFields.toArray(String[]::new));
         rollup.record(id, change.user(), before);
         return new ClaimSplitResponse(original, created);
     }

@@ -192,7 +192,7 @@ public class ApplyClaimStatus {
         // the claim row is now locked by this transaction, so its number can be read and changed safely
         String number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
         if (opening) {
-            number = ClaimNumbering.assignNext(id, cid, current.dueBy(), sheets, claims, periods, settings);
+            // its number waits until it is settled or approved
             if ("CLAIM_OPENED".equals(change.event())) {
                 claims.setOpenedBy(id, cid, change.user());
             }
@@ -200,6 +200,10 @@ public class ApplyClaimStatus {
             // held for a steward's review: who opened it is recorded, its number waits until it is reviewed
             claims.setOpenedBy(id, cid, change.user());
         } else if ("SETTLED".equals(change.to())) {
+            if (number == null && !"SETTLED".equals(current.status()) && current.dueBy() != null) {
+                // settled or approved: given the next number of its sequence, by the date that places it now
+                number = ClaimNumbering.assignNext(id, cid, current.dueBy(), sheets, claims, periods, settings);
+            }
             // frozen at the figure its last statement bound it to, else its live figure (an approved PENDING claim too)
             claims.freezeDue(id, cid);
             if (then != null && "CLAIM_SETTLED".equals(change.event())) {
