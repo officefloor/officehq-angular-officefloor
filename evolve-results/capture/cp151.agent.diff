@@ -1,0 +1,373 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 2f8bd70a..70d060dc 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -328,15 +328,18 @@ export class Claims {
+   /**
+    * Whether a claim's live figures round half up: it (or, for a correction, the claim it corrects) is dated
+    * before the policy date — the sheet's setting, else its today. On or after it they round half to even.
++   * A rounding mode in force on that date (half-up, half-even) decides instead of the policy date.
+    */
+   private halfUp(c: Claim): boolean {
+-    const policy = this.settings.policyDate() || this.session.sheet()?.today;
+-    if (!policy) return false;
+     let date = c.date;
+     if (c.corrects !== null) {
+       const corrected = this.list().find((o) => o.number === c.corrects);
+       if (corrected) date = corrected.date;
+     }
++    const mode = this.settings.roundingOn(date);
++    if (mode !== null) return mode === 'half-up';
++    const policy = this.settings.policyDate() || this.session.sheet()?.today;
++    if (!policy) return false;
+     return date < policy;
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index b51957c7..3effccd9 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -124,6 +124,8 @@ export interface SettingsChange {
+   gradeProofThreshold?: Record<string, string>;
+   /** Blank: no cap. */
+   cap?: string;
++  /** half-up or half-even; blank: none (the policy date decides). */
++  rounding?: string;
+   /** Blank: no proof threshold. */
+   proofThreshold?: string;
+   /** Blank: no note threshold. */
+@@ -228,6 +230,15 @@ export class Settings {
+   /** The note threshold in force on the sheet's today; null when there is none or while being read. */
+   readonly noteThreshold = computed(() => this.valueOn('note-threshold', this.today()));
+ 
++  /** The rounding mode in force on the sheet's today; null when there is none or while being read. */
++  readonly rounding = computed(() => this.roundingOn(this.today()));
++
++  /** The rounding mode (half-up, half-even) in force on a date; null when none. */
++  roundingOn(date: string | null): string | null {
++    const v = this.valueOn('rounding', date);
++    return v === null || v === '' ? null : v;
++  }
++
+   /** The floor in force on a date: the latest recorded on or before it, else the sheet's starting value. */
+   floorOn(date: string | null): string {
+     return this.valueOn('floor', date) || DEFAULT_FLOOR;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index c8339ac9..1c784652 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
+ }
+ 
+ // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
+-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold';
++type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'rounding';
+ 
+ /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
+ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+@@ -29,6 +29,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+   terms: 'terms',
+   latePct: 'late-pct',
+   cap: 'cap',
++  rounding: 'rounding',
+   proofThreshold: 'proof-threshold',
+   noteThreshold: 'note-threshold',
+ };
+@@ -230,6 +231,22 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+           (input)="onFrom('cap', $event)"
+           (focus)="onFocus('cap')"
+         />
++        <label for="setting-rounding">Rounding mode (half-up or half-even; a claim dated while one is in force rounds by it; blank: none, the policy date decides)</label>
++        <input
++          id="setting-rounding"
++          data-testid="setting-rounding"
++          [value]="rounding()"
++          (input)="onRounding($event)"
++          (focus)="onFocus('rounding')"
++        />
++        <label for="setting-rounding-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
++        <input
++          id="setting-rounding-from"
++          data-testid="setting-rounding-from"
++          [value]="froms()['rounding'] ?? ''"
++          (input)="onFrom('rounding', $event)"
++          (focus)="onFocus('rounding')"
++        />
+         <label for="setting-proof-threshold">Proof threshold (a claim due above this needs a proof to be settled; blank: none)</label>
+         <input
+           id="setting-proof-threshold"
+@@ -398,6 +415,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+           <span>(no cap)</span>
+         }
+       </p>
++      <p>
++        Rounding mode in force:
++        <span data-testid="setting-rounding-current">{{ settings.rounding() ?? '' }}</span>
++        @if (settings.rounding() === null) {
++          <span>(none: the policy date decides)</span>
++        }
++      </p>
+       <p>
+         Proof threshold in force:
+         <span data-testid="setting-proof-threshold-current">{{ settings.proofThreshold() ?? '' }}</span>
+@@ -520,6 +544,7 @@ export class SettingsSection {
+   protected readonly parent = signal('');
+   protected readonly fiscalStartMonth = signal('');
+   protected readonly cap = signal('');
++  protected readonly rounding = signal('');
+   protected readonly proofThreshold = signal('');
+   protected readonly noteThreshold = signal('');
+   /** The from-date typed in for each dated setting, by its key (floor, late-pct, terms, terms-A, clerk-limit, cap). */
+@@ -554,6 +579,7 @@ export class SettingsSection {
+         this.parent.set('');
+         this.fiscalStartMonth.set('');
+         this.cap.set('');
++        this.rounding.set('');
+         this.proofThreshold.set('');
+         this.noteThreshold.set('');
+         this.froms.set({});
+@@ -757,6 +783,12 @@ export class SettingsSection {
+     this.settingsError.set(null);
+   }
+ 
++  protected onRounding(e: Event): void {
++    this.rounding.set((e.target as HTMLInputElement).value);
++    this.touched.add('rounding');
++    this.settingsError.set(null);
++  }
++
+   protected onProofThreshold(e: Event): void {
+     this.proofThreshold.set((e.target as HTMLInputElement).value);
+     this.touched.add('proofThreshold');
+@@ -952,6 +984,14 @@ export class SettingsSection {
+       }
+       change.cap = cap;
+     }
++    if (this.touched.has('rounding')) {
++      const rounding = this.rounding().trim();
++      if (rounding && rounding !== 'half-up' && rounding !== 'half-even') {
++        this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
++        return;
++      }
++      change.rounding = rounding;
++    }
+     if (this.touched.has('proofThreshold')) {
+       const threshold = this.proofThreshold().trim();
+       if (threshold && !AMOUNT_PATTERN.test(threshold)) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java b/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
+index 6747fd4d..7bdbe826 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
+@@ -40,6 +40,9 @@ public class ApplySettings {
+         if (request.latePct() != null) {
+             dated(id, request, SettingsRepository.LATE_PCT, request.latePct().toPlainString(), today, settings, audit);
+         }
++        if (request.roundingChanged()) {
++            dated(id, request, SettingsRepository.ROUNDING, request.rounding(), today, settings, audit);
++        }
+         if (request.policyDateChanged()) {
+             settings.setPolicyDate(id, request.policyDate());
+             audit.change("SETTING_CHANGED", id, request.user(), "key=policy-date",
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index 4aa6481d..efb4f3f7 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -122,6 +122,8 @@ public class SettingsRepository {
+     public static final String CAP = "cap";
+     public static final String PROOF_THRESHOLD = "proof-threshold";
+     public static final String NOTE_THRESHOLD = "note-threshold";
++    /** The rounding mode (half-up, half-even; blank: none, the policy date decides). */
++    public static final String ROUNDING = "rounding";
+ 
+     /** The key of a grade's own terms. */
+     public static String gradeTermsKey(String grade) {
+@@ -348,7 +350,21 @@ public class SettingsRepository {
+         return new net.officefloor.hq.app.statement.Dues.Late(today == null ? null : today.toString(),
+                 today == null ? DEFAULT_TERMS : termsOn(sheetId, today.toString()),
+                 today == null ? DEFAULT_LATE_PCT : latePcts(sheetId).apply(today.toString()),
+-                policy == null ? null : policy.toString(), latePcts(sheetId), graces(sheetId));
++                policy == null ? null : policy.toString(), latePcts(sheetId), graces(sheetId), roundings(sheetId));
++    }
++
++    /** The rounding mode in force on each date (half-up, half-even); null when none. */
++    public java.util.function.Function<String, String> roundings(String sheetId) {
++        Dated d = dated(sheetId, ROUNDING);
++        return date -> {
++            String v = d.on(date);
++            return v == null || v.isEmpty() ? null : v;
++        };
++    }
++
++    /** The rounding mode in force on the sheet's today; empty when none. */
++    public Optional<String> rounding(String sheetId) {
++        return Optional.ofNullable(roundings(sheetId).apply(today(sheetId)));
+     }
+ 
+     /** The sheet's cap in force on its today: a person's due-total is at most this (two decimals); empty when there is none. */
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index 5e8b4064..f785e41d 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -20,11 +20,12 @@ import jakarta.validation.constraints.NotBlank;
+  * The alert threshold has two decimals, blank for off; it is not dated.
+  * The parent is the id of a loaded sheet whose rates a grade with none in force falls back to, blank for none; it is not dated.
+  * The fiscal start month is a whole month from 1 to 12; it is not dated.
++ * The rounding mode (rounding, dated) is half-up or half-even, blank for none (the policy date decides).
+  */
+ public record SettingsRequest(@NotBlank String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap, String proofThreshold,
+         String noteThreshold,
+         java.util.Map<String, String> from, java.util.Map<String, String> permissions, String graceDays, String entryDate,
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProofThreshold, String pot,
+         String alertThreshold,
+-        String parent, String fiscalStartMonth) {
++        String parent, String fiscalStartMonth, String rounding) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java b/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java
+index c190cf5a..ea4e9ada 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidSettings.java
+@@ -23,7 +23,8 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
+         boolean potChanged, BigDecimal pot,
+         boolean alertThresholdChanged, BigDecimal alertThreshold,
+         boolean parentChanged, String parent,
+-        Integer fiscalStartMonth) {
++        Integer fiscalStartMonth,
++        boolean roundingChanged, String rounding) {
+ 
+     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
+     public java.time.LocalDate fromOf(String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+index c1e07faa..1ab10690 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+@@ -19,7 +19,7 @@ public class ValidateSettings {
+     /** The keys of the dated settings, which take a from-date. */
+     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
+             "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "clerk-limit", "cap", "proof-threshold", "note-threshold",
+-            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C");
++            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding");
+ 
+     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
+             throws InvalidSettingException, ViewerRefusedException {
+@@ -305,10 +305,22 @@ public class ValidateSettings {
+             }
+             fiscalStartMonth = month;
+         }
++        boolean roundingChanged = request.rounding() != null;
++        String rounding = null;
++        if (roundingChanged) {
++            String text = request.rounding().trim();
++            if (!text.isEmpty()) {
++                if (net.officefloor.hq.app.statement.Dues.mode(text) == null) {
++                    throw new InvalidSettingException("The rounding mode must be half-up or half-even, or blank for none.");
++                }
++                rounding = text;
++            }
++        }
+         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
+                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
+                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
+-                potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth));
++                potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
++                roundingChanged, rounding));
+     }
+ 
+     /** A date typed as yyyy-mm-dd; null when it is not one. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index a6c3099e..a39c4f52 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -27,14 +27,15 @@ public class ApplySheetToday {
+         java.util.Optional<LocalDate> was = repository.today(id);
+         if (!was.map(today::equals).orElse(false)) {
+             claims.unlockAll(id);
++            // every row the sheet holds is kept as the end of the today it leaves: the screen can be shown as of a
++            // date from it (before the snapshot lines written on leaving that day)
++            was.ifPresent(end -> snapshots.keep(id, end));
+             // each person's due-total as it stood on the day being left, before any period closes
+             if (was.isPresent()) {
+                 rollup.snapshot(id, user, was.get(), before);
+             }
+             // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it
+             was.ifPresent(end -> history.keep(id, end));
+-            // and every row it holds is kept the same way: the screen can be shown as of a date from it
+-            was.ifPresent(end -> snapshots.keep(id, end));
+         }
+         if (!repository.setToday(id, today)) {
+             throw new SheetNotFoundException(id);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index e6317d20..533947ac 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -20,11 +20,19 @@ public final class Dues {
+     /**
+      * What the late charge is worked from: the sheet's today (yyyy-mm-dd; null: no charge), its terms in
+      * days and its late percent; and the policy date in force (its setting, else today) that decides how a
+-     * claim's live figures round.
++     * claim's live figures round, unless the rounding mode in force on a claim's date (roundings: half-up,
++     * half-even, or null/blank for none) says how.
+      */
+     public record Late(String today, int terms, BigDecimal pct, String policy,
+             java.util.function.Function<String, BigDecimal> pcts,
+-            java.util.function.BiFunction<String, String, Integer> graces) {
++            java.util.function.BiFunction<String, String, Integer> graces,
++            java.util.function.Function<String, String> roundings) {
++        public Late(String today, int terms, BigDecimal pct, String policy,
++                java.util.function.Function<String, BigDecimal> pcts,
++                java.util.function.BiFunction<String, String, Integer> graces) {
++            this(today, terms, pct, policy, pcts, graces, null);
++        }
++
+         public Late(String today, int terms, BigDecimal pct) {
+             this(today, terms, pct, today, null, null);
+         }
+@@ -55,14 +63,33 @@ public final class Dues {
+ 
+     /**
+      * How a claim of the given rounding date (yyyy-mm-dd) rounds its live figures: half up when it is
+-     * dated before the sheet's policy date, half to even on or after it (or when there is no policy date).
++     * dated before the sheet's policy date, half to even on or after it (or when there is no policy date); a rounding
++     * mode in force on the date overrides the policy date.
+      */
+     public static RoundingMode rounding(String date, Late late) {
++        if (late != null && late.roundings() != null && date != null) {
++            RoundingMode mode = mode(late.roundings().apply(date));
++            if (mode != null) {
++                return mode;
++            }
++        }
+         String policy = late == null ? null : late.policy();
+         return policy != null && date != null && date.compareTo(policy) < 0 ? RoundingMode.HALF_UP
+                 : RoundingMode.HALF_EVEN;
+     }
+ 
++    /** The rounding mode a setting value names (half-up, half-even); null for none. */
++    public static RoundingMode mode(String value) {
++        if (value == null) {
++            return null;
++        }
++        return switch (value) {
++            case "half-up" -> RoundingMode.HALF_UP;
++            case "half-even" -> RoundingMode.HALF_EVEN;
++            default -> null;
++        };
++    }
++
+     private final List<RateResponse> rates;
+     /** The floor in force on a date (yyyy-mm-dd). */
+     private final java.util.function.Function<String, BigDecimal> floor;
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 9cfc77e2..fe17058f 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -112,6 +112,10 @@ public class TakeStatement {
+                     (grade, d) -> {
+                         String g = setting.apply(SettingsRepository.gradeGraceKey(grade)).on(d);
+                         return g == null || g.isEmpty() ? 0 : Integer.parseInt(g);
++                    },
++                    d -> {
++                        String r = setting.apply(SettingsRepository.ROUNDING).on(d);
++                        return r == null || r.isEmpty() ? null : r;
+                     });
+             Dues dues = new Dues(then.rates(), floors, late, then.numberDates());
+             List<ClaimResponse> live = new ArrayList<>();

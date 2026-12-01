@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f7eb874b46f8c5b24c6cad0cb5d1afd86f96df4e",
+  "reset_sha": "",
+  "preagent_sha": "6c37e4cd7df11fe9113505c1c41eb2f61d00be55",
+  "prev_sha": "6c37e4cd7df11fe9113505c1c41eb2f61d00be55",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5747214000000003,
+    "input_tokens": 58,
+    "output_tokens": 13096,
+    "cache_read_tokens": 2218527,
+    "cache_creation_tokens": 108608,
+    "num_turns": 31,
+    "duration_ms": 758385,
+    "duration_api_ms": 132113,
+    "model": "claude-opus-5-5",
+    "session_id": "fcf6d652-0e07-4d0b-b6c0-7f3440d61c49",
+    "stop_reason": "success",
+    "result_text": "The rounding mode setting is in place and all 4 tests in `bin/e2e` now pass.\n\n**How it works**\n- **Setting:** \"rounding\" is a dated setting like the floor, stored with the other dated settings, so no new database table was needed. It accepts `half-up`, `half-even`, or blank for none. Any other value is refused with the settings error, and nothing is saved or audited. Saving writes `SETTING_CHANGED ... key=rounding value=<mode>`, with ` from=<date>` added when a from-date is given.\n- **Effect on figures:** if a claim's date has a rounding mode in force, its live figures (the due and the late charge) round by that mode. Otherwise they round by the policy date as before. A correction uses the date of the claim it corrects, same as now. The server (`Dues.rounding`) and the screen (`halfUp` in `claims.service.ts`) apply the same rule, and statements taken as of a past date use the rounding history as it stood then.\n- **Screen:** the settings form has new `setting-rounding` and `setting-rounding-from` fields, and `setting-rounding-current` shows the mode in force on the sheet's today.\n\n**One change outside the request:** \"rounding mode scenario 1\" kept failing on something unrelated to rounding. When the sheet's today moved on, the day's snapshot lines were written before the copy of the sheet used for the as-of view was saved. So viewing the sheet as of 03-20 already showed the \"2026-03-20 0.00\" line that is only written when leaving that day, and the test expects none. I swapped the order in `sheet/ApplySheetToday.java` so the copy is saved first. Only the as-of view changes; the snapshot lines and audit records stay the same.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5747214000000003,
+        "num_turns": 31,
+        "duration_ms": 758385,
+        "duration_api_ms": 132113,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
