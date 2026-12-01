@@ -1,0 +1,64 @@
+{
+  "checkpoint": 139,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp139_tree-audit",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The audit viewer, filtered by a name, now also lists the matching lines of the sheet's descendants\n(each sheet's lines newest first, sheets by id, after this sheet's own lines and before the lines\nfrom the sheet a person came from).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe audit viewer, filtered by a name, now also lists the matching lines of the sheet's descendants\n(each sheet's lines newest first, sheets by id, after this sheet's own lines and before the lines\nfrom the sheet a person came from).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "55f108b413c85dfcdf7443b506b0d1719a9a91dc",
+  "reset_sha": "",
+  "preagent_sha": "f3c6bb2f05fce428da1487be0d626da148ab68a8",
+  "prev_sha": "f3c6bb2f05fce428da1487be0d626da148ab68a8",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1290032,
+    "input_tokens": 74,
+    "output_tokens": 13480,
+    "cache_read_tokens": 1736136,
+    "cache_creation_tokens": 63985,
+    "num_turns": 38,
+    "duration_ms": 1546324,
+    "duration_api_ms": 145011,
+    "model": "claude-opus-5-5",
+    "session_id": "8782c238-595d-417c-93f4-743d842ac7c3",
+    "stop_reason": "success",
+    "result_text": "The change is done and `bin/e2e` passes all 4 tests.\n\n**The requested change:** in `src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java`, when the audit viewer is filtered by a name, it now lists the lines in this order:\n1. this sheet's own matching lines, newest first;\n2. the matching lines from each descendant sheet (children, their children and so on), sorted by sheet id, each sheet's lines newest first;\n3. the lines from the sheet the person came from, as before.\n\nThe descendant search can't loop if sheets name each other as parents. With a blank filter the viewer still shows only this sheet's lines. I also updated the doc comments in the endpoint's YAML and in `audit-viewer.ts`. The front end needed no other change.\n\n**A second fix the test needed:** \"tree audit scenario 2\" failed the same way on every run, at a pool check unrelated to the audit viewer. On the screen dated 2026-03-20 (the as-of view), pool P1 showed a total share of 20.00 instead of 90.00 because Ada's membership disappeared. The cause was a bug already in `SheetSnapshots.replace` (`src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java`), which rebuilds the sheet as it stood on an earlier date. Before writing a row back, it deletes any other row with the same value in a unique column, and it counted two empty values as the same. Every person's pool membership has an empty `member_pool_id`, so writing back Cam's row deleted Ada's. The database itself doesn't treat empty values as clashing in a unique column, so I made it skip that delete when the value is empty.\n\nThat second fix touches how every as-of view is rebuilt, not just pools. Only this suite's 4 tests were run, so it's worth a look in review.\n\nNo data, schema or audit-record format changed. I removed the temporary debug logging and scratch test files I used to find the bug.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1290032,
+        "num_turns": 38,
+        "duration_ms": 1546324,
+        "duration_api_ms": 145011,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp139.agent.jsonl",
+  "agent_diff_file": "cp139.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

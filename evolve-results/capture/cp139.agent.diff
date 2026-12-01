@@ -1,0 +1,102 @@
+diff --git a/src/main/frontend/src/app/features/audit/audit-viewer.ts b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+index feca9e7c..45beb205 100644
+--- a/src/main/frontend/src/app/features/audit/audit-viewer.ts
++++ b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+@@ -8,7 +8,8 @@ interface AuditLines {
+ }
+ 
+ /** The audit viewer: the sheet's audit lines as the audit file holds them, newest first; with a
+- *  name in the filter, only the lines about that person. It reads the file; it is not a second record. */
++ *  name in the filter, only the lines about that person, followed by those on each of the sheet's
++ *  descendants (sheets by id) and on the sheet they came from. It reads the file; it is not a second record. */
+ @Component({
+   selector: 'app-audit-viewer',
+   template: `
+diff --git a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+index 56bea6d8..a7aaa67e 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
++++ b/src/main/java/net/officefloor/hq/app/asof/SheetSnapshots.java
+@@ -115,6 +115,10 @@ public class SheetSnapshots {
+             List<List<String>> uniques = uniqueKeys(table, keys);
+             for (Map<String, String> r : rows) {
+                 for (List<String> unique : uniques) {
++                    // a unique key holding a null never clashes (nulls are distinct under UNIQUE)
++                    if (unique.stream().anyMatch(column -> r.get(column) == null)) {
++                        continue;
++                    }
+                     List<Object> args = new ArrayList<>();
+                     StringBuilder where = new StringBuilder();
+                     for (String column : unique) {
+diff --git a/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java b/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java
+index 57ae5b75..a0305f93 100644
+--- a/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java
++++ b/src/main/java/net/officefloor/hq/app/audit/LoadAuditLines.java
+@@ -1,23 +1,54 @@
+ package net.officefloor.hq.app.audit;
+ 
++import java.util.ArrayDeque;
+ import java.util.ArrayList;
++import java.util.Deque;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Set;
++import java.util.TreeSet;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.settings.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** Reads the sheet's lines from the audit file (it is not a second record), optionally about one person;
+- * for a person transferred in, followed by the lines about them on the sheet they came from. */
++ * with a person, followed by the lines about them on each of the sheet's descendants (sheets by id), then,
++ * for a person transferred in, the lines about them on the sheet they came from. */
+ public class LoadAuditLines {
+     public void load(@PathVariable("sheetId") String sheetId,
+             @RequestParam(name = "name", required = false) String name, Audit audit, PersonRepository people,
+-            Out<AuditLinesResponse> out) {
++            SettingsRepository settings, Out<AuditLinesResponse> out) {
+         String id = sheetId.trim();
+         List<String> lines = new ArrayList<>(audit.linesFor(id, name));
++        if (name != null && !name.trim().isEmpty()) {
++            // the sheet's descendants (its children, their children and so on), each sheet's lines newest first
++            for (String descendant : descendants(id, settings)) {
++                lines.addAll(audit.linesFor(descendant, name));
++            }
++        }
+         // a person transferred in: after this sheet's lines about them, the lines about them on the sheet they came from
+         people.originOf(id, name).ifPresent(origin -> lines.addAll(audit.linesFor(origin, name)));
+         out.set(new AuditLinesResponse(lines));
+     }
++
++    /** Every descendant of the sheet, the sheet itself left out, sorted by id. */
++    private static Set<String> descendants(String id, SettingsRepository settings) {
++        Set<String> seen = new HashSet<>();
++        seen.add(id);
++        Set<String> found = new TreeSet<>();
++        Deque<String> queue = new ArrayDeque<>();
++        queue.add(id);
++        while (!queue.isEmpty()) {
++            for (String child : settings.children(queue.poll())) {
++                if (seen.add(child)) {
++                    found.add(child);
++                    queue.add(child);
++                }
++            }
++        }
++        return found;
++    }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+index 4443ee0b..fd7276c9 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+@@ -1,5 +1,6 @@
+ # The sheet's audit lines (GET /api/sheets/{sheetId}/audit?name=<name>), newest first, read from
+-# the audit file exactly as it holds them; with a name, only the lines about that person.
++# the audit file exactly as it holds them; with a name, only the lines about that person, then those
++# on each descendant sheet (by id), then those on the sheet the person came from.
+ load:
+   class: net.officefloor.hq.app.audit.LoadAuditLines
+   next: respond
