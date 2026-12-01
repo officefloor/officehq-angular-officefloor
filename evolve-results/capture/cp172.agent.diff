@@ -1,0 +1,62 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index b7d7442d..d0aa3ede 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -97,9 +97,9 @@ export function statusAt(c: Claim, end: string): ClaimStatus | null {
+   return found;
+ }
+ 
+-/** Whether a statement's bound figure holds the claim: it is bound, and not PENDING (which shows its live figure). */
++/** Whether a statement's bound figure holds the claim: it is bound (a PENDING claim like any other). */
+ function bound(c: Claim): boolean {
+-  return c.stated && c.status !== 'PENDING';
++  return c.stated;
+ }
+ 
+ /** A date (yyyy-mm-dd) moved on by a number of days, worked on the calendar alone (no time zone). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index 5df988af..e4818989 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -162,8 +162,8 @@ public class ApplyClaimStatus {
+             // held for a steward's review: who opened it is recorded, its number waits until it is reviewed
+             claims.setOpenedBy(id, cid, change.user());
+         } else if ("SETTLED".equals(change.to())) {
+-            // an approved PENDING claim is bound by no statement: it is frozen at its live figure
+-            claims.freezeDue(id, cid, "CLAIM_APPROVED".equals(change.event()));
++            // frozen at the figure its last statement bound it to, else its live figure (an approved PENDING claim too)
++            claims.freezeDue(id, cid);
+         }
+         if (settle) {
+             // settled (or sent to PENDING) by a bulk settle: it joins that batch; one at a time: in none
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 3aab3178..7961d7c9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -523,8 +523,8 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * Fix a claim's due as {@link #freezeDue(String, long)}, but when {@code live} (an approved PENDING claim,
+-     * which was bound by no statement) from its live figure, whatever its last statement bound it to.
++     * Fix a claim's due as {@link #freezeDue(String, long)}, but when {@code live} (a re-settled claim,
++     * bound by no statement) from its live figure, whatever its last statement bound it to.
+      */
+     public void freezeDue(String sheetId, long id, boolean live) {
+         ClaimResponse c = find(sheetId, id).orElse(null);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index dc0dbbb8..d955fe0d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -192,9 +192,9 @@ public final class Dues {
+         return "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+     }
+ 
+-    /** Whether a statement's bound figure holds the claim: it is bound, and not PENDING (which shows its live figure). */
++    /** Whether a statement's bound figure holds the claim: it is bound (a PENDING claim like any other). */
+     public static boolean bound(ClaimResponse c) {
+-        return c.stated() && !"PENDING".equals(c.status());
++        return c.stated();
+     }
+ 
+     /**
