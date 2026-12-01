@@ -1,0 +1,71 @@
+{
+  "checkpoint": 168,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp168_crews-are-pools",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    166,
+    167
+  ],
+  "replaced_tests": [
+    "cp166_crews.spec.ts::crews",
+    "cp166_crews.spec.ts::crews scenario 1",
+    "cp167_crew-lead-total.spec.ts::crew lead total scenario 1"
+  ],
+  "request": {
+    "spec": "A crew is now also a pool: it appears among the pools under its name, with the lead and the\nmembers as its members at equal shares (100.00 split as patrons' shares are, the remainder on the\nlead), and receives cuts like any pool. A pool cannot be added with a crew's name nor a crew with a\npool's name. Crew totals stay as they are.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA crew is now also a pool: it appears among the pools under its name, with the lead and the\nmembers as its members at equal shares (100.00 split as patrons' shares are, the remainder on the\nlead), and receives cuts like any pool. A pool cannot be added with a crew's name nor a crew with a\npool's name. Crew totals stay as they are.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fe8d407c03c86ba3f4ceb15c1b975ef4cab2c44d",
+  "reset_sha": "",
+  "preagent_sha": "acc220ad588c86ae3995e04955a09f83135ea9e4",
+  "prev_sha": "acc220ad588c86ae3995e04955a09f83135ea9e4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6797152000000001,
+    "input_tokens": 30,
+    "output_tokens": 7938,
+    "cache_read_tokens": 610256,
+    "cache_creation_tokens": 49848,
+    "num_turns": 15,
+    "duration_ms": 362921,
+    "duration_api_ms": 79129,
+    "model": "claude-opus-5-5",
+    "session_id": "f7ee1c45-8e13-486a-9bfd-37ba0e0ac707",
+    "stop_reason": "success",
+    "result_text": "A crew now also shows up as a pool, and all 4 tests in `bin/e2e` pass.\n\n**What changed**\n- **Pools list** (`pool/PoolRepository.java`): each crew is added to the list under its own name, after the ordinary pools. Its members are the lead, then the members in the order they joined. Everyone gets an equal share of 100.00, rounded to the cent, and the leftover goes to the lead. For example, a crew of three is 33.34 for the lead and 33.33 for the other two. These crew pools are worked out each time from the crew tables, so I didn't add a database migration.\n- **Cuts:** I didn't change how cuts are worked out. A crew pool gets its cut of the pot the same way any pool does, including how retired people and people on hold are handled, and those cuts count towards each person's total. Crew totals are unchanged.\n- **Name clashes:** adding a pool with a crew's name is refused (`ApplyPool.java`), and so is adding a crew with a pool's name (`ApplyCrew.java`). Either refusal shows the error and writes nothing. Names are compared ignoring case, as they already were.\n- **Front end** (`crews.service.ts`): after a crew or crew member is added, the pools list is read again, so the crew appears among the pools straight away.\n\n**Limits**\n- A crew pool can't be edited like an ordinary pool: you can't add members to it on the pools screen, and you can't put it inside another pool. Both are refused when you submit, but the screen still offers crews as choices in those forms.\n- The server counts a retired crew member's share as 0.00 in the pool's total share, as it already does for ordinary pools. The screen calculates the total itself and counts that share in full, as it does for ordinary pools, so the crew still shows 100.00 and balanced. That is what the test expects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6797152000000001,
+        "num_turns": 15,
+        "duration_ms": 362921,
+        "duration_api_ms": 79129,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp168.agent.jsonl",
+  "agent_diff_file": "cp168.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

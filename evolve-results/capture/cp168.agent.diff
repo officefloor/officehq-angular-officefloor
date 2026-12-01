@@ -1,0 +1,149 @@
+diff --git a/src/main/frontend/src/app/features/crews/crews.service.ts b/src/main/frontend/src/app/features/crews/crews.service.ts
+index a0d89b6b..a6845586 100644
+--- a/src/main/frontend/src/app/features/crews/crews.service.ts
++++ b/src/main/frontend/src/app/features/crews/crews.service.ts
+@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
+ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
++import { Pools } from '../pools/pools.service';
+ 
+ /** A member of a crew: a person of the sheet. */
+ export interface CrewMember {
+@@ -22,6 +23,7 @@ export interface Crew {
+ export class Crews {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly pools = inject(Pools);
+   private request = 0;
+ 
+   readonly list = signal<Crew[]>([]);
+@@ -56,6 +58,8 @@ export class Crews {
+     const { user, sheetId } = this.context();
+     const res = await firstValueFrom(this.http.post<{ crews: Crew[] }>(this.base(sheetId), { user, name, leadId }));
+     this.take(sheetId, res.crews);
++    // a crew is also a pool: re-read the pools so it shows among them with its members
++    await this.pools.reload();
+   }
+ 
+   /** Add a person (by id) to a crew. Rejects when the store refuses it. */
+@@ -65,6 +69,8 @@ export class Crews {
+       this.http.post<{ crews: Crew[] }>(`${this.base(sheetId)}/members`, { user, crew, personId }),
+     );
+     this.take(sheetId, res.crews);
++    // a crew is also a pool: re-read the pools so it shows among them with its members
++    await this.pools.reload();
+   }
+ 
+   private take(sheetId: string, crews: Crew[]): void {
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ApplyCrew.java b/src/main/java/net/officefloor/hq/app/crew/ApplyCrew.java
+index debcee38..f83368e6 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/ApplyCrew.java
++++ b/src/main/java/net/officefloor/hq/app/crew/ApplyCrew.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.crew;
+ 
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.pool.PoolRepository;
+ import net.officefloor.hq.app.sheet.SheetNotFoundException;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+@@ -10,7 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ public class ApplyCrew {
+     public void apply(@PathVariable("sheetId") String sheetId, @Val ValidCrew request, SheetRepository sheets,
+-            CrewRepository crews, PersonRepository people, Audit audit, Out<CrewsResponse> out)
++            CrewRepository crews, PersonRepository people, PoolRepository pools, Audit audit, Out<CrewsResponse> out)
+             throws SheetNotFoundException, InvalidCrewException {
+         String id = sheetId.trim();
+         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+@@ -19,6 +20,9 @@ public class ApplyCrew {
+         if (crews.find(id, request.name()).isPresent()) {
+             throw new InvalidCrewException("The sheet already has a crew named " + request.name() + ".");
+         }
++        if (pools.find(id, request.name()).isPresent()) {
++            throw new InvalidCrewException("The sheet already has a pool named " + request.name() + ".");
++        }
+         crews.add(id, request.name(), request.leadId());
+         audit.change("CREW_ADDED", id, request.user(), "name=" + request.name(), "lead=" + lead);
+         out.set(new CrewsResponse(crews.list(id)));
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ApplyPool.java b/src/main/java/net/officefloor/hq/app/pool/ApplyPool.java
+index 7113d8b5..df200627 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ApplyPool.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ApplyPool.java
+@@ -12,6 +12,9 @@ public class ApplyPool {
+             PoolRepository pools, Audit audit, Out<PoolsResponse> out) throws SheetNotFoundException, InvalidPoolException {
+         String id = sheetId.trim();
+         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
++        if (pools.isCrew(id, request.name())) {
++            throw new InvalidPoolException("The sheet already has a crew named " + request.name() + ".");
++        }
+         if (!pools.add(id, request.name())) {
+             throw new InvalidPoolException("The sheet already has a pool named " + request.name() + ".");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index 6aa1b498..e55a2163 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -123,6 +123,61 @@ public class PoolRepository {
+             out.add(new PoolResponse(pool.getValue(), mine, total.setScale(2).toPlainString(),
+                     total.compareTo(new BigDecimal("100.00")) == 0));
+         }
++        out.addAll(crewPools(sheetId));
++        return out;
++    }
++
++    /** Whether the sheet has a crew of that name (case ignored): a crew is also a pool, so the names are shared. */
++    public boolean isCrew(String sheetId, String name) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND LOWER(name) = ?",
++                Integer.class, sheetId, name.toLowerCase(Locale.ROOT));
++        return n != null && n > 0;
++    }
++
++    /**
++     * The sheet's crews as pools, after the pools, in the order the crews were added: the lead then the members in
++     * the order they joined, at equal shares of 100.00 (each rounded half to even to two decimals, the remainder on
++     * the lead); a retired person's share counts as 0.00 towards the total.
++     */
++    private List<PoolResponse> crewPools(String sheetId) {
++        Map<Long, String> names = new LinkedHashMap<>();
++        Map<Long, List<Object[]>> people = new LinkedHashMap<>();
++        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead, p.retired_from FROM crew c "
++                + "JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
++                    names.put(rs.getLong("id"), rs.getString("name"));
++                    people.computeIfAbsent(rs.getLong("id"), k -> new ArrayList<>()).add(new Object[] {
++                            rs.getLong("lead_id"), rs.getString("lead"), rs.getDate("retired_from") != null });
++                }, sheetId);
++        jdbc.query("SELECT m.crew_id, m.person_id, p.name, p.retired_from FROM crew_member m "
++                + "JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
++                    List<Object[]> mine = people.get(rs.getLong("crew_id"));
++                    if (mine != null) {
++                        mine.add(new Object[] { rs.getLong("person_id"), rs.getString("name"),
++                                rs.getDate("retired_from") != null });
++                    }
++                }, sheetId);
++        BigDecimal hundred = new BigDecimal("100.00");
++        List<PoolResponse> out = new ArrayList<>();
++        for (Map.Entry<Long, String> crew : names.entrySet()) {
++            List<Object[]> mine = people.get(crew.getKey());
++            int n = mine.size();
++            BigDecimal each = hundred.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
++            BigDecimal lead = hundred.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
++            List<PoolMemberResponse> members = new ArrayList<>();
++            BigDecimal total = BigDecimal.ZERO.setScale(2);
++            for (int i = 0; i < n; i++) {
++                Object[] m = mine.get(i);
++                BigDecimal share = (i == 0 ? lead : each).setScale(2);
++                boolean retired = (Boolean) m[2];
++                if (!retired) {
++                    total = total.add(share);
++                }
++                members.add(new PoolMemberResponse((Long) m[0], (String) m[1], share.toPlainString(), retired, null,
++                        null, null));
++            }
++            out.add(new PoolResponse(crew.getValue(), members, total.toPlainString(),
++                    total.compareTo(hundred) == 0));
++        }
+         return out;
+     }
+ }
