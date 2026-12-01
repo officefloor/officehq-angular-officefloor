@@ -538,12 +538,14 @@ export class Claims {
     return formatCents(Number(neg ? -q : q));
   }
 
-  /** A tag's due-total: the due of the claims that count which carry it, of the people given, skipping n/a. */
-  tagDueTotal(tag: string, people: readonly { id: number; grades: GradeHistory }[]): string {
+  /** A tag's due-total: the due of the claims that count which carry it or whose person does (once), of the people given, skipping n/a. */
+  tagDueTotal(tag: string, people: readonly { id: number; grades: GradeHistory; tags?: string | null }[]): string {
     let cents = 0;
     for (const p of people) {
+      // a claim counts once for the tag when it or its person carries it
+      const personHas = (p.tags ? p.tags.split(',') : []).includes(tag);
       for (const c of this.byPerson().get(p.id) ?? []) {
-        if (!this.live(c) || !tagsOf(c).includes(tag)) continue;
+        if (!this.live(c) || !(personHas || tagsOf(c).includes(tag))) continue;
         const d = this.due(c, p.grades);
         if (d !== 'n/a') cents += toCents(d);
       }

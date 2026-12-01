@@ -46,7 +46,13 @@ public class ValidatePerson {
         }
         String contact = request.contact() == null || request.contact().isBlank() ? null
                 : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
+        String tags;
+        try {
+            tags = net.officefloor.hq.app.claim.ClaimTags.tags(request.tags());
+        } catch (net.officefloor.hq.app.claim.InvalidClaimException e) {
+            throw new InvalidPersonException(e.getMessage());
+        }
         return new PersonRequest(request.user(), request.name().trim(), request.grade(), request.version(), from, terms,
-                contact);
+                contact, tags);
     }
 }

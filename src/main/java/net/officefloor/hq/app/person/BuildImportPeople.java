@@ -69,7 +69,7 @@ public class BuildImportPeople {
             PersonResponse now = people.find(id, stored.id()).orElseThrow();
             PersonRequest edit = new PersonRequest(p.user(), now.name(), p.grade(), null, null,
                     p.terms() != null ? p.terms() : (now.terms() == null ? null : String.valueOf(now.terms())),
-                    p.contact() != null ? p.contact() : now.contact());
+                    p.contact() != null ? p.contact() : now.contact(), now.tags());
             ApplyPerson.edit(id, now.id(), now, edit, people, sheets, audit, rollup);
             done.add(people.find(id, now.id()).orElseThrow());
             updated++;

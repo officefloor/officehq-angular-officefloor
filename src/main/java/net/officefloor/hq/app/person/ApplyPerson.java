@@ -70,6 +70,9 @@ public class ApplyPerson {
         if (contactChanged) {
             people.setContact(id, pid, request.contact());
         }
+        if (!java.util.Objects.equals(request.tags(), stored.tags())) {
+            people.setTags(id, pid, request.tags());
+        }
         PersonResponse edited = people.find(id, pid).orElseThrow();
         java.util.List<String> fields = new java.util.ArrayList<>();
         fields.add("name=" + edited.name());

@@ -10,36 +10,37 @@ package net.officefloor.hq.app.person;
  * {@code aliases} the other names they go by, sorted as names are compared; {@code clashing} whether their name
  * or an alias is already a name or alias on another sheet of the sheet's tree (its ancestors and descendants);
  * {@code originSheet} the sheet they were transferred from (null: never transferred); {@code retirements} their
- * past retirements (each ended by unretiring them), in the order they ended.
+ * past retirements (each ended by unretiring them), in the order they ended; {@code tags} their tags, sorted and
+ * comma separated ("a,b"; null: none).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, String retiredFrom, boolean held, java.util.List<GradeFrom> grades,
         java.util.List<HoldFrom> holds, Integer terms, String contact,
         java.util.List<String> aliases, boolean clashing, String originSheet,
-        java.util.List<PastRetirement> retirements) {
+        java.util.List<PastRetirement> retirements, String tags) {
 
     /** This person with these recorded grades and holds. */
     public PersonResponse with(java.util.List<GradeFrom> grades, java.util.List<HoldFrom> holds) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing, originSheet, retirements);
+                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
     }
 
     /** This person with these aliases. */
     public PersonResponse withAliases(java.util.List<String> aliases) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
     }
 
     /** This person, clashing or not with a name or alias elsewhere in the sheet's tree. */
     public PersonResponse withClashing(boolean clashing) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
     }
 
     /** This person with these past retirements. */
     public PersonResponse withRetirements(java.util.List<PastRetirement> retirements) {
         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements);
+                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
     }
 
     /**

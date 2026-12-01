@@ -34,6 +34,10 @@ public class BuildPerson {
             people.setContact(id, added.id(), request.contact());
             added = people.find(id, added.id()).orElseThrow();
         }
+        if (request.tags() != null) {
+            people.setTags(id, added.id(), request.tags());
+            added = people.find(id, added.id()).orElseThrow();
+        }
         java.util.List<String> fields = new java.util.ArrayList<>();
         fields.add("name=" + added.name());
         fields.add("grade=" + added.grade());

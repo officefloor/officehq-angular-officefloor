@@ -20,7 +20,7 @@ public class PersonRepository {
     private static final String COLUMNS = "SELECT p.id, p.name, (SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
             + " AND (g.from_date IS NULL OR g.from_date <= s.today) ORDER BY g.from_date DESC NULLS LAST"
             + " FETCH FIRST 1 ROW ONLY) AS grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
-            + " p.retired_from, p.terms, p.contact, p.origin_sheet FROM person p JOIN sheet s ON s.id = p.sheet_id";
+            + " p.retired_from, p.terms, p.contact, p.origin_sheet, p.tags FROM person p JOIN sheet s ON s.id = p.sheet_id";
 
     private static final RowMapper<PersonResponse> ROW =
             (rs, n) -> new PersonResponse(rs.getLong("id"), rs.getString("name"), rs.getString("grade"),
@@ -28,7 +28,7 @@ public class PersonRepository {
                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
-                    false, rs.getString("origin_sheet"), List.of());
+                    false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"));
 
     private final JdbcTemplate jdbc;
 
@@ -167,6 +167,14 @@ public class PersonRepository {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?",
                 Integer.class, sheetId, contact, exceptId == null ? -1L : exceptId);
         return n != null && n > 0;
+    }
+
+    /** Set the person's tags (stored form "a,b"; null: none), and note them as used on the sheet. */
+    public void setTags(String sheetId, long id, String tags) {
+        jdbc.update("UPDATE person SET tags = ? WHERE sheet_id = ? AND id = ?", tags, sheetId, id);
+        for (String tag : net.officefloor.hq.app.claim.ClaimTags.split(tags)) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
+        }
     }
 
     /** Set the person's contact (null: none). */
@@ -491,7 +499,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
     }
     /**
-     * Move a person to another sheet: they keep their grades (with their from-dates), terms, contact and aliases, and
+     * Move a person to another sheet: they keep their grades (with their from-dates), terms, contact, tags and aliases, and
      * start with no statements. Their patron links (either way), pool memberships, holds, watchers and fixed period
      * figures stay behind and are dropped. Their claims are moved by the claim store.
      */
@@ -506,7 +514,12 @@ public class PersonRepository {
                 + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
-        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);        // their tags go with them, noted as used on the other sheet
+        for (String tags : jdbc.queryForList("SELECT tags FROM person WHERE id = ? AND tags IS NOT NULL", String.class, id)) {
+            for (String tag : net.officefloor.hq.app.claim.ClaimTags.split(tags)) {
+                jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
+            }
+        }
     }
 
     /**

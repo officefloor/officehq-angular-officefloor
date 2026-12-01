@@ -123,6 +123,13 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           [value]="contact()"
           (input)="onContact($event)"
         />
+        <label for="person-form-tags">Tags (comma separated; blank: none)</label>
+        <input
+          id="person-form-tags"
+          data-testid="person-form-tags"
+          [value]="tags()"
+          (input)="onTags($event)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -243,6 +250,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             — grade <span data-testid="person-grade">{{ gradeNow(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+            — tags <span data-testid="person-tags">{{ personTags(p) }}</span>
             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
             — from sheet <span data-testid="person-origin">{{ p.originSheet ?? '' }}</span>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
@@ -436,6 +444,8 @@ export class PeopleSection {
   protected readonly terms = signal('');
   /** The person's contact typed in; blank for none. */
   protected readonly contact = signal('');
+  /** The person's tags typed in, comma separated; blank for none. */
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal(0);
@@ -694,6 +704,16 @@ export class PeopleSection {
   protected onTerms(e: Event): void {
     this.terms.set((e.target as HTMLInputElement).value);
     this.error.set(null);
+  }
+
+  protected onTags(e: Event): void {
+    this.tags.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  /** A person's tags as shown: sorted, comma and space separated. */
+  protected personTags(p: Person): string {
+    return p.tags ? p.tags.split(',').join(', ') : '';
   }
 
   protected onContact(e: Event): void {
@@ -1171,6 +1191,7 @@ export class PeopleSection {
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
+    this.tags.set(p.tags ? p.tags.split(',').join(', ') : '');
     this.error.set(null);
   }
 
@@ -1187,6 +1208,7 @@ export class PeopleSection {
     const gradeFrom = this.gradeFrom();
     const terms = this.terms().trim();
     const contact = this.contact().trim();
+    const tags = this.tags().trim();
     if (!name.trim()) {
       this.error.set('Type a name for the person.');
       return;
@@ -1202,8 +1224,8 @@ export class PeopleSection {
     }
     this.busy.set(true);
     try {
-      if (id === null) await this.people.add(name, grade, terms, contact);
-      else await this.people.edit(id, name, grade, gradeFrom, terms, contact, this.editingVersion());
+      if (id === null) await this.people.add(name, grade, terms, contact, tags);
+      else await this.people.edit(id, name, grade, gradeFrom, terms, contact, this.editingVersion(), tags);
       this.reset();
     } catch (err: unknown) {
       if (err instanceof PersonConflict) {
@@ -1213,6 +1235,7 @@ export class PeopleSection {
         this.grade.set(this.gradeNow(err.current));
         this.terms.set(err.current.terms === null || err.current.terms === undefined ? '' : String(err.current.terms));
         this.contact.set(err.current.contact ?? '');
+        this.tags.set(err.current.tags ? err.current.tags.split(',').join(', ') : '');
         this.error.set(err.message);
         return;
       }
@@ -1246,6 +1269,7 @@ export class PeopleSection {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 }

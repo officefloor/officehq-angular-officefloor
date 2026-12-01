@@ -138,7 +138,9 @@ export class SummarySection {
   });
 
   protected readonly byTag = computed(() =>
-    this.claims.usedTags().map((tag) => ({ tag, dueTotal: this.claims.tagDueTotal(tag, this.people.list()) })),
+    [...new Set([...this.claims.usedTags(), ...this.people.list().flatMap((p) => (p.tags ? p.tags.split(',') : []))])]
+      .sort()
+      .map((tag) => ({ tag, dueTotal: this.claims.tagDueTotal(tag, this.people.list()) })),
   );
 
   protected readonly byMonth = computed(() =>

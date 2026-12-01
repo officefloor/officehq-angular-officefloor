@@ -53,6 +53,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
   contact: string | null;
+  /** The person's tags, sorted and comma separated ("a,b"); null when they have none. */
+  tags?: string | null;
   /** The other names the person goes by, sorted as names are compared. */
   aliases: string[];
   /** Whether their name or an alias is already a name or alias on another sheet of the tree. */
@@ -204,10 +206,10 @@ export class People {
   }
 
   /** Add a person with their own terms (days; blank: none). */
-  async add(name: string, grade: Grade, terms: string, contact: string): Promise<void> {
+  async add(name: string, grade: Grade, terms: string, contact: string, tags = ''): Promise<void> {
     const { user, sheetId } = this.context();
     const person = await firstValueFrom(
-      this.http.post<Person>(this.base(sheetId), { user, name, grade, terms: terms.trim() || null, contact: contact.trim() || null }),
+      this.http.post<Person>(this.base(sheetId), { user, name, grade, terms: terms.trim() || null, contact: contact.trim() || null, tags: tags.trim() || null }),
     );
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, person]);
   }
@@ -274,7 +276,7 @@ export class People {
    * Save an edit of the person at the version its editor loaded, recording the grade from a date
    * (blank: the sheet's today) and the person's own terms (blank: none); throws PersonConflict when it moved on.
    */
-  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, contact: string, version: number): Promise<void> {
+  async edit(id: number, name: string, grade: Grade, gradeFrom: string, terms: string, contact: string, version: number, tags = ''): Promise<void> {
     const { user, sheetId } = this.context();
     let person: Person;
     try {
@@ -287,6 +289,7 @@ export class People {
           gradeFrom: gradeFrom.trim() || null,
           terms: terms.trim() || null,
           contact: contact.trim() || null,
+          tags: tags.trim() || null,
         }),
       );
     } catch (err: unknown) {
