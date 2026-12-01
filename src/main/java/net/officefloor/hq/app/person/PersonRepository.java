@@ -276,9 +276,16 @@ public class PersonRepository {
                 .toList();
     }
 
-    /** Record the person's grade from a date (null: from the beginning of time), replacing one from that same date. */
+    /**
+     * Record the person's grade from a date (null: from the beginning of time), replacing one from that same date;
+     * the grade holds from then on, so any grade recorded from a later date is dropped.
+     */
     public void setGrade(String sheetId, long id, String grade, java.time.LocalDate from) {
         java.sql.Date fromDate = from == null ? null : java.sql.Date.valueOf(from);
+        if (fromDate != null) {
+            jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date > ?",
+                    sheetId, id, fromDate);
+        }
         int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ?"
                 + " AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", grade, sheetId, id, fromDate);
         if (updated == 0) {

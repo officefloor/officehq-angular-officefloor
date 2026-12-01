@@ -671,6 +671,26 @@ export class Claims {
     return { reassigned, refused };
   }
 
+  /**
+   * Re-date every ticked claim to one date, one at a time in list order, by the rules of re-dating one
+   * claim; one the store refuses is left as it is. Answers how many were re-dated and how many refused;
+   * clears the ticks.
+   */
+  async bulkRedate(personOrder: readonly number[], date: string): Promise<{ redated: number; refused: number }> {
+    let redated = 0;
+    let refused = 0;
+    for (const id of this.selectedInOrder(personOrder)) {
+      try {
+        await this.redate(id, date);
+        redated++;
+      } catch {
+        refused++;
+      }
+    }
+    this.selected.set(new Set());
+    return { redated, refused };
+  }
+
   /** Apply one status action to every ticked claim in list order; counts those done and refused. */
   private async bulkStatus(
     personOrder: readonly number[],

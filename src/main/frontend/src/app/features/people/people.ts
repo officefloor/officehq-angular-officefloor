@@ -204,6 +204,25 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           </span>
         }
       </p>
+      <p>
+        <label for="bulk-redate-date">Re-date selected claims to</label>
+        <input
+          id="bulk-redate-date"
+          type="date"
+          data-testid="bulk-redate-date"
+          [value]="bulkRedateDate()"
+          (input)="onBulkRedateDate($event)"
+        />
+        <button type="button" data-testid="bulk-redate" [disabled]="bulkBusy()" (click)="bulkRedate()">
+          Re-date selected claims
+        </button>
+        @if (bulkRedateResult(); as r) {
+          <span role="status">
+            Re-dated <strong data-testid="bulk-redated">{{ r.redated }}</strong>,
+            refused <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
+          </span>
+        }
+      </p>
       <form (submit)="bulkGrade($event)" aria-label="Grade the selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()" (change)="onBulkGrade($event)">
@@ -552,6 +571,10 @@ export class PeopleSection {
   protected readonly bulkReassignTo = signal<number | null>(null);
   /** How many claims the last bulk move moved and refused; cleared while one runs. */
   protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  /** The date the ticked claims are re-dated to. */
+  protected readonly bulkRedateDate = signal('');
+  /** How many claims the last bulk re-date re-dated and refused; cleared while one runs. */
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
   /** The ids of the people ticked for a bulk grade. */
   protected readonly selected = signal<ReadonlySet<number>>(new Set());
   protected readonly bulkGradeValue = signal<Grade>('A');
@@ -577,6 +600,7 @@ export class PeopleSection {
         this.bulkResult.set(null);
         this.bulkSettleResult.set(null);
         this.bulkReassignResult.set(null);
+        this.bulkRedateResult.set(null);
         this.selected.set(new Set());
         this.bulkGraded.set(null);
         this.bulkGradeError.set(null);
@@ -636,6 +660,30 @@ export class PeopleSection {
           ? { reassigned: 0, refused: this.claims.selected().size }
           : await this.claims.bulkReassign(order, to),
       );
+    } finally {
+      this.bulkBusy.set(false);
+    }
+  }
+
+  protected onBulkRedateDate(e: Event): void {
+    this.bulkRedateDate.set((e.target as HTMLInputElement).value);
+  }
+
+  /** Re-date the ticked claims in list order, each as its row's re-date would; each the store refuses is counted. */
+  protected async bulkRedate(): Promise<void> {
+    if (this.bulkBusy()) return;
+    this.bulkBusy.set(true);
+    this.bulkRedateResult.set(null);
+    try {
+      const date = this.bulkRedateDate().trim();
+      const order = this.people.list().map((p) => p.id);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        this.bulkRedateResult.set(await this.claims.bulkRedate(order, date));
+      } else {
+        const refused = this.claims.selected().size;
+        this.claims.selected.set(new Set());
+        this.bulkRedateResult.set({ redated: 0, refused });
+      }
     } finally {
       this.bulkBusy.set(false);
     }
