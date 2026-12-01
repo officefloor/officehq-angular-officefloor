@@ -1,0 +1,49 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 5be91882..1f264a2f 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -227,6 +227,30 @@ export class Claims {
+     return sum;
+   }
+ 
++  /**
++   * A person's carried figure for a period: the due (as shown now) of their claims whose due-by falls in a
++   * period ending before this one starts and that count by the live rules, still open (OPEN or PENDING) by
++   * their status at the end of this period's last day; n/a skipped; with two decimals.
++   */
++  personPeriodCarried(
++    p: { from: string; to: string },
++    all: readonly { from: string; to: string }[],
++    person: { id: number; grades: GradeHistory },
++  ): string {
++    const earlier = all.filter((q) => q.to < p.from);
++    let sum = 0;
++    for (const c of this.byPerson().get(person.id) ?? []) {
++      const home = all.find((q) => q.from <= c.dueBy && c.dueBy <= q.to);
++      if (!home || !earlier.includes(home)) continue;
++      const status = statusAt(c, p.to);
++      if (status !== 'OPEN' && status !== 'PENDING') continue;
++      if (!this.liveAt(c, p.to)) continue;
++      const d = this.due(c, person.grades);
++      if (d !== 'n/a') sum += toCents(d);
++    }
++    return formatCents(sum);
++  }
++
+   /**
+    * A person's due-total for a period as the screen shows it: the one fixed when the period was closed
+    * (0.00 for a person added after that), else worked live.
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 6c22f09d..8a94454b 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -29,6 +29,9 @@ import { Settings } from '../settings/settings.service';
+           {{ period.name }}:
+           <strong [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
+             claims.shownPersonPeriodDueTotal(period, { id: personId(), grades: personGrades() }) | fig
++          }}</strong>, carried
++          <strong [attr.data-testid]="'person-period-' + period.name + '-carried'">{{
++            claims.personPeriodCarried(period, periods.list(), { id: personId(), grades: personGrades() }) | fig
+           }}</strong>
+         </li>
+       }
