@@ -1,0 +1,64 @@
+{
+  "checkpoint": 171,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp171_review-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "94adf16ee247e4abbf87c1de68736699115fbf6e",
+  "reset_sha": "",
+  "preagent_sha": "3c3e4608390803d26ea8718da28acf09ac4bd814",
+  "prev_sha": "3c3e4608390803d26ea8718da28acf09ac4bd814",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8967004000000001,
+    "input_tokens": 38,
+    "output_tokens": 9361,
+    "cache_read_tokens": 932002,
+    "cache_creation_tokens": 65366,
+    "num_turns": 20,
+    "duration_ms": 353457,
+    "duration_api_ms": 86381,
+    "model": "claude-opus-5-5",
+    "session_id": "89401470-c682-49ad-8387-f3b14cb199e8",
+    "stop_reason": "success",
+    "result_text": "I've added the review SLA, and all 4 tests in the acceptance spec pass when run with `bin/e2e`.\n\n**How it works**\n- **The setting:** review SLA is a new, undated settings field (`setting-review-sla`). The value in force shows in `setting-review-sla-current`, and blank means no SLA. It accepts whole days from 0 to 9999; anything else is refused with an error. Each save writes `SETTING_CHANGED \u2026 key=review-sla value=<days>` to the audit file, with an empty value when cleared.\n- **Review-late flag:** each claim row now shows `claim-review-late` as yes or no. A claim shows \"yes\" when it is in REVIEW and its review day plus the SLA is before the sheet's today.\n- **Review day:** I take this from the date on the claim's last \"went to REVIEW\" status-log entry. That date is the sheet's today at the moment of the change, so no new per-claim column was needed.\n- **Summary:** the \"By status\" table has a new footer row, `summary-review-late-count`, counting the claims flagged as review-late.\n\nOne design choice: review-late is worked out in the browser, the same way \"overdue\" already is, rather than on the server. The server only stores the SLA itself.\n\n**Files changed**\n- **Database:** new migration `V91__review_sla.sql`, which adds a `review_sla` column to the `sheet` table.\n- **Server:** `SettingsRequest`, `ValidSettings`, `ValidateSettings`, `ApplySettings`, `SettingsRepository` and `SettingsResponse`, following the pattern of the existing escalate-after setting.\n- **Front end:** `settings.service.ts` and `settings.ts` for the field, `claims.service.ts` for the review-late check, `person-claims.ts` for the row flag, and `summary.ts` for the count.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8967004000000001,
+        "num_turns": 20,
+        "duration_ms": 353457,
+        "duration_api_ms": 86381,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp171.agent.jsonl",
+  "agent_diff_file": "cp171.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
