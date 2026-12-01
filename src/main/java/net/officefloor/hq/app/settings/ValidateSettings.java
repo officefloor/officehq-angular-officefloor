@@ -19,7 +19,8 @@ public class ValidateSettings {
     /** The keys of the dated settings, which take a from-date. */
     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
             "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "clerk-limit", "cap", "proof-threshold", "note-threshold",
-            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold");
+            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold",
+            "clerk-limit-A", "clerk-limit-B", "clerk-limit-C");
 
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException, ViewerRefusedException {
@@ -146,6 +147,27 @@ public class ValidateSettings {
                             + " must be 0.00 or more with up to two decimals, or blank for none.");
                 } else {
                     gradeProofThreshold.put(grade, java.util.Optional.of(new BigDecimal(text).setScale(2)));
+                }
+            }
+        }
+        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeClerkLimit = new java.util.TreeMap<>();
+        if (request.gradeClerkLimit() != null) {
+            for (java.util.Map.Entry<String, String> e : request.gradeClerkLimit().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!GRADES.contains(grade)) {
+                    throw new InvalidSettingException("A clerk limit can be set only for grade A, B or C.");
+                }
+                if (e.getValue() == null) {
+                    continue;
+                }
+                String text = e.getValue().trim();
+                if (text.isEmpty()) {
+                    gradeClerkLimit.put(grade, java.util.Optional.empty());
+                } else if (!AMOUNT.matcher(text).matches()) {
+                    throw new InvalidSettingException("The clerk limit of grade " + grade
+                            + " must be 0.00 or more with up to two decimals, or blank for none.");
+                } else {
+                    gradeClerkLimit.put(grade, java.util.Optional.of(new BigDecimal(text).setScale(2)));
                 }
             }
         }
@@ -382,7 +404,7 @@ public class ValidateSettings {
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
                 roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
-                slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade));
+                slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade, gradeClerkLimit));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

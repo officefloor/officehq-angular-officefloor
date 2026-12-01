@@ -132,7 +132,9 @@ public class ApplyClaimStatus {
             throw new InvalidClaimException("Only a steward can approve a PENDING claim.");
         }
         if (settle && !steward) {
-            BigDecimal limit = settings.clerkLimit(id).orElse(null);
+            java.time.LocalDate today = sheets.today(id).orElse(null);
+            String grade = today == null ? null : claims.gradeOn(id, current.personId(), today);
+            BigDecimal limit = settings.clerkLimit(id, grade).orElse(null);
             BigDecimal due = claims.due(id, cid);
             if (limit != null && due != null && due.compareTo(limit) > 0) {
                 // above the clerk limit: the claim waits for a steward's approval

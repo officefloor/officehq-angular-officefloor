@@ -23,6 +23,10 @@ public class ApplySettings {
             dated(id, request, SettingsRepository.CLERK_LIMIT,
                     request.clerkLimit() == null ? null : request.clerkLimit().toPlainString(), today, settings, audit);
         }
+        for (java.util.Map.Entry<String, java.util.Optional<java.math.BigDecimal>> e : request.gradeClerkLimit().entrySet()) {
+            dated(id, request, SettingsRepository.gradeClerkLimitKey(e.getKey()),
+                    e.getValue().map(java.math.BigDecimal::toPlainString).orElse(null), today, settings, audit);
+        }
         if (request.floor() != null) {
             dated(id, request, SettingsRepository.FLOOR, request.floor().toPlainString(), today, settings, audit);
         }

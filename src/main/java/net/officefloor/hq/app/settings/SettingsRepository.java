@@ -132,6 +132,11 @@ public class SettingsRepository {
         return "terms-" + grade;
     }
 
+    /** The key of a grade's own clerk limit. */
+    public static String gradeClerkLimitKey(String grade) {
+        return "clerk-limit-" + grade;
+    }
+
     /** The key of a grade's own proof threshold. */
     public static String gradeProofThresholdKey(String grade) {
         return "proof-threshold-" + grade;
@@ -225,6 +230,20 @@ public class SettingsRepository {
     /** The sheet's clerk limit in force on its today; empty when there is none. */
     public Optional<BigDecimal> clerkLimit(String sheetId) {
         return money(dated(sheetId, CLERK_LIMIT).on(today(sheetId)));
+    }
+
+    /**
+     * The clerk limit in force for a claim of a person of the grade: the grade's own limit in force on the
+     * sheet's today when one is set, else the sheet's; empty when there is none.
+     */
+    public Optional<BigDecimal> clerkLimit(String sheetId, String grade) {
+        if (grade != null) {
+            Optional<BigDecimal> own = money(dated(sheetId, gradeClerkLimitKey(grade)).on(today(sheetId)));
+            if (own.isPresent()) {
+                return own;
+            }
+        }
+        return clerkLimit(sheetId);
     }
 
     /** The sheet's floor in force on its today: a claim's live due is at least this (two decimals). */

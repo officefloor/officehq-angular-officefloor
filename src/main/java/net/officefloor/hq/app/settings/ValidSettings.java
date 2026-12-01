@@ -29,7 +29,8 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
         boolean escalateAfterChanged, Integer escalateAfter,
         boolean reviewSlaChanged, Integer reviewSla,
         boolean proofKindsChanged, String proofKinds,
-        boolean defaultGradeChanged, String defaultGrade) {
+        boolean defaultGradeChanged, String defaultGrade,
+        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeClerkLimit) {
 
     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {
