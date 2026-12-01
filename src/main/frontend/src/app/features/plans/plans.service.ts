@@ -19,6 +19,8 @@ export interface Plan {
   generated: number;
   /** The first five plan dates after the sheet's today and on or before the end (yyyy-mm-dd). */
   nextDates: string[];
+  /** Whether the plan is paused now: its dates from the day paused until resumed are skipped. */
+  paused: boolean;
 }
 
 /** The plans on the active sheet, in the order they were added; re-read each time a sheet is loaded. */
@@ -56,6 +58,18 @@ export class Plans {
       this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${personId}/plans`, { user, ...f }),
     );
     if (this.session.sheet()?.id === sheetId) this.list.update((l) => [...l, plan]);
+  }
+
+  /** Pause (on) or resume (off) a plan as of the sheet's today. Rejects when the store refuses it. */
+  async setPaused(planId: number, on: boolean): Promise<void> {
+    const { user, sheetId } = this.context();
+    const plan = await firstValueFrom(
+      this.http.post<Plan>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/${on ? 'pause' : 'resume'}`,
+        { user },
+      ),
+    );
+    if (this.session.sheet()?.id === sheetId) this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
   }
 
   /** Make the plans' due claims; resolves to how many were made. */

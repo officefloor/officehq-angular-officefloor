@@ -25,8 +25,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * For every plan on the sheet, in the order added, a DRAFT claim of the plan's amount with an empty note for each plan
- * date (the start, then every N days; or the day of the month in every month from the start's) up to the end and the sheet's today that has none yet. A date the claim form
- * refuses (a closed period, a retirement) is skipped, to be tried again next time. Each claim is audited as CLAIM_ADDED.
+ * date (the start, then every N days; or the day of the month in every month from the start's) up to the end and the sheet's today that has none yet and that no pause skips (on or after the day paused and before the day resumed). A date the claim form
+ * refuses (a closed period, a retirement) is skipped, to be tried again next time. A viewer's generate makes nothing (none made). Each claim is audited as CLAIM_ADDED.
  */
 public class GeneratePlanClaims {
     public void generate(@PathVariable("sheetId") String sheetId, @Val PlanGenerateRequest request,
@@ -36,6 +36,11 @@ public class GeneratePlanClaims {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
         List<ClaimResponse> made = new ArrayList<>();
+        if (SettingsRepository.VIEWER.equals(settings.roleOf(id, request.user()))) {
+            // a viewer makes nothing: the generate goes through with none made, writing nothing
+            out.set(new PlansGenerated(0, List.of(), plans.list(id)));
+            return;
+        }
         for (PlanResponse plan : plans.list(id)) {
             String name = people.name(id, plan.personId()).orElse(null);
             if (name == null) {
@@ -44,8 +49,9 @@ public class GeneratePlanClaims {
             LocalDate end = LocalDate.parse(plan.end());
             LocalDate last = end.isBefore(today) ? end : today;
             java.util.Set<LocalDate> done = plans.datesMade(plan.id());
+            List<PlanPause> pauses = plans.pauses(plan.id());
             for (LocalDate date : planDates(plan, last)) {
-                if (done.contains(date)) {
+                if (done.contains(date) || PlanPause.skipped(pauses, date)) {
                     continue;
                 }
                 try {
@@ -70,11 +76,14 @@ public class GeneratePlanClaims {
         out.set(new PlansGenerated(made.size(), List.copyOf(made), plans.list(id)));
     }
 
-    /** The first (at most) count plan dates after today and on or before the plan's end, as yyyy-mm-dd. */
-    static List<String> nextDates(PlanResponse plan, LocalDate today, int count) {
+    /**
+     * The first (at most) count plan dates after today and on or before the plan's end, as yyyy-mm-dd, leaving out
+     * the dates a pause skips (a plan still paused has none).
+     */
+    static List<String> nextDates(PlanResponse plan, List<PlanPause> pauses, LocalDate today, int count) {
         List<String> next = new ArrayList<>();
         for (LocalDate date : planDates(plan, LocalDate.parse(plan.end()))) {
-            if (date.isAfter(today)) {
+            if (date.isAfter(today) && !PlanPause.skipped(pauses, date)) {
                 next.add(date.toString());
                 if (next.size() == count) {
                     break;

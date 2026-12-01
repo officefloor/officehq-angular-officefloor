@@ -16,7 +16,17 @@ type PlanField = 'amount' | 'start' | 'every' | 'day' | 'end';
           @if (pl.day !== null) { monthly on day {{ pl.day }} } @else { every {{ pl.every }} days }
           to {{ pl.end }} —
           made <span data-testid="plan-generated">{{ pl.generated }}</span>;
-          next <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
+          next <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>;
+          paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+          <button type="button" data-testid="plan-pause" [disabled]="rowBusy() === pl.id" (click)="pause(pl.id, true)">
+            Pause<span class="visually-hidden"> plan from {{ pl.start }}</span>
+          </button>
+          <button type="button" data-testid="plan-resume" [disabled]="rowBusy() === pl.id" (click)="pause(pl.id, false)">
+            Resume<span class="visually-hidden"> plan from {{ pl.start }}</span>
+          </button>
+          @if (rowErrors()[pl.id]; as err) {
+            <span role="alert" data-testid="plan-error">{{ err }}</span>
+          }
         </li>
       }
     </ul>
@@ -64,11 +74,16 @@ export class PersonPlans {
   protected readonly form = signal<Record<PlanField, string>>({ amount: '', start: '', every: '', day: '', end: '' });
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly rowErrors = signal<Record<number, string>>({});
+  protected readonly rowBusy = signal<number | null>(null);
 
   constructor() {
     effect(() => {
       this.session.loads();
-      untracked(() => this.error.set(null));
+      untracked(() => {
+        this.error.set(null);
+        this.rowErrors.set({});
+      });
     });
   }
 
@@ -76,6 +91,22 @@ export class PersonPlans {
     const value = (e.target as HTMLInputElement).value;
     this.form.update((f) => ({ ...f, [field]: value }));
     this.error.set(null);
+  }
+
+  protected async pause(planId: number, on: boolean): Promise<void> {
+    if (this.rowBusy() !== null) return;
+    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
+    this.rowBusy.set(planId);
+    try {
+      await this.plans.setPaused(planId, on);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error ? err.error : null;
+      const message = refusal ?? (on ? 'The plan could not be paused.' : 'The plan could not be resumed.');
+      this.rowErrors.update((m) => ({ ...m, [planId]: message }));
+    } finally {
+      this.rowBusy.set(null);
+    }
   }
 
   protected async add(e: Event): Promise<void> {

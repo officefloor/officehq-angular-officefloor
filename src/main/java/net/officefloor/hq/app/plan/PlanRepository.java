@@ -25,14 +25,17 @@ public class PlanRepository {
         this.jdbc = jdbc;
     }
 
-    private static PlanResponse row(java.sql.ResultSet rs) throws java.sql.SQLException {
+    private PlanResponse row(java.sql.ResultSet rs) throws java.sql.SQLException {
         PlanResponse plan = new PlanResponse(rs.getLong("id"), rs.getLong("person_id"),
                 rs.getBigDecimal("amount").setScale(2).toPlainString(),
                 rs.getDate("start_date").toLocalDate().toString(), (Integer) rs.getObject("every_days", Integer.class),
                 (Integer) rs.getObject("day_of_month", Integer.class),
-                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of());
+                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of(), false);
+        List<PlanPause> pauses = pauses(plan.id());
+        plan = plan.withPaused(pauses.stream().anyMatch(p -> p.resumedOn() == null));
         Date today = rs.getDate("sheet_today");
-        return today == null ? plan : plan.withNextDates(GeneratePlanClaims.nextDates(plan, today.toLocalDate(), 5));
+        return today == null ? plan
+                : plan.withNextDates(GeneratePlanClaims.nextDates(plan, pauses, today.toLocalDate(), 5));
     }
 
     /** The sheet's plans, in the order they were added. */
@@ -58,6 +61,30 @@ public class PlanRepository {
         }, keys);
         long id = keys.getKey().longValue();
         return jdbc.query(SELECT + "WHERE p.id = ?", (rs, n) -> row(rs), id).get(0);
+    }
+
+    /** The plan on the sheet, if there is one. */
+    public java.util.Optional<PlanResponse> find(String sheetId, long planId) {
+        return jdbc.query(SELECT + "WHERE p.sheet_id = ? AND p.id = ?", (rs, n) -> row(rs), sheetId, planId).stream()
+                .findFirst();
+    }
+
+    /** The plan's pauses, in the order made. */
+    public List<PlanPause> pauses(long planId) {
+        return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",
+                (rs, n) -> new PlanPause(rs.getDate("paused_on").toLocalDate(),
+                        rs.getDate("resumed_on") == null ? null : rs.getDate("resumed_on").toLocalDate()),
+                planId);
+    }
+
+    public void pause(String sheetId, long planId, LocalDate on) {
+        jdbc.update("INSERT INTO plan_pause (sheet_id, plan_id, paused_on) VALUES (?, ?, ?)", sheetId, planId,
+                Date.valueOf(on));
+    }
+
+    public void resume(long planId, LocalDate on) {
+        jdbc.update("UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL", Date.valueOf(on),
+                planId);
     }
 
     /** The plan dates the plan has made its claim for. */

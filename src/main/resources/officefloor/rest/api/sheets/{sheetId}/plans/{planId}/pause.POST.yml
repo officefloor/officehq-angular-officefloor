@@ -1,0 +1,12 @@
+# Pause a plan (POST /api/sheets/{sheetId}/plans/{planId}/pause) as of the sheet's today. Pausing a paused plan
+# or resuming a running one is refused (400) and writes nothing. Audited as PLAN_PAUSED.
+validate:
+  class: net.officefloor.hq.app.plan.ValidatePlanPause
+  next: change
+change:
+  class: net.officefloor.hq.app.plan.PausePlan
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.plan.RespondWithPlan
+  govern: [ transaction ]
