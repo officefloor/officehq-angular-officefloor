@@ -12,10 +12,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 /**
  * Merge a person into another (a steward only; not into themselves, and neither of them retired). The merged
  * person's claims move to the other (numbers and dates kept, listed after the other's claims in the order they were
- * added, each losing any figure a statement bound); their name and aliases become aliases of the other; their patrons
+ * added, each keeping any figure a statement bound); their name and aliases become aliases of the other; their patrons
  * are added to the other's and anyone naming them names the other instead (never themselves, no repeats); their pool
- * memberships move to the other (shares added where the other is already a member). Their statements, holds, watchers
- * and contact are dropped and they leave the sheet. PERSON_MERGED is written, then the rollup of the figures that moved.
+ * memberships move to the other (shares added where the other is already a member). Their statements join the other's
+ * (the count becomes the other's plus theirs; the other's last statement stays, or, having none, becomes theirs). Their
+ * holds, watchers and contact are dropped and they leave the sheet. PERSON_MERGED is written, then the rollup of the figures that moved.
  */
 public class MergePerson {
     public void merge(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,

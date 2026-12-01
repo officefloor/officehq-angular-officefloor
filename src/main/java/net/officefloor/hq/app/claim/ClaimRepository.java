@@ -670,7 +670,7 @@ public class ClaimRepository {
             jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
             jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
         }
-        jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ref = NULL, settle_batch = NULL,"
+        jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, settle_batch = NULL,"
                 + " batch_key = NULL, locked_by = NULL, claim_number = NULL WHERE sheet_id = ? AND person_id = ?",
                 toSheet, fromSheet, personId);
         for (String tags : jdbc.queryForList("SELECT tags FROM claim WHERE sheet_id = ? AND person_id = ? AND tags IS NOT NULL",

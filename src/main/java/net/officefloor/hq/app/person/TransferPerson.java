@@ -19,12 +19,12 @@ import org.springframework.web.bind.annotation.PathVariable;
  * Transfer a person to another sheet by id (a steward only; not a retired person, not to this sheet itself, and not
  * when their name, an alias or their contact is already used elsewhere in the other sheet's tree). When a person on
  * the other sheet already has their name or an alias (as names are compared), the arriving person is merged into
- * them exactly as a merge does (claims after theirs, aliases joined, bound figures lost) and the other sheet writes
+ * them exactly as a merge does (claims after theirs, aliases joined, bound figures kept, statements joined) and the other sheet writes
  * PERSON_TRANSFERRED then PERSON_MERGED; refused when their names match more than one person there or that person
  * is retired. They arrive with every grade (and its
  * from-date), their terms, contact, aliases and claims (status, dates, notes, tags, frozen figures, logs); each claim
  * that had a number takes the other sheet's next number, in the order the claims were opened. Figures a statement
- * bound are lost, the statement count starts at 0 and references are not carried. Patron links, pool memberships,
+ * bound are kept, as are their statements (count, last statement), and references are not carried. Patron links, pool memberships,
  * holds and watches stay behind and are dropped. Each sheet writes PERSON_TRANSFERRED, then its rollup lines.
  */
 public class TransferPerson {
