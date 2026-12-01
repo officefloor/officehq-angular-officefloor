@@ -186,6 +186,14 @@ import { ClaimTimeline } from './claim-timeline';
           <button type="button" data-testid="claim-comment-add" (click)="addComment(c)">
             Add comment<span class="visually-hidden"> to claim {{ c.amount }} on {{ c.date }}</span>
           </button>
+          <label [for]="'claim-settle-date-' + c.id">Settle as of<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span></label>
+          <input
+            [id]="'claim-settle-date-' + c.id"
+            type="date"
+            data-testid="claim-settle-date"
+            [value]="settleDates()[c.id] ?? ''"
+            (input)="onSettleDate($event, c)"
+          />
           @for (a of actions; track a.action) {
             <button type="button" [attr.data-testid]="'claim-' + a.action" (click)="act(c, a.action)">
               {{ a.label }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
@@ -375,6 +383,8 @@ export class PersonClaims {
   protected readonly inlineAmounts = signal<Readonly<Record<number, string>>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Readonly<Record<number, string>>>({});
+  /** The date typed to settle each claim as of (blank: as it stands now), by claim id. */
+  protected readonly settleDates = signal<Readonly<Record<number, string>>>({});
   /** The reason chosen from the sheet's list for voiding each claim, by claim id. */
   protected readonly voidReasons = signal<Readonly<Record<number, string>>>({});
   protected readonly settings = inject(Settings);
@@ -510,6 +520,12 @@ export class PersonClaims {
     } finally {
       this.acting.delete(c.id);
     }
+  }
+
+  protected onSettleDate(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.settleDates.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
   }
 
   protected onDeferDate(e: Event, c: Claim): void {
@@ -812,6 +828,14 @@ export class PersonClaims {
         }
         await this.claims.changeStatus(c.id, action, reason);
         this.voidReasons.update((r) => ({ ...r, [c.id]: '' }));
+      } else if (action === 'settle') {
+        const on = (this.settleDates()[c.id] ?? '').trim();
+        if (on && !/^\d{4}-\d{2}-\d{2}$/.test(on)) {
+          this.actionError.set({ id: c.id, message: 'Pick the date (yyyy-mm-dd) to settle the claim as of.' });
+          return;
+        }
+        await this.claims.changeStatus(c.id, action, undefined, undefined, on || undefined);
+        this.settleDates.update((r) => ({ ...r, [c.id]: '' }));
       } else {
         await this.claims.changeStatus(c.id, action);
       }

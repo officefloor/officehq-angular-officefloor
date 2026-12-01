@@ -22,7 +22,16 @@ public class ValidateClaimStatus {
             if (batch != null && batch.length() > 64) {
                 throw new InvalidClaimException("A bulk settle key is at most 64 characters.");
             }
-            yield new ClaimStatusChange(user, "SETTLED", List.of("OPEN"), "CLAIM_SETTLED", null, batch);
+            String onText = request.on() == null ? "" : request.on().trim();
+            java.time.LocalDate on = null;
+            if (!onText.isEmpty()) {
+                try {
+                    on = java.time.LocalDate.parse(onText);
+                } catch (java.time.format.DateTimeParseException notADate) {
+                    throw new InvalidClaimException("The settle date must be a date (yyyy-mm-dd).");
+                }
+            }
+            yield new ClaimStatusChange(user, "SETTLED", List.of("OPEN"), "CLAIM_SETTLED", null, batch, on);
         }
         case "void" -> {
             // the reason chosen from the sheet's void reasons (null: none chosen); checked against the list on apply

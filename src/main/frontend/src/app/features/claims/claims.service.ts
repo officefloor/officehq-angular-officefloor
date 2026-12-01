@@ -913,10 +913,10 @@ export class Claims {
    * Open, settle, void (with a reason chosen from the sheet's list, while it has any), approve or reject (with a reason) a claim; the store refuses a change its status
    * does not allow.
    */
-  async changeStatus(id: number, action: ClaimAction, reason?: string, batch?: string): Promise<void> {
+  async changeStatus(id: number, action: ClaimAction, reason?: string, batch?: string, on?: string): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(
-      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action, reason, batch }),
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/status`, { user, action, reason, batch, on }),
     );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));

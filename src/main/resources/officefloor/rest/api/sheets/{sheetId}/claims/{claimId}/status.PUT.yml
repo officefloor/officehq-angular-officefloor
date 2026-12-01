@@ -8,6 +8,9 @@
 # PENDING instead. Opening a claim whose due is above the review threshold in force on its date sends it to REVIEW
 # (no number yet); review (REVIEW -> OPEN, a steward only) numbers it. delete (DRAFT -> DELETED, which counts nowhere) and restore (DELETED -> DRAFT, only on the
 # sheet-today it was deleted, by its last DELETED log line).
+# A settle may name a date "on" (yyyy-mm-dd) on or before the sheet's today: the claim is frozen at its due as it stood at
+# the end of that date (as the as-of view works it out) and CLAIM_SETTLED ends with on=<date>; a later date, or a claim
+# that did not exist then, is refused with 400.
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaimStatus
   next: apply

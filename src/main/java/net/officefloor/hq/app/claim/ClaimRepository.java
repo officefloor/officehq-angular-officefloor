@@ -574,6 +574,11 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
 
+    /** Fix a SETTLED claim's due at the given figure (null: n/a). */
+    public void setSettledDue(String sheetId, long id, BigDecimal due) {
+        jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+    }
+
     /** The figure under a claim's due: the one its last statement bound it to, else its live figure. */
     private BigDecimal figure(String sheetId, ClaimResponse c) {
         if (Dues.bound(c)) {

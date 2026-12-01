@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.asof.AsOfView;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.Watchers;
@@ -18,9 +19,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyClaimStatus {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimStatusChange change, SheetRepository sheets, ClaimRepository claims, PersonRepository people,
-            Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings, Out<ClaimResponse> claim)
-            throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
-        claim.set(change(sheetId, claimId, change, sheets, claims, people, audit, rollup, periods, settings));
+            Audit audit, Rollup rollup, PeriodRepository periods, SettingsRepository settings, AsOfView view,
+            Out<ClaimResponse> claim) throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
+        claim.set(change(sheetId, claimId, change, sheets, claims, people, audit, rollup, periods, settings, false, view));
     }
 
     /** Make one status change to one claim, as the status endpoint does; answers the changed claim. */
@@ -38,6 +39,18 @@ public class ApplyClaimStatus {
             ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
             SettingsRepository settings, boolean judgedElsewhere)
             throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
+        return change(sheetId, claimId, change, sheets, claims, people, audit, rollup, periods, settings,
+                judgedElsewhere, null);
+    }
+
+    /**
+     * Make one status change to one claim; a settle as of a date (with the as-of view to work it out) freezes the
+     * claim's due as it stood at the end of that date.
+     */
+    static ClaimResponse change(String sheetId, String claimId, ClaimStatusChange change, SheetRepository sheets,
+            ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup, PeriodRepository periods,
+            SettingsRepository settings, boolean judgedElsewhere, AsOfView view)
+            throws SheetNotFoundException, ClaimNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         String batchKey = change.batch();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -49,6 +62,26 @@ public class ApplyClaimStatus {
         }
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         ClosedPeriods.refuse(periods, id, current);
+        // a settle as of a date freezes the claim's due as it stood at the end of that date (as the as-of view
+        // works it out); a date after the sheet's today, or a claim that did not exist then, is refused
+        java.time.LocalDate settleOn = "CLAIM_SETTLED".equals(change.event()) ? change.on() : null;
+        Then then = null;
+        if (settleOn != null) {
+            java.time.LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+            if (settleOn.isAfter(today)) {
+                throw new InvalidClaimException("A claim cannot be settled as of " + settleOn
+                        + ", after the sheet's today (" + today + ").");
+            }
+            if (view == null) {
+                throw new InvalidClaimException("A claim cannot be settled as of a date here.");
+            }
+            long claim = cid;
+            then = view.read(id, settleOn.toString(),
+                    () -> claims.find(id, claim).isEmpty() ? null : new Then(claims.due(id, claim)));
+            if (then == null) {
+                throw new InvalidClaimException("The claim did not exist on " + settleOn + ": it cannot be settled as of then.");
+            }
+        }
         String action = switch (change.event()) {
             case "CLAIM_OPENED" -> "open";
             case "CLAIM_SETTLED" -> "settle";
@@ -135,7 +168,7 @@ public class ApplyClaimStatus {
             java.time.LocalDate today = sheets.today(id).orElse(null);
             String grade = today == null ? null : claims.gradeOn(id, current.personId(), today);
             BigDecimal limit = settings.clerkLimit(id, grade).orElse(null);
-            BigDecimal due = claims.due(id, cid);
+            BigDecimal due = then != null ? then.due() : claims.due(id, cid);
             if (limit != null && due != null && due.compareTo(limit) > 0) {
                 // above the clerk limit: the claim waits for a steward's approval
                 change = new ClaimStatusChange(change.user(), "PENDING", List.of("OPEN"), "CLAIM_PENDING");
@@ -169,6 +202,10 @@ public class ApplyClaimStatus {
         } else if ("SETTLED".equals(change.to())) {
             // frozen at the figure its last statement bound it to, else its live figure (an approved PENDING claim too)
             claims.freezeDue(id, cid);
+            if (then != null && "CLAIM_SETTLED".equals(change.event())) {
+                // settled as of a date: frozen at its due as it stood at the end of that date
+                claims.setSettledDue(id, cid, then.due());
+            }
         }
         if (settle) {
             // settled (or sent to PENDING) by a bulk settle: it joins that batch; one at a time: in none
@@ -192,6 +229,9 @@ public class ApplyClaimStatus {
         }
         if ("SETTLED".equals(changed.status())) {
             fields.add("due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
+        }
+        if (then != null && "SETTLED".equals(changed.status()) && "CLAIM_SETTLED".equals(change.event())) {
+            fields.add("on=" + settleOn);
         }
         if (voidSettled) {
             fields.add("reversed=" + (changed.settledDue() == null ? "n/a" : changed.settledDue()));
@@ -241,6 +281,10 @@ public class ApplyClaimStatus {
                 }
             }
         }
+    }
+
+    /** A claim as it stood at the end of a settle's as-of date: its due then (null when n/a). */
+    private record Then(BigDecimal due) {
     }
 
     /** The date a SETTLED claim was settled: that of the last SETTLED line of its status log; null when none. */
