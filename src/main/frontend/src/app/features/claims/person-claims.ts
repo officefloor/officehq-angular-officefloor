@@ -322,6 +322,7 @@ export class PersonClaims {
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
     { action: 'void', label: 'Void' },
+    { action: 'review', label: 'Review' },
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
     { action: 'delete', label: 'Delete' },

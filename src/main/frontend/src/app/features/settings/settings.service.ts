@@ -130,6 +130,8 @@ export interface SettingsChange {
   proofThreshold?: string;
   /** Blank: no note threshold. */
   noteThreshold?: string;
+  /** Blank: no review threshold. */
+  reviewThreshold?: string;
   /** The permission entries being changed, by action; blank: the standing rule. */
   permissions?: Record<string, string>;
   /** The from-date of each dated setting being changed, by key; left out or blank: the sheet's today. */
@@ -229,6 +231,8 @@ export class Settings {
   });
   /** The note threshold in force on the sheet's today; null when there is none or while being read. */
   readonly noteThreshold = computed(() => this.valueOn('note-threshold', this.today()));
+  /** The review threshold in force on the sheet's today; null when there is none or while being read. */
+  readonly reviewThreshold = computed(() => this.valueOn('review-threshold', this.today()));
 
   /** The rounding mode in force on the sheet's today; null when there is none or while being read. */
   readonly rounding = computed(() => this.roundingOn(this.today()));

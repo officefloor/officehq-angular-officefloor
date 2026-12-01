@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -32,6 +32,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
   rounding: 'rounding',
   proofThreshold: 'proof-threshold',
   noteThreshold: 'note-threshold',
+  reviewThreshold: 'review-threshold',
 };
 
 @Component({
@@ -300,6 +301,23 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onFrom('note-threshold', $event)"
           (focus)="onFocus('noteThreshold')"
         />
+        <label for="setting-review-threshold">Review threshold (a claim due above this goes to REVIEW when opened; blank: none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          [value]="reviewThreshold()"
+          (input)="onReviewThreshold($event)"
+          (focus)="onFocus('reviewThreshold')"
+        />
+        <label for="setting-review-threshold-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          [value]="froms()['review-threshold'] ?? ''"
+          (input)="onFrom('review-threshold', $event)"
+          (focus)="onFocus('reviewThreshold')"
+        />
         <fieldset>
           <legend>Permissions (roles that may take each action, comma separated: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -445,6 +463,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(none)</span>
         }
       </p>
+      <p>
+        Review threshold in force:
+        <span data-testid="setting-review-threshold-current">{{ settings.reviewThreshold() ?? '' }}</span>
+        @if (settings.reviewThreshold() === null) {
+          <span>(none)</span>
+        }
+      </p>
       @for (a of permActions; track a) {
         <p>
           Who may {{ a }}:
@@ -547,6 +572,7 @@ export class SettingsSection {
   protected readonly rounding = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
+  protected readonly reviewThreshold = signal('');
   /** The from-date typed in for each dated setting, by its key (floor, late-pct, terms, terms-A, clerk-limit, cap). */
   protected readonly froms = signal<Record<string, string>>({});
   /** The settings typed in since the last save. */
@@ -582,6 +608,7 @@ export class SettingsSection {
         this.rounding.set('');
         this.proofThreshold.set('');
         this.noteThreshold.set('');
+        this.reviewThreshold.set('');
         this.froms.set({});
         this.gradeTerms.set({});
         this.gradesTouched.clear();
@@ -792,6 +819,12 @@ export class SettingsSection {
   protected onProofThreshold(e: Event): void {
     this.proofThreshold.set((e.target as HTMLInputElement).value);
     this.touched.add('proofThreshold');
+    this.settingsError.set(null);
+  }
+
+  protected onReviewThreshold(e: Event): void {
+    this.reviewThreshold.set((e.target as HTMLInputElement).value);
+    this.touched.add('reviewThreshold');
     this.settingsError.set(null);
   }
 
@@ -1016,6 +1049,14 @@ export class SettingsSection {
         return;
       }
       change.noteThreshold = threshold;
+    }
+    if (this.touched.has('reviewThreshold')) {
+      const threshold = this.reviewThreshold().trim();
+      if (threshold && !AMOUNT_PATTERN.test(threshold)) {
+        this.settingsError.set('The review threshold must be 0.00 or more with up to two decimals, or blank for none.');
+        return;
+      }
+      change.reviewThreshold = threshold;
     }
     for (const a of PERM_ACTIONS) {
       if (!this.permsTouched.has(a)) continue;

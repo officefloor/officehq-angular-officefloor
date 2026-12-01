@@ -82,6 +82,17 @@ public class ApplyClaimStatus {
                         + " needs a note before it can be opened.");
             }
         }
+        if ("CLAIM_OPENED".equals(change.event()) && "DRAFT".equals(current.status())) {
+            // a claim whose due is above the review threshold in force on its date goes to REVIEW instead
+            BigDecimal threshold = settings.reviewThresholdOn(id, current.date()).orElse(null);
+            BigDecimal due = threshold == null ? null : claims.due(id, cid);
+            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                change = new ClaimStatusChange(change.user(), "REVIEW", List.of("DRAFT"), "CLAIM_REVIEW");
+            }
+        }
+        if ("CLAIM_REVIEWED".equals(change.event()) && !steward) {
+            throw new InvalidClaimException("Only a steward can review a claim in REVIEW.");
+        }
         if ("CLAIM_VOIDED".equals(change.event())) {
             // while the sheet has void reasons, a void needs one chosen from them; with none, no reason is kept
             List<String> reasons = settings.voidReasons(id);
@@ -125,7 +136,8 @@ public class ApplyClaimStatus {
                 change = new ClaimStatusChange(change.user(), "PENDING", List.of("OPEN"), "CLAIM_PENDING");
             }
         }
-        if ("CLAIM_OPENED".equals(change.event()) && current.dueBy() != null) {
+        boolean opening = "CLAIM_OPENED".equals(change.event()) || "CLAIM_REVIEWED".equals(change.event());
+        if (opening && current.dueBy() != null) {
             // a period may cap each person's OPEN or PENDING claims in it (those whose due-by falls in it)
             var period = periods.lockContaining(id, java.time.LocalDate.parse(current.dueBy())).orElse(null);
             if (period != null && period.cap() != null && claims.openOrPendingBetween(id, current.personId(),
@@ -141,8 +153,13 @@ public class ApplyClaimStatus {
         }
         // the claim row is now locked by this transaction, so its number can be read and changed safely
         String number = claims.find(id, cid).map(ClaimResponse::number).orElse(null);
-        if ("CLAIM_OPENED".equals(change.event())) {
+        if (opening) {
             number = ClaimNumbering.assignNext(id, cid, current.dueBy(), sheets, claims, periods, settings);
+            if ("CLAIM_OPENED".equals(change.event())) {
+                claims.setOpenedBy(id, cid, change.user());
+            }
+        } else if ("CLAIM_REVIEW".equals(change.event())) {
+            // held for a steward's review: who opened it is recorded, its number waits until it is reviewed
             claims.setOpenedBy(id, cid, change.user());
         } else if ("SETTLED".equals(change.to())) {
             // an approved PENDING claim is bound by no statement: it is frozen at its live figure
@@ -160,6 +177,11 @@ public class ApplyClaimStatus {
         String name = people.name(id, changed.personId()).orElse("");
         List<String> fields = new ArrayList<>(
                 List.of("person=" + name, "amount=" + changed.amount(), "date=" + changed.date()));
+        if ("CLAIM_REVIEWED".equals(change.event())) {
+            // reviewed, then opened with its number, by the steward
+            audit.change(change.event(), id, change.user(), fields.toArray(String[]::new));
+            change = new ClaimStatusChange(change.user(), "OPEN", List.of("REVIEW"), "CLAIM_OPENED");
+        }
         if (number != null) {
             fields.add("number=" + number);
         }

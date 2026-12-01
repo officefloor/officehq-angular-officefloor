@@ -19,7 +19,7 @@ public class ValidateSettings {
     /** The keys of the dated settings, which take a from-date. */
     private static final java.util.Set<String> DATED = java.util.Set.of("floor", "late-pct", "terms", "terms-A",
             "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "clerk-limit", "cap", "proof-threshold", "note-threshold",
-            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding");
+            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold");
 
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException, ViewerRefusedException {
@@ -185,6 +185,18 @@ public class ValidateSettings {
                 noteThreshold = new BigDecimal(text).setScale(2);
             }
         }
+        boolean reviewThresholdChanged = request.reviewThreshold() != null;
+        BigDecimal reviewThreshold = null;
+        if (reviewThresholdChanged) {
+            String text = request.reviewThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!AMOUNT.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The review threshold must be 0.00 or more with up to two decimals, or blank for none.");
+                }
+                reviewThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
         java.util.Map<String, java.time.LocalDate> from = new java.util.HashMap<>();
         if (request.from() != null) {
             for (java.util.Map.Entry<String, String> e : request.from().entrySet()) {
@@ -320,7 +332,7 @@ public class ValidateSettings {
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
-                roundingChanged, rounding));
+                roundingChanged, rounding, reviewThresholdChanged, reviewThreshold));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

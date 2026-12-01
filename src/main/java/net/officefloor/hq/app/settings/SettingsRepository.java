@@ -122,6 +122,8 @@ public class SettingsRepository {
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
+    /** Above the review threshold in force on its date, an opened claim goes to REVIEW (blank: none). */
+    public static final String REVIEW_THRESHOLD = "review-threshold";
     /** The rounding mode (half-up, half-even; blank: none, the policy date decides). */
     public static final String ROUNDING = "rounding";
 
@@ -414,6 +416,11 @@ public class SettingsRepository {
     /** The sheet's note threshold in force on a date (yyyy-mm-dd); empty when there is none. */
     public Optional<BigDecimal> noteThresholdOn(String sheetId, String date) {
         return money(dated(sheetId, NOTE_THRESHOLD).on(date));
+    }
+
+    /** The sheet's review threshold in force on a date (yyyy-mm-dd); empty when there is none. */
+    public Optional<BigDecimal> reviewThresholdOn(String sheetId, String date) {
+        return money(dated(sheetId, REVIEW_THRESHOLD).on(date));
     }
 
     /** The sheet's pot (two decimals), not dated; empty when there is none. */

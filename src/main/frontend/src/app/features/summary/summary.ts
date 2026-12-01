@@ -8,7 +8,7 @@ import { Periods } from '../periods/periods.service';
 import { Settings } from '../settings/settings.service';
 
 /** Every status a claim can have, in the order the summary lists them. */
-export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 // The sheet at a glance, worked from the same figures the lists show: per grade, the people on it
 // today (retired people left out), their due-totals added up and how many are active; per period, its due-total and its change from the period before it by start date; per
