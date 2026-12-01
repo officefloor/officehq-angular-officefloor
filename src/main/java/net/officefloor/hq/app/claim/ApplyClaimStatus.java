@@ -72,6 +72,18 @@ public class ApplyClaimStatus {
                 throw new InvalidClaimException("A claim whose due is above the proof threshold of " + threshold
                         + " needs a proof before it can be " + (approve ? "approved" : "settled") + ".");
             }
+            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                // while the sheet lists proof kinds, it needs a proof of each one
+                int photos = current.photoProofs();
+                int receipts = current.proofs() - photos;
+                for (String kind : settings.proofKinds(id)) {
+                    int count = "photo".equals(kind) ? photos : receipts;
+                    if (count == 0) {
+                        throw new InvalidClaimException("A claim whose due is above the proof threshold of " + threshold
+                                + " needs a " + kind + " proof before it can be " + (approve ? "approved" : "settled") + ".");
+                    }
+                }
+            }
         }
         if ("CLAIM_OPENED".equals(change.event()) && (current.note() == null || current.note().isBlank())) {
             // a claim above the note threshold in force on its date cannot be opened with an empty note

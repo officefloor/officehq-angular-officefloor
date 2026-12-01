@@ -93,6 +93,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=review-sla",
                     "value=" + (request.reviewSla() == null ? "" : request.reviewSla().toString()));
         }
+        if (request.proofKindsChanged()) {
+            settings.setProofKinds(id, request.proofKinds());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=proof-kinds",
+                    "value=" + (request.proofKinds() == null ? "" : request.proofKinds()));
+        }
         if (request.entryDateChanged()) {
             settings.setEntryDate(id, request.entryDate());
             audit.change("SETTING_CHANGED", id, request.user(), "key=entry-date",

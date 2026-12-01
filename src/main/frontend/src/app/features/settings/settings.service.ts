@@ -45,6 +45,8 @@ export interface SheetSettings {
   escalateAfter?: number | null;
   /** The review SLA (whole days) a claim may stay in REVIEW past its review day; null when none. */
   reviewSla?: number | null;
+  /** The proof kinds a claim above the proof threshold needs a proof of each of, in order; empty when none. */
+  proofKinds?: string[];
   /** The pot (two decimals) shared out among the members of each balanced pool; null when there is none. */
   pot?: string | null;
   /** The alert threshold (two decimals), not dated; null when off. */
@@ -116,6 +118,8 @@ export interface SettingsChange {
   escalateAfter?: string;
   /** Blank: no review SLA. */
   reviewSla?: string;
+  /** Comma separated proof kinds (receipt, photo); blank: none. */
+  proofKinds?: string;
   /** Blank: no pot. */
   pot?: string;
   /** Blank: alert threshold off. */
@@ -177,6 +181,8 @@ export class Settings {
   readonly escalateAfter = signal<string | null>(null);
   /** The review SLA (whole days) as text; null when none or while being read. */
   readonly reviewSla = signal<string | null>(null);
+  /** The proof kinds, comma separated; null when none or while being read. */
+  readonly proofKinds = signal<string | null>(null);
   /** The pot (two decimals); null when there is none or while being read. */
   readonly pot = signal<string | null>(null);
   /** The alert threshold (two decimals); null when off or while being read. */
@@ -312,6 +318,7 @@ export class Settings {
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.escalateAfter.set(s?.escalateAfter === null || s?.escalateAfter === undefined ? null : String(s.escalateAfter));
     this.reviewSla.set(s?.reviewSla === null || s?.reviewSla === undefined ? null : String(s.reviewSla));
+    this.proofKinds.set(s?.proofKinds && s.proofKinds.length > 0 ? s.proofKinds.join(',') : null);
     this.pot.set(s?.pot ?? null);
     this.alertThreshold.set(s?.alertThreshold ?? null);
     this.parent.set(s?.parent ?? null);

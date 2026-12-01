@@ -355,6 +355,24 @@ public class SettingsRepository {
         return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
     }
 
+    /** The proof kinds a proof may be given as. */
+    public static final List<String> PROOF_KIND_VALUES = List.of("receipt", "photo");
+
+    /** The sheet's proof kinds, in the order listed; empty when none. */
+    public List<String> proofKinds(String sheetId) {
+        List<String> found = jdbc.query("SELECT proof_kinds FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getString("proof_kinds"), sheetId);
+        if (found.isEmpty() || found.get(0) == null || found.get(0).isBlank()) {
+            return List.of();
+        }
+        return List.of(found.get(0).split(","));
+    }
+
+    /** Set the sheet's proof kinds, comma separated (null: none). */
+    public void setProofKinds(String sheetId, String kinds) {
+        jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds, sheetId);
+    }
+
     /** Set the sheet's review SLA (null: none). */
     public void setReviewSla(String sheetId, Integer days) {
         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
@@ -537,7 +555,7 @@ public class SettingsRepository {
                 templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 alertThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
-                reviewSla(sheetId).orElse(null));
+                reviewSla(sheetId).orElse(null), proofKinds(sheetId));
     }
 
     /** The sheet's void reasons, in the order added. */

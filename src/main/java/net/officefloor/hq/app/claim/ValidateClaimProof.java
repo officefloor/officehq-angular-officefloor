@@ -9,8 +9,12 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidateClaimProof {
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimProofRequest request, Out<ClaimProof> body) throws ViewerRefusedException {
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid ClaimProofRequest request, Out<ClaimProof> body) throws ViewerRefusedException, InvalidClaimException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
-        body.set(new ClaimProof(request.user().trim()));
+        String kind = request.kind() == null || request.kind().isBlank() ? null : request.kind().trim();
+        if (kind != null && !SettingsRepository.PROOF_KIND_VALUES.contains(kind)) {
+            throw new InvalidClaimException("A proof's kind must be receipt or photo.");
+        }
+        body.set(new ClaimProof(request.user().trim(), kind));
     }
 }

@@ -277,6 +277,22 @@ public class ValidateSettings {
                 sla = Integer.valueOf(text);
             }
         }
+        boolean proofKindsChanged = request.proofKinds() != null;
+        String proofKinds = null;
+        if (proofKindsChanged) {
+            java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
+            for (String part : request.proofKinds().split(",", -1)) {
+                String kind = part.trim();
+                if (kind.isEmpty()) {
+                    continue;
+                }
+                if (!SettingsRepository.PROOF_KIND_VALUES.contains(kind)) {
+                    throw new InvalidSettingException("Each proof kind must be receipt or photo, comma separated, or blank for none.");
+                }
+                kinds.add(kind);
+            }
+            proofKinds = kinds.isEmpty() ? null : String.join(",", kinds);
+        }
         boolean entryChanged = request.entryDate() != null;
         java.time.LocalDate entryDate = null;
         if (entryChanged) {
@@ -355,7 +371,7 @@ public class ValidateSettings {
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
                 roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
-                slaChanged, sla));
+                slaChanged, sla, proofKindsChanged, proofKinds));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

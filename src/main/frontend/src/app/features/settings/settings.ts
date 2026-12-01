@@ -21,7 +21,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'proofKinds' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -180,6 +180,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="reviewSla()"
           (input)="onReviewSla($event)"
           (focus)="onFocus('reviewSla')"
+        />
+        <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each to be settled or approved; blank: none)</label>
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          [value]="proofKinds()"
+          (input)="onProofKinds($event)"
+          (focus)="onFocus('proofKinds')"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (whole days after a claim's due-by before it is overdue; blank: none)</label>
@@ -426,6 +434,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           <span>(none)</span>
         }
       </p>
+      <p>
+        Proof kinds:
+        <span data-testid="setting-proof-kinds-current">{{ settings.proofKinds() ?? '' }}</span>
+        @if (settings.proofKinds() === null) {
+          <span>(none)</span>
+        }
+      </p>
       @for (g of grades; track g) {
         <p>
           Grace days for grade {{ g }} in force:
@@ -600,6 +615,7 @@ export class SettingsSection {
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly proofKinds = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -638,6 +654,7 @@ export class SettingsSection {
         this.graceDays.set('');
         this.escalateAfter.set('');
         this.reviewSla.set('');
+        this.proofKinds.set('');
         this.pot.set('');
         this.alertThreshold.set('');
         this.parent.set('');
@@ -830,6 +847,12 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onProofKinds(e: Event): void {
+    this.proofKinds.set((e.target as HTMLInputElement).value);
+    this.touched.add('proofKinds');
+    this.settingsError.set(null);
+  }
+
   protected onPot(e: Event): void {
     this.pot.set((e.target as HTMLInputElement).value);
     this.touched.add('pot');
@@ -946,6 +969,8 @@ export class SettingsSection {
     if (!typed && escalateDiffers) this.touched.add('escalateAfter');
     const slaDiffers = this.reviewSla().trim() !== (this.settings.reviewSla() ?? '');
     if (!typed && slaDiffers) this.touched.add('reviewSla');
+    const kindsDiffers = this.proofKinds().trim() !== (this.settings.proofKinds() ?? '');
+    if (!typed && kindsDiffers) this.touched.add('proofKinds');
     const entryDiffers = this.entryDate().trim() !== (this.settings.entryDate() ?? '');
     if (!typed && entryDiffers) this.touched.add('entryDate');
     const potDiffers = this.pot().trim() !== (this.settings.pot() ?? '');
@@ -954,7 +979,7 @@ export class SettingsSection {
     if (!typed && alertDiffers) this.touched.add('alertThreshold');
     const parentDiffers = this.parent().trim() !== (this.settings.parent() ?? '');
     if (!typed && parentDiffers) this.touched.add('parent');
-    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
+    if (this.touched.has('clerkLimit') || (!typed && (limitDiffers || (!policyDiffers && !numberingDiffers && !graceDiffers && !escalateDiffers && !slaDiffers && !kindsDiffers && !entryDiffers && !potDiffers && !alertDiffers && !parentDiffers)))) {
       const limit = this.limit().trim();
       if (limit && !AMOUNT_PATTERN.test(limit)) {
         this.settingsError.set('The clerk limit must be 0.00 or more with up to two decimals, or blank for no limit.');
@@ -1051,6 +1076,14 @@ export class SettingsSection {
         return;
       }
       change.reviewSla = days;
+    }
+    if (this.touched.has('proofKinds')) {
+      const kinds = this.proofKinds().split(',').map((k) => k.trim()).filter((k) => k !== '');
+      if (kinds.some((k) => k !== 'receipt' && k !== 'photo')) {
+        this.settingsError.set('Each proof kind must be receipt or photo, comma separated, or blank for none.');
+        return;
+      }
+      change.proofKinds = kinds.join(',');
     }
     if (this.touched.has('pot')) {
       const pot = this.pot().trim();

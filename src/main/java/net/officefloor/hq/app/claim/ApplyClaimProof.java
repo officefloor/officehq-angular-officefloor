@@ -13,7 +13,8 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Raises a claim's proofs count by one and writes CLAIM_PROOF_ADDED. A SETTLED or VOID claim, or a claim
+ * Raises a claim's proofs count by one (of the kind chosen, a receipt when none is) and writes CLAIM_PROOF_ADDED,
+ * with kind=<kind> at its end when a kind was chosen. A SETTLED or VOID claim, or a claim
  * in a closed period, is refused and nothing is written.
  */
 public class ApplyClaimProof {
@@ -32,7 +33,7 @@ public class ApplyClaimProof {
         ClaimResponse current = claims.find(id, cid).orElseThrow(() -> new ClaimNotFoundException(id, claimId));
         ClosedPeriods.refuse(periods, id, current);
         // locks the claim row, and only while it is not SETTLED or VOID
-        int proofs = claims.addProof(id, cid);
+        int proofs = claims.addProof(id, cid, "photo".equals(change.kind()));
         if (proofs < 0) {
             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
             throw new InvalidClaimException("A proof cannot be added to a " + now + " claim.");
@@ -45,6 +46,9 @@ public class ApplyClaimProof {
             fields.add("number=" + changed.number());
         }
         fields.add("proofs=" + proofs);
+        if (change.kind() != null) {
+            fields.add("kind=" + change.kind());
+        }
         audit.change("CLAIM_PROOF_ADDED", id, change.user(), fields.toArray(String[]::new));
         claim.set(changed);
     }

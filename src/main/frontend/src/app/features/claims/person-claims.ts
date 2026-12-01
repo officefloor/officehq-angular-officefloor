@@ -123,6 +123,8 @@ import { ClaimTimeline } from './claim-timeline';
           until <span data-testid="claim-deferred-until">{{ claims.deferredUntil(c) }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
+          (receipts <span data-testid="claim-proofs-receipt">{{ (c.proofs ?? 0) - (c.photoProofs ?? 0) }}</span>,
+          photos <span data-testid="claim-proofs-photo">{{ c.photoProofs ?? 0 }}</span>)
           — <span data-testid="claim-status">{{ c.status }}</span>
           — batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
@@ -194,6 +196,17 @@ import { ClaimTimeline } from './claim-timeline';
           <button type="button" data-testid="claim-remind" (click)="remind(c)">
             Remind<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
+          <label [for]="'claim-proof-kind-' + c.id">Proof kind<span class="visually-hidden"> for claim {{ c.amount }} on {{ c.date }}</span></label>
+          <select
+            [id]="'claim-proof-kind-' + c.id"
+            data-testid="claim-proof-kind"
+            [value]="proofKinds()[c.id] ?? ''"
+            (change)="onProofKind(c, $event)"
+          >
+            <option value="">(receipt)</option>
+            <option value="receipt">receipt</option>
+            <option value="photo">photo</option>
+          </select>
           <button type="button" data-testid="claim-proof" (click)="addProof(c)">
             Add proof<span class="visually-hidden"> to claim {{ c.amount }} on {{ c.date }}</span>
           </button>
@@ -670,12 +683,21 @@ export class PersonClaims {
     }
   }
 
+  /** The proof kind chosen for each claim's next proof, by claim id; none chosen: a receipt. */
+  protected readonly proofKinds = signal<Record<number, string>>({});
+
+  protected onProofKind(c: Claim, e: Event): void {
+    const kind = (e.target as HTMLSelectElement).value;
+    this.proofKinds.update((m) => ({ ...m, [c.id]: kind }));
+  }
+
   protected async addProof(c: Claim): Promise<void> {
     if (this.acting.has(c.id)) return; // a second press before the first has answered
     this.acting.add(c.id);
     this.actionError.set(null);
     try {
-      await this.claims.addProof(c.id);
+      await this.claims.addProof(c.id, this.proofKinds()[c.id] || undefined);
+      this.proofKinds.update((m) => ({ ...m, [c.id]: '' }));
     } catch (err: unknown) {
       const refusal =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error

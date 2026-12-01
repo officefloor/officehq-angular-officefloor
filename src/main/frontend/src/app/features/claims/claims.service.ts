@@ -38,6 +38,8 @@ export interface Claim {
   deferUntil: string | null;
   /** The number of proofs added to the claim. */
   proofs: number;
+  /** How many of its proofs are photos; the rest are receipts. */
+  photoProofs: number;
   /** The number of the claim this one was split from; null for a claim not split off another. */
   splitFrom: string | null;
   /** The user whose open editor locks the claim for everyone else; null when no editor holds it. */
@@ -958,10 +960,14 @@ export class Claims {
     }
   }
 
-  /** Add a proof to a claim; the store refuses a SETTLED or VOID claim, and a claim in a closed period. */
-  async addProof(id: number): Promise<void> {
+  /**
+   * Add a proof to a claim, of the kind chosen (receipt or photo; none chosen: a receipt); the store refuses a
+   * SETTLED or VOID claim, and a claim in a closed period.
+   */
+  async addProof(id: number, kind?: string): Promise<void> {
     const { user, sheetId } = this.context();
-    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/proof`, { user }));
+    const body = kind ? { user, kind } : { user };
+    const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/proof`, body));
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }
