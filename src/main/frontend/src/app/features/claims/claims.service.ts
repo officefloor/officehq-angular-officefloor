@@ -350,6 +350,8 @@ export class Claims {
    */
   due(c: Claim, grades: GradeHistory): string {
     if (Claims.frozen(c)) return formatCents(toCents(c.settledDue ?? '0'));
+    // a statement binds the due as shown, late charge included: it no longer follows today
+    if (bound(c)) return c.statedDue === null ? 'n/a' : formatCents(toCents(c.statedDue));
     const figure = this.figureCents(c, grades);
     if (figure === null) return 'n/a';
     // a deferred claim is not overdue, so carries no late charge until it is due again
@@ -375,7 +377,7 @@ export class Claims {
    * The late charge on a claim's figure: for each full 30 days the sheet's today is past the claim's due-by,
    * the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the figure
    * plus the charges of the boundaries before it (compounding), each rounded like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
-   * Never bound by a statement: it follows today.
+   * A bound claim's due is the one its statement bound, late charge included.
    */
   private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
     const today = this.session.sheet()?.today;

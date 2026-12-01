@@ -80,7 +80,7 @@ public class TakeStatement {
                     settings.cap(id).orElse(null));
             dueTotal = total == null ? "n/a" : total.toPlainString();
             for (ClaimResponse c : live) {
-                bound.put(c.id(), dues.figure(c, person.grades()));
+                bound.put(c.id(), dues.due(c, person.grades()));
             }
         } else {
             date = asOf;
@@ -131,7 +131,7 @@ public class TakeStatement {
                     money(setting.apply(SettingsRepository.CAP).on(end), null));
             dueTotal = total == null ? "n/a" : total.toPlainString();
             for (ClaimResponse c : live) {
-                bound.put(c.id(), dues.figure(c, was.grades()));
+                bound.put(c.id(), dues.due(c, was.grades()));
             }
         }
 

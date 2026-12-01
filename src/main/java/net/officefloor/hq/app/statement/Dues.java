@@ -293,6 +293,10 @@ public final class Dues {
         if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
         }
+        if (bound(c)) {
+            // a statement binds the due as shown, late charge and floor included: it no longer follows today
+            return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        }
         BigDecimal figure = figure(c, grades);
         if (figure == null || c.corrects() != null) {
             return figure; // a correction carries no floor and no late charge

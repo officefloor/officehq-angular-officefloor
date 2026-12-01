@@ -539,6 +539,12 @@ public class ClaimRepository {
         if (c == null) {
             return;
         }
+        if (!live && Dues.bound(c)) {
+            // a bound claim settles at the due its statement bound, late charge included
+            jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?",
+                    c.statedDue() == null ? null : new BigDecimal(c.statedDue()), sheetId, id);
+            return;
+        }
         BigDecimal figure = live ? liveFigure(sheetId, c) : figure(sheetId, c);
         // a correction carries no late charge
         BigDecimal due = figure == null || c.corrects() != null ? figure
@@ -599,6 +605,9 @@ public class ClaimRepository {
         }
         if (("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null) {
             return new BigDecimal(c.settledDue());
+        }
+        if (Dues.bound(c)) {
+            return c.statedDue() == null ? null : new BigDecimal(c.statedDue()); // bound as shown, late charge included
         }
         BigDecimal figure = figure(sheetId, c);
         if (figure == null || c.corrects() != null) {
