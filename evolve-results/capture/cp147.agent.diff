@@ -1,0 +1,233 @@
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 5e4629f3..8e319a89 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -41,6 +41,8 @@ export interface Person {
+   retiredFrom: string | null;
+   /** The person's past retirements (each ended by unretiring them), in the order they ended. */
+   retirements: PastRetirement[];
++  /** The person's snapshot lines ("<day left> <due-total>"), one per SNAPSHOT written for them, oldest first. */
++  snapshots?: string[];
+   /** The sheet the person was transferred from; null when they were never transferred. */
+   originSheet: string | null;
+   /** Whether the person has any hold. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f4d5c847..a70e6b8a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -361,6 +361,13 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
+                 }
+               </ul>
+             }
++            @if ((p.snapshots ?? []).length > 0) {
++              <ul aria-label="Snapshots">
++                @for (s of p.snapshots; track $index) {
++                  <li data-testid="person-snapshot-line">{{ s }}</li>
++                }
++              </ul>
++            }
+             <span>
+               On hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+             </span>
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 5a09e903..e8fd7b5c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -28,7 +28,7 @@ public class PersonRepository {
+                     rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate().toString(),
+                     rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate().toString(),
+                     false, List.of(), List.of(), rs.getObject("terms") == null ? null : rs.getInt("terms"), rs.getString("contact"), List.of(),
+-                    false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"));
++                    false, rs.getString("origin_sheet"), List.of(), rs.getString("tags"), List.of());
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -143,6 +143,12 @@ public class PersonRepository {
+         return n != null && n > 0;
+     }
+ 
++    /** Record a snapshot line for the person: the day being left and their due-total then ("n/a" when none). */
++    public void addSnapshot(String sheetId, long personId, java.time.LocalDate day, String dueTotal) {
++        jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, snapshot_day, due_total) VALUES (?, ?, ?, ?)", sheetId,
++                personId, java.sql.Date.valueOf(day), dueTotal);
++    }
++
+     /** Give the person an alias (stored trimmed). */
+     public void addAlias(String sheetId, long personId, String alias) {
+         jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", sheetId, personId,
+@@ -252,6 +258,12 @@ public class PersonRepository {
+                             rs.getDate("from_date").toLocalDate().toString(),
+                             rs.getDate("to_date").toLocalDate().toString()));
+                 }, sheetId);
++        Map<Long, List<String>> snapshots = new HashMap<>();
++        jdbc.query("SELECT person_id, snapshot_day, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY person_id, id",
++                rs -> {
++                    snapshots.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
++                            .add(rs.getDate("snapshot_day").toLocalDate() + " " + rs.getString("due_total"));
++                }, sheetId);
+         Map<Long, List<String>> aliases = new HashMap<>();
+         java.util.Set<String> treeKeys = treeKeys(sheetId);
+         java.util.Set<Long> clashing = new java.util.HashSet<>();
+@@ -272,7 +284,8 @@ public class PersonRepository {
+         return found.stream()
+                 .map(p -> p.with(grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()))
+                         .withAliases(aliases.getOrDefault(p.id(), List.of())).withClashing(clashing.contains(p.id()))
+-                        .withRetirements(retirements.getOrDefault(p.id(), List.of())))
++                        .withRetirements(retirements.getOrDefault(p.id(), List.of()))
++                        .withSnapshots(snapshots.getOrDefault(p.id(), List.of())))
+                 .toList();
+     }
+ 
+@@ -502,6 +515,7 @@ public class PersonRepository {
+         // dropped: holds, watchers, grades (and the person, with their contact)
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
++        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
+@@ -522,7 +536,8 @@ public class PersonRepository {
+                 + " list_position = NEXT VALUE FOR person_position_seq WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, fromSheet, id);
+         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+-        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);        // their tags go with them, noted as used on the other sheet
++        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
++        jdbc.update("UPDATE person_snapshot SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);        // their tags go with them, noted as used on the other sheet
+         for (String tags : jdbc.queryForList("SELECT tags FROM person WHERE id = ? AND tags IS NOT NULL", String.class, id)) {
+             for (String tag : net.officefloor.hq.app.claim.ClaimTags.split(tags)) {
+                 jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
+@@ -553,6 +568,7 @@ public class PersonRepository {
+         joinStatements(fromSheet, id, toSheet, intoId);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
++        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", fromSheet, id);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 4ef6b87a..5f073b8f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -11,36 +11,43 @@ package net.officefloor.hq.app.person;
+  * or an alias is already a name or alias on another sheet of the sheet's tree (its ancestors and descendants);
+  * {@code originSheet} the sheet they were transferred from (null: never transferred); {@code retirements} their
+  * past retirements (each ended by unretiring them), in the order they ended; {@code tags} their tags, sorted and
+- * comma separated ("a,b"; null: none).
++ * comma separated ("a,b"; null: none); {@code snapshots} their snapshot lines ("<day left> <due-total>"), one per
++ * SNAPSHOT written for them, oldest first.
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, String retiredFrom, boolean held, java.util.List<GradeFrom> grades,
+         java.util.List<HoldFrom> holds, Integer terms, String contact,
+         java.util.List<String> aliases, boolean clashing, String originSheet,
+-        java.util.List<PastRetirement> retirements, String tags) {
++        java.util.List<PastRetirement> retirements, String tags, java.util.List<String> snapshots) {
+ 
+     /** This person with these recorded grades and holds. */
+     public PersonResponse with(java.util.List<GradeFrom> grades, java.util.List<HoldFrom> holds) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
++                !holds.isEmpty(), grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots);
+     }
+ 
+     /** This person with these aliases. */
+     public PersonResponse withAliases(java.util.List<String> aliases) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
++                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots);
+     }
+ 
+     /** This person, clashing or not with a name or alias elsewhere in the sheet's tree. */
+     public PersonResponse withClashing(boolean clashing) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
++                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots);
+     }
+ 
+     /** This person with these past retirements. */
+     public PersonResponse withRetirements(java.util.List<PastRetirement> retirements) {
+         return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
+-                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags);
++                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots);
++    }
++
++    /** This person with these snapshot lines. */
++    public PersonResponse withSnapshots(java.util.List<String> snapshots) {
++        return new PersonResponse(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom,
++                held, grades, holds, terms, contact, aliases, clashing, originSheet, retirements, tags, snapshots);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index 17bda832..a6c3099e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -29,7 +29,7 @@ public class ApplySheetToday {
+             claims.unlockAll(id);
+             // each person's due-total as it stood on the day being left, before any period closes
+             if (was.isPresent()) {
+-                rollup.snapshot(id, user, before);
++                rollup.snapshot(id, user, was.get(), before);
+             }
+             // the sheet as it stands is the end of the today it leaves: a statement as of a date works from it
+             was.ifPresent(end -> history.keep(id, end));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 3402722b..d9c98fb6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
+  * with a {@code sheet_id} column), so a table added later is copied without change here; the rows that point at a
+  * person, a claim, a period or a pool are pointed at the clone's own copies.
+  *
+- * <p>Not copied: the statements (and the figures they bound), what the sheet kept of its earlier todays, its
++ * <p>Not copied: the statements (and the figures they bound), the people's snapshot lines, what the sheet kept of its earlier todays, its
+  * numbering counters (the clone numbers its claims afresh), watches, delegations and its parent. Periods arrive open.
+  */
+ @Repository
+@@ -28,7 +28,7 @@ public class SheetCloner {
+ 
+     /** Tables never copied to a clone. */
+     private static final Set<String> NOT_COPIED = Set.of("SHEET", "SHEET_HISTORY", "SHEET_SNAPSHOT",
+-            "PERSON_STATEMENT", "CLAIM_SEQUENCE", "PERSON_WATCH", "SHEET_DELEGATION");
++            "PERSON_STATEMENT", "PERSON_SNAPSHOT", "CLAIM_SEQUENCE", "PERSON_WATCH", "SHEET_DELEGATION");
+ 
+     /** Tables copied first (the ones others point at), in this order; the rest follow. */
+     private static final List<String> PARENTS_FIRST = List.of("PERSON", "PERIOD", "POOL", "CLAIM");
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 18ea888b..3036b5b4 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -102,9 +102,14 @@ public class Rollup {
+         return sum.setScale(2);
+     }
+ 
+-    /** Record each person's due-total as it stands in {@code snapshot}, one SNAPSHOT line per person in list order. */
+-    public void snapshot(String sheetId, String user, Snapshot snapshot) {
+-        for (Figures f : snapshot.people().values()) {
++    /**
++     * Record each person's due-total as it stands in {@code snapshot} on the day being left, one SNAPSHOT line per
++     * person in list order, each kept as one of the person's snapshot lines.
++     */
++    public void snapshot(String sheetId, String user, java.time.LocalDate day, Snapshot snapshot) {
++        for (Map.Entry<Long, Figures> e : snapshot.people().entrySet()) {
++            Figures f = e.getValue();
++            people.addSnapshot(sheetId, e.getKey(), day, f.dueTotal());
+             audit.change("SNAPSHOT", sheetId, user, "name=" + f.name(), "due-total=" + f.dueTotal());
+         }
+     }
+diff --git a/src/main/resources/db/migration/V79__person_snapshot.sql b/src/main/resources/db/migration/V79__person_snapshot.sql
+new file mode 100644
+index 00000000..61aaae2f
+--- /dev/null
++++ b/src/main/resources/db/migration/V79__person_snapshot.sql
+@@ -0,0 +1,10 @@
++-- A person's snapshot lines: one per SNAPSHOT written for them as the sheet's today changes, holding
++-- the day being left and their due-total as it stood then ("n/a" when none). Listed oldest first (by id).
++CREATE TABLE person_snapshot (
++    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    snapshot_day DATE NOT NULL,
++    due_total VARCHAR(40) NOT NULL
++);
++CREATE INDEX person_snapshot_person ON person_snapshot (sheet_id, person_id, id);
