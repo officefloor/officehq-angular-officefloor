@@ -1,0 +1,9 @@
+# Search the sheet's tree (GET /api/sheets/{sheetId}/search?name=): every person whose name or an alias
+# contains the text, case ignored, as "<sheet id> <name> <due-total>".
+load:
+  class: net.officefloor.hq.app.statement.LoadSearch
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.statement.RespondWithSearch
+  govern: [ readonly-transaction ]

@@ -12,6 +12,7 @@ import { TemplatesSection } from '../settings/templates';
 import { SummarySection } from '../summary/summary';
 import { AuditViewerSection } from '../audit/audit-viewer';
 import { PoolsSection } from '../pools/pools';
+import { TreeSearchSection } from '../search/tree-search';
 
 /** The store's refusal message, or the fallback when it gave none. */
 function errorText(err: unknown, fallback: string): string {
@@ -22,7 +23,7 @@ function errorText(err: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, AuditViewerSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, PoolsSection, TreeSearchSection, AuditViewerSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -100,6 +101,7 @@ function errorText(err: unknown, fallback: string): string {
           <app-summary />
           <app-people />
           <app-pools />
+          <app-tree-search />
           <app-audit-viewer />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>

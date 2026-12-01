@@ -432,7 +432,7 @@ public class ClaimRepository {
     }
 
     /** The ids of the sheets of the sheet's tree: its topmost ancestor and every descendant of it, sorted. */
-    private List<String> tree(String sheetId) {
+    public List<String> tree(String sheetId) {
         java.util.Set<String> up = new java.util.HashSet<>();
         String root = sheetId;
         while (up.add(root)) {
