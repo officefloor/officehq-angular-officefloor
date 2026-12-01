@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { FigurePipe } from '../../core/locale';
 import { Claim, ClaimAction, Claims, tagsOf } from './claims.service';
 import { Periods } from '../periods/periods.service';
 import { CLAIM_AMOUNT_PATTERN } from './money';
@@ -12,34 +13,35 @@ import { Settings } from '../settings/settings.service';
 // the claims, newest first.
 @Component({
   selector: 'app-person-claims',
+  imports: [FigurePipe],
   host: { '(document:pointerdown)': 'onPagePress($event)' },
   template: `
-    <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) }}</strong></p>
-    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) }}</strong></p>
+    <p>Claimed <strong data-testid="person-claimed">{{ claims.claimed(personId()) | fig }}</strong></p>
+    <p>Due total <strong data-testid="person-due-total">{{ claims.dueTotal(personId(), personGrades()) | fig }}</strong></p>
     <p>
-      Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) }}</strong>,
-      open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) }}</strong>
+      Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) | fig }}</strong>,
+      open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) | fig }}</strong>
     </p>
     <ul aria-label="Due total by period">
       @for (period of periods.list(); track period.name) {
         <li>
           {{ period.name }}:
           <strong [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
-            claims.shownPersonPeriodDueTotal(period, { id: personId(), grades: personGrades() })
+            claims.shownPersonPeriodDueTotal(period, { id: personId(), grades: personGrades() }) | fig
           }}</strong>
         </li>
       }
     </ul>
-    <p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) }}</strong></p>
+    <p>Excess over the cap <strong data-testid="person-excess">{{ claims.excess(personId(), personGrades()) | fig }}</strong></p>
     <p>
       Overdue <strong data-testid="person-overdue-count">{{ claims.overdueCount(personId(), personGrades()) }}</strong>
-      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) }}</strong>
+      totalling <strong data-testid="person-overdue-total">{{ claims.overdueTotal(personId(), personGrades()) | fig }}</strong>
     </p>
     @let ages = claims.aged(personId(), personGrades());
     <p>
-      Open due by age: 0–30 days <strong data-testid="person-aged-0-30">{{ ages.d0to30 }}</strong>,
-      31–60 days <strong data-testid="person-aged-31-60">{{ ages.d31to60 }}</strong>,
-      61+ days <strong data-testid="person-aged-61">{{ ages.d61 }}</strong>
+      Open due by age: 0–30 days <strong data-testid="person-aged-0-30">{{ ages.d0to30 | fig }}</strong>,
+      31–60 days <strong data-testid="person-aged-31-60">{{ ages.d31to60 | fig }}</strong>,
+      61+ days <strong data-testid="person-aged-61">{{ ages.d61 | fig }}</strong>
     </p>
     <form (submit)="submit($event)" [attr.aria-label]="formLabel()">
       <label [for]="fid('amount')">Amount</label>
@@ -102,14 +104,14 @@ import { Settings } from '../settings/settings.service';
             [attr.aria-label]="'Select claim ' + c.amount + ' on ' + c.date + ' of ' + personName()"
           />
           <span class="claim-number" aria-label="Claim number" data-testid="claim-number">{{ c.number ?? '' }}</span>
-          <span data-testid="claim-amount">{{ c.amount }}</span>
+          <span data-testid="claim-amount">{{ c.amount | fig }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
           — period <span data-testid="claim-period">{{ periods.of(c.dueBy)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
           — tags <span data-testid="claim-tags">{{ shownTags(c) }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
-          — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) }}</span>
+          — due <span data-testid="claim-due">{{ claims.due(c, personGrades()) | fig }}</span>
           — due by <span data-testid="claim-due-by">{{ claims.dueBy(c) }}</span>
           — overdue <span data-testid="claim-overdue">{{ claims.overdue(c, personGrades()) ? 'yes' : 'no' }}</span>
           — deferred <span data-testid="claim-deferred">{{ claims.deferred(c) ? 'yes' : 'no' }}</span>

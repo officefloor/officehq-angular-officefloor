@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
@@ -12,6 +13,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // period with its due-total — the figures of the claims that count whose due-by falls in it.
 @Component({
   selector: 'app-periods',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -90,9 +92,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
             (<span data-testid="period-fy">{{ fiscalYear(p.from) }}</span>)
-            — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
+            — cap <span data-testid="period-cap">{{ p.cap ?? '' | fig }}</span>
             — due total
-            <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) }}</span>
+            <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) | fig }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
             <button
               type="button"

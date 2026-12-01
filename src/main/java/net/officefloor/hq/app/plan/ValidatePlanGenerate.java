@@ -1,18 +1,12 @@
 package net.officefloor.hq.app.plan;
 
 import jakarta.validation.Valid;
-import net.officefloor.hq.app.settings.SettingsRepository;
-import net.officefloor.hq.app.settings.ViewerRefusedException;
-import net.officefloor.hq.app.settings.Viewers;
 import net.officefloor.plugin.variable.Out;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
+/** A viewer (or an archived sheet) is refused only once there is a claim to make: see GeneratePlanClaims. */
 public class ValidatePlanGenerate {
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
-            @RequestBody @Valid PlanGenerateRequest request, Out<PlanGenerateRequest> body)
-            throws ViewerRefusedException {
-        Viewers.refuse(viewerSettings, sheetId, request.user());
+    public void validate(@RequestBody @Valid PlanGenerateRequest request, Out<PlanGenerateRequest> body) {
         body.set(new PlanGenerateRequest(request.user().trim()));
     }
 }

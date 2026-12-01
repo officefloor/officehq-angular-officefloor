@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
 import { PersonClaims } from '../claims/person-claims';
 import { formatCents } from '../claims/money';
@@ -14,20 +15,20 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans],
+  imports: [PersonClaims, PersonPlans, FigurePipe],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
-      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
-      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) }}</strong></p>
+      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() | fig }}</strong></p>
+      <p>Due total <strong data-testid="rollup-due-total">{{ claims.sheetTrimmedDueTotal(people.list()) | fig }}</strong></p>
       <p>
-        Settled total <strong data-testid="rollup-settled-total">{{ claims.sheetSettledTotal(people.list()) }}</strong>,
-        open total <strong data-testid="rollup-open-total">{{ claims.sheetOpenTotal(people.list()) }}</strong>
+        Settled total <strong data-testid="rollup-settled-total">{{ claims.sheetSettledTotal(people.list()) | fig }}</strong>,
+        open total <strong data-testid="rollup-open-total">{{ claims.sheetOpenTotal(people.list()) | fig }}</strong>
       </p>
-      <p>Cut total <strong data-testid="rollup-cut-total">{{ poolCuts.sheetTotal() }}</strong></p>
+      <p>Cut total <strong data-testid="rollup-cut-total">{{ poolCuts.sheetTotal() | fig }}</strong></p>
       <p>
         Overdue <strong data-testid="rollup-overdue-count">{{ claims.sheetOverdueCount(people.list()) }}</strong>
-        totalling <strong data-testid="rollup-overdue-total">{{ claims.sheetOverdueTotal(people.list()) }}</strong>
+        totalling <strong data-testid="rollup-overdue-total">{{ claims.sheetOverdueTotal(people.list()) | fig }}</strong>
       </p>
       <form (submit)="quickAdd($event)" aria-label="Quick-add a claim">
         <label for="quick-name">Name</label>
@@ -296,7 +297,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
             — from sheet <span data-testid="person-origin">{{ p.originSheet ?? '' }}</span>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
-            — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) }}</span>
+            — cut total <span data-testid="person-cut-total">{{ poolCuts.personTotal(p.id) | fig }}</span>
             <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>
             <input
               [id]="'person-alias-input-' + p.id"
@@ -319,7 +320,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             </button>
             <span>
               Statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
-              — last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span>
+              — last due-total <span data-testid="person-stated-total">{{ p.statedTotal ?? '' | fig }}</span>
               on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
             </span>
             <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
@@ -411,7 +412,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
             </button>
             <span>
               Patrons <span data-testid="person-patrons">{{ patronNames(p.id) }}</span>
-              — backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) }}</span>
+              — backing <span data-testid="person-backing">{{ claims.backing(people.patrons().get(p.id) ?? []) | fig }}</span>
             </span>
             <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
             <select

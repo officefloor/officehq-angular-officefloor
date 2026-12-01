@@ -1,0 +1,11 @@
+# Save a user's locale (PUT /api/users/{userName}/locale): en or de, kept per user. No audit line.
+validate:
+  class: net.officefloor.hq.app.locale.ValidateUserLocale
+  next: save
+save:
+  class: net.officefloor.hq.app.locale.SaveUserLocale
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.locale.RespondWithUserLocale
+  govern: [ transaction ]

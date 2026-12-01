@@ -17,8 +17,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidateRate {
     static final Set<String> GRADES = Set.of("A", "B", "C");
-    private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
-    private static final BigDecimal MAX = new BigDecimal("100");
+    private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+    private static final BigDecimal MAX = new BigDecimal("99999.99");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
@@ -39,7 +39,7 @@ public class ValidateRate {
             throw new InvalidRateException("A rate needs a percent.");
         }
         if (!PERCENT.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
-            throw new InvalidRateException("The rate must be a percent from 0.00 to 100.00 with up to two decimals.");
+            throw new InvalidRateException("The rate must be a percent from 0.00 to 99999.99 with up to two decimals.");
         }
         String fromText = fromInput == null ? "" : fromInput.trim();
         LocalDate from = null;

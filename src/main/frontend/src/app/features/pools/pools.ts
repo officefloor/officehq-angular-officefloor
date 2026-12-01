@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { FigurePipe } from '../../core/locale';
 import { People } from '../people/people.service';
 import { PoolCuts, memberKey } from './pool-cuts';
 import { Pool, PoolMember, Pools, inForce } from './pools.service';
@@ -19,19 +20,20 @@ function refusal(err: unknown, fallback: string): string {
 /** One pool: its total share, whether it is balanced, its members with their shares, and adding a member. */
 @Component({
   selector: 'app-pool-row',
+  imports: [FigurePipe],
   template: `
     @let p = pool();
     <h3>{{ p.name }}</h3>
     <p>
-      Total share <strong data-testid="pool-total-share">{{ total() }}</strong>
+      Total share <strong data-testid="pool-total-share">{{ total() | fig }}</strong>
       — balanced <strong data-testid="pool-balanced">{{ total() === '100.00' ? 'yes' : 'no' }}</strong>
     </p>
     <ul [attr.aria-label]="'Members of ' + p.name">
       @for (m of p.members; track key(m)) {
         <li [attr.data-testid]="'pool-member-' + p.name + '-' + key(m)">
           <span data-testid="pool-member-name">{{ m.pool !== null ? 'pool:' + m.pool : nameOf(m.personId, m.name) }}</span>:
-          <span data-testid="pool-share">{{ m.share }}</span>%
-          — cut <span data-testid="pool-cut">{{ cuts().get(key(m)) ?? '' }}</span>
+          <span data-testid="pool-share">{{ m.share | fig }}</span>%
+          — cut <span data-testid="pool-cut">{{ cuts().get(key(m)) ?? '' | fig }}</span>
           @if (m.from !== null || m.to !== null) {
             <span>(from {{ m.from ?? '—' }} to {{ m.to ?? '—' }})</span>
           }

@@ -1,0 +1,8 @@
+# A user's locale (GET /api/users/{userName}/locale): how the screen shows them figures; en when never chosen.
+load:
+  class: net.officefloor.hq.app.locale.LoadUserLocale
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.locale.RespondWithUserLocale
+  govern: [ readonly-transaction ]

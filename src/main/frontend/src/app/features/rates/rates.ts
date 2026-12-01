@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
-import { RATE_PATTERN } from '../claims/money';
+import { FigurePipe } from '../../core/locale';
+import { GRADE_RATE_PATTERN } from '../claims/money';
 import { GRADES, Grade } from '../people/people.service';
 import { Rates } from './rates.service';
 
@@ -9,6 +10,7 @@ import { Rates } from './rates.service';
 // rate in force on the sheet's today, and each of its rates by from-date.
 @Component({
   selector: 'app-rates',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -67,7 +69,7 @@ import { Rates } from './rates.service';
         @if (previewResult(); as res) {
           <p aria-live="polite">
             Claims whose due would change: <span data-testid="rate-preview-count">{{ res.count }}</span>;
-            difference: <span data-testid="rate-preview-diff">{{ res.diff }}</span>
+            difference: <span data-testid="rate-preview-diff">{{ res.diff | fig }}</span>
           </p>
         }
         @if (previewError(); as err) {
@@ -95,13 +97,13 @@ import { Rates } from './rates.service';
         @for (g of grades; track g) {
           <li>
             Grade {{ g }}, in force today:
-            <span [attr.data-testid]="'rate-current-' + g">{{ rates.current().get(g) ?? 'n/a' }}</span>
+            <span [attr.data-testid]="'rate-current-' + g">{{ rates.current().get(g) ?? 'n/a' | fig }}</span>
             @if (rates.byGrade().get(g); as list) {
               <ul [attr.aria-label]="'Rates of grade ' + g">
                 @for (r of list; track r.from) {
                   <li [attr.data-testid]="'rate-row-' + g + '-' + (r.from ?? 'start')">
                     {{ r.from === null ? 'From the start' : 'From ' + r.from }}:
-                    <span data-testid="rate-pct">{{ r.rate }}</span>%
+                    <span data-testid="rate-pct">{{ r.rate | fig }}</span>%
                     @if (r.to) {
                       through <span data-testid="rate-to">{{ r.to }}</span>
                     }
@@ -188,8 +190,8 @@ export class RatesSection {
       this.previewError.set('Type a candidate rate (a percent) to preview.');
       return;
     }
-    if (!RATE_PATTERN.test(pct) || Number(pct) > 100) {
-      this.previewError.set('The rate must be a percent from 0.00 to 100.00 with up to two decimals.');
+    if (!GRADE_RATE_PATTERN.test(pct)) {
+      this.previewError.set('The rate must be a percent from 0.00 to 99999.99 with up to two decimals.');
       return;
     }
     this.previewBusy.set(true);
@@ -266,8 +268,8 @@ export class RatesSection {
       this.error.set('Type a rate (a percent) for the grade.');
       return;
     }
-    if (!RATE_PATTERN.test(pct) || Number(pct) > 100) {
-      this.error.set('The rate must be a percent from 0.00 to 100.00 with up to two decimals.');
+    if (!GRADE_RATE_PATTERN.test(pct)) {
+      this.error.set('The rate must be a percent from 0.00 to 99999.99 with up to two decimals.');
       return;
     }
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {

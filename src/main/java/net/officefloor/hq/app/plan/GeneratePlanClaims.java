@@ -13,6 +13,9 @@ import net.officefloor.hq.app.claim.LateEntries;
 import net.officefloor.hq.app.claim.Retirement;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.settings.SettingsRepository;
+import net.officefloor.hq.app.settings.ViewerRefusedException;
+import net.officefloor.hq.app.settings.Viewers;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.statement.Rollup;
@@ -28,7 +31,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class GeneratePlanClaims {
     public void generate(@PathVariable("sheetId") String sheetId, @Val PlanGenerateRequest request,
             SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
-            PlanRepository plans, Audit audit, Rollup rollup, Out<PlansGenerated> out) throws SheetNotFoundException {
+            PlanRepository plans, Audit audit, Rollup rollup, SettingsRepository settings, Out<PlansGenerated> out)
+            throws SheetNotFoundException, ViewerRefusedException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
         List<ClaimResponse> made = new ArrayList<>();
@@ -50,6 +54,8 @@ public class GeneratePlanClaims {
                 } catch (InvalidClaimException e) {
                     continue;
                 }
+                // a change: refused, before anything is written, for a viewer or on an archived sheet
+                Viewers.refuse(settings, id, request.user());
                 Rollup.Snapshot before = rollup.take(id);
                 ClaimResponse claim = claims.add(id, plan.personId(), new java.math.BigDecimal(plan.amount()), date, "",
                         null, null);

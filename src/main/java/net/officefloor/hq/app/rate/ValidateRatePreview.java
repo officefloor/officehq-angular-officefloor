@@ -6,8 +6,8 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidateRatePreview {
-    private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
-    private static final BigDecimal MAX = new BigDecimal("100");
+    private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+    private static final BigDecimal MAX = new BigDecimal("99999.99");
 
     public void validate(@RequestBody RatePreviewRequest request, Out<ValidRatePreview> body)
             throws InvalidRateException {
@@ -20,7 +20,7 @@ public class ValidateRatePreview {
             throw new InvalidRateException("A preview needs a candidate percent.");
         }
         if (!PERCENT.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
-            throw new InvalidRateException("The rate must be a percent from 0.00 to 100.00 with up to two decimals.");
+            throw new InvalidRateException("The rate must be a percent from 0.00 to 99999.99 with up to two decimals.");
         }
         body.set(new ValidRatePreview(g, new BigDecimal(rate).setScale(2)));
     }

@@ -1,12 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { FigurePipe } from '../../core/locale';
 import { AMOUNT_PATTERN } from '../claims/money';
 import { Settings } from './settings.service';
 
 /** The sheet's claim templates: a name, an amount and a note; saving a name again replaces it. */
 @Component({
   selector: 'app-templates',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="templates-heading">
       <h2 id="templates-heading">Claim templates</h2>
@@ -32,7 +34,7 @@ import { Settings } from './settings.service';
         @for (t of settings.templates(); track t.name) {
           <li [attr.data-testid]="'template-row-' + t.name">
             <span data-testid="template-name">{{ t.name }}</span>:
-            <span data-testid="template-amount">{{ t.amount }}</span>
+            <span data-testid="template-amount">{{ t.amount | fig }}</span>
             — <span data-testid="template-note">{{ t.note }}</span>
           </li>
         }

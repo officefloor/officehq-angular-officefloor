@@ -38,3 +38,6 @@ export function dueCents(cents: number, rate: string, halfUp = false): number {
   if (r > 5000n || (r === 5000n && (halfUp || q % 2n === 1n))) q += 1n;
   return Number(neg ? -q : q);
 }
+
+/** A grade's rate the store accepts: a percent from 0.00 to 99999.99 with up to two decimals (it may be above 100). */
+export const GRADE_RATE_PATTERN = /^\d{1,5}(\.\d{1,2})?$/;

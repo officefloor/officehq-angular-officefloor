@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
+import { FigurePipe } from '../../core/locale';
 import { AMOUNT_PATTERN, RATE_PATTERN } from '../claims/money';
 import { GRADES, Grade, People } from '../people/people.service';
 import { PERM_ACTIONS, PermAction, ROLES, Role, STANDING_PERMS, Settings, SettingsChange } from './settings.service';
@@ -37,6 +38,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
 
 @Component({
   selector: 'app-settings',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -338,14 +340,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       </form>
       <p>
         Clerk limit in force:
-        <span data-testid="setting-clerk-limit-current">{{ settings.clerkLimit() ?? '' }}</span>
+        <span data-testid="setting-clerk-limit-current">{{ settings.clerkLimit() ?? '' | fig }}</span>
         @if (settings.clerkLimit() === null) {
           <span>(no limit)</span>
         }
       </p>
       <p>
         Floor in force:
-        <span data-testid="setting-floor-current">{{ settings.floor() ?? '' }}</span>
+        <span data-testid="setting-floor-current">{{ settings.floor() ?? '' | fig }}</span>
       </p>
       <p>
         Terms in force:
@@ -362,7 +364,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       }
       <p>
         Late percent in force:
-        <span data-testid="setting-late-pct-current">{{ settings.latePct() ?? '' }}</span>
+        <span data-testid="setting-late-pct-current">{{ settings.latePct() ?? '' | fig }}</span>
       </p>
       <p>
         Policy date in force:
@@ -403,14 +405,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       }
       <p>
         Pot:
-        <span data-testid="setting-pot-current">{{ settings.pot() ?? '' }}</span>
+        <span data-testid="setting-pot-current">{{ settings.pot() ?? '' | fig }}</span>
         @if (settings.pot() === null) {
           <span>(none)</span>
         }
       </p>
       <p>
         Alert threshold:
-        <span data-testid="setting-alert-threshold-current">{{ settings.alertThreshold() ?? '' }}</span>
+        <span data-testid="setting-alert-threshold-current">{{ settings.alertThreshold() ?? '' | fig }}</span>
         @if (settings.alertThreshold() === null) {
           <span>(off)</span>
         }
@@ -428,7 +430,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       </p>
       <p>
         Cap in force:
-        <span data-testid="setting-cap-current">{{ settings.cap() ?? '' }}</span>
+        <span data-testid="setting-cap-current">{{ settings.cap() ?? '' | fig }}</span>
         @if (settings.cap() === null) {
           <span>(no cap)</span>
         }
@@ -442,7 +444,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       </p>
       <p>
         Proof threshold in force:
-        <span data-testid="setting-proof-threshold-current">{{ settings.proofThreshold() ?? '' }}</span>
+        <span data-testid="setting-proof-threshold-current">{{ settings.proofThreshold() ?? '' | fig }}</span>
         @if (settings.proofThreshold() === null) {
           <span>(none)</span>
         }
@@ -450,7 +452,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       @for (g of grades; track g) {
         <p>
           Proof threshold for grade {{ g }} in force:
-          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ settings.gradeProofThreshold()[g] ?? '' }}</span>
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ settings.gradeProofThreshold()[g] ?? '' | fig }}</span>
           @if (settings.gradeProofThreshold()[g] === undefined) {
             <span>(none)</span>
           }
@@ -458,14 +460,14 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
       }
       <p>
         Note threshold in force:
-        <span data-testid="setting-note-threshold-current">{{ settings.noteThreshold() ?? '' }}</span>
+        <span data-testid="setting-note-threshold-current">{{ settings.noteThreshold() ?? '' | fig }}</span>
         @if (settings.noteThreshold() === null) {
           <span>(none)</span>
         }
       </p>
       <p>
         Review threshold in force:
-        <span data-testid="setting-review-threshold-current">{{ settings.reviewThreshold() ?? '' }}</span>
+        <span data-testid="setting-review-threshold-current">{{ settings.reviewThreshold() ?? '' | fig }}</span>
         @if (settings.reviewThreshold() === null) {
           <span>(none)</span>
         }
