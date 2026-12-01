@@ -1,0 +1,114 @@
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index 28d9998b..46b2ea8b 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -15,7 +15,8 @@ type PlanField = 'amount' | 'start' | 'every' | 'day' | 'end';
+           {{ pl.amount }} from {{ pl.start }}
+           @if (pl.day !== null) { monthly on day {{ pl.day }} } @else { every {{ pl.every }} days }
+           to {{ pl.end }} —
+-          made <span data-testid="plan-generated">{{ pl.generated }}</span>
++          made <span data-testid="plan-generated">{{ pl.generated }}</span>;
++          next <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
+         </li>
+       }
+     </ul>
+diff --git a/src/main/frontend/src/app/features/plans/plans.service.ts b/src/main/frontend/src/app/features/plans/plans.service.ts
+index fc4da10a..a2eafc7f 100644
+--- a/src/main/frontend/src/app/features/plans/plans.service.ts
++++ b/src/main/frontend/src/app/features/plans/plans.service.ts
+@@ -17,6 +17,8 @@ export interface Plan {
+   end: string;
+   /** How many claims the plan has made so far. */
+   generated: number;
++  /** The first five plan dates after the sheet's today and on or before the end (yyyy-mm-dd). */
++  nextDates: string[];
+ }
+ 
+ /** The plans on the active sheet, in the order they were added; re-read each time a sheet is loaded. */
+@@ -32,6 +34,8 @@ export class Plans {
+   constructor() {
+     effect(() => {
+       this.session.loads();
++      // The next dates depend on the sheet's today, so re-read when it changes.
++      this.session.sheet()?.today;
+       untracked(() => this.reload().catch(() => this.list.set([])));
+     });
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java b/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
+index 64a226df..cc300ebc 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
++++ b/src/main/java/net/officefloor/hq/app/plan/GeneratePlanClaims.java
+@@ -64,6 +64,20 @@ public class GeneratePlanClaims {
+         out.set(new PlansGenerated(made.size(), List.copyOf(made), plans.list(id)));
+     }
+ 
++    /** The first (at most) count plan dates after today and on or before the plan's end, as yyyy-mm-dd. */
++    static List<String> nextDates(PlanResponse plan, LocalDate today, int count) {
++        List<String> next = new ArrayList<>();
++        for (LocalDate date : planDates(plan, LocalDate.parse(plan.end()))) {
++            if (date.isAfter(today)) {
++                next.add(date.toString());
++                if (next.size() == count) {
++                    break;
++                }
++            }
++        }
++        return next;
++    }
++
+     /**
+      * The plan's dates up to the last: the start then every N days, or for a monthly plan its day in every month from
+      * the start's month (a day beyond the month's length on its last day), dates before the start left out.
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index 9bcc73b5..d6feb27a 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -16,7 +16,8 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class PlanRepository {
+     private static final String SELECT = "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date, "
+-            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated FROM plan p ";
++            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated, "
++            + "(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) AS sheet_today FROM plan p ";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -25,11 +26,13 @@ public class PlanRepository {
+     }
+ 
+     private static PlanResponse row(java.sql.ResultSet rs) throws java.sql.SQLException {
+-        return new PlanResponse(rs.getLong("id"), rs.getLong("person_id"),
++        PlanResponse plan = new PlanResponse(rs.getLong("id"), rs.getLong("person_id"),
+                 rs.getBigDecimal("amount").setScale(2).toPlainString(),
+                 rs.getDate("start_date").toLocalDate().toString(), (Integer) rs.getObject("every_days", Integer.class),
+                 (Integer) rs.getObject("day_of_month", Integer.class),
+-                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"));
++                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of());
++        Date today = rs.getDate("sheet_today");
++        return today == null ? plan : plan.withNextDates(GeneratePlanClaims.nextDates(plan, today.toLocalDate(), 5));
+     }
+ 
+     /** The sheet's plans, in the order they were added. */
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+index 011312e4..a8b0e45d 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+@@ -1,5 +1,16 @@
+ package net.officefloor.hq.app.plan;
+ 
+-/** A plan as the screen shows it: whose it is, its amount, start, interval (days) or day of the month (the other null), end, and how many claims it has made. */
+-public record PlanResponse(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated) {
++import java.util.List;
++
++/**
++ * A plan as the screen shows it: whose it is, its amount, start, interval (days) or day of the month (the other null),
++ * end, how many claims it has made, and its next dates (the first five plan dates after the sheet's today and on or
++ * before the end).
++ */
++public record PlanResponse(long id, long personId, String amount, String start, Integer every, Integer day, String end,
++        int generated, List<String> nextDates) {
++
++    PlanResponse withNextDates(List<String> next) {
++        return new PlanResponse(id, personId, amount, start, every, day, end, generated, List.copyOf(next));
++    }
+ }
