@@ -32,6 +32,14 @@ export class Periods {
     this.list.set(periods);
   }
 
+  /** The fiscal year (FY<yyyy>) a date (yyyy-mm-dd) falls in, for fiscal years starting in a month
+   *  (1 to 12): named by the calendar year its first day falls in. */
+  static fiscalYear(date: string, startMonth: number): string {
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    return `FY${month >= startMonth ? year : year - 1}`;
+  }
+
   /** The period whose dates contain a date (yyyy-mm-dd); undefined when none does. */
   of(date: string): Period | undefined {
     return this.list().find((p) => p.from <= date && date <= p.to);
@@ -86,13 +94,23 @@ export class Periods {
    *  leaving out months already named or overlapping a period. Resolves to how many were made;
    *  rejects when the store refuses it (a to-date before the from-date). */
   async generate(from: string, to: string): Promise<number> {
+    return this.generateWith({ from, to });
+  }
+
+  /** Generate the twelve monthly periods of a fiscal year (yyyy), from the sheet's fiscal start month,
+   *  as {@link generate} does. Resolves to how many were made; rejects when the store refuses it. */
+  async generateFiscalYear(fiscalYear: string): Promise<number> {
+    return this.generateWith({ fiscalYear });
+  }
+
+  private async generateWith(body: { from?: string; to?: string; fiscalYear?: string }): Promise<number> {
     const user = this.session.user();
     const sheet = this.session.sheet();
     if (!user || !sheet) throw new Error('Load a sheet first.');
     const result = await firstValueFrom(
       this.http.post<{ made: number; periods: Period[] }>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/generate-periods`,
-        { user, from, to },
+        { user, ...body },
       ),
     );
     if (this.session.sheet()?.id === sheet.id) {

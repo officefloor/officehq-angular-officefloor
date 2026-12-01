@@ -412,6 +412,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, sheetId);
     }
 
+    /** The month (1 to 12) the sheet's fiscal year starts on, not dated; 1 unless set. */
+    public int fiscalStartMonth(String sheetId) {
+        List<Integer> found = jdbc.queryForList("SELECT fiscal_start_month FROM sheet WHERE id = ?", Integer.class,
+                sheetId);
+        return found.isEmpty() || found.get(0) == null ? 1 : found.get(0);
+    }
+
+    /** Set the month (1 to 12) the sheet's fiscal year starts on. */
+    public void setFiscalStartMonth(String sheetId, int month) {
+        jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, sheetId);
+    }
+
     /** The id of the sheet's parent, not dated; empty when it has none. */
     public Optional<String> parent(String sheetId) {
         List<String> found = jdbc.queryForList("SELECT parent_id FROM sheet_parent WHERE child_id = ?", String.class,
@@ -464,7 +476,7 @@ public class SettingsRepository {
                 permissions(sheetId), graceDays(sheetId).orElse(null), delegations.all(sheetId),
                 entryDate(sheetId).map(Object::toString).orElse(null), holidays(sheetId), gradeGrace(sheetId), voidReasons(sheetId),
                 templates.all(sheetId), pot(sheetId).map(BigDecimal::toPlainString).orElse(null),
-                parent(sheetId).orElse(null));
+                parent(sheetId).orElse(null), fiscalStartMonth(sheetId));
     }
 
     /** The sheet's void reasons, in the order added. */

@@ -284,10 +284,19 @@ public class ValidateSettings {
                 parent = text;
             }
         }
+        Integer fiscalStartMonth = null;
+        if (request.fiscalStartMonth() != null) {
+            String text = request.fiscalStartMonth().trim();
+            int month = text.matches("\\d{1,2}") ? Integer.parseInt(text) : 0;
+            if (month < 1 || month > 12) {
+                throw new InvalidSettingException("The fiscal start month must be a whole month from 1 to 12.");
+            }
+            fiscalStartMonth = month;
+        }
         body.set(new ValidSettings(request.user().trim(), limitChanged, limit, floor, terms, latePct, policyChanged,
                 policy, numberingChanged, numberingFrom, gradeTerms, capChanged, cap, thresholdChanged, threshold, noteThresholdChanged, noteThreshold, from,
                 permissions, graceChanged, grace, entryChanged, entryDate, gradeGrace, gradeProofThreshold,
-                potChanged, pot, parentChanged, parent));
+                potChanged, pot, parentChanged, parent, fiscalStartMonth));
     }
 
     /** A date typed as yyyy-mm-dd; null when it is not one. */

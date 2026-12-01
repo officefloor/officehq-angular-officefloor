@@ -20,7 +20,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'parent' | 'cap' | 'proofThreshold' | 'noteThreshold';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'pot' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -186,6 +186,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="pot()"
           (input)="onPot($event)"
           (focus)="onFocus('pot')"
+        />
+        <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+        <input
+          id="setting-fiscal-start-month"
+          data-testid="setting-fiscal-start-month"
+          inputmode="numeric"
+          [value]="fiscalStartMonth()"
+          (input)="onFiscalStartMonth($event)"
+          (focus)="onFocus('fiscalStartMonth')"
         />
         <label for="setting-parent">Parent sheet id (its rates are used for a grade with none in force here; blank: none)</label>
         <input
@@ -356,6 +365,10 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Fiscal year starts in month:
+        <span data-testid="setting-fiscal-start-month-current">{{ settings.fiscalStartMonth() }}</span>
+      </p>
+      <p>
         Parent sheet:
         <span data-testid="setting-parent-current">{{ settings.parent() ?? '' }}</span>
         @if (settings.parent() === null) {
@@ -488,6 +501,7 @@ export class SettingsSection {
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
   protected readonly parent = signal('');
+  protected readonly fiscalStartMonth = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
@@ -520,6 +534,7 @@ export class SettingsSection {
         this.graceDays.set('');
         this.pot.set('');
         this.parent.set('');
+        this.fiscalStartMonth.set('');
         this.cap.set('');
         this.proofThreshold.set('');
         this.noteThreshold.set('');
@@ -697,6 +712,12 @@ export class SettingsSection {
   protected onPot(e: Event): void {
     this.pot.set((e.target as HTMLInputElement).value);
     this.touched.add('pot');
+    this.settingsError.set(null);
+  }
+
+  protected onFiscalStartMonth(e: Event): void {
+    this.fiscalStartMonth.set((e.target as HTMLInputElement).value);
+    this.touched.add('fiscalStartMonth');
     this.settingsError.set(null);
   }
 
@@ -880,6 +901,14 @@ export class SettingsSection {
     }
     if (this.touched.has('parent')) {
       change.parent = this.parent().trim();
+    }
+    if (this.touched.has('fiscalStartMonth')) {
+      const month = this.fiscalStartMonth().trim();
+      if (!/^\d{1,2}$/.test(month) || Number(month) < 1 || Number(month) > 12) {
+        this.settingsError.set('The fiscal start month must be a whole month from 1 to 12.');
+        return;
+      }
+      change.fiscalStartMonth = month;
     }
     if (this.touched.has('cap')) {
       const cap = this.cap().trim();

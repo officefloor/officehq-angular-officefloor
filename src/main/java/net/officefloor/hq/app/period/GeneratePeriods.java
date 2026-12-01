@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetNotFoundException;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
@@ -17,12 +18,24 @@ public class GeneratePeriods {
             .withResolverStyle(ResolverStyle.STRICT);
 
     public void generate(@PathVariable("sheetId") String sheetId, @Val ValidPeriodGenerate request,
-            SheetRepository sheets, PeriodRepository periods, Audit audit, Out<PeriodsGenerated> result)
-            throws SheetNotFoundException, InvalidPeriodException {
+            SheetRepository sheets, PeriodRepository periods, SettingsRepository settings, Audit audit,
+            Out<PeriodsGenerated> result) throws SheetNotFoundException, InvalidPeriodException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
-        LocalDate from = date(request.from(), "from", today);
-        LocalDate to = date(request.to(), "to", today);
+        LocalDate from;
+        LocalDate to;
+        if (request.fiscalYear() != null) {
+            // The fiscal year FY<yyyy> starts on the first day of the fiscal start month in yyyy.
+            if (!request.fiscalYear().matches("\\d{4}")) {
+                throw new InvalidPeriodException("The fiscal year must be a year (yyyy).");
+            }
+            YearMonth first = YearMonth.of(Integer.parseInt(request.fiscalYear()), settings.fiscalStartMonth(id));
+            from = first.atDay(1);
+            to = first.plusMonths(11).atEndOfMonth();
+        } else {
+            from = date(request.from(), "from", today);
+            to = date(request.to(), "to", today);
+        }
         if (to.isBefore(from)) {
             throw new InvalidPeriodException("The to-date must be on or after the from-date.");
         }

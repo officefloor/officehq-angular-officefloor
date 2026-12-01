@@ -21,7 +21,8 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeGrace,
         java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeProofThreshold,
         boolean potChanged, BigDecimal pot,
-        boolean parentChanged, String parent) {
+        boolean parentChanged, String parent,
+        Integer fiscalStartMonth) {
 
     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

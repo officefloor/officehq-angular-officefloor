@@ -3,6 +3,8 @@
 # month and named yyyy-mm, each audited as PERIOD_ADDED. A month whose name is already a period, or
 # whose days overlap a period on the sheet, is left out. A blank from- or to-date takes the sheet's
 # today; a date that is not a date, or a to-date before the from-date, is refused with 400.
+# Given a fiscal year (yyyy) instead, its twelve months are generated, from the sheet's fiscal start
+# month in that year; a fiscal year that is not a year is refused with 400.
 validate:
   class: net.officefloor.hq.app.period.ValidatePeriodGenerate
   next: generate

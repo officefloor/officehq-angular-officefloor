@@ -3,6 +3,7 @@ import { Component, WritableSignal, effect, inject, signal, untracked } from '@a
 import { Session } from '../../core/session';
 import { Claims } from '../claims/claims.service';
 import { People } from '../people/people.service';
+import { Settings } from '../settings/settings.service';
 import { Periods } from './periods.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,6 +57,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           (input)="onGenField($event, genTo)"
         />
         <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
+      </form>
+      <form (submit)="generateFy($event)" aria-label="Generate a fiscal year's monthly periods">
+        <label for="period-generate-fy-year">Fiscal year (yyyy)</label>
+        <input
+          id="period-generate-fy-year"
+          data-testid="period-generate-fy-year"
+          inputmode="numeric"
+          [value]="genFy()"
+          (input)="onGenField($event, genFy)"
+        />
+        <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
         @if (generated() !== null) {
           <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span> periods.</p>
         }
@@ -69,6 +81,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="period-name">{{ p.name }}</span>:
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
+            (<span data-testid="period-fy">{{ fiscalYear(p.from) }}</span>)
             — due total
             <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
@@ -110,6 +123,7 @@ export class PeriodsSection {
   protected readonly claims = inject(Claims);
   protected readonly people = inject(People);
   private readonly session = inject(Session);
+  private readonly settings = inject(Settings);
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -118,6 +132,7 @@ export class PeriodsSection {
   protected readonly closing = signal<string | null>(null);
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
+  protected readonly genFy = signal('');
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal<string | null>(null);
   protected readonly generating = signal(false);
@@ -237,9 +252,38 @@ export class PeriodsSection {
     }
   }
 
+  protected fiscalYear(date: string): string {
+    return Periods.fiscalYear(date, this.settings.fiscalStartMonth());
+  }
+
+  protected async generateFy(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const year = this.genFy().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('The fiscal year must be a year (yyyy).');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generateFiscalYear(year));
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.genError.set(refusal ?? 'The periods could not be generated.');
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
   private reset(): void {
     this.genFrom.set('');
     this.genTo.set('');
+    this.genFy.set('');
     this.generated.set(null);
     this.genError.set(null);
     this.name.set('');

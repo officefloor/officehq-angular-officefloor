@@ -90,6 +90,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=parent",
                     "value=" + (request.parent() == null ? "" : request.parent()));
         }
+        if (request.fiscalStartMonth() != null) {
+            settings.setFiscalStartMonth(id, request.fiscalStartMonth());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=fiscal-start-month",
+                    "value=" + request.fiscalStartMonth());
+        }
         rollup.record(id, request.user(), before);
         out.set(settings.settings(id));
     }

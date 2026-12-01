@@ -45,6 +45,8 @@ export interface SheetSettings {
   pot?: string | null;
   /** The id of the sheet whose rates a grade with none in force falls back to; null when there is none. */
   parent?: string | null;
+  /** The month (1 to 12) each fiscal year starts on. */
+  fiscalStartMonth?: number;
   /** The delegations of the steward role, in the order made. */
   delegations?: Delegation[];
   /** The sheet's holidays (yyyy-mm-dd), earliest first. */
@@ -108,6 +110,8 @@ export interface SettingsChange {
   pot?: string;
   /** Blank: no parent sheet. */
   parent?: string;
+  /** A whole month from 1 to 12. */
+  fiscalStartMonth?: string;
   /** Terms per grade being changed; blank: the grade uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
   /** Grace days per grade being changed; blank: none. */
@@ -157,6 +161,8 @@ export class Settings {
   readonly pot = signal<string | null>(null);
   /** The parent sheet's id; null when there is none or while being read. */
   readonly parent = signal<string | null>(null);
+  /** The month (1 to 12) each fiscal year starts on; 1 while being read. */
+  readonly fiscalStartMonth = signal(1);
   /** The permission entries set, by action; an action left out keeps the standing rule. */
   readonly permissions = signal<Record<string, string>>({});
   /** The delegations of the steward role, in the order made. */
@@ -273,6 +279,7 @@ export class Settings {
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.pot.set(s?.pot ?? null);
     this.parent.set(s?.parent ?? null);
+    this.fiscalStartMonth.set(s?.fiscalStartMonth ?? 1);
     this.permissions.set(s?.permissions ?? {});
     this.delegations.set(s?.delegations ?? []);
     this.holidays.set(s?.holidays ?? []);
