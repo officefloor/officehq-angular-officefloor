@@ -63,37 +63,43 @@ public class SheetSnapshots {
     /**
      * Put the sheet back as it stood at the end of the date — as kept at the end of the latest today on or
      * before it, or as it stands when its today is on or before the date, or empty when nothing was kept by
-     * then — with the date as its today. Only call inside a transaction that is rolled back.
+     * then — with the date as its today. Only call inside a transaction that is rolled back. True when the sheet
+     * held something then (a state was kept by then, or its today is on or before the date); false when it is put
+     * back empty.
      */
-    public void putBack(String sheetId, LocalDate date) {
-        putBack(sheetId, date, false);
+    public boolean putBack(String sheetId, LocalDate date) {
+        return putBack(sheetId, date, false);
     }
 
     /**
-     * Put a parent sheet back as it stood at the end of the date, for the rates a child falls back to: as
-     * {@link #putBack(String, LocalDate)} — when nothing of the parent was kept by then it held nothing then,
-     * so a child falls back to no rate of it.
+     * Put a parent sheet back as it stood at the end of the date, for the rates a child that held something then
+     * falls back to: as {@link #putBack(String, LocalDate)}, but when nothing of the parent was kept by then it is
+     * taken as it stands (with the date as its today).
      */
     public void putBackParent(String sheetId, LocalDate date) {
-        putBack(sheetId, date, false);
+        putBack(sheetId, date, true);
     }
 
-    private void putBack(String sheetId, LocalDate date, boolean keepWhenNoneKept) {
+    private boolean putBack(String sheetId, LocalDate date, boolean keepWhenNoneKept) {
         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
         if (found.isEmpty()) {
-            return;
+            return false;
         }
+        boolean held = true;
         if (found.get(0).toLocalDate().isAfter(date)) {
             List<String> kept = jdbc.queryForList("SELECT state FROM sheet_snapshot WHERE sheet_id = ? AND today <= ? "
                     + "ORDER BY id DESC FETCH FIRST 1 ROW ONLY", String.class, sheetId, Date.valueOf(date));
             if (kept.isEmpty() && keepWhenNoneKept) {
-                return;
+                jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(date), sheetId);
+                return true;
             }
+            held = !kept.isEmpty();
             Map<String, List<Map<String, String>>> state = kept.isEmpty() ? Map.of()
                     : JSON.readValue(kept.get(0), STATE);
             replace(sheetId, state);
         }
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(date), sheetId);
+        return held;
     }
 
     private void replace(String sheetId, Map<String, List<Map<String, String>>> state) {

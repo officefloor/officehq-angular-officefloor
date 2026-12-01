@@ -59,13 +59,14 @@ public class AsOfView {
         }
         return rolledBack.execute(status -> {
             status.setRollbackOnly();
-            snapshots.putBack(sheetId, date);
+            boolean held = snapshots.putBack(sheetId, date);
             for (String other : others) {
                 if (!other.equals(sheetId)) {
                     snapshots.putBack(other, date);
                 }
             }
-            // the parents whose rates the sheet falls back to are read as they stood then, too
+            // the parents whose rates the sheet falls back to are read as they stood then, too; a parent with nothing
+            // kept by then is taken as it stands, unless the sheet itself held nothing then (it fell back to nothing)
             java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(sheetId));
             String current = sheetId;
             for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.PARENT_LEVELS; level++) {
@@ -78,7 +79,11 @@ public class AsOfView {
                 if (others.contains(current)) {
                     break;
                 }
-                snapshots.putBackParent(current, date);
+                if (held) {
+                    snapshots.putBackParent(current, date);
+                } else {
+                    snapshots.putBack(current, date);
+                }
             }
             return read.get();
         });

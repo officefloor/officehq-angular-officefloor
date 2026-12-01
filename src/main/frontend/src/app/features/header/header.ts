@@ -7,6 +7,7 @@ import { STATUSES } from '../summary/summary';
 import { formatCents, toCents } from '../claims/money';
 import { Crews } from '../crews/crews.service';
 import { crewDueCents } from '../crews/crews';
+import { Settings } from '../settings/settings.service';
 
 // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
 // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
@@ -29,6 +30,11 @@ import { crewDueCents } from '../crews/crews';
         my overdue total <strong data-testid="my-overdue-total">{{ mine()?.overdue ?? '' | fig }}</strong>,
         my crew total <strong data-testid="my-crew-due-total">{{ myCrewDue() ?? '' | fig }}</strong>
       </p>
+      <p aria-label="Steward's dashboard">
+        Steward's dashboard: pending <strong data-testid="dash-pending-count">{{ dash()?.pending ?? '' }}</strong>,
+        in review <strong data-testid="dash-review-count">{{ dash()?.review ?? '' }}</strong>,
+        overdue <strong data-testid="dash-overdue-count">{{ dash()?.overdue ?? '' }}</strong>
+      </p>
       @if (consolidated(); as c) {
         <p>
           Consolidated (this sheet and its descendants):
@@ -45,6 +51,29 @@ export class HeaderCounters {
   protected readonly claims = inject(Claims);
   private readonly session = inject(Session);
   private readonly crews = inject(Crews);
+  private readonly settings = inject(Settings);
+
+  /** Whether the signed-in user acts as a steward on the sheet's today (the as-of date while one is shown):
+   *  assigned the steward role, or holding a delegation of it over that day — as the store decides it. */
+  private readonly steward = computed(() => {
+    const user = (this.session.user() ?? '').trim();
+    const today = this.session.sheet()?.today;
+    if (!user || !today) return false;
+    if (this.settings.roles().some((r) => r.user === user && r.role === 'steward')) return true;
+    return this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
+  });
+
+  /** The steward's dashboard: the sheet's PENDING and REVIEW claims and its overdue claims that count (the
+   *  rollup's overdue count); null — the cells left empty — for a user who is not a steward. */
+  protected readonly dash = computed(() => {
+    if (!this.steward()) return null;
+    const claims = this.claims.list();
+    return {
+      pending: claims.filter((c) => (c.status as string) === 'PENDING').length,
+      review: claims.filter((c) => (c.status as string) === 'REVIEW').length,
+      overdue: this.claims.sheetOverdueCount(this.people.list()),
+    };
+  });
 
   /** The sheet's own figures, as shown above, with those of all its descendants added; a sheet with no
    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it

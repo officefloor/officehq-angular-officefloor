@@ -268,7 +268,7 @@ public class PersonRepository {
                 }, sheetId);
         Map<Long, List<String>> statements = new HashMap<>();
         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
-                + " ORDER BY person_id, statement_date NULLS FIRST, id",
+                + " ORDER BY person_id, id",
                 rs -> {
                     String due = rs.getString("due_total");
                     statements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
