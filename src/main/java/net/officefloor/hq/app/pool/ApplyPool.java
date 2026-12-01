@@ -12,6 +12,9 @@ public class ApplyPool {
             PoolRepository pools, Audit audit, Out<PoolsResponse> out) throws SheetNotFoundException, InvalidPoolException {
         String id = sheetId.trim();
         sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+        if (pools.isCrew(id, request.name())) {
+            throw new InvalidPoolException("The sheet already has a crew named " + request.name() + ".");
+        }
         if (!pools.add(id, request.name())) {
             throw new InvalidPoolException("The sheet already has a pool named " + request.name() + ".");
         }

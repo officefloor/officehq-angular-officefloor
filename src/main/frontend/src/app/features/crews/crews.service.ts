@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Pools } from '../pools/pools.service';
 
 /** A member of a crew: a person of the sheet. */
 export interface CrewMember {
@@ -22,6 +23,7 @@ export interface Crew {
 export class Crews {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly pools = inject(Pools);
   private request = 0;
 
   readonly list = signal<Crew[]>([]);
@@ -56,6 +58,8 @@ export class Crews {
     const { user, sheetId } = this.context();
     const res = await firstValueFrom(this.http.post<{ crews: Crew[] }>(this.base(sheetId), { user, name, leadId }));
     this.take(sheetId, res.crews);
+    // a crew is also a pool: re-read the pools so it shows among them with its members
+    await this.pools.reload();
   }
 
   /** Add a person (by id) to a crew. Rejects when the store refuses it. */
@@ -65,6 +69,8 @@ export class Crews {
       this.http.post<{ crews: Crew[] }>(`${this.base(sheetId)}/members`, { user, crew, personId }),
     );
     this.take(sheetId, res.crews);
+    // a crew is also a pool: re-read the pools so it shows among them with its members
+    await this.pools.reload();
   }
 
   private take(sheetId: string, crews: Crew[]): void {

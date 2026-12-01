@@ -123,6 +123,61 @@ public class PoolRepository {
             out.add(new PoolResponse(pool.getValue(), mine, total.setScale(2).toPlainString(),
                     total.compareTo(new BigDecimal("100.00")) == 0));
         }
+        out.addAll(crewPools(sheetId));
+        return out;
+    }
+
+    /** Whether the sheet has a crew of that name (case ignored): a crew is also a pool, so the names are shared. */
+    public boolean isCrew(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND LOWER(name) = ?",
+                Integer.class, sheetId, name.toLowerCase(Locale.ROOT));
+        return n != null && n > 0;
+    }
+
+    /**
+     * The sheet's crews as pools, after the pools, in the order the crews were added: the lead then the members in
+     * the order they joined, at equal shares of 100.00 (each rounded half to even to two decimals, the remainder on
+     * the lead); a retired person's share counts as 0.00 towards the total.
+     */
+    private List<PoolResponse> crewPools(String sheetId) {
+        Map<Long, String> names = new LinkedHashMap<>();
+        Map<Long, List<Object[]>> people = new LinkedHashMap<>();
+        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead, p.retired_from FROM crew c "
+                + "JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+                    names.put(rs.getLong("id"), rs.getString("name"));
+                    people.computeIfAbsent(rs.getLong("id"), k -> new ArrayList<>()).add(new Object[] {
+                            rs.getLong("lead_id"), rs.getString("lead"), rs.getDate("retired_from") != null });
+                }, sheetId);
+        jdbc.query("SELECT m.crew_id, m.person_id, p.name, p.retired_from FROM crew_member m "
+                + "JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                    List<Object[]> mine = people.get(rs.getLong("crew_id"));
+                    if (mine != null) {
+                        mine.add(new Object[] { rs.getLong("person_id"), rs.getString("name"),
+                                rs.getDate("retired_from") != null });
+                    }
+                }, sheetId);
+        BigDecimal hundred = new BigDecimal("100.00");
+        List<PoolResponse> out = new ArrayList<>();
+        for (Map.Entry<Long, String> crew : names.entrySet()) {
+            List<Object[]> mine = people.get(crew.getKey());
+            int n = mine.size();
+            BigDecimal each = hundred.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
+            BigDecimal lead = hundred.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+            List<PoolMemberResponse> members = new ArrayList<>();
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (int i = 0; i < n; i++) {
+                Object[] m = mine.get(i);
+                BigDecimal share = (i == 0 ? lead : each).setScale(2);
+                boolean retired = (Boolean) m[2];
+                if (!retired) {
+                    total = total.add(share);
+                }
+                members.add(new PoolMemberResponse((Long) m[0], (String) m[1], share.toPlainString(), retired, null,
+                        null, null));
+            }
+            out.add(new PoolResponse(crew.getValue(), members, total.toPlainString(),
+                    total.compareTo(hundred) == 0));
+        }
         return out;
     }
 }
