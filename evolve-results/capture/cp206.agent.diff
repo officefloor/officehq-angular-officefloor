@@ -1,0 +1,130 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d0e5ee90..7670e178 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
+ import { UserColumns } from '../../core/columns';
+ import { FigurePipe } from '../../core/locale';
+ import { Claims } from '../claims/claims.service';
++import { Crews } from '../crews/crews.service';
+ import { PersonClaims } from '../claims/person-claims';
+ import { formatCents } from '../claims/money';
+ import { Periods } from '../periods/periods.service';
+@@ -574,9 +575,31 @@ export class PeopleSection {
+   protected readonly grades = GRADES;
+   /** How this user's screen orders the list; the list order itself is untouched. */
+   protected readonly sortKey = signal<SortKey>('added');
++  private readonly crews = inject(Crews);
++  /**
++   * The ids a restricted user may see on the list: the people named as the user and everyone in a crew one of
++   * them leads or belongs to; null when the user is not restricted (every row is shown). Only the rows are
++   * narrowed: every total stays over everyone on the sheet.
++   */
++  private readonly allowedIds = computed<ReadonlySet<number> | null>(() => {
++    const user = this.session.user();
++    const role = this.settings.roles().find((r) => r.user === user)?.role;
++    if (role !== 'restricted') return null;
++    const own = new Set(this.people.list().filter((p) => p.name === user).map((p) => p.id));
++    const ids = new Set(own);
++    for (const c of this.crews.list()) {
++      const inCrew = (c.leadId !== null && own.has(c.leadId)) || c.members.some((m) => own.has(m.personId));
++      if (!inCrew) continue;
++      if (c.leadId !== null) ids.add(c.leadId);
++      for (const m of c.members) ids.add(m.personId);
++    }
++    return ids;
++  });
+   /** The visible people in the chosen order; equal keys keep list order. */
+   protected readonly sorted = computed(() => {
+-    const list = this.people.visible();
++    const allowed = this.allowedIds();
++    const all = this.people.visible();
++    const list = allowed ? all.filter((p) => allowed.has(p.id)) : all;
+     const key = this.sortKey();
+     if (key === 'added') return list;
+     const keyed = list.map((p, i) => ({ p, i, k: this.sortValue(p, key) }));
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index 39c6f5b1..e5aaa5b8 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -3,8 +3,8 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ 
+-export type Role = 'clerk' | 'steward' | 'viewer';
+-export const ROLES: readonly Role[] = ['clerk', 'steward', 'viewer'];
++export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
++export const ROLES: readonly Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
+ 
+ export interface RoleAssignment {
+   user: string;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 9abd181a..383eef0d 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -574,7 +574,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+       <form (submit)="saveRole($event)" aria-label="Assign a role">
+         <label for="role-form-user">User name</label>
+         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
+-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
++        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -1272,7 +1272,7 @@ export class SettingsSection {
+     for (const a of PERM_ACTIONS) {
+       if (!this.permsTouched.has(a)) continue;
+       const parts = (this.perms()[a] ?? '').trim() === '' ? [] : (this.perms()[a] ?? '').split(',').map((r) => r.trim());
+-      if (parts.some((r) => !ROLES.includes(r as Role))) {
++      if (parts.some((r) => r !== 'clerk' && r !== 'steward')) {
+         this.settingsError.set(`The roles that may ${a} must be clerk or steward, comma separated, or blank for the standing rule.`);
+         return;
+       }
+@@ -1334,7 +1334,7 @@ export class SettingsSection {
+       return;
+     }
+     if (!ROLES.includes(role as Role)) {
+-      this.roleError.set('The role must be clerk, steward or viewer.');
++      this.roleError.set('The role must be clerk, steward, viewer or restricted.');
+       return;
+     }
+     this.busy.set(true);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index aa31b87e..b4bd8583 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -13,6 +13,8 @@ public class SettingsRepository {
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
+     public static final String VIEWER = "viewer";
++    /** A clerk who sees on the people list only the people of their own crews and themselves. */
++    public static final String RESTRICTED = "restricted";
+     /** The floor a sheet starts with. */
+     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+ 
+@@ -106,6 +108,10 @@ public class SettingsRepository {
+         String roles = found.isEmpty() || found.get(0) == null || found.get(0).isBlank() ? standingRoles(action)
+                 : found.get(0);
+         String role = roleOf(sheetId, user);
++        // a restricted user acts as a clerk: only their view of the people list is narrowed
++        if (RESTRICTED.equals(role)) {
++            role = CLERK;
++        }
+         for (String r : roles.split(",")) {
+             if (r.trim().equals(role)) {
+                 return true;
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java b/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java
+index 6cf6e12f..cd18eab7 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidateRole.java
+@@ -17,8 +17,8 @@ public class ValidateRole {
+         }
+         String role = request.role() == null ? "" : request.role().trim();
+         if (!SettingsRepository.CLERK.equals(role) && !SettingsRepository.STEWARD.equals(role)
+-                && !SettingsRepository.VIEWER.equals(role)) {
+-            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
++                && !SettingsRepository.VIEWER.equals(role) && !SettingsRepository.RESTRICTED.equals(role)) {
++            throw new InvalidSettingException("The role must be clerk, steward, viewer or restricted.");
+         }
+         body.set(new ValidRole(request.user().trim(), name, role));
+     }
