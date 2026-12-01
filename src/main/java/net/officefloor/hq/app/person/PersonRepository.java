@@ -509,6 +509,33 @@ public class PersonRepository {
         jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
     }
 
+    /**
+     * Move a person to another sheet by merging them into a person already there, as a merge does: their claims
+     * (already moved to the other sheet by the claim store) are listed after the other's in the order they were
+     * added; their name and aliases become aliases of the other. Their patron links, pool memberships, holds,
+     * watchers, statements, fixed period figures, grades and contact are dropped, and they leave their sheet.
+     */
+    public void transferInto(String fromSheet, String toSheet, long id, long intoId) {
+        for (Long claimId : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed, id",
+                Long.class, toSheet, id)) {
+            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                    + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ?", intoId, toSheet, claimId);
+        }
+        String name = name(fromSheet, id).orElseThrow();
+        jdbc.update("UPDATE person_alias SET sheet_id = ?, person_id = ? WHERE sheet_id = ? AND person_id = ?",
+                toSheet, intoId, fromSheet, id);
+        addAlias(toSheet, intoId, name);
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet, id, id);
+        jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", fromSheet, id);
+    }
+
     /** The sheet the person by this name (compared as names are compared) on this sheet was transferred from, if any. */
     public java.util.Optional<String> originOf(String sheetId, String name) {
         if (name == null || name.isBlank()) {

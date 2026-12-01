@@ -1,7 +1,7 @@
 # Transfer a person to another sheet by id (POST /api/sheets/{sheetId}/people/{personId}/transfer), a steward
-# only: anyone else, a retired person, this sheet's own id, or a name, alias or contact already on the other
-# sheet, is refused with 400. The person, with their grades, terms, contact, aliases and claims, leaves this sheet
-# for the other. Responds with the person's name and both sheet ids.
+# only: anyone else, a retired person, this sheet's own id, or a name, alias or contact already in use in the
+# other sheet's tree, is refused with 400. The person, with their grades, terms, contact, aliases and claims, leaves
+# this sheet for the other; when a person there already has their name or an alias, they are merged into them. Responds with the person's name and both sheet ids.
 validate:
   class: net.officefloor.hq.app.person.ValidateTransfer
   next: transfer
