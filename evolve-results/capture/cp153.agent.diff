@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates.service.ts b/src/main/frontend/src/app/features/rates/rates.service.ts
+index f0ff1670..eb72e946 100644
+--- a/src/main/frontend/src/app/features/rates/rates.service.ts
++++ b/src/main/frontend/src/app/features/rates/rates.service.ts
+@@ -13,6 +13,8 @@ export interface Rate {
+   to?: string | null;
+   /** How many levels up the sheet's parents it comes from (1: the parent's); absent or 0 for the sheet's own. */
+   level?: number | null;
++  /** How many versions it has been kept as; the newest (this one) is in force. */
++  version?: number | null;
+ }
+ 
+ /** How many levels up the parents a grade with no rate in force on a date looks for one. */
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index de288baa..04da815a 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -105,6 +105,7 @@ import { Rates } from './rates.service';
+                     @if (r.to) {
+                       through <span data-testid="rate-to">{{ r.to }}</span>
+                     }
++                    (version <span data-testid="rate-version">{{ r.version ?? 1 }}</span>)
+                   </li>
+                 }
+               </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index 36761578..9be9967d 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.jdbc.core.RowMapper;
+ import org.springframework.stereotype.Repository;
+ 
+-/** Stores the rates of each grade on each sheet: at most one per grade and from-date. */
++/** Stores the rates of each grade on each sheet: at most one in force per grade and from-date (the newest version; older versions are kept in rate_version). */
+ @Repository
+ public class RateRepository {
+ 
+@@ -16,7 +16,7 @@ public class RateRepository {
+         Date from = rs.getDate("from_date");
+         Date to = rs.getDate("to_date");
+         return new RateResponse(rs.getString("grade"), rs.getBigDecimal("rate").setScale(2).toPlainString(),
+-                from == null ? null : from.toLocalDate().toString(), to == null ? null : to.toLocalDate().toString(), null);
++                from == null ? null : from.toLocalDate().toString(), to == null ? null : to.toLocalDate().toString(), null, rs.getInt("version"));
+     };
+ 
+     private final JdbcTemplate jdbc;
+@@ -27,7 +27,7 @@ public class RateRepository {
+ 
+     /** The sheet's rates, by grade then from-date (the one from the start first). */
+     public List<RateResponse> list(String sheetId) {
+-        return jdbc.query("SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ? "
++        return jdbc.query("SELECT grade, rate, from_date, to_date, version FROM rate WHERE sheet_id = ? "
+                 + "ORDER BY grade, from_date NULLS FIRST", ROW, sheetId);
+     }
+ 
+@@ -35,14 +35,23 @@ public class RateRepository {
+     public RateResponse set(String sheetId, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
+         Date fromDate = from == null ? null : Date.valueOf(from);
+         Date toDate = to == null ? null : Date.valueOf(to);
+-        int updated = jdbc.update("UPDATE rate SET rate = ?, to_date = ? WHERE sheet_id = ? AND grade = ? "
+-                + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", rate, toDate, sheetId, grade, fromDate);
+-        if (updated == 0) {
+-            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
++        java.util.List<Integer> current = jdbc.queryForList("SELECT version FROM rate WHERE sheet_id = ? AND grade = ? "
++                + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", Integer.class, sheetId, grade, fromDate);
++        int version = 1;
++        if (current.isEmpty()) {
++            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, 1)",
+                     sheetId, grade, rate, fromDate, toDate);
++        } else {
++            // keep the value it replaces as an older version
++            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate, to_date) "
++                    + "SELECT sheet_id, grade, from_date, version, rate, to_date FROM rate WHERE sheet_id = ? AND grade = ? "
++                    + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", sheetId, grade, fromDate);
++            version = current.get(0) + 1;
++            jdbc.update("UPDATE rate SET rate = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ? "
++                    + "AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)", rate, toDate, version, sheetId, grade, fromDate);
+         }
+         return new RateResponse(grade, rate.setScale(2).toPlainString(), from == null ? null : from.toString(),
+-                to == null ? null : to.toString(), null);
++                to == null ? null : to.toString(), null, version);
+     }
+ 
+     /** How many levels up the parents a grade with no rate in force on a date looks for one. */
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateResponse.java b/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
+index 338ab1af..5c4a283f 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
+@@ -3,9 +3,13 @@ package net.officefloor.hq.app.rate;
+ /**
+  * A grade's rate as the screen shows it: a percent with two decimals, e.g. "12.50", and the date it
+  * applies from (yyyy-mm-dd), or null when it applies from the beginning of time; and the date it applies through, or null when it has no end; and how many levels up the sheet's parents it comes from
+- * (null or 0: the sheet's own; 1: its parent's; up to 3).
++ * (null or 0: the sheet's own; 1: its parent's; up to 3); and how many versions it has been kept as (the newest is in force).
+  */
+-public record RateResponse(String grade, String rate, String from, String to, Integer level) {
++public record RateResponse(String grade, String rate, String from, String to, Integer level, Integer version) {
++
++    public RateResponse(String grade, String rate, String from, String to, Integer level) {
++        this(grade, rate, from, to, level, null);
++    }
+ 
+     /** How many levels up the parents it comes from; 0 for the sheet's own. */
+     public int depth() {
+@@ -14,6 +18,6 @@ public record RateResponse(String grade, String rate, String from, String to, In
+ 
+     /** The same rate as one from the given number of levels up. */
+     public RateResponse at(int depth) {
+-        return new RateResponse(grade, rate, from, to, depth);
++        return new RateResponse(grade, rate, from, to, depth, version);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V81__rate_version.sql b/src/main/resources/db/migration/V81__rate_version.sql
+new file mode 100644
+index 00000000..ec87bf2c
+--- /dev/null
++++ b/src/main/resources/db/migration/V81__rate_version.sql
+@@ -0,0 +1,12 @@
++-- A rate is kept as versions: the rate row holds the newest version (the one in force) and its
++-- version number; setting a rate for a grade and from-date that already exist keeps the value it
++-- replaces in rate_version and bumps the number.
++ALTER TABLE rate ADD COLUMN version INT DEFAULT 1 NOT NULL;
++CREATE TABLE rate_version (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    grade VARCHAR(1) NOT NULL,
++    from_date DATE,
++    version INT NOT NULL,
++    rate DECIMAL(5, 2) NOT NULL,
++    to_date DATE
++);
