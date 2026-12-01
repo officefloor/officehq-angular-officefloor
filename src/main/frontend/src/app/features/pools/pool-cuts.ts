@@ -44,7 +44,8 @@ export class PoolCuts {
    * the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when that pool
    * has no cuts). While a pool is balanced and has a pot, each member's cut is the pot times their share over
    * the shares of the members with a cut, rounded half to even to the cent; a retired person, and a person with a
-   * hold in force on the sheet's today, cuts 0.00, and a member whose dates do not include the sheet's today has no cut at all. The remainder (the pot less the cuts) goes to the member with
+   * hold in force on the sheet's today, cuts 0.00 (their share spread over the others in proportion to theirs,
+   * though it still counts towards the pool's total share; a pool whose every member is retired has no cuts), and a member whose dates do not include the sheet's today has no cut at all. The remainder (the pot less the cuts) goes to the member with
    * a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot (when no member
    * has a cut, each shows 0.00).
    */
@@ -71,9 +72,11 @@ export class PoolCuts {
       // a member whose dates do not include the sheet's today is left out entirely: no share, no cut
       const members = pool.members.filter((m) => inForce(m, today));
       let total = 0n;
-      for (const m of members) if (!isRetired(m)) total += toHundredths(m.share);
+      for (const m of members) total += toHundredths(m.share);
+      // a pool whose every member is retired has no cuts
+      const allRetired = members.length > 0 && members.every(isRetired);
       const cents = new Map<string, bigint>();
-      if (pot !== null && total === 10000n) {
+      if (pot !== null && total === 10000n && !allRetired) {
         let sum = 0n;
         let largest: { key: string; share: bigint } | null = null;
         const cutShare = (m: PoolMember): bigint => (isRetired(m) || isHeld(m) ? 0n : toHundredths(m.share));

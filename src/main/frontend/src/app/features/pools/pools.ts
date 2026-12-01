@@ -39,7 +39,7 @@ function refusal(err: unknown, fallback: string): string {
             <span>(not in force today, left out)</span>
           }
           @if (m.pool === null && retired(m.personId, m.retired)) {
-            <span>(retired, counts as 0.00)</span>
+            <span>(retired, share spread over the others)</span>
           }
         </li>
       }
@@ -108,7 +108,7 @@ export class PoolRow {
   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
 
   /**
-   * The total of the members' shares, a retired member's counting as 0.00 and a member whose dates do not include
+   * The total of the members' shares, a retired member's counting as given and a member whose dates do not include
    * the sheet's today left out (two decimals).
    */
   protected readonly total = computed(() => {
@@ -116,7 +116,6 @@ export class PoolRow {
     const today = this.today();
     for (const m of this.pool().members) {
       if (!inForce(m, today)) continue;
-      if (m.pool === null && this.retired(m.personId, m.retired)) continue;
       cents += Math.round(Number(m.share) * 100);
     }
     return (cents / 100).toFixed(2);

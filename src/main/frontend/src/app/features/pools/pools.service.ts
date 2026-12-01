@@ -12,7 +12,7 @@ export interface PoolMember {
   pool: string | null;
   name: string;
   share: string;
-  /** Whether the person is retired (a retirement date set, whatever the date): their share counts as 0.00. */
+  /** Whether the person is retired (a retirement date set, whatever the date): they have no cut, their share spread over the others. */
   retired: boolean;
   /** The membership's from-date (yyyy-mm-dd), null when not set. */
   from: string | null;
