@@ -1,0 +1,66 @@
+{
+  "checkpoint": 191,
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 6,
+  "branch": "evolve/202611221-ao/just-solve/chain6",
+  "commit_sha": "a1559675af6b3794f25bc25b175be606dd90157a",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-02T05:19:22",
+  "seconds": 150,
+  "build_log_file": "cp191.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade": true,
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 1": true,
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2": true,
+      "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12424,
+        "failure": ""
+      },
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26310,
+        "failure": ""
+      },
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21821,
+        "failure": ""
+      },
+      {
+        "test_id": "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20433,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

@@ -1,0 +1,62 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp243-eqky97gh
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp243_person-export.spec.ts:6:7 › person export › person export (5.0s)
+  ✓  2 [chromium] › cp243_person-export.spec.ts:25:7 › person export › person export scenario 1 (26.8s)
+  ✓  3 [chromium] › cp243_person-export.spec.ts:995:7 › person export › person export scenario 2 (32.4s)
+  ✘  4 [chromium] › cp243_person-export.spec.ts:1523:7 › person export › person export scenario 3 (23.2s)
+
+
+  1) [chromium] › cp243_person-export.spec.ts:1523:7 › person export › person export scenario 3 ────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('pool-member-C1-10').getByTestId('pool-cut-P1')
+    Expected string: [32m"50.00"[39m
+    Received string: [31m""[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('pool-member-C1-10').getByTestId('pool-cut-P1')[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P1"></span>[22m
+    [2m  -   unexpected value ""[22m
+
+
+      2148 |     await expect(pg_uma.getByTestId("pool-member-C1-" + p_cam).getByTestId("pool-share")).toHaveText("50.00");
+      2149 |     await expect(pg_uma.getByTestId("pool-member-C1-" + p_cam).getByTestId("pool-cut")).toHaveText("50.00");
+    > 2150 |     await expect(pg_uma.getByTestId("pool-member-C1-" + p_cam).getByTestId("pool-cut-P1")).toHaveText("50.00");
+           |                                                                                            ^
+      2151 |     await expect(pg_uma.getByTestId("pool-member-C1-" + p_cam).getByTestId("pool-cut-P2")).toHaveText("50.00");
+      2152 |     await expect(pg_uma.getByTestId("pool-member-C1-" + p_ada).getByTestId("pool-share")).toHaveText("50.00");
+      2153 |     await expect(pg_uma.getByTestId("pool-member-C1-" + p_ada).getByTestId("pool-cut")).toHaveText("50.00");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp243_person-export.spec.ts:2150:92
+
+  Slow test file: [chromium] › cp243_person-export.spec.ts (1.5m)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp243_person-export.spec.ts:1523:7 › person export › person export scenario 3 ─────
+  3 passed (1.5m)

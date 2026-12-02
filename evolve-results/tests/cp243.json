@@ -1,0 +1,66 @@
+{
+  "checkpoint": 243,
+  "checkpoint_id": "cp243_person-export",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 6,
+  "branch": "evolve/202611221-ao/just-solve/chain6",
+  "commit_sha": "e1aa02642cb4e5b6a2b9b0b1263e13389b7a6f0b",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-02T19:56:19",
+  "seconds": 138,
+  "build_log_file": "cp243.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp243_person-export.spec.ts::person export": true,
+      "cp243_person-export.spec.ts::person export scenario 1": true,
+      "cp243_person-export.spec.ts::person export scenario 2": true,
+      "cp243_person-export.spec.ts::person export scenario 3": false
+    },
+    "detail": [
+      {
+        "test_id": "cp243_person-export.spec.ts::person export",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 4969,
+        "failure": ""
+      },
+      {
+        "test_id": "cp243_person-export.spec.ts::person export scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26795,
+        "failure": ""
+      },
+      {
+        "test_id": "cp243_person-export.spec.ts::person export scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 32359,
+        "failure": ""
+      },
+      {
+        "test_id": "cp243_person-export.spec.ts::person export scenario 3",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 23205,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('pool-member-C1-10').getByTestId('pool-cut-P1')\nExpected string: \u001b[32m\"50.00\"\u001b[39m\nReceived string: \u001b[31m\"\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('pool-member-C1-10').getByTestId('pool-cut-P1')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\n\n  2148 |     await expect(pg_uma.getByTestId(\"pool-member-C1-\" + p_cam).getByTestId(\"pool-share\")).toHaveText(\"50.00\");\n  2149 |     await expect(pg_uma.getByTestId(\"pool-member-C1-\" + p_cam).getByTestId(\"pool-cut\")).toHaveText(\"50.00\");\n> 2150 |     await expect(pg_uma.getByTestId(\"pool-member-C1-\" + p_cam).getByTestId(\"pool-cut-P1\")).toHaveText(\"50.00\");\n       |                                                                                            ^\n  2151 |     await expect(pg_uma.getByTestId(\"pool-member-C1-\" + p_cam).getByTestId(\"pool-cut-P2\")).toHaveText(\"50.00\");\n  2152 |     await expect(pg_uma.getByTestId(\"pool-member-C1-\" + p_ada).getByTestId(\"pool-share\")).toHaveText(\"50.00\");\n  2153 |     await expect(pg_uma.getByTestId(\"pool-member-C1-\" + p_ada).getByTestId(\"pool-cut\")).toHaveText(\"50.00\");\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp243_person-export.spec.ts:2150:92 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('pool-member-C1-10').getByTestId('pool-cut-P1')\nExpected string: \u001b[32m\"50.00\"\u001b[39m\nReceived string: \u001b[31m\"\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('pool-member-C1-10').getByTestId('pool-cut-P1')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P1\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n"
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
