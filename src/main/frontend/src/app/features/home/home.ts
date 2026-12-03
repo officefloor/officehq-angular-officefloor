@@ -1,9 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { People } from '../people/people';
 
 // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
 @Component({
   selector: 'app-home',
+  imports: [People],
   template: `
     @if (!session.signedIn()) {
       <form data-testid="signin-form" (submit)="signIn($event)">
@@ -50,6 +52,7 @@ import { Session } from '../../core/session';
             />
             <button type="submit" data-testid="sheet-today-save">Set today</button>
           </form>
+          <app-people />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }

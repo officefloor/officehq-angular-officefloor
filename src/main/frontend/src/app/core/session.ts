@@ -15,6 +15,7 @@ export class Session {
   private readonly userState = signal<string | null>(null);
   private readonly sheetState = signal<string | null>(null);
   private readonly todayState = signal<string | null>(null);
+  private readonly loadsState = signal(0);
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -22,6 +23,8 @@ export class Session {
   /** The active sheet's today (yyyy-mm-dd), null until it has been read from the store. */
   readonly today = this.todayState.asReadonly();
   readonly signedIn = computed(() => this.userState() !== null);
+  /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
+  readonly loads = this.loadsState.asReadonly();
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -38,7 +41,10 @@ export class Session {
     this.todayState.set(null);
     return this.api.load(trimmed).pipe(
       map((sheet) => {
-        if (seq === this.loadSeq) this.apply(sheet);
+        if (seq === this.loadSeq) {
+          this.apply(sheet);
+          this.loadsState.update((n) => n + 1);
+        }
         return null;
       }),
       catchError((e: unknown) => of(seq === this.loadSeq ? errorText(e) : null)),
@@ -67,7 +73,7 @@ export class Session {
   }
 }
 
-function errorText(e: unknown): string {
+export function errorText(e: unknown): string {
   if (e instanceof HttpErrorResponse) {
     const body = e.error as { error?: unknown } | null;
     if (body && typeof body.error === 'string') return body.error;

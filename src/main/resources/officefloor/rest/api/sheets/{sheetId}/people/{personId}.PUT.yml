@@ -1,0 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.person.ValidatePerson
+  next: update
+update:
+  class: net.officefloor.hq.app.person.UpdatePerson
+  govern: [ transaction ]
