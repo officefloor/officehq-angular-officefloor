@@ -1,0 +1,236 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 97b371165..c9c9b6d9d 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -94,6 +94,11 @@ export class PeopleApi {
+     return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement`, {});
+   }
+ 
++  /** Cancel a person's last statement (a steward only). */
++  cancelStatement(sheetId: string, id: number): Observable<StatementResult> {
++    return this.http.delete<StatementResult>(`${this.base(sheetId)}/${id}/statement`);
++  }
++
+   /** Retire a person from a date (blank: the sheet's today). */
+   retire(sheetId: string, id: number, from: string): Observable<Person> {
+     return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 0dfa0166b..cb208df14 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,7 +1,7 @@
+ import { Component, computed, effect, inject, signal } from '@angular/core';
+-import { forkJoin } from 'rxjs';
++import { Observable, forkJoin } from 'rxjs';
+ import { Session, errorText } from '../../core/session';
+-import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
++import { GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
+ import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, toCents } from '../claims/claims-api';
+ import { PersonClaims } from '../claims/person-claims';
+ import { ClaimSelection } from '../claims/claim-selection';
+@@ -235,6 +235,9 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+                 <button type="button" data-testid="person-statement" (click)="takeStatement(p)">
+                   Take statement<span class="visually-hidden"> for {{ p.name }}</span>
+                 </button>
++                <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)">
++                  Cancel last statement<span class="visually-hidden"> for {{ p.name }}</span>
++                </button>
+                 <p>Watched: <span data-testid="person-watched">{{ watchedIds().has(p.id) ? 'yes' : 'no' }}</span></p>
+                 <button
+                   type="button"
+@@ -625,6 +628,15 @@ export class People {
+ 
+   /** Take a person's statement: their row and claims then show what it bound. */
+   protected takeStatement(p: Person): void {
++    this.stateAction(p, (sheet) => this.api.statement(sheet, p.id));
++  }
++
++  /** Cancel a person's last statement (stewards only): its claims are live again, the row shows the one before. */
++  protected cancelStatement(p: Person): void {
++    this.stateAction(p, (sheet) => this.api.cancelStatement(sheet, p.id));
++  }
++
++  private stateAction(p: Person, call: (sheet: string) => Observable<StatementResult>): void {
+     this.rowError.set(null);
+     this.patronError.set(null);
+     const sheet = this.session.sheetId();
+@@ -634,7 +646,7 @@ export class People {
+     }
+     if (this.stating.has(p.id)) return;
+     this.stating.add(p.id);
+-    this.api.statement(sheet, p.id).subscribe({
++    call(sheet).subscribe({
+       next: ({ person, claims }) => {
+         this.stating.delete(p.id);
+         if (this.session.sheetId() !== sheet) return;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index e04f89bfb..dc4c2e6ff 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -425,6 +425,12 @@ public class ClaimStore {
+                 ClaimStore::row, sheetId, personId));
+     }
+ 
++    /** Unbind every claim of the person a statement bound (live again). */
++    public void unbindPerson(String sheetId, long personId) {
++        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND person_id = ? AND stated",
++                sheetId, personId);
++    }
++
+     /** Bind a claim to a figure (stated), or unbind it (live again) when not stated. */
+     public void bind(String sheetId, long id, boolean stated, java.math.BigDecimal figure) {
+         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?", stated,
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 6463a12eb..3c746aea3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -289,6 +289,26 @@ public class PersonStore {
+             java.time.LocalDate date) {
+         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
+                 + " WHERE id = ? AND sheet_id = ?", dueTotal, java.sql.Date.valueOf(date), person.id(), sheetId);
++        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date)"
++                + " VALUES (?, ?, ?, ?, ?)", sheetId, person.id(), person.statementCount() + 1, dueTotal,
++                java.sql.Date.valueOf(date));
++        return find(sheetId, person.id());
++    }
++
++    /**
++     * Cancel a person's last statement: remove it, one fewer, and show the statement before it (its
++     * due-total and date; none when there was none kept).
++     */
++    public Person cancelStatement(String sheetId, Person person) {
++        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?", sheetId,
++                person.id(), person.statementCount());
++        List<Object[]> prev = jdbc.query("SELECT due_total, statement_date FROM person_statement"
++                + " WHERE sheet_id = ? AND person_id = ? ORDER BY seq DESC FETCH FIRST 1 ROWS ONLY",
++                (rs, i) -> new Object[] { rs.getBigDecimal(1), rs.getDate(2) }, sheetId, person.id());
++        java.math.BigDecimal total = prev.isEmpty() ? null : (java.math.BigDecimal) prev.get(0)[0];
++        java.sql.Date date = prev.isEmpty() ? null : (java.sql.Date) prev.get(0)[1];
++        jdbc.update("UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ?"
++                + " WHERE id = ? AND sheet_id = ? AND statement_count > 0", total, date, person.id(), sheetId);
+         return find(sheetId, person.id());
+     }
+ 
+@@ -297,6 +317,7 @@ public class PersonStore {
+         jdbc.update("DELETE FROM person_patron");
+         jdbc.update("DELETE FROM person_grade");
+         jdbc.update("DELETE FROM person_hold");
++        jdbc.update("DELETE FROM person_statement");
+         jdbc.update("DELETE FROM person");
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+new file mode 100644
+index 000000000..25cdc8719
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+@@ -0,0 +1,42 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * DELETE /api/sheets/{sheetId}/people/{personId}/statement: a steward cancels the person's last
++ * statement; audit it (STATEMENT_CANCELLED) and answer with the person and their claims now.
++ */
++public class CancelStatement {
++    public void cancel(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            StatementStore store, SettingsStore settings,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
++            ObjectResponse<StatementResult> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        String by = SignedInUser.name(user);
++        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
++            throw new InvalidSheetRequestException(
++                    "Your role (" + settings.role(sheet, by) + ") may not cancel a statement.");
++        }
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetRequestException(StatementStore.NO_PERSON);
++        }
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        StatementStore.Cancelled cancelled = store.cancel(sheet, id);
++        audit.record("STATEMENT_CANCELLED sheet=" + sheet + " by=" + by + " name="
++                + cancelled.result().person().name() + " due-total="
++                + (cancelled.dueTotal() == null ? "n/a" : cancelled.dueTotal().setScale(2).toPlainString()));
++        rollup.report(sheet, by, before);
++        response.send(cancelled.result());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index 71b7d44f3..f1b6dedaa 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -68,4 +68,27 @@ public class StatementStore {
+         Person now = people.recordStatement(sheetId, person, dueTotal, today);
+         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
+     }
++
++    /** A statement cancelled: the result to show and the cancelled statement's due-total (null = n/a). */
++    public record Cancelled(StatementResult result, BigDecimal dueTotal) {
++    }
++
++    /**
++     * Cancel the person's last statement: the claims it bound become live again (a figure bound by a
++     * statement before it is not restored), and the person shows the statement before it (or none).
++     * Refused, writing nothing, when the person has no statement.
++     */
++    public Cancelled cancel(String sheetId, long personId) throws InvalidSheetRequestException {
++        Person person = people.lockForStatement(sheetId, personId);
++        if (person == null) {
++            throw new InvalidSheetRequestException(NO_PERSON);
++        }
++        if (person.statementCount() <= 0) {
++            throw new InvalidSheetRequestException(person.name() + " has no statement to cancel.");
++        }
++        BigDecimal dueTotal = person.statedTotal() == null ? null : new BigDecimal(person.statedTotal());
++        claims.unbindPerson(sheetId, personId);
++        Person now = people.cancelStatement(sheetId, person);
++        return new Cancelled(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal);
++    }
+ }
+diff --git a/src/main/resources/db/migration/V38__person_statement.sql b/src/main/resources/db/migration/V38__person_statement.sql
+new file mode 100644
+index 000000000..69bbd973e
+--- /dev/null
++++ b/src/main/resources/db/migration/V38__person_statement.sql
+@@ -0,0 +1,17 @@
++-- Each statement taken for a person, in order (seq 1, 2, ...): its due-total (null when it was n/a)
++-- and its date. The person's last statement can be cancelled (by a steward): its row is removed, the
++-- claims it bound become live again, and the person's statement_count / stated_total / statement_date
++-- fall back to the statement before it (or none). A statement kept from before this history began
++-- is recorded as the person's last one.
++CREATE TABLE person_statement (
++    id              BIGINT        GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id        VARCHAR(200)  NOT NULL,
++    person_id       BIGINT        NOT NULL,
++    seq             BIGINT        NOT NULL,
++    due_total       DECIMAL(14,2),
++    statement_date  DATE          NOT NULL
++);
++CREATE INDEX person_statement_sheet ON person_statement (sheet_id, person_id, seq);
++INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date)
++    SELECT sheet_id, id, statement_count, stated_total, statement_date FROM person
++    WHERE statement_count > 0 AND statement_date IS NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.DELETE.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.DELETE.yml
+new file mode 100644
+index 000000000..14d838377
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.DELETE.yml
+@@ -0,0 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: cancel
++cancel:
++  class: net.officefloor.hq.app.statement.CancelStatement
++  govern: [ transaction ]
