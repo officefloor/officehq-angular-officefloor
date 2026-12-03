@@ -43,7 +43,7 @@ public class UpdateClaim {
             people.refuseIfRetiredBefore(sheet, existing.personId(), dated.date());
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
-        Claim updated = store.update(sheet, id, dated);
+        Claim updated = store.update(sheet, id, dated, by);
         if (updated == null) {
             throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
         }

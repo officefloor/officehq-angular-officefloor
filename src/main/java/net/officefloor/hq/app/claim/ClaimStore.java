@@ -125,6 +125,10 @@ public class ClaimStore {
         if (ClaimStatus.SETTLED.equals(transition.to()) && !approving && user.equals(claim.openedBy())) {
             throw new InvalidSheetRequestException("The user who opened a claim cannot settle it.");
         }
+        if (ClaimStatus.SETTLED.equals(transition.to()) && user.equals(editedBy(sheetId, id))) {
+            throw new InvalidSheetRequestException("The user who last edited a claim cannot "
+                    + (approving ? "approve" : "settle") + " it.");
+        }
         boolean reversing = ClaimStatus.SETTLED.equals(claim.status()) && ClaimStatus.VOID.equals(transition.to());
         if (reversing) {
             // only a steward reverses a settlement, and only within days of it (by the sheet's today)
@@ -191,6 +195,13 @@ public class ClaimStore {
                 claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
+    }
+
+    /** Who last edited the claim (through its form or amount entry); null when never edited. */
+    private String editedBy(String sheetId, long id) {
+        List<String> by = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?",
+                String.class, id, sheetId);
+        return by.isEmpty() ? null : by.get(0);
     }
 
     /** The sheet's today. */
@@ -619,7 +630,7 @@ public class ClaimStore {
      * Change a draft claim on the sheet; null when the sheet has no such claim. Refused (nothing
      * written) when the claim is no longer a draft.
      */
-    public Claim update(String sheetId, long id, ClaimFields fields)
+    public Claim update(String sheetId, long id, ClaimFields fields, String user)
             throws ClaimNotDraftException, InvalidSheetRequestException {
         List<Claim> owner = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
@@ -631,9 +642,9 @@ public class ClaimStore {
         }
         refuseBadCorrection(sheetId, owner.get(0).personId(), fields);
         refuseUsedRef(sheetId, id, fields.ref());
-        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ? "
+        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, edited_by = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
-                fields.amount(), Date.valueOf(fields.date()), fields.note(), fields.corrects(), fields.ref(), fields.tags(), id, sheetId,
+                fields.amount(), Date.valueOf(fields.date()), fields.note(), fields.corrects(), fields.ref(), fields.tags(), user, id, sheetId,
                 ClaimStatus.DRAFT);
         if (n != 1) {
             throw new ClaimNotDraftException();

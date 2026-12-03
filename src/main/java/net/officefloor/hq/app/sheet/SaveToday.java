@@ -26,7 +26,8 @@ public class SaveToday {
     public void save(@PathVariable("sheetId") String sheetId, @Val LocalDate today, SheetStore store,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Rollup rollup,
             SettingsStore settings, PeriodStore periods, PeriodCloser closer, Audit audit,
-            net.officefloor.hq.app.claim.ClaimLockStore locks, ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
+            net.officefloor.hq.app.claim.ClaimLockStore locks, net.officefloor.hq.app.asof.AsOfHistory history,
+            ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
         String id = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
         Rollup.Snapshot before = rollup.snapshot(id);
@@ -35,6 +36,9 @@ public class SaveToday {
             audit.record("SNAPSHOT sheet=" + id + " by=" + by + " name=" + f.name() + " due-total=" + f.dueTotal());
         }
         store.setToday(id, today);
+        // what follows (auto-closes, lock releases) is made on the new today: keep the sheet as it stood
+        // before it, so a view as of an earlier date does not see it
+        history.beforeChange(id);
         locks.releaseAll(id);
         Integer grace = settings.graceDays(id);
         if (grace != null) {
