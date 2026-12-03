@@ -1,0 +1,64 @@
+{
+  "checkpoint": 230,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp230_pending-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "476a482ff30bb0c657aa485fe6da5ae6d248602c",
+  "reset_sha": "",
+  "preagent_sha": "58fb88c730211867147005059ca327a158a04710",
+  "prev_sha": "58fb88c730211867147005059ca327a158a04710",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7779210000000001,
+    "input_tokens": 4,
+    "output_tokens": 120,
+    "cache_read_tokens": 61211,
+    "cache_creation_tokens": 999,
+    "num_turns": 1,
+    "duration_ms": 2829,
+    "duration_api_ms": 89680,
+    "model": "claude-opus-5-5",
+    "session_id": "fe0136b0-24d6-4c7a-9394-fb2be1bb23fc",
+    "stop_reason": "success",
+    "result_text": "That \"failed\" notice is from a wait loop I stopped on purpose, not from the test run. The loop never ended on its own because its process check kept finding itself. The `bin/e2e` run had already finished with all 4 tests passing, so nothing else needs doing.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7779210000000001,
+        "num_turns": 1,
+        "duration_ms": 2829,
+        "duration_api_ms": 89680,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp230.agent.jsonl",
+  "agent_diff_file": "cp230.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
