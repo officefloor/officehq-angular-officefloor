@@ -1,0 +1,115 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 24b7903cc..bdcf9f56b 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -481,6 +481,13 @@ export class PersonClaims {
+   }
+ 
+   protected onField(e: Event, field: WritableSignal<string>): void {
++    const refused = this.refusedSave;
++    this.refusedSave = null;
++    if (refused !== null && this.editingId() === refused) {
++      // the store refused the editor's save: changing the form starts a new claim, and the claim is let go
++      this.editingId.set(null);
++      this.claims.unlock(refused).catch(() => undefined);
++    }
+     field.set((e.target as HTMLInputElement).value);
+     this.typed.add(field);
+     this.error.set(null);
+@@ -1046,6 +1053,10 @@ export class PersonClaims {
+    *  so it saves nothing (and adds nothing) rather than adding the typed values as a new claim. */
+   private refusedOpen = false;
+ 
++  /** The claim whose editor's save the store last refused: the editor stays open showing why, until the form is
++   *  changed (the form then adds a claim) or the editor is cancelled. */
++  private refusedSave: number | null = null;
++
+   private readonly host = inject(ElementRef<HTMLElement>);
+ 
+   /** A press anywhere outside these claims is a new action: a refused editor no longer waits for its save. */
+@@ -1085,6 +1096,7 @@ export class PersonClaims {
+   }
+ 
+   private fill(c: Claim, keep: ReadonlySet<WritableSignal<string>> = new Set()): void {
++    this.refusedSave = null;
+     this.editingId.set(c.id);
+     const set = (field: WritableSignal<string>, value: string) => {
+       if (!keep.has(field)) field.set(value);
+@@ -1177,6 +1189,7 @@ export class PersonClaims {
+       return;
+     }
+     const id = this.editingId();
++    this.refusedSave = null;
+     this.busy.set(true);
+     try {
+       if (id === null) await this.claims.add(this.personId(), { amount, date, note, corrects, ref, tags });
+@@ -1187,6 +1200,7 @@ export class PersonClaims {
+         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+           ? err.error
+           : null;
++      if (id !== null && this.editingId() === id) this.refusedSave = id;
+       this.error.set(refusal ?? (id === null ? 'The claim could not be added.' : 'The claim could not be saved.'));
+     } finally {
+       this.busy.set(false);
+@@ -1194,6 +1208,7 @@ export class PersonClaims {
+   }
+ 
+   protected reset(): void {
++    this.refusedSave = null;
+     this.editingId.set(null);
+     this.amount.set('');
+     this.date.set('');
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 25c232cc6..d18f374ba 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -428,6 +428,15 @@ import { Grades } from '../grades/grades.service';
+                 }
+               </ul>
+             }
++            @if (timeline(p); as lines) {
++              @if (lines.length > 0) {
++                <ul aria-label="Timeline">
++                  @for (l of lines; track $index) {
++                    <li data-testid="person-timeline-line">{{ l }}</li>
++                  }
++                </ul>
++              }
++            }
+             @if ((p.snapshots ?? []).length > 0) {
+               <ul aria-label="Snapshots">
+                 @for (s of p.snapshots; track $index) {
+@@ -1136,6 +1145,33 @@ export class PeopleSection {
+     return (gradeOn(p.grades, this.session.figureToday() ?? '') ?? p.grade) as Grade;
+   }
+ 
++  /**
++   * The person's timeline: one line per dated thing about them, by date; on one date their grade changes come
++   * first, then their claims, then their holds, then their retirements, then their unretirements.
++   */
++  protected timeline(p: Person): string[] {
++    const entries: { date: string; kind: number; text: string; seq: number }[] = [];
++    const add = (date: string | null | undefined, kind: number, text: string) => {
++      if (date) entries.push({ date, kind, text: `${date} ${text}`, seq: entries.length });
++    };
++    // the grades come the one from the start first, then by from-date: a change is a grade other than the last
++    let was: string | null = null;
++    for (const g of p.grades ?? []) {
++      if (was !== null && g.grade !== was) add(g.from, 0, `grade ${g.grade}`);
++      was = g.grade;
++    }
++    for (const c of this.claims.byPerson().get(p.id) ?? []) add(c.date, 1, `claim ${c.amount} ${c.status}`);
++    for (const h of p.holds ?? []) add(h.from, 2, h.to ? `hold to ${h.to}` : 'hold');
++    for (const r of p.retirements ?? []) add(r.from, 3, 'retired');
++    add(p.retiredFrom, 3, 'retired');
++    for (const r of p.retirements ?? []) add(r.to, 4, 'unretired');
++    return entries
++      .sort((a, b) =>
++        a.date < b.date ? -1 : a.date > b.date ? 1
++          : a.kind - b.kind || (a.kind === 1 ? (a.text < b.text ? -1 : a.text > b.text ? 1 : 0) : 0) || a.seq - b.seq)
++      .map((e) => e.text);
++  }
++
+   /** The name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */
+   protected nameWithGrade(p: Person): string {
+     return `${p.name} (${this.gradeNow(p)})`;
