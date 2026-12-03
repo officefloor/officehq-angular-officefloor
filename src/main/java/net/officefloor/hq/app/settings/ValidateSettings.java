@@ -310,6 +310,17 @@ public class ValidateSettings {
                 maxOpen = Integer.valueOf(text);
             }
         }
+        boolean pendingSlaChanged = request.pendingSla() != null;
+        Integer pendingSla = null;
+        if (pendingSlaChanged) {
+            String text = request.pendingSla().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new InvalidSettingException("The pending SLA must be a whole number of days from 0 to 9999, or blank for none.");
+                }
+                pendingSla = Integer.valueOf(text);
+            }
+        }
         boolean scoreLogChanged = request.scoreLog() != null;
         boolean scoreLog = false;
         if (scoreLogChanged) {
@@ -430,7 +441,7 @@ public class ValidateSettings {
                 roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
                 slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade, gradeClerkLimit,
                 scoreMidChanged, scoreMid, scoreHighChanged, scoreHigh, scoreLogChanged, scoreLog,
-                maxOpenChanged, maxOpen));
+                maxOpenChanged, maxOpen, pendingSlaChanged, pendingSla));
     }
 
     /** A score threshold typed as a whole number; null when blank (unset). */

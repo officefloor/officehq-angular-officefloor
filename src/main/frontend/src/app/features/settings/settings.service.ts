@@ -45,6 +45,8 @@ export interface SheetSettings {
   escalateAfter?: number | null;
   /** The review SLA (whole days) a claim may stay in REVIEW past its review day; null when none. */
   reviewSla?: number | null;
+  /** The pending SLA (whole days) a claim may stay in PENDING past its pending day; null when none. */
+  pendingSla?: number | null;
   /** The most OPEN or PENDING claims a person may have at once; null when none. */
   maxOpen?: number | null;
   /** The score log switch: true while on. */
@@ -127,6 +129,8 @@ export interface SettingsChange {
   escalateAfter?: string;
   /** Blank: no review SLA. */
   reviewSla?: string;
+  /** Blank: no pending SLA. */
+  pendingSla?: string;
   /** Blank: no maximum of open claims. */
   maxOpen?: string;
   /** The score log switch: on, or blank for off. */
@@ -201,6 +205,7 @@ export class Settings {
   readonly escalateAfter = signal<string | null>(null);
   /** The review SLA (whole days) as text; null when none or while being read. */
   readonly reviewSla = signal<string | null>(null);
+  readonly pendingSla = signal<string | null>(null);
   /** The maximum of open claims per person as text; null when none or while being read. */
   readonly maxOpen = signal<string | null>(null);
   /** The score log switch: 'on' while on; null when off or while being read. */
@@ -357,6 +362,7 @@ export class Settings {
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.escalateAfter.set(s?.escalateAfter === null || s?.escalateAfter === undefined ? null : String(s.escalateAfter));
     this.reviewSla.set(s?.reviewSla === null || s?.reviewSla === undefined ? null : String(s.reviewSla));
+    this.pendingSla.set(s?.pendingSla === null || s?.pendingSla === undefined ? null : String(s.pendingSla));
     this.maxOpen.set(s?.maxOpen === null || s?.maxOpen === undefined ? null : String(s.maxOpen));
     this.scoreLog.set(s?.scoreLog ? 'on' : null);
     this.scoreMid.set(s?.scoreMid === null || s?.scoreMid === undefined ? null : String(s.scoreMid));

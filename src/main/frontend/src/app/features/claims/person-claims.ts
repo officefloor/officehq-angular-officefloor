@@ -132,6 +132,7 @@ import { ClaimTimeline } from './claim-timeline';
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
           — review late <span data-testid="claim-review-late">{{ claims.reviewLate(c) ? 'yes' : 'no' }}</span>
+          — pending late <span data-testid="claim-pending-late">{{ claims.pendingLate(c) ? 'yes' : 'no' }}</span>
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>

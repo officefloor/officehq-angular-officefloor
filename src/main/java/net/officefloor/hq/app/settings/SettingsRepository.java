@@ -392,6 +392,18 @@ public class SettingsRepository {
         jdbc.update("UPDATE sheet SET max_open = ? WHERE id = ?", max, sheetId);
     }
 
+    /** The pending SLA in whole days; empty when none. */
+    public Optional<Integer> pendingSla(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT pending_sla FROM sheet WHERE id = ?",
+                (rs, n) -> (Integer) rs.getObject("pending_sla", Integer.class), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
+    }
+
+    /** Set the pending SLA in whole days (null: none). */
+    public void setPendingSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET pending_sla = ? WHERE id = ?", days, sheetId);
+    }
+
     /** The proof kinds a proof may be given as. */
     public static final List<String> PROOF_KIND_VALUES = List.of("receipt", "photo");
 
@@ -655,7 +667,7 @@ public class SettingsRepository {
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
                 reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId),
                 scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null), scoreLog(sheetId),
-                maxOpen(sheetId).orElse(null));
+                maxOpen(sheetId).orElse(null), pendingSla(sheetId).orElse(null));
     }
 
     /** The sheet's void reasons, in the order added. */

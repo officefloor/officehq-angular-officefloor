@@ -22,7 +22,7 @@ function validDate(text: string): boolean {
 }
 
 // The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the role given to each user name (clerk unless set).
-type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'maxOpen' | 'scoreLog' | 'scoreMid' | 'scoreHigh' | 'proofKinds' | 'defaultGrade' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
+type SettingKey = 'clerkLimit' | 'floor' | 'terms' | 'latePct' | 'policyDate' | 'periodNumberingFrom' | 'entryDate' | 'graceDays' | 'escalateAfter' | 'reviewSla' | 'pendingSla' | 'maxOpen' | 'scoreLog' | 'scoreMid' | 'scoreHigh' | 'proofKinds' | 'defaultGrade' | 'pot' | 'alertThreshold' | 'parent' | 'fiscalStartMonth' | 'cap' | 'proofThreshold' | 'noteThreshold' | 'reviewThreshold' | 'rounding';
 
 /** The settings that carry a figure are dated: each is saved from a from-date (blank: the sheet's today). */
 const DATED_KEYS: Partial<Record<SettingKey, string>> = {
@@ -200,6 +200,15 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           [value]="reviewSla()"
           (input)="onReviewSla($event)"
           (focus)="onFocus('reviewSla')"
+        />
+        <label for="setting-pending-sla">Pending SLA (whole days after a claim's pending day before a claim still PENDING is late; blank: none)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          inputmode="numeric"
+          [value]="pendingSla()"
+          (input)="onPendingSla($event)"
+          (focus)="onFocus('pendingSla')"
         />
         <label for="setting-max-open">Max open claims (the most OPEN or PENDING claims a person may have; blank: none)</label>
         <input
@@ -507,6 +516,13 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Pending SLA:
+        <span data-testid="setting-pending-sla-current">{{ settings.pendingSla() ?? '' }}</span>
+        @if (settings.pendingSla() === null) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Max open claims:
         <span data-testid="setting-max-open-current">{{ settings.maxOpen() ?? '' }}</span>
         @if (settings.maxOpen() === null) {
@@ -729,6 +745,7 @@ export class SettingsSection {
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly pendingSla = signal('');
   protected readonly maxOpen = signal('');
   protected readonly scoreLog = signal('');
   protected readonly scoreMid = signal('');
@@ -773,6 +790,7 @@ export class SettingsSection {
         this.graceDays.set('');
         this.escalateAfter.set('');
         this.reviewSla.set('');
+        this.pendingSla.set('');
         this.maxOpen.set('');
         this.scoreLog.set('');
         this.scoreMid.set('');
@@ -1020,6 +1038,11 @@ export class SettingsSection {
     this.settingsError.set(null);
   }
 
+  protected onPendingSla(e: Event): void {
+    this.pendingSla.set((e.target as HTMLInputElement).value);
+    this.touched.add('pendingSla');
+  }
+
   protected onReviewSla(e: Event): void {
     this.reviewSla.set((e.target as HTMLInputElement).value);
     this.touched.add('reviewSla');
@@ -1155,6 +1178,8 @@ export class SettingsSection {
     if (!typed && escalateDiffers) this.touched.add('escalateAfter');
     const slaDiffers = this.reviewSla().trim() !== (this.settings.reviewSla() ?? '');
     if (!typed && slaDiffers) this.touched.add('reviewSla');
+    const pendingSlaDiffers = this.pendingSla().trim() !== (this.settings.pendingSla() ?? '');
+    if (!typed && pendingSlaDiffers) this.touched.add('pendingSla');
     const maxOpenDiffers = this.maxOpen().trim() !== (this.settings.maxOpen() ?? '');
     if (!typed && maxOpenDiffers) this.touched.add('maxOpen');
     const scoreLogDiffers = this.scoreLog().trim() !== (this.settings.scoreLog() ?? '');
@@ -1281,6 +1306,14 @@ export class SettingsSection {
         return;
       }
       change.reviewSla = days;
+    }
+    if (this.touched.has('pendingSla')) {
+      const days = this.pendingSla().trim();
+      if (days && !/^\d{1,4}$/.test(days)) {
+        this.settingsError.set('The pending SLA must be a whole number of days from 0 to 9999, or blank for none.');
+        return;
+      }
+      change.pendingSla = days;
     }
     if (this.touched.has('maxOpen')) {
       const max = this.maxOpen().trim();

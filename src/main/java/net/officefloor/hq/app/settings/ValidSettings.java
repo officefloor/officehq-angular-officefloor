@@ -34,7 +34,8 @@ public record ValidSettings(String user, boolean clerkLimitChanged, BigDecimal c
         boolean scoreMidChanged, Integer scoreMid,
         boolean scoreHighChanged, Integer scoreHigh,
         boolean scoreLogChanged, boolean scoreLog,
-        boolean maxOpenChanged, Integer maxOpen) {
+        boolean maxOpenChanged, Integer maxOpen,
+        boolean pendingSlaChanged, Integer pendingSla) {
 
     /** The from-date given for a dated setting; null when none was given (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

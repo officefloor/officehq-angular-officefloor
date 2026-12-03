@@ -1,0 +1,12 @@
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/202611221-ao/tmp
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › acceptance.spec.ts:6:7 › pending sla › pending sla (21.6s)
+  ✓  2 [chromium] › acceptance.spec.ts:126:7 › pending sla › pending sla scenario 1 (45.5s)
+  ✓  3 [chromium] › acceptance.spec.ts:934:7 › pending sla › pending sla scenario 2 (32.0s)
+  ✓  4 [chromium] › acceptance.spec.ts:1515:7 › pending sla › pending sla scenario 3 (37.5s)
+
+  Slow test file: [chromium] › acceptance.spec.ts (2.3m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (2.4m)

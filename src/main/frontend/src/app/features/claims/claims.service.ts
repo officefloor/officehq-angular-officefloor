@@ -647,6 +647,25 @@ export class Claims {
     return day !== null && addDays(day, Number(sla)) < today;
   }
 
+  /** The day a claim last went to PENDING (the sheet's today then), from the last PENDING line of its status log; null when none. */
+  pendingDay(c: Claim): string | null {
+    let day: string | null = null;
+    for (const line of c.log ?? []) {
+      const m = /^PENDING by .* on (\d{4}-\d{2}-\d{2})/.exec(line);
+      if (m) day = m[1];
+    }
+    return day;
+  }
+
+  /** Whether a claim is pending-late: it is PENDING and its pending day plus the sheet's pending SLA is before the sheet's today. */
+  pendingLate(c: Claim): boolean {
+    const sla = this.settings.pendingSla();
+    const today = this.session.figureToday();
+    if (sla === null || !today || c.status !== 'PENDING') return false;
+    const day = this.pendingDay(c);
+    return day !== null && addDays(day, Number(sla)) < today;
+  }
+
   /** Whether a claim is overdue: it is open, not deferred, and its due-by plus its grace is before the sheet's today. */
   overdue(c: Claim, grades: GradeHistory): boolean {
     const today = this.session.figureToday();
