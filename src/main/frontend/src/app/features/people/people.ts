@@ -195,16 +195,53 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
         }
       </p>
+      <fieldset>
+        <legend>Grade selected people</legend>
+        <label for="bulk-grade">Grade</label>
+        <select
+          id="bulk-grade"
+          data-testid="bulk-grade"
+          [value]="bulkGradeValue()"
+          (change)="bulkGradeValue.set(asValue($event)); rowError.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">From (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="bulk-grade-from"
+          data-testid="bulk-grade-from"
+          inputmode="numeric"
+          placeholder="yyyy-mm-dd"
+          [value]="bulkGradeFrom()"
+          (input)="bulkGradeFrom.set(asValue($event)); rowError.set(null)"
+        />
+        <button type="button" data-testid="bulk-grade-apply" (click)="bulkGrade()">Grade selected people</button>
+        @if (bulkGraded() !== null) {
+          <span role="status">Changed: <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
+        }
+      </fieldset>
       <p>
         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
+              <td>
+                <input
+                  type="checkbox"
+                  [id]="'person-select-' + p.id"
+                  data-testid="person-select"
+                  [checked]="selectedPeople().has(p.id)"
+                  (change)="selectPerson(p.id, asChecked($event))"
+                />
+                <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
+              </td>
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeShown(p) }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
@@ -573,6 +610,61 @@ export class People {
       },
     });
   }
+  /** The people selected (by their checkbox) for a bulk grade. */
+  protected readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
+  protected readonly bulkGradeValue = signal<string>('A');
+  /** The date the bulk grade is given from; blank: the sheet's today. */
+  protected readonly bulkGradeFrom = signal('');
+  /** How many the last bulk grade changed; gone while the next one runs. */
+  protected readonly bulkGraded = signal<number | null>(null);
+  private bulkGradeBusy = false;
+
+  protected selectPerson(id: number, on: boolean): void {
+    this.selectedPeople.update((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    this.clearRowError(id);
+  }
+
+  /** Give each selected person, in list order, the grade from the date, as the person form would. */
+  protected bulkGrade(): void {
+    if (this.bulkGradeBusy) return;
+    this.bulkGraded.set(null);
+    const sheet = this.session.sheetId();
+    const ids = this.people().map((p) => p.id).filter((id) => this.selectedPeople().has(id));
+    const first = ids[0] ?? this.people()[0]?.id ?? null;
+    const refuse = (text: string) => {
+      if (first !== null) this.rowError.set({ id: first, text });
+    };
+    this.rowError.set(null);
+    if (!sheet) {
+      refuse('Load a sheet first.');
+      return;
+    }
+    if (ids.length === 0) {
+      refuse('Select at least one person.');
+      return;
+    }
+    this.bulkGradeBusy = true;
+    this.api.bulkGrade(sheet, ids, this.bulkGradeValue(), this.bulkGradeFrom().trim()).subscribe({
+      next: (r) => {
+        this.bulkGradeBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        const byId = new Map(r.people.map((p) => [p.id, p] as const));
+        this.people.update((list) => list.map((p) => byId.get(p.id) ?? p));
+        this.selectedPeople.set(new Set());
+        this.bulkGraded.set(r.changed);
+      },
+      error: (e: unknown) => {
+        this.bulkGradeBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        refuse(errorText(e));
+      },
+    });
+  }
   /** The refusal of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; text: string } | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
@@ -595,6 +687,7 @@ export class People {
       this.session.loads();
       const id = this.session.sheetId();
       this.people.set([]);
+      this.selectedPeople.set(new Set());
       this.watchedIds.set(new Set());
       this.lockedIds.set([]);
       this.claims.set([]);

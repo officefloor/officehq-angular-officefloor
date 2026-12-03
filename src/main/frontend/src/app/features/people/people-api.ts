@@ -63,6 +63,12 @@ export interface PasteResult {
   claims: Claim[];
 }
 
+/** A bulk grade done: how many people were changed, and those people as stored now. */
+export interface BulkGradeResult {
+  changed: number;
+  people: Person[];
+}
+
 /** The person as stored now, when a save was refused because someone else saved them first. */
 export function conflictCurrent(e: unknown): Person | null {
   if (e instanceof HttpErrorResponse && e.status === 409) {
@@ -133,6 +139,11 @@ export class PeopleApi {
   /** A DRAFT claim per line of name,amount,date,note, all or none. */
   paste(sheetId: string, text: string): Observable<PasteResult> {
     return this.http.post<PasteResult>(`/api/sheets/${encodeURIComponent(sheetId)}/paste`, { text });
+  }
+
+  /** Give each selected person (in list order) the grade from a date (blank: the sheet's today). */
+  bulkGrade(sheetId: string, ids: readonly number[], grade: string, gradeFrom: string): Observable<BulkGradeResult> {
+    return this.http.post<BulkGradeResult>(`${this.base(sheetId)}/bulk-grade`, { ids, grade, gradeFrom });
   }
 
   update(sheetId: string, id: number, person: PersonInput): Observable<Person> {
