@@ -34,6 +34,14 @@ public final class PersonRules {
                 throw new InvalidSheetRequestException("Enter a grade from-date as yyyy-mm-dd.");
             }
         }
-        return new PersonFields(name, grade, from, request.version());
+        String rawTerms = request.terms() == null ? "" : request.terms().trim();
+        Integer terms = null;
+        if (!rawTerms.isEmpty()) {
+            if (!rawTerms.matches("\\d{1,4}")) {
+                throw new InvalidSheetRequestException("Enter terms as a whole number of days (0 or more), or leave them blank.");
+            }
+            terms = Integer.parseInt(rawTerms);
+        }
+        return new PersonFields(name, grade, from, request.version(), terms);
     }
 }

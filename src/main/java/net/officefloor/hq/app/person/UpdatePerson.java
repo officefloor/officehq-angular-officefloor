@@ -25,12 +25,15 @@ public class UpdatePerson {
             throw new InvalidSheetRequestException("No such person on this sheet.");
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
+        Person was = store.find(sheet, id);
         Person updated = store.update(sheet, id, fields);
         if (updated == null) {
             throw new InvalidSheetRequestException("No such person on this sheet.");
         }
         audit.record("PERSON_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + updated.name()
-                + " grade=" + updated.grade());
+                + " grade=" + updated.grade()
+                + (was == null || java.util.Objects.equals(was.terms(), updated.terms()) ? ""
+                        : " terms=" + (updated.terms() == null ? "" : updated.terms())));
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(updated);
     }

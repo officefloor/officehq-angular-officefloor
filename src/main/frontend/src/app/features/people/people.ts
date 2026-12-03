@@ -60,6 +60,14 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           [value]="gradeFrom()"
           (input)="gradeFrom.set(asValue($event)); error.set(null)"
         />
+        <label for="person-form-terms">Terms (days; blank: none)</label>
+        <input
+          id="person-form-terms"
+          data-testid="person-form-terms"
+          inputmode="numeric"
+          [value]="terms()"
+          (input)="terms.set(asValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -191,13 +199,14 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeShown(p) }}</td>
+              <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td>
                 @for (period of periods(); track period.name) {
                   <p>{{ period.name }}: <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{ personPeriodTotal(p.id, period) }}</span></p>
@@ -442,6 +451,8 @@ export class People {
   protected readonly grade = signal<string>('A');
   /** The date the grade is given from; blank: the sheet's today. */
   protected readonly gradeFrom = signal('');
+  /** The person's own terms (whole days); blank: none. */
+  protected readonly terms = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion: number | null = null;
@@ -822,6 +833,7 @@ export class People {
     this.name.set(p.name);
     this.grade.set(this.gradeShown(p));
     this.gradeFrom.set('');
+    this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.error.set(null);
   }
 
@@ -831,6 +843,7 @@ export class People {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.terms.set('');
     this.error.set(null);
   }
 
@@ -843,7 +856,7 @@ export class People {
       this.error.set('Load a sheet first.');
       return;
     }
-    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim() };
+    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim() };
     if (!input.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -874,7 +887,11 @@ export class People {
             this.editingVersion = current.version;
             this.name.set(current.name);
             this.grade.set(this.gradeShown(current));
+            this.terms.set(current.terms === null || current.terms === undefined ? '' : String(current.terms));
           }
+        } else if (editing !== null && this.editingId() === editing) {
+          // A refused edit wrote nothing: close the editor so the form is ready to add again.
+          this.reset();
         }
         this.error.set(errorText(e));
       },

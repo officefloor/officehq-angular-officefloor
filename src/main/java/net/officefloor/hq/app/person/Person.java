@@ -8,12 +8,13 @@ package net.officefloor.hq.app.person;
  * was n/a) and statementDate its date (yyyy-mm-dd, the sheet's today when it was taken; null when
  * none was taken). retiredFrom is the date they are retired from (yyyy-mm-dd); null when not retired
  * — set at all, they count as retired. held is whether they have any hold; holds their holds, oldest first:
- * their OPEN and PENDING claims dated within a hold, unless bound by a statement, count in no live total. patronIds are the ids of the other people on the sheet they have named as
+ * their OPEN and PENDING claims dated within a hold, unless bound by a statement, count in no live total. terms are their own terms (whole days; null: none). patronIds are the ids of the other people on the sheet they have named as
  * their patrons, in the order named.
  */
 public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
         String statementDate, String retiredFrom, boolean held,
-        java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds) {
+        java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
+        Integer terms) {
 
     /** Whether a claim of this person dated on the date (yyyy-mm-dd) falls within one of their holds. */
     public boolean heldOn(String date) {

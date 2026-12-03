@@ -19,7 +19,7 @@ public class CreatePerson {
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Person added = store.add(sheet, fields);
         audit.record("PERSON_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + added.name()
-                + " grade=" + added.grade());
+                + " grade=" + added.grade() + (added.terms() == null ? "" : " terms=" + added.terms()));
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(added);
     }

@@ -30,6 +30,8 @@ export interface Person {
   holds: HoldSpan[];
   /** The ids of the other people on the sheet named as their patrons. */
   patronIds: number[];
+  /** Their own terms (whole days a claim is due by after its date); null when they have none. */
+  terms: number | null;
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
@@ -43,6 +45,8 @@ export interface PersonInput {
   grade: string;
   /** The date the grade is given from (yyyy-mm-dd); blank: the sheet's today. */
   gradeFrom: string;
+  /** Their own terms (whole days); blank: none. */
+  terms: string;
   /** On an edit: the version the editor loaded; the save is refused if it is no longer current. */
   version?: number;
 }

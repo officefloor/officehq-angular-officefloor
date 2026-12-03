@@ -26,7 +26,7 @@ public class PersonStore {
         this.sheets = sheets;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
@@ -35,7 +35,8 @@ public class PersonStore {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of());
+                retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
+                (Integer) rs.getObject(9, Integer.class));
     }
 
     public List<Person> list(String sheetId) {
@@ -80,7 +81,7 @@ public class PersonStore {
         String grade = grades.isEmpty() ? p.grade() : GradeFrom.on(grades, today);
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
-                List.copyOf(grades), List.copyOf(holds));
+                List.copyOf(grades), List.copyOf(holds), p.terms());
     }
 
     /** A person's holds, oldest first. */
@@ -216,12 +217,13 @@ public class PersonStore {
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, name_key, grade) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, name_key, grade, terms) VALUES (?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS);
                 ps.setString(1, sheetId);
                 ps.setString(2, fields.name());
                 ps.setString(3, key);
                 ps.setString(4, fields.grade());
+                ps.setObject(5, fields.terms(), java.sql.Types.INTEGER);
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {
@@ -251,9 +253,9 @@ public class PersonStore {
         checkNameFree(sheetId, key, id);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, version = version + 1"
+            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, terms = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    fields.name(), key, id, sheetId, current.version());
+                    fields.name(), key, fields.terms(), id, sheetId, current.version());
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }

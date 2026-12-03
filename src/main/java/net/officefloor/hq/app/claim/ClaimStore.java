@@ -307,6 +307,19 @@ public class ClaimStore {
     }
 
     /** The grade a person holds on a date: the one with the latest from-date on or before it; null when none. */
+    /**
+     * The terms (days) for a claim of the person dated on the date: the person's own terms, else the
+     * terms of their grade on that date, else the sheet's terms in force on that date.
+     */
+    private int termsOn(String sheetId, long personId, java.time.LocalDate date) {
+        List<Integer> own = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, i) -> rs.getObject(1, Integer.class), personId, sheetId);
+        if (!own.isEmpty() && own.get(0) != null) {
+            return own.get(0);
+        }
+        return settings.termsOf(sheetId, gradeOn(sheetId, personId, date), date);
+    }
+
     private String gradeOn(String sheetId, long personId, java.time.LocalDate date) {
         List<String> grade = jdbc.query("SELECT grade FROM person_grade WHERE person_id = ? AND sheet_id = ? "
                 + "AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST, id DESC LIMIT 1",
@@ -415,8 +428,8 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(NO_PERSON);
         }
         refuseBadCorrection(sheetId, personId, fields);
-        // the due-by is fixed now, from the terms of the person's grade on the claim's date
-        java.time.LocalDate dueBy = fields.date().plusDays(settings.termsOf(sheetId, gradeOn(sheetId, personId, fields.date()), fields.date()));
+        // the due-by is fixed now: the person's own terms, else their grade's on the claim's date, else the sheet's
+        java.time.LocalDate dueBy = fields.date().plusDays(termsOn(sheetId, personId, fields.date()));
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -583,7 +596,7 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(refusal);
         }
         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
-        java.time.LocalDate dueBy = date.plusDays(settings.termsOf(sheetId, gradeOn(sheetId, claim.personId(), date), date));
+        java.time.LocalDate dueBy = date.plusDays(termsOn(sheetId, claim.personId(), date));
         String number = nextNumber(sheetId, date);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
