@@ -87,7 +87,7 @@ import { Rates } from '../rates/rates';
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
@@ -138,6 +138,30 @@ import { Rates } from '../rates/rates';
                 <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)">
                   {{ p.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
+              </td>
+              <td>
+                <p>Patrons: <span data-testid="person-patrons">{{ patronNamesOf(p) }}</span></p>
+                <p>Backing: <span data-testid="person-backing">{{ backingOf(p) }}</span></p>
+                <label [for]="'person-patron-select-' + p.id">Add patron</label>
+                <select
+                  #patronSelect
+                  [id]="'person-patron-select-' + p.id"
+                  data-testid="person-patron-select"
+                  (change)="clearRowError(p.id)"
+                >
+                  <option value="">Choose…</option>
+                  @for (o of people(); track o.id) {
+                    @if (o.id !== p.id) {
+                      <option [value]="o.id">{{ o.name }}</option>
+                    }
+                  }
+                </select>
+                <button type="button" data-testid="person-patron-add" (click)="addPatron(p, patronSelect.value)">
+                  Add patron<span class="visually-hidden"> for {{ p.name }}</span>
+                </button>
+                @if (patronError()?.id === p.id) {
+                  <p role="alert" data-testid="person-patron-error">{{ patronError()?.text }}</p>
+                }
               </td>
               <td>
                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
@@ -243,6 +267,8 @@ export class People {
   private quickBusy = false;
   /** The refusal of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; text: string } | null>(null);
+  /** The refusal of the last patron added on a person's row, shown on that row. */
+  protected readonly patronError = signal<{ id: number; text: string } | null>(null);
   /** People whose statement is waiting for its answer: a second press is ignored until it comes. */
   private readonly stating = new Set<number>();
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
@@ -259,6 +285,7 @@ export class People {
       this.rates.set([]);
       this.periods.set([]);
       this.rowError.set(null);
+    this.patronError.set(null);
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
@@ -292,6 +319,7 @@ export class People {
   /** Take a person's statement: their row and claims then show what it bound. */
   protected takeStatement(p: Person): void {
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
       this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
@@ -318,6 +346,70 @@ export class People {
 
   protected clearRowError(id: number): void {
     if (this.rowError()?.id === id) this.rowError.set(null);
+    if (this.patronError()?.id === id) this.patronError.set(null);
+  }
+
+  /** Each person's due-total in cents; null when n/a. */
+  private readonly dueCentsById = computed(() => {
+    const floor = toCents(this.session.floor());
+    const late = this.session.late();
+    const today = this.session.today();
+    const by = new Map<number, number | null>();
+    for (const p of this.people()) {
+      by.set(p.id, personDueCents(this.claimsOf(p.id), this.rates(), p.grade, today, floor, late, p.held));
+    }
+    return by;
+  });
+
+  /** A person's patrons' names, sorted, comma and space separated. */
+  protected patronNamesOf(p: Person): string {
+    const names = new Map(this.people().map((x) => [x.id, x.name]));
+    return (p.patronIds ?? [])
+      .map((id) => names.get(id))
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => a.localeCompare(b))
+      .join(', ');
+  }
+
+  /** A person's backing: their patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
+  protected backingOf(p: Person): string {
+    const due = this.dueCentsById();
+    let total = 0;
+    for (const id of p.patronIds ?? []) total += due.get(id) ?? 0;
+    return formatCents(total);
+  }
+
+  /** People whose patron add is waiting for its answer: a second press is ignored until it comes. */
+  private readonly patronAdding = new Set<number>();
+
+  /** Name another person on the sheet as a person's patron. */
+  protected addPatron(p: Person, patronId: string): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.patronError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (!patronId) {
+      this.patronError.set({ id: p.id, text: 'Choose a patron.' });
+      return;
+    }
+    if (this.patronAdding.has(p.id)) return;
+    this.patronAdding.add(p.id);
+    this.api.addPatron(sheet, p.id, Number(patronId)).subscribe({
+      next: (person) => {
+        this.patronAdding.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        if (this.editingId() === person.id) this.editingVersion = person.version;
+      },
+      error: (e: unknown) => {
+        this.patronAdding.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.patronError.set({ id: p.id, text: errorText(e) });
+      },
+    });
   }
 
   /** People whose retirement is waiting for its answer: a second press is ignored until it comes. */
@@ -326,6 +418,7 @@ export class People {
   /** Retire a person from a date (blank: the sheet's today). */
   protected retire(p: Person, from: string): void {
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
       this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
@@ -354,6 +447,7 @@ export class People {
   /** Put a person on hold, or take them off hold again. */
   protected toggleHold(p: Person): void {
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
       this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
@@ -394,6 +488,7 @@ export class People {
 
   protected edit(p: Person): void {
     this.rowError.set(null);
+    this.patronError.set(null);
     this.editingId.set(p.id);
     this.editingVersion = p.version;
     this.name.set(p.name);

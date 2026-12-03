@@ -22,6 +22,8 @@ export interface Person {
   retiredFrom: string | null;
   /** Whether they are on hold: their OPEN claims then count in no live total; SETTLED ones still do. */
   held: boolean;
+  /** The ids of the other people on the sheet named as their patrons. */
+  patronIds: number[];
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
@@ -82,6 +84,11 @@ export class PeopleApi {
   /** Put a person on hold, or take them off hold again. */
   hold(sheetId: string, id: number): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, {});
+  }
+
+  /** Name another person on the sheet as the person's patron. */
+  addPatron(sheetId: string, id: number, patronId: number): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/patrons`, { patronId });
   }
 
   /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */

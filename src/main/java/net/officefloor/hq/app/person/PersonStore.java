@@ -32,26 +32,65 @@ public class PersonStore {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9), List.of());
     }
 
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id", PersonStore::row,
-                sheetId);
+        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id",
+                PersonStore::row, sheetId);
+        java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
+                (java.sql.ResultSet rs) -> {
+                    patrons.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getLong(2));
+                }, sheetId);
+        return people.stream().map(p -> withPatrons(p, patrons.getOrDefault(p.id(), List.of()))).toList();
+    }
+
+    private static Person withPatrons(Person p, List<Long> patronIds) {
+        return new Person(p.id(), p.name(), p.grade(), p.version(), p.statementCount(), p.statedTotal(),
+                p.statementDate(), p.retiredFrom(), p.held(), List.copyOf(patronIds));
+    }
+
+    private Person withPatrons(String sheetId, Person p) {
+        return p == null ? null
+                : withPatrons(p, jdbc.queryForList(
+                        "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
+                        Long.class, sheetId, p.id()));
+    }
+
+    static final String SELF_PATRON = "A person cannot be their own patron.";
+    static final String PATRON_TAKEN = "That person is already a patron.";
+
+    /** Name another person on the sheet as the person's patron; refused for themselves or one already named. */
+    public Person addPatron(String sheetId, Person person, Person patron) throws InvalidSheetRequestException {
+        if (person.id() == patron.id()) {
+            throw new InvalidSheetRequestException(SELF_PATRON);
+        }
+        try {
+            int n = jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id) SELECT ?, ?, ? FROM DUAL"
+                    + " WHERE NOT EXISTS (SELECT 1 FROM person_patron WHERE person_id = ? AND patron_id = ?)",
+                    sheetId, person.id(), patron.id(), person.id(), patron.id());
+            if (n == 0) {
+                throw new InvalidSheetRequestException(PATRON_TAKEN);
+            }
+        } catch (DuplicateKeyException e) {
+            throw new InvalidSheetRequestException(PATRON_TAKEN);
+        }
+        return find(sheetId, person.id());
     }
 
     /** One person on the sheet as stored now; null when there is no such person. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
-        return found.isEmpty() ? null : found.get(0);
+        return found.isEmpty() ? null : withPatrons(sheetId, found.get(0));
     }
 
     /** The person on the sheet with this name (compared trimmed, without regard to case); null when none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = ?",
                 PersonStore::row, sheetId, nameKey(name));
-        return found.isEmpty() ? null : found.get(0);
+        return found.isEmpty() ? null : withPatrons(sheetId, found.get(0));
     }
 
     public static final String NO_PERSON = "No such person on this sheet.";
@@ -128,7 +167,7 @@ public class PersonStore {
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
-        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null, false);
+        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null, false, List.of());
     }
 
     /**
@@ -163,7 +202,8 @@ public class PersonStore {
             throw new PersonConflictException(now);
         }
         return new Person(id, fields.name(), fields.grade(), current.version() + 1, current.statementCount(),
-                current.statedTotal(), current.statementDate(), current.retiredFrom(), current.held());
+                current.statedTotal(), current.statementDate(), current.retiredFrom(), current.held(),
+                current.patronIds());
     }
 
     /**
@@ -173,7 +213,7 @@ public class PersonStore {
     public Person lockForStatement(String sheetId, long id) {
         List<Person> found = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND id = ? FOR UPDATE",
                 PersonStore::row, sheetId, id);
-        return found.isEmpty() ? null : found.get(0);
+        return found.isEmpty() ? null : withPatrons(sheetId, found.get(0));
     }
 
     /** Record a statement taken for a person: one more, with its due-total (null = n/a) and date. */
@@ -186,6 +226,7 @@ public class PersonStore {
 
     /** Remove every person (test reset). */
     public void clear() {
+        jdbc.update("DELETE FROM person_patron");
         jdbc.update("DELETE FROM person");
     }
 }
