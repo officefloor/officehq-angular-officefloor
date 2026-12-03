@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import java.util.Map;
+import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.context.annotation.Profile;
@@ -23,17 +24,20 @@ public class TestSupportController {
     private final Audit audit;
     private final SheetStore sheets;
     private final PersonStore people;
+    private final ClaimStore claims;
 
-    public TestSupportController(Audit audit, SheetStore sheets, PersonStore people) {
+    public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims) {
         this.audit = audit;
         this.sheets = sheets;
         this.people = people;
+        this.claims = claims;
     }
 
     /** Truncate all domain tables and clear the audit file so each spec starts clean. */
     @PostMapping("/reset")
     public void reset() {
         audit.clear();
+        claims.clear();
         people.clear();
         sheets.clear();
     }

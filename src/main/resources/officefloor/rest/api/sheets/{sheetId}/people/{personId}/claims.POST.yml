@@ -1,0 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaim
+  next: create
+create:
+  class: net.officefloor.hq.app.claim.CreateClaim
+  govern: [ transaction ]

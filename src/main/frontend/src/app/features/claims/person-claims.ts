@@ -1,0 +1,133 @@
+import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Session, errorText } from '../../core/session';
+import { Claim, ClaimsApi, formatCents, toCents, validAmount } from './claims-api';
+
+// One person's claims, newest first, with one form to add a claim or edit one of them.
+@Component({
+  selector: 'app-person-claims',
+  template: `
+    <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
+    <form data-testid="claim-form" (submit)="submit($event)">
+      <label [for]="fieldId('amount')">Amount</label>
+      <input
+        [id]="fieldId('amount')"
+        data-testid="claim-form-amount"
+        inputmode="decimal"
+        [value]="amount()"
+        (input)="amount.set(asValue($event)); error.set(null)"
+      />
+      <label [for]="fieldId('date')">Date (yyyy-mm-dd)</label>
+      <input
+        [id]="fieldId('date')"
+        data-testid="claim-form-date"
+        placeholder="yyyy-mm-dd"
+        [value]="date()"
+        (input)="date.set(asValue($event)); error.set(null)"
+      />
+      <label [for]="fieldId('note')">Note</label>
+      <input
+        [id]="fieldId('note')"
+        data-testid="claim-form-note"
+        [value]="note()"
+        (input)="note.set(asValue($event)); error.set(null)"
+      />
+      <button type="submit" data-testid="claim-form-submit">
+        {{ editingId() === null ? 'Add claim' : 'Save claim' }}<span class="visually-hidden"> for {{ personName() }}</span>
+      </button>
+      @if (error(); as err) {
+        <p role="alert" data-testid="claim-form-error">{{ err }}</p>
+      }
+    </form>
+    @if (claims().length > 0) {
+      <ul [attr.aria-label]="'Claims of ' + personName()">
+        @for (c of claims(); track c.id) {
+          <li [attr.data-testid]="'claim-row-' + c.id">
+            <span data-testid="claim-amount">{{ c.amount }}</span>
+            <span data-testid="claim-date">{{ c.date }}</span>
+            <span data-testid="claim-note">{{ c.note }}</span>
+            <button type="button" data-testid="claim-edit" (click)="edit(c)">
+              Edit<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            @if (editingId() === c.id) {
+              <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  `,
+})
+export class PersonClaims {
+  private readonly session = inject(Session);
+  private readonly api = inject(ClaimsApi);
+
+  readonly personId = input.required<number>();
+  readonly personName = input.required<string>();
+  /** This person's claims, newest first. */
+  readonly claims = input.required<Claim[]>();
+  /** A claim the form added or changed. */
+  readonly saved = output<Claim>();
+
+  protected readonly amount = signal('');
+  protected readonly date = signal('');
+  protected readonly note = signal('');
+  protected readonly editingId = signal<number | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly claimed = computed(() =>
+    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
+  );
+
+  protected fieldId(field: string): string {
+    return `claim-form-${field}-${this.personId()}`;
+  }
+
+  protected asValue(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
+  protected edit(c: Claim): void {
+    this.editingId.set(c.id);
+    this.amount.set(c.amount);
+    this.date.set(c.date);
+    this.note.set(c.note);
+    this.error.set(null);
+  }
+
+  protected reset(): void {
+    this.editingId.set(null);
+    this.amount.set('');
+    this.date.set('');
+    this.note.set('');
+    this.error.set(null);
+  }
+
+  protected submit(event: Event): void {
+    event.preventDefault();
+    this.error.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const input = { amount: this.amount().trim(), date: this.date().trim(), note: this.note() };
+    if (!input.amount) {
+      this.error.set('Enter an amount.');
+      return;
+    }
+    if (!validAmount(input.amount)) {
+      this.error.set('Enter an amount of 0.00 or more with up to two decimals.');
+      return;
+    }
+    const editing = this.editingId();
+    const call =
+      editing === null ? this.api.add(sheet, this.personId(), input) : this.api.update(sheet, editing, input);
+    call.subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.saved.emit(claim);
+        this.reset();
+      },
+      error: (e: unknown) => this.error.set(errorText(e)),
+    });
+  }
+}

@@ -1,10 +1,14 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person } from './people-api';
+import { Claim, ClaimsApi, formatCents, toCents } from '../claims/claims-api';
+import { PersonClaims } from '../claims/person-claims';
 
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
+  imports: [PersonClaims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -37,15 +41,24 @@ import { GRADES, PeopleApi, Person } from './people-api';
           <p role="alert" data-testid="person-form-error">{{ err }}</p>
         }
       </form>
+      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of people(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
+              <td>
+                <app-person-claims
+                  [personId]="p.id"
+                  [personName]="p.name"
+                  [claims]="claimsOf(p.id)"
+                  (saved)="claimSaved($event)"
+                />
+              </td>
               <td>
                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
                   Edit<span class="visually-hidden"> {{ p.name }}</span>
@@ -61,8 +74,23 @@ import { GRADES, PeopleApi, Person } from './people-api';
 export class People {
   private readonly session = inject(Session);
   private readonly api = inject(PeopleApi);
+  private readonly claimsApi = inject(ClaimsApi);
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
+  /** Every claim on the sheet, newest first. */
+  private readonly claims = signal<Claim[]>([]);
+  private readonly claimsByPerson = computed(() => {
+    const by = new Map<number, Claim[]>();
+    for (const c of this.claims()) {
+      const list = by.get(c.personId);
+      if (list) list.push(c);
+      else by.set(c.personId, [c]);
+    }
+    return by;
+  });
+  protected readonly claimedTotal = computed(() =>
+    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
+  );
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
@@ -75,9 +103,25 @@ export class People {
       this.session.loads();
       const id = this.session.sheetId();
       this.people.set([]);
+      this.claims.set([]);
       this.reset();
       if (id) this.reload(id);
     });
+  }
+
+  private static readonly NO_CLAIMS: Claim[] = [];
+
+  protected claimsOf(personId: number): Claim[] {
+    return this.claimsByPerson().get(personId) ?? People.NO_CLAIMS;
+  }
+
+  /** A claim was added (goes first: newest first) or changed (stays in place). */
+  protected claimSaved(saved: Claim): void {
+    this.claims.update((list) =>
+      list.some((c) => c.id === saved.id)
+        ? list.map((c) => (c.id === saved.id ? saved : c))
+        : [saved, ...list].sort((a, b) => b.id - a.id),
+    );
   }
 
   protected asValue(event: Event): string {
@@ -127,9 +171,11 @@ export class People {
 
   private reload(sheet: string): void {
     const seq = ++this.listSeq;
-    this.api.list(sheet).subscribe({
-      next: (list) => {
-        if (seq === this.listSeq) this.people.set(list);
+    forkJoin({ people: this.api.list(sheet), claims: this.claimsApi.list(sheet) }).subscribe({
+      next: ({ people, claims }) => {
+        if (seq !== this.listSeq) return;
+        this.claims.set(claims);
+        this.people.set(people);
       },
       error: (e: unknown) => {
         if (seq === this.listSeq) this.error.set(errorText(e));
