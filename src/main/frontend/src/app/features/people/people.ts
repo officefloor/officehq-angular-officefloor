@@ -461,6 +461,21 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                 @if (patronError()?.id === p.id) {
                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.text }}</p>
                 }
+                <label [for]="'person-merge-into-' + p.id">Merge into</label>
+                <select
+                  #mergeInto
+                  [id]="'person-merge-into-' + p.id"
+                  data-testid="person-merge-into"
+                  (change)="clearRowError(p.id)"
+                >
+                  <option value="">Choose…</option>
+                  @for (o of people(); track o.id) {
+                    <option [value]="o.id">{{ o.name }}</option>
+                  }
+                </select>
+                <button type="button" data-testid="person-merge" (click)="merge(p, mergeInto.value)">
+                  Merge<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
               </td>
               <td>
                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
@@ -1117,6 +1132,39 @@ export class People {
         this.patronAdding.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
         this.patronError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** People whose merge is waiting for its answer: a second press is ignored until it comes. */
+  private readonly merging = new Set<number>();
+
+  /** Merge a person into another (a steward only): their row goes, the sheet is read again. */
+  protected merge(p: Person, intoId: string): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (!intoId) {
+      this.rowError.set({ id: p.id, text: 'Choose the person to merge into.' });
+      return;
+    }
+    if (this.merging.has(p.id)) return;
+    this.merging.add(p.id);
+    this.api.merge(sheet, p.id, Number(intoId)).subscribe({
+      next: () => {
+        this.merging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        // the row goes when the sheet is read again, together with the claims it hands on
+        this.reload(sheet);
+      },
+      error: (e: unknown) => {
+        this.merging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
       },
     });
   }

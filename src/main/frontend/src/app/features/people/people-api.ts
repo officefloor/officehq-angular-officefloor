@@ -142,6 +142,11 @@ export class PeopleApi {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/patrons`, { patronId });
   }
 
+  /** Merge the person into another on the sheet (a steward only): they leave the sheet. */
+  merge(sheetId: string, id: number, intoId: number): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/merge`, { intoId });
+  }
+
   /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */
   quickAdd(sheetId: string, input: { name: string; amount: string }): Observable<QuickAddResult> {
     return this.http.post<QuickAddResult>(`/api/sheets/${encodeURIComponent(sheetId)}/quick-add`, input);
