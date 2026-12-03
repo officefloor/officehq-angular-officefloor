@@ -6,6 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.officefloor.hq.app.settings.SettingsStore;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,14 +26,50 @@ import org.springframework.stereotype.Service;
 @Service
 public class Audit {
 
-    private final Path file;
+    /** Lines that only report figures: never marked as made for a delegating steward. */
+    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
+    private static final Pattern HEAD = Pattern.compile("^(\\S+) sheet=(\\S+) by=(.*)$");
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
+    private final Path file;
+    private final ObjectProvider<SettingsStore> settings;
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SettingsStore> settings) {
         this.file = Path.of(path);
+        this.settings = settings;
     }
 
-    /** Append one audit record. Tests assert the exact line(s) in the file. */
+    /**
+     * Append one audit record. Tests assert the exact line(s) in the file. A change made by a user acting
+     * as a steward through a delegation that covers the sheet's today ends with for=&lt;the delegating steward&gt;.
+     */
     public synchronized void record(String entry) {
+        write(entry + forDelegator(entry));
+    }
+
+    /** " for=<steward>" when the line's user acts through a delegation on the sheet's today; else "". */
+    private String forDelegator(String entry) {
+        Matcher m = HEAD.matcher(entry);
+        if (!m.matches() || FIGURES_ONLY.contains(m.group(1))) {
+            return "";
+        }
+        SettingsStore store = settings.getIfAvailable();
+        if (store == null) {
+            return "";
+        }
+        String sheet = m.group(2);
+        String rest = m.group(3);
+        for (String user : store.delegations(sheet).stream().map(d -> d.user()).distinct().toList()) {
+            if (rest.equals(user) || rest.startsWith(user + " ")) {
+                String steward = store.delegator(sheet, user);
+                if (steward != null && !SettingsStore.STEWARD.equals(store.assignedRole(sheet, user))) {
+                    return " for=" + steward;
+                }
+            }
+        }
+        return "";
+    }
+
+    private void write(String entry) {
         try {
             Path parent = file.toAbsolutePath().getParent();
             if (parent != null) {

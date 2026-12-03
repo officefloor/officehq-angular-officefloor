@@ -8,6 +8,21 @@ export interface Role {
   role: string;
 }
 
+/** A steward's delegation of the steward role to a user, from-date to to-date (yyyy-mm-dd, inclusive). */
+export interface Delegation {
+  steward: string;
+  user: string;
+  from: string;
+  to: string;
+}
+
+/** The body of a delegation: the user and the from- and to-dates (blank: the sheet's today). */
+export interface DelegationInput {
+  user: string;
+  from: string;
+  to: string;
+}
+
 /** A value recorded for a dated setting from a from-date (yyyy-mm-dd); null: blank (no limit, no cap). */
 export interface DatedValue {
   from: string;
@@ -51,6 +66,8 @@ export interface Settings {
   permissions: Record<string, string>;
   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
   graceDays: string | null;
+  /** Every delegation of the steward role made on the sheet, in the order made. */
+  delegations: Delegation[];
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -105,5 +122,9 @@ export class SettingsApi {
 
   setRole(sheetId: string, role: Role): Observable<Settings> {
     return this.http.put<Settings>(`${this.base(sheetId)}/roles`, role);
+  }
+
+  delegate(sheetId: string, delegation: DelegationInput): Observable<Settings> {
+    return this.http.post<Settings>(`${this.base(sheetId)}/delegations`, delegation);
   }
 }

@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, delegations: [] };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -241,6 +241,38 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           }
         </tbody>
       </table>
+      <form data-testid="delegate-form" (submit)="saveDelegation($event)">
+        <label for="delegate-user">Delegate the steward role to</label>
+        <input
+          id="delegate-user"
+          data-testid="delegate-user"
+          [value]="delegateUser()"
+          (input)="delegateUser.set(asValue($event)); delegateError.set(null)"
+        />
+        <label for="delegate-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="delegate-from"
+          data-testid="delegate-from"
+          [value]="delegateFrom()"
+          (input)="delegateFrom.set(asValue($event)); delegateError.set(null)"
+        />
+        <label for="delegate-to">To, inclusive (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="delegate-to"
+          data-testid="delegate-to"
+          [value]="delegateTo()"
+          (input)="delegateTo.set(asValue($event)); delegateError.set(null)"
+        />
+        <button type="submit" data-testid="delegate-submit">Delegate</button>
+        @if (delegateError(); as err) {
+          <p role="alert" data-testid="delegate-error">{{ err }}</p>
+        }
+      </form>
+      <ul data-testid="delegate-list" aria-label="Delegations of the steward role">
+        @for (d of current().delegations ?? []; track $index) {
+          <li data-testid="delegate-line">{{ d.steward }} delegated the steward role to {{ d.user }} from {{ d.from }} to {{ d.to }}</li>
+        }
+      </ul>
     </section>
   `,
 })
@@ -303,6 +335,11 @@ export class Settings {
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
   protected readonly roleError = signal<string | null>(null);
+  protected readonly delegateUser = signal('');
+  protected readonly delegateFrom = signal('');
+  protected readonly delegateTo = signal('');
+  protected readonly delegateError = signal<string | null>(null);
+  private savingDelegation = false;
   private savingSettings = false;
   private savingRole = false;
   private loadSeq = 0;
@@ -314,6 +351,7 @@ export class Settings {
       const seq = ++this.loadSeq;
       this.showSettings(EMPTY);
       this.settingsError.set(null);
+      this.delegateError.set(null);
       if (!sheet) return;
       this.api.load(sheet).subscribe({
         next: (s) => {
@@ -546,6 +584,41 @@ export class Settings {
       error: (e: unknown) => {
         this.savingRole = false;
         this.roleError.set(errorText(e));
+      },
+    });
+  }
+
+  protected saveDelegation(event: Event): void {
+    event.preventDefault();
+    if (this.savingDelegation) return;
+    this.delegateError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.delegateError.set('Load a sheet first.');
+      return;
+    }
+    const input = { user: this.delegateUser().trim(), from: this.delegateFrom().trim(), to: this.delegateTo().trim() };
+    if (!input.user) {
+      this.delegateError.set('Enter a user name.');
+      return;
+    }
+    if ((input.from && !DATE.test(input.from)) || (input.to && !DATE.test(input.to))) {
+      this.delegateError.set('Enter the dates as yyyy-mm-dd, or leave them blank.');
+      return;
+    }
+    this.savingDelegation = true;
+    this.api.delegate(sheet, input).subscribe({
+      next: (s) => {
+        this.savingDelegation = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.current.set(s);
+        this.delegateUser.set('');
+        this.delegateFrom.set('');
+        this.delegateTo.set('');
+      },
+      error: (e: unknown) => {
+        this.savingDelegation = false;
+        this.delegateError.set(errorText(e));
       },
     });
   }

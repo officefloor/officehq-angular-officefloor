@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: delegate
+delegate:
+  class: net.officefloor.hq.app.settings.Delegate
+  govern: [ transaction ]

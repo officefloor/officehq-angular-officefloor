@@ -84,7 +84,7 @@ public class SettingsStore {
                 gradeTermsText(sheetId, "A", today), gradeTermsText(sheetId, "B", today),
                 gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId),
-                graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)));
+                graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)), delegations(sheetId));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -121,8 +121,40 @@ public class SettingsStore {
         return VIEWER.equals(role(sheetId, user));
     }
 
-    /** The user's role on the sheet: clerk unless assigned otherwise. */
+    /** The user's role on the sheet in every rule: steward while a delegation to them covers the sheet's today, else as assigned. */
     public String role(String sheetId, String user) {
+        String assigned = assignedRole(sheetId, user);
+        if (!STEWARD.equals(assigned) && delegator(sheetId, user) != null) {
+            return STEWARD;
+        }
+        return assigned;
+    }
+
+    /** Every delegation made on the sheet, in the order they were made. */
+    public List<Delegation> delegations(String sheetId) {
+        return jdbc.query("SELECT steward, user_name, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
+                (rs, i) -> new Delegation(rs.getString(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
+                        rs.getDate(4).toLocalDate().toString()),
+                sheetId);
+    }
+
+    /** Record a steward's delegation of the steward role to a user, from-date to to-date inclusive. */
+    public void addDelegation(String sheetId, String steward, String user, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, steward, user_name, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                sheetId, steward, user, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
+    }
+
+    /** The steward whose delegation to the user covers the sheet's today (the latest made); null when none does. */
+    public String delegator(String sheetId, String user) {
+        java.sql.Date today = java.sql.Date.valueOf(sheets.today(sheetId));
+        List<String> found = jdbc.query("SELECT steward FROM sheet_delegation WHERE sheet_id = ? AND user_name = ? "
+                + "AND from_date <= ? AND to_date >= ? ORDER BY id DESC", (rs, i) -> rs.getString(1), sheetId, user,
+                today, today);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The user's role on the sheet as assigned: clerk unless assigned otherwise (delegations aside). */
+    public String assignedRole(String sheetId, String user) {
         List<String> found = jdbc.query("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
                 (rs, i) -> rs.getString(1), sheetId, user);
         return found.isEmpty() ? CLERK : found.get(0);
@@ -295,6 +327,7 @@ public class SettingsStore {
     /** Remove every role and setting (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM sheet_role");
+        jdbc.update("DELETE FROM sheet_delegation");
         jdbc.update("DELETE FROM sheet_setting");
         jdbc.update("DELETE FROM sheet_setting_dated");
     }
