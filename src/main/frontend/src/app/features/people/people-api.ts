@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { Claim } from '../claims/claims-api';
+import { Claim, HoldSpan } from '../claims/claims-api';
 import { GradeFrom } from '../rates/rates-api';
 
 export const GRADES = ['A', 'B', 'C'] as const;
@@ -24,8 +24,10 @@ export interface Person {
   statementDate: string | null;
   /** The date they are retired from; null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
-  /** Whether they are on hold: their OPEN and PENDING claims then count in no live total; SETTLED ones still do. */
+  /** Whether they have any hold. */
   held: boolean;
+  /** Their holds, oldest first: their OPEN and PENDING claims dated within one (unless bound by a statement) count in no live total. */
+  holds: HoldSpan[];
   /** The ids of the other people on the sheet named as their patrons. */
   patronIds: number[];
 }
@@ -87,9 +89,9 @@ export class PeopleApi {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });
   }
 
-  /** Put a person on hold, or take them off hold again. */
-  hold(sheetId: string, id: number): Observable<Person> {
-    return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, {});
+  /** Add a hold on a person from a date (blank: the sheet's today) to an optional date (blank: open-ended). */
+  hold(sheetId: string, id: number, from: string, to: string): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { from, to });
   }
 
   /** Name another person on the sheet as the person's patron. */

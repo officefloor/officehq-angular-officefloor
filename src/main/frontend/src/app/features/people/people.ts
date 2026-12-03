@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, byListed, counts, countedCents, formatCents, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
@@ -168,7 +168,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
                   [grades]="p.grades"
-                  [held]="p.held"
+                  [holds]="p.holds"
                   [rates]="rates()"
                   [periods]="periods()"
                   [people]="people()"
@@ -204,8 +204,33 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
               </td>
               <td>
                 <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
-                <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)">
-                  {{ p.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> {{ p.name }}</span>
+                @if (p.holds.length > 0) {
+                  <ul>
+                    @for (h of p.holds; track $index) {
+                      <li data-testid="person-hold-line">{{ holdText(h) }}</li>
+                    }
+                  </ul>
+                }
+                <label [for]="'person-hold-from-' + p.id">Hold from (yyyy-mm-dd)</label>
+                <input
+                  #holdFrom
+                  [id]="'person-hold-from-' + p.id"
+                  data-testid="person-hold-from"
+                  inputmode="numeric"
+                  placeholder="yyyy-mm-dd"
+                  (input)="clearRowError(p.id)"
+                />
+                <label [for]="'person-hold-to-' + p.id">Hold to (yyyy-mm-dd, optional)</label>
+                <input
+                  #holdTo
+                  [id]="'person-hold-to-' + p.id"
+                  data-testid="person-hold-to"
+                  inputmode="numeric"
+                  placeholder="yyyy-mm-dd"
+                  (input)="clearRowError(p.id)"
+                />
+                <button type="button" data-testid="person-hold-toggle" (click)="addHold(p, holdFrom.value, holdTo.value)">
+                  Hold<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
               </td>
               <td>
@@ -274,11 +299,15 @@ export class People {
     }
     return by;
   });
-  /** The ids of the people on hold: their OPEN claims count in no live total. */
-  private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
+  /** Each person's holds, by person id: their OPEN claims dated within one (and not bound) count in no live total. */
+  private readonly holdsById = computed(() => new Map(this.people().map((p) => [p.id, p.holds] as const)));
+  /** Whether a claim is held by one of its person's holds. */
+  private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
+    return heldBy(c, holds.get(c.personId) ?? []);
+  }
   protected readonly claimedTotal = computed(() => {
-    const held = this.heldIds();
-    return formatCents(countedCents(this.claims(), (c) => held.has(c.personId)));
+    const holds = this.holdsById();
+    return formatCents(countedCents(this.claims(), (c) => this.heldClaim(c, holds)));
   });
   /** Everyone's due-total added up, skipping those with none (n/a). */
   protected readonly dueTotal = computed(() => {
@@ -286,7 +315,7 @@ export class People {
     const floor = toCents(this.session.floor());
     const late = this.session.late();
     for (const p of this.people()) {
-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.held) ?? 0;
+      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds) ?? 0;
     }
     return formatCents(total);
   });
@@ -297,7 +326,7 @@ export class People {
     const floor = toCents(this.session.floor());
     const late = this.session.late();
     for (const p of this.people()) {
-      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.held);
+      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.holds);
       count += o.count;
       cents += o.cents;
     }
@@ -308,11 +337,11 @@ export class People {
   protected readonly periodTotals = computed<PeriodTotal[]>(() => {
     const cents = new Map<string, number>();
     const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
-    const held = this.heldIds();
+    const holds = this.holdsById();
     const floor = toCents(this.session.floor());
     const late = this.session.late();
     for (const c of this.claims()) {
-      if (!counts(c, held.has(c.personId))) continue;
+      if (!counts(c, this.heldClaim(c, holds))) continue;
       const period = periodOf(this.periods(), c.date);
       const grades = gradesOf.get(c.personId);
       if (period === null || grades === undefined) continue;
@@ -481,7 +510,7 @@ export class People {
     const today = this.session.today();
     const by = new Map<number, number | null>();
     for (const p of this.people()) {
-      by.set(p.id, personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.held));
+      by.set(p.id, personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.holds));
     }
     return by;
   });
@@ -587,8 +616,13 @@ export class People {
   /** People whose hold change is waiting for its answer: a second press is ignored until it comes. */
   private readonly holding = new Set<number>();
 
-  /** Put a person on hold, or take them off hold again. */
-  protected toggleHold(p: Person): void {
+  /** A hold as shown in its line: its from-date (blank: from the start) to its to-date (blank: open-ended). */
+  protected holdText(h: HoldSpan): string {
+    return `${h.from ?? 'start'} to ${h.to ?? 'open'}`;
+  }
+
+  /** Add a hold on a person from a date (blank: the sheet's today) to an optional date. */
+  protected addHold(p: Person, from: string, to: string): void {
     this.rowError.set(null);
     this.patronError.set(null);
     const sheet = this.session.sheetId();
@@ -598,7 +632,7 @@ export class People {
     }
     if (this.holding.has(p.id)) return;
     this.holding.add(p.id);
-    this.api.hold(sheet, p.id).subscribe({
+    this.api.hold(sheet, p.id, from.trim(), to.trim()).subscribe({
       next: (person) => {
         this.holding.delete(p.id);
         if (this.session.sheetId() !== sheet) return;

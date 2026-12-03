@@ -1,4 +1,4 @@
-import { Claim, counts, isCorrection, isOpen, toCents } from './claims-api';
+import { Claim, HoldSpan, counts, heldBy, isCorrection, isOpen, toCents } from './claims-api';
 import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
 
 /** What a late charge follows: the sheet's today and its late percent (two decimals); a claim's due-by is its own. */
@@ -81,7 +81,7 @@ export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfU
  * A person's due-total in cents: the sum of the already-rounded figures of the claims that count
  * (0 with none). Null (n/a) when the grade in force today has no rate today and no counted claim
  * has a figure.
- * While the person is on hold (`held`), their OPEN and PENDING claims do not count.
+ * Their OPEN and PENDING claims held by one of their holds (`holds`) do not count.
  */
 export function personDueCents(
   claims: readonly Claim[],
@@ -90,9 +90,9 @@ export function personDueCents(
   today: string | null,
   floorCents: number,
   late: LateTerms,
-  held = false,
+  holds: readonly HoldSpan[] = [],
 ): number | null {
-  const counted = claims.filter((c) => counts(c, held));
+  const counted = claims.filter((c) => counts(c, heldBy(c, holds)));
   const dues = counted.map((c) => claimDueCents(c, rates, grades, floorCents, late, claims));
   const gradeToday = gradeOn(grades, today);
   const rateToday = gradeToday === null ? null : rateOn(rates, gradeToday, today);
@@ -106,7 +106,7 @@ export function isOverdue(c: Claim, today: string | null): boolean {
 }
 
 /**
- * A person's overdue claims that count (none while on hold): how many, and the sum of their dues
+ * A person's overdue claims that count (none held by a hold): how many, and the sum of their dues
  * in cents, late charges included (a claim with no figure adds nothing).
  */
 export function personOverdue(
@@ -115,12 +115,12 @@ export function personOverdue(
   grades: readonly GradeFrom[],
   floorCents: number,
   late: LateTerms,
-  held = false,
+  holds: readonly HoldSpan[] = [],
 ): { count: number; cents: number } {
   let count = 0;
   let cents = 0;
   for (const c of claims) {
-    if (!counts(c, held) || !isOverdue(c, late.today)) continue;
+    if (!counts(c, heldBy(c, holds)) || !isOverdue(c, late.today)) continue;
     count++;
     cents += claimDueCents(c, rates, grades, floorCents, late, claims) ?? 0;
   }

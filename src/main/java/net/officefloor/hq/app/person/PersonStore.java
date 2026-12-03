@@ -26,7 +26,7 @@ public class PersonStore {
         this.sheets = sheets;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
@@ -35,7 +35,7 @@ public class PersonStore {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9), List.of(), List.of());
+                retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of());
     }
 
     public List<Person> list(String sheetId) {
@@ -52,9 +52,14 @@ public class PersonStore {
                 (java.sql.ResultSet rs) -> {
                     grades.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(grade(rs));
                 }, sheetId);
+        java.util.Map<Long, List<HoldSpan>> holds = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? ORDER BY person_id, id",
+                (java.sql.ResultSet rs) -> {
+                    holds.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(hold(rs));
+                }, sheetId);
         String today = sheets.today(sheetId).toString();
         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
-                grades.getOrDefault(p.id(), List.of()), today)).toList();
+                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()), today)).toList();
     }
 
     private static GradeFrom grade(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -62,12 +67,26 @@ public class PersonStore {
         return new GradeFrom(rs.getString(2), from == null ? null : from.toLocalDate().toString());
     }
 
-    /** The person with their patrons and grades, showing the grade in force on the sheet's today. */
-    private static Person complete(Person p, List<Long> patronIds, List<GradeFrom> grades, String today) {
+    private static HoldSpan hold(java.sql.ResultSet rs) throws java.sql.SQLException {
+        java.sql.Date from = rs.getDate(2);
+        java.sql.Date to = rs.getDate(3);
+        return new HoldSpan(from == null ? null : from.toLocalDate().toString(),
+                to == null ? null : to.toLocalDate().toString());
+    }
+
+    /** The person with their patrons, grades and holds, showing the grade in force on the sheet's today. */
+    private static Person complete(Person p, List<Long> patronIds, List<GradeFrom> grades, List<HoldSpan> holds,
+            String today) {
         String grade = grades.isEmpty() ? p.grade() : GradeFrom.on(grades, today);
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
-                p.statedTotal(), p.statementDate(), p.retiredFrom(), p.held(), List.copyOf(patronIds),
-                List.copyOf(grades));
+                p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
+                List.copyOf(grades), List.copyOf(holds));
+    }
+
+    /** A person's holds, oldest first. */
+    private List<HoldSpan> holdsOf(String sheetId, long personId) {
+        return jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY id", (rs, i) -> hold(rs), sheetId, personId);
     }
 
     /** A person's grades, by from-date (the one from the start first). */
@@ -80,7 +99,8 @@ public class PersonStore {
         return p == null ? null
                 : complete(p, jdbc.queryForList(
                         "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
-                        Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), sheets.today(sheetId).toString());
+                        Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
+                        sheets.today(sheetId).toString());
     }
 
     /** Record a grade for a person from a date (null: from the start), replacing one from that same date. */
@@ -144,13 +164,17 @@ public class PersonStore {
     }
 
     /**
-     * Put a person on hold, or take them off hold (the opposite of what is stored now); null when
-     * there is no such person.
+     * Add a hold on a person from a date to an optional date (null: open-ended); null when there is no
+     * such person.
      */
-    public Person toggleHold(String sheetId, long id) {
-        int n = jdbc.update("UPDATE person SET held = NOT held, version = version + 1 WHERE id = ? AND sheet_id = ?",
-                id, sheetId);
-        return n == 0 ? null : find(sheetId, id);
+    public Person addHold(String sheetId, long id, java.time.LocalDate from, java.time.LocalDate to) {
+        int n = jdbc.update("UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?", id, sheetId);
+        if (n == 0) {
+            return null;
+        }
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
+                sheetId, id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to));
+        return find(sheetId, id);
     }
 
     /** Refuse a claim for the person dated after the date they are retired from. */
@@ -270,6 +294,7 @@ public class PersonStore {
     public void clear() {
         jdbc.update("DELETE FROM person_patron");
         jdbc.update("DELETE FROM person_grade");
+        jdbc.update("DELETE FROM person_hold");
         jdbc.update("DELETE FROM person");
     }
 }

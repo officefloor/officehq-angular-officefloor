@@ -43,6 +43,19 @@ public final class ClaimStatus {
         return SETTLED.equals(status) || (open(status) && !held);
     }
 
+    /**
+     * Whether a person's claim counts in the live totals: a SETTLED one always; an OPEN or PENDING one
+     * unless it is dated within one of the person's holds and not bound by a statement.
+     */
+    public static boolean counts(Claim c, net.officefloor.hq.app.person.Person p) {
+        return counts(c.status(), p.heldOn(c.date()) && !bound(c));
+    }
+
+    /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
+    public static boolean bound(Claim c) {
+        return c.stated() && !PENDING.equals(c.status());
+    }
+
     private ClaimStatus() {
     }
 

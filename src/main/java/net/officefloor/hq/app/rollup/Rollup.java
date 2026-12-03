@@ -71,7 +71,7 @@ public class Rollup {
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             boolean anyFigure = false;
             for (Claim c : claimList) {
-                if (c.personId() != p.id() || !ClaimStatus.counts(c.status(), p.held())) {
+                if (c.personId() != p.id() || !ClaimStatus.counts(c, p)) {
                     continue;
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));

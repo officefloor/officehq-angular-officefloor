@@ -2,8 +2,6 @@ package net.officefloor.hq.app.period;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.HashSet;
-import java.util.Set;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
 import net.officefloor.hq.app.claim.Claim;
@@ -30,19 +28,15 @@ public class ClosePeriod {
         Period period = store.lockForClose(sheet, periodName == null ? "" : periodName.trim());
         LocalDate from = LocalDate.parse(period.from());
         LocalDate to = LocalDate.parse(period.to());
-        Set<Long> onSheet = new HashSet<>();
-        Set<Long> held = new HashSet<>();
+        java.util.Map<Long, Person> onSheet = new java.util.HashMap<>();
         for (Person p : people.list(sheet)) {
-            onSheet.add(p.id());
-            if (p.held()) {
-                held.add(p.id());
-            }
+            onSheet.put(p.id(), p);
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(sheet)) {
             LocalDate date = LocalDate.parse(c.date());
-            if (!ClaimStatus.counts(c.status(), held.contains(c.personId())) || !onSheet.contains(c.personId())
-                    || date.isBefore(from) || date.isAfter(to)) {
+            Person person = onSheet.get(c.personId());
+            if (person == null || !ClaimStatus.counts(c, person) || date.isBefore(from) || date.isAfter(to)) {
                 continue;
             }
             BigDecimal figure = claims.shown(sheet, c);

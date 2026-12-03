@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
@@ -151,8 +151,8 @@ export class PersonClaims {
   readonly rates = input.required<readonly Rate[]>();
   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
   readonly periods = input.required<readonly Period[]>();
-  /** Whether the person is on hold: their OPEN and PENDING claims then count in neither claimed nor due. */
-  readonly held = input(false);
+  /** The person's holds: their OPEN and PENDING claims dated within one (unless bound by a statement) count in neither claimed nor due. */
+  readonly holds = input<readonly HoldSpan[]>([]);
   /** Everyone on the sheet: a claim can be moved to any of them but its own person. */
   readonly people = input<readonly { id: number; name: string }[]>([]);
   /** A claim the form added or changed. */
@@ -174,18 +174,18 @@ export class PersonClaims {
   protected readonly reassignTo = signal<Record<number, string>>({});
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
   protected readonly claimed = computed(() =>
-    formatCents(countedCents(this.claims(), () => this.held())),
+    formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()))),
   );
 
   /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
   protected readonly dueTotal = computed(() => showDue(
     personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), toCents(this.session.floor()),
-      this.session.late(), this.held()),
+      this.session.late(), this.holds()),
   ));
 
   /** This person's overdue claims that count: how many, and their dues in cents. */
   protected readonly overdue = computed(() => personOverdue(
-    this.claims(), this.rates(), this.grades(), toCents(this.session.floor()), this.session.late(), this.held(),
+    this.claims(), this.rates(), this.grades(), toCents(this.session.floor()), this.session.late(), this.holds(),
   ));
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
 

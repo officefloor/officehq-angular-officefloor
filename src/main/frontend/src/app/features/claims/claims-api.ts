@@ -58,15 +58,32 @@ export function isOpen(c: Pick<Claim, 'status'>): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
+/** A hold on a person: from a date to a date (yyyy-mm-dd, both inclusive); null from: the start, null to: open-ended. */
+export interface HoldSpan {
+  from: string | null;
+  to: string | null;
+}
+
+/** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
+export function isBound(c: Pick<Claim, 'stated' | 'status'>): boolean {
+  return c.stated && c.status !== 'PENDING';
+}
+
+/** Whether the claim is held: dated within one of its person's holds and not bound by a statement. */
+export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
+  if (isBound(c)) return false;
+  return holds.some((h) => (h.from === null || h.from <= c.date) && (h.to === null || c.date <= h.to));
+}
+
 /**
  * Whether a claim counts toward claimed, due and every total: only OPEN, PENDING and SETTLED ones do,
- * and an OPEN or PENDING one only while its person is not on hold.
+ * and an OPEN or PENDING one only while it is not held (see `heldBy`).
  */
 export function counts(c: Claim, held = false): boolean {
   return c.status === 'SETTLED' || (isOpen(c) && !held);
 }
 
-/** The whole cents of the claims that count toward the totals (`held`: whose person is on hold). */
+/** The whole cents of the claims that count toward the totals (`held`: whether the claim is held). */
 export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
   return claims.reduce((sum, c) => (counts(c, held(c)) ? sum + toCents(c.amount) : sum), 0);
 }

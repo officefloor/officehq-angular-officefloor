@@ -1,3 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.person.ValidateHold
+  next: hold
 hold:
   class: net.officefloor.hq.app.person.HoldPerson
   govern: [ transaction ]
