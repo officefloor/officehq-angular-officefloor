@@ -14,7 +14,7 @@ public final class ClaimRules {
     }
 
     private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,12}(\\.\\d{1,2})?");
-    private static final Pattern CORRECTS = Pattern.compile("\\d{1,18}");
+    private static final Pattern CORRECTS = Pattern.compile("\\S{1,250}");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
@@ -42,12 +42,13 @@ public final class ClaimRules {
         }
         BigDecimal value = new BigDecimal(amount).setScale(2);
         String rawCorrects = request.corrects() == null ? "" : request.corrects().trim();
-        Long corrects = null;
+        String corrects = null;
         if (!rawCorrects.isEmpty()) {
             if (!CORRECTS.matcher(rawCorrects).matches()) {
                 throw new InvalidSheetRequestException("Enter the number of the claim it corrects.");
             }
-            corrects = Long.valueOf(rawCorrects);
+            // a sheet-wide number is written as digits (leading zeros dropped); a period number as <period>-<n>
+            corrects = rawCorrects.matches("\\d{1,18}") ? String.valueOf(Long.parseLong(rawCorrects)) : rawCorrects;
         }
         if (value.signum() < 0 && corrects == null) {
             throw new InvalidSheetRequestException(

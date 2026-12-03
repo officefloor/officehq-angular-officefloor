@@ -7,7 +7,7 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
 // floor, the terms and the late percent. The setting fields show the values in force; saving sends only the fields touched since.
@@ -61,6 +61,14 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
           (focus)="policyDateDirty = true"
           (input)="policyDate.set(asValue($event)); policyDateDirty = true; settingsError.set(null)"
         />
+        <label for="setting-period-numbering-from">Period numbering from (yyyy-mm-dd; claims opened on or after it are numbered within their period; blank: off)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          [value]="periodNumberingFrom()"
+          (focus)="periodNumberingFromDirty = true"
+          (input)="periodNumberingFrom.set(asValue($event)); periodNumberingFromDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -71,6 +79,7 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ current().terms }}</strong></p>
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ current().latePct }}</strong></p>
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
+      <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -125,12 +134,14 @@ export class Settings {
   protected readonly terms = signal(DEFAULT_TERMS);
   protected readonly latePct = signal(DEFAULT_LATE_PCT);
   protected readonly policyDate = signal('');
+  protected readonly periodNumberingFrom = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
   protected floorDirty = false;
   protected termsDirty = false;
   protected latePctDirty = false;
   protected policyDateDirty = false;
+  protected periodNumberingFromDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -168,6 +179,8 @@ export class Settings {
     this.latePctDirty = false;
     this.policyDate.set(s.policyDate ?? '');
     this.policyDateDirty = false;
+    this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
+    this.periodNumberingFromDirty = false;
     this.session.setPolicyDate(s.policyDate);
     this.session.setFloor(s.floor);
     this.session.setTerms(s.terms);
@@ -212,7 +225,13 @@ export class Settings {
       this.settingsError.set('Enter a policy date as yyyy-mm-dd, or leave it blank.');
       return;
     }
-    if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty) return;
+    const numberingFrom = this.periodNumberingFrom().trim();
+    if (this.periodNumberingFromDirty && numberingFrom && !DATE.test(numberingFrom)) {
+      this.settingsError.set('Enter a period numbering from-date as yyyy-mm-dd, or leave it blank.');
+      return;
+    }
+    if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
+      && !this.periodNumberingFromDirty) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -220,6 +239,7 @@ export class Settings {
       terms: this.termsDirty ? terms : null,
       latePct: this.latePctDirty ? latePct : null,
       policyDate: this.policyDateDirty ? policyDate : null,
+      periodNumberingFrom: this.periodNumberingFromDirty ? numberingFrom : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

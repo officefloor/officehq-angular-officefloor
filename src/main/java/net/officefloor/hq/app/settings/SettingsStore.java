@@ -23,6 +23,8 @@ public class SettingsStore {
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
     public static final String POLICY_DATE = "policy-date";
+    /** The date from which claims opened are numbered within their period; blank: off. */
+    public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
 
     private final JdbcTemplate jdbc;
 
@@ -36,7 +38,8 @@ public class SettingsStore {
         BigDecimal limit = clerkLimit(sheetId);
         return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString(),
                 String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString(),
-                policyDate(sheetId) == null ? null : policyDate(sheetId).toString());
+                policyDate(sheetId) == null ? null : policyDate(sheetId).toString(),
+                periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString());
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -119,6 +122,20 @@ public class SettingsStore {
     public void setPolicyDate(String sheetId, java.time.LocalDate date) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, POLICY_DATE, date == null ? null : date.toString());
+    }
+
+    /** The period numbering from-date; null when blank (off). */
+    public java.time.LocalDate periodNumberingFrom(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, PERIOD_NUMBERING_FROM);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : java.time.LocalDate.parse(v);
+    }
+
+    public void setPeriodNumberingFrom(String sheetId, java.time.LocalDate date) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, PERIOD_NUMBERING_FROM, date == null ? null : date.toString());
     }
 
     /** A live due raised to the floor; null (no rate) stays null. */

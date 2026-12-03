@@ -37,7 +37,7 @@ public class ChangeClaimStatus {
         ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));
         Claim changed = change.after();
         // a voided claim keeps its number, and its line carries it
-        Long number = changed.number();
+        String number = changed.number();
         audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
                 + changed.date() + (number != null ? " number=" + number : "")

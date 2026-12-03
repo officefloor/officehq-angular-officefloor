@@ -7,7 +7,7 @@ import java.time.LocalDate;
  * A claim's fields once validated; date is null when it is to default to the sheet's today; corrects is
  * the number of the claim a correction (negative amount) corrects, null for any other claim.
  */
-public record ClaimFields(BigDecimal amount, LocalDate date, String note, Long corrects) {
+public record ClaimFields(BigDecimal amount, LocalDate date, String note, String corrects) {
     public ClaimFields(BigDecimal amount, LocalDate date, String note) {
         this(amount, date, note, null);
     }

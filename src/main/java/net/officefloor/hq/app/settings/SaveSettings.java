@@ -60,6 +60,8 @@ public class SaveSettings {
             }
             latePct = new BigDecimal(rawLate).setScale(2);
         }
+        String rawNumbering = request == null || request.periodNumberingFrom() == null ? null
+                : request.periodNumberingFrom().trim();
         java.time.LocalDate policy = null;
         if (rawPolicy != null && !rawPolicy.isEmpty()) {
             try {
@@ -67,6 +69,15 @@ public class SaveSettings {
                         .withResolverStyle(java.time.format.ResolverStyle.STRICT));
             } catch (java.time.format.DateTimeParseException e) {
                 throw new InvalidSheetRequestException("Enter a policy date as yyyy-mm-dd, or leave it blank.");
+            }
+        }
+        java.time.LocalDate numberingFrom = null;
+        if (rawNumbering != null && !rawNumbering.isEmpty()) {
+            try {
+                numberingFrom = java.time.LocalDate.parse(rawNumbering, java.time.format.DateTimeFormatter
+                        .ofPattern("uuuu-MM-dd").withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetRequestException("Enter a period numbering from-date as yyyy-mm-dd, or leave it blank.");
             }
         }
         if (rawLimit != null) {
@@ -102,6 +113,12 @@ public class SaveSettings {
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.POLICY_DATE
                     + " value=" + (policy == null ? "" : policy.toString()));
             rollup.report(sheet, by, before);
+        }
+        if (rawNumbering != null) {
+            // numbering touches no figure, so no roll-up lines follow
+            store.setPeriodNumberingFrom(sheet, numberingFrom);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PERIOD_NUMBERING_FROM
+                    + " value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
         }
         response.send(store.load(sheet));
     }

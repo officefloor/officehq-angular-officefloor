@@ -213,7 +213,7 @@ export class PersonClaims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
-    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
+    this.corrects.set(c.corrects ?? '');
     this.error.set(null);
   }
 
@@ -261,7 +261,7 @@ export class PersonClaims {
       this.error.set('Enter an amount with up to two decimals (negative for a correction).');
       return;
     }
-    if (input.corrects && !/^\d{1,18}$/.test(input.corrects)) {
+    if (input.corrects && !/^\S{1,250}$/.test(input.corrects)) {
       this.error.set('Enter the number of the claim it corrects.');
       return;
     }

@@ -10,8 +10,8 @@ package net.officefloor.hq.app.claim;
  * amount) corrects, null for any other claim.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
-        Long number, String due, String openedBy,
-        boolean stated, String statedDue, Long corrects) {
+        String number, String due, String openedBy,
+        boolean stated, String statedDue, String corrects) {
 
     /** Whether this claim is a correction: a negative amount, due with no floor and no late charge. */
     public boolean correction() {

@@ -37,9 +37,9 @@ public class ClaimStore {
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class),
+                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                due(rs.getBigDecimal(11)), rs.getObject(12, Long.class));
+                due(rs.getBigDecimal(11)), rs.getString(12));
     }
 
     /**
@@ -64,7 +64,7 @@ public class ClaimStore {
         if (ClaimStatus.SETTLED.equals(transition.to()) && user.equals(claim.openedBy())) {
             throw new InvalidSheetRequestException("The user who opened a claim cannot settle it.");
         }
-        Long number = claim.number();
+        String number = claim.number();
         String openedBy = claim.openedBy();
         java.math.BigDecimal settledDue = null;
         if (ClaimStatus.SETTLED.equals(transition.to())) {
@@ -79,7 +79,7 @@ public class ClaimStore {
             }
         }
         if (ClaimStatus.OPEN.equals(transition.to())) {
-            number = nextNumber(sheetId);
+            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.date()));
             openedBy = user;
         }
         // a voided claim keeps the number it had; numbers are never reused
@@ -214,11 +214,28 @@ public class ClaimStore {
      * The sheet's next claim number, taken in one atomic statement: the row lock on the sheet makes
      * claims opened at the same moment wait for each other, so numbers have no gaps and no repeats.
      */
-    private long nextNumber(String sheetId) {
-        sheets.today(sheetId); // the sheet row exists from its first load; make sure of it
-        return jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
-                + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
+    private String nextNumber(String sheetId, java.time.LocalDate claimDate) {
+        java.time.LocalDate today = sheets.today(sheetId); // the sheet row exists from its first load; make sure of it
+        java.time.LocalDate from = settings.periodNumberingFrom(sheetId);
+        if (from == null || today.isBefore(from)) {
+            return String.valueOf(jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
+                    + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId));
+        }
+        // numbered within the claim's period (X: in no period); the sheet row lock serialises the sequences
+        jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), sheetId);
+        List<String> period = jdbc.query("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?",
+                (rs, i) -> rs.getString(1), sheetId, Date.valueOf(claimDate), Date.valueOf(claimDate));
+        String key = period.isEmpty() ? NO_PERIOD : period.get(0);
+        List<Long> last = jdbc.query("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? AND seq_key = ?",
+                (rs, i) -> rs.getLong(1), sheetId, key);
+        long next = (last.isEmpty() ? 0 : last.get(0)) + 1;
+        jdbc.update("MERGE INTO claim_number_seq (sheet_id, seq_key, last_number) KEY (sheet_id, seq_key) VALUES (?, ?, ?)",
+                sheetId, key, next);
+        return key + "-" + next;
     }
+
+    /** The sequence a claim in no period is numbered in while period numbering is on. */
+    static final String NO_PERIOD = "X";
 
     public Claim add(String sheetId, long personId, ClaimFields fields) throws InvalidSheetRequestException {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",
@@ -237,7 +254,7 @@ public class ClaimStore {
             ps.setBigDecimal(3, fields.amount());
             ps.setDate(4, Date.valueOf(fields.date()));
             ps.setString(5, fields.note());
-            ps.setObject(6, fields.corrects(), java.sql.Types.BIGINT);
+            ps.setString(6, fields.corrects());
             return ps;
         }, keys);
         return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null, false, null);
@@ -275,7 +292,7 @@ public class ClaimStore {
                 personId, sheetId);
     }
 
-    private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number,
+    private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
                 fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects());
@@ -303,5 +320,6 @@ public class ClaimStore {
     /** Remove every claim (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM claim");
+        jdbc.update("DELETE FROM claim_number_seq");
     }
 }

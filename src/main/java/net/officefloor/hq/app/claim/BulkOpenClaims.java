@@ -59,7 +59,7 @@ public class BulkOpenClaims {
                 refused++;
                 continue;
             }
-            Long number = changed.number();
+            String number = changed.number();
             audit.record(transition.event() + " sheet=" + sheet + " by=" + by + " person="
                     + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
                     + changed.date() + (number != null ? " number=" + number : ""));
