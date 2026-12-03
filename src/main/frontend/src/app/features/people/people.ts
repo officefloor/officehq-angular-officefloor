@@ -4,7 +4,7 @@ import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, counts, countedCents, formatCents, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
-import { Rate, RatesApi, withRate } from '../rates/rates-api';
+import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
 import { claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
@@ -40,6 +40,15 @@ import { Rates } from '../rates/rates';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from (yyyy-mm-dd)</label>
+        <input
+          id="person-form-grade-from"
+          data-testid="person-form-grade-from"
+          inputmode="numeric"
+          placeholder="yyyy-mm-dd"
+          [value]="gradeFrom()"
+          (input)="gradeFrom.set(asValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -93,13 +102,13 @@ import { Rates } from '../rates/rates';
           @for (p of shownPeople(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
-              <td data-testid="person-grade">{{ p.grade }}</td>
+              <td data-testid="person-grade">{{ gradeShown(p) }}</td>
               <td>
                 <app-person-claims
                   [personId]="p.id"
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
-                  [grade]="p.grade"
+                  [grades]="p.grades"
                   [held]="p.held"
                   [rates]="rates()"
                   [periods]="periods()"
@@ -217,7 +226,7 @@ export class People {
     const floor = toCents(this.session.floor());
     const late = this.session.late();
     for (const p of this.people()) {
-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), floor, late, p.held) ?? 0;
+      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.held) ?? 0;
     }
     return formatCents(total);
   });
@@ -228,7 +237,7 @@ export class People {
     const floor = toCents(this.session.floor());
     const late = this.session.late();
     for (const p of this.people()) {
-      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grade, floor, late, p.held);
+      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.held);
       count += o.count;
       cents += o.cents;
     }
@@ -238,16 +247,16 @@ export class People {
   /** Each period's due-total: fixed when it was closed, else the figures of the counted claims dated in it (none: 0). */
   protected readonly periodTotals = computed<PeriodTotal[]>(() => {
     const cents = new Map<string, number>();
-    const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
+    const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
     const held = this.heldIds();
     const floor = toCents(this.session.floor());
     const late = this.session.late();
     for (const c of this.claims()) {
       if (!counts(c, held.has(c.personId))) continue;
       const period = periodOf(this.periods(), c.date);
-      const grade = gradeOf.get(c.personId);
-      if (period === null || grade === undefined) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grade, floor, late) ?? 0));
+      const grades = gradesOf.get(c.personId);
+      if (period === null || grades === undefined) continue;
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late) ?? 0));
     }
     return this.periods().map((period) => ({
       period,
@@ -256,6 +265,8 @@ export class People {
   });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
+  /** The date the grade is given from; blank: the sheet's today. */
+  protected readonly gradeFrom = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion: number | null = null;
@@ -310,6 +321,11 @@ export class People {
     );
   }
 
+  /** The grade in force on the sheet's today. */
+  protected gradeShown(p: Person): string {
+    return gradeOn(p.grades ?? [], this.session.today()) ?? p.grade;
+  }
+
   /** The last statement's due-total: blank before any statement, n/a when it had none. */
   protected statedTotalOf(p: Person): string {
     if (p.statementCount === 0) return '';
@@ -356,7 +372,7 @@ export class People {
     const today = this.session.today();
     const by = new Map<number, number | null>();
     for (const p of this.people()) {
-      by.set(p.id, personDueCents(this.claimsOf(p.id), this.rates(), p.grade, today, floor, late, p.held));
+      by.set(p.id, personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.held));
     }
     return by;
   });
@@ -492,7 +508,8 @@ export class People {
     this.editingId.set(p.id);
     this.editingVersion = p.version;
     this.name.set(p.name);
-    this.grade.set(p.grade);
+    this.grade.set(this.gradeShown(p));
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -501,6 +518,7 @@ export class People {
     this.editingVersion = null;
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -513,7 +531,7 @@ export class People {
       this.error.set('Load a sheet first.');
       return;
     }
-    const input = { name: this.name(), grade: this.grade() };
+    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim() };
     if (!input.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -543,7 +561,7 @@ export class People {
           if (this.editingId() === current.id) {
             this.editingVersion = current.version;
             this.name.set(current.name);
-            this.grade.set(current.grade);
+            this.grade.set(this.gradeShown(current));
           }
         }
         this.error.set(errorText(e));

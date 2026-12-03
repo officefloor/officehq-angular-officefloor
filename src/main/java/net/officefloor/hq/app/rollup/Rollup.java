@@ -11,6 +11,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.claim.LateCharge;
+import net.officefloor.hq.app.person.GradeFrom;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.Rate;
@@ -67,24 +68,23 @@ public class Rollup {
         for (Person p : people.list(sheetId)) {
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal due = BigDecimal.ZERO.setScale(2);
-            boolean anyFixed = false;
+            boolean anyFigure = false;
             for (Claim c : claimList) {
                 if (c.personId() != p.id() || !ClaimStatus.counts(c.status(), p.held())) {
                     continue;
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                if (c.due() != null || (c.stated() && c.statedDue() != null)) {
-                    anyFixed = true;
-                }
-                BigDecimal figure = figure(c, rateList, p.grade(), floor);
+                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), floor);
                 if (c.due() == null) {
                     figure = LateCharge.withCharge(figure, c.status(), c.date(), terms, todayDate, latePct);
                 }
                 if (figure != null) {
                     due = due.add(figure);
+                    anyFigure = true;
                 }
             }
-            boolean na = !anyFixed && rateOn(rateList, p.grade(), today) == null;
+            // n/a when the grade in force today has no rate today and no counted claim has a figure
+            boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
             claimedTotal = claimedTotal.add(claimed);
             if (!na) {
                 dueTotal = dueTotal.add(due);
@@ -131,6 +131,9 @@ public class Rollup {
 
     /** The grade's rate in force on the date (latest from-date on or before it; none = from the start). */
     private static BigDecimal rateOn(List<Rate> rateList, String grade, String date) {
+        if (grade == null) {
+            return null;
+        }
         Rate best = null;
         for (Rate r : rateList) {
             if (!r.grade().equals(grade) || (r.from() != null && r.from().compareTo(date) > 0)) {

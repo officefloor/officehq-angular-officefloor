@@ -42,7 +42,7 @@ public class StatementStore {
         }
         LocalDate today = sheets.today(sheetId);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
-        boolean anyFixed = false;
+        boolean anyFigure = false;
         int counted = 0;
         for (Claim c : claims.listOfPerson(sheetId, personId)) {
             if (ClaimStatus.counts(c.status(), person.held())) {
@@ -51,9 +51,7 @@ public class StatementStore {
                 BigDecimal shown = claims.shown(sheetId, c);
                 if (shown != null) {
                     total = total.add(shown);
-                    if (c.due() != null || c.stated()) {
-                        anyFixed = true;
-                    }
+                    anyFigure = true;
                 }
                 claims.bind(sheetId, c.id(), true, figure);
                 counted++;
@@ -61,8 +59,8 @@ public class StatementStore {
                 claims.bind(sheetId, c.id(), false, null);
             }
         }
-        // n/a when the grade has no rate today and no counted claim keeps a fixed figure
-        BigDecimal dueTotal = anyFixed || claims.hasRate(sheetId, personId, today) ? total : null;
+        // n/a when the grade in force today has no rate today and no counted claim has a figure
+        BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today) ? total : null;
         Person now = people.recordStatement(sheetId, person, dueTotal, today);
         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
     }

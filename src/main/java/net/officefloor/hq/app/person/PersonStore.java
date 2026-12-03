@@ -5,6 +5,7 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -18,9 +19,11 @@ import org.springframework.stereotype.Service;
 public class PersonStore {
 
     private final JdbcTemplate jdbc;
+    private final SheetStore sheets;
 
-    public PersonStore(JdbcTemplate jdbc) {
+    public PersonStore(JdbcTemplate jdbc, SheetStore sheets) {
         this.jdbc = jdbc;
+        this.sheets = sheets;
     }
 
     private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held";
@@ -32,7 +35,7 @@ public class PersonStore {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9), List.of());
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9), List.of(), List.of());
     }
 
     public List<Person> list(String sheetId) {
@@ -43,19 +46,52 @@ public class PersonStore {
                 (java.sql.ResultSet rs) -> {
                     patrons.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getLong(2));
                 }, sheetId);
-        return people.stream().map(p -> withPatrons(p, patrons.getOrDefault(p.id(), List.of()))).toList();
+        java.util.Map<Long, List<GradeFrom>> grades = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, grade, from_date FROM person_grade WHERE sheet_id = ?"
+                + " ORDER BY person_id, from_date NULLS FIRST, id",
+                (java.sql.ResultSet rs) -> {
+                    grades.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(grade(rs));
+                }, sheetId);
+        String today = sheets.today(sheetId).toString();
+        return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
+                grades.getOrDefault(p.id(), List.of()), today)).toList();
     }
 
-    private static Person withPatrons(Person p, List<Long> patronIds) {
-        return new Person(p.id(), p.name(), p.grade(), p.version(), p.statementCount(), p.statedTotal(),
-                p.statementDate(), p.retiredFrom(), p.held(), List.copyOf(patronIds));
+    private static GradeFrom grade(java.sql.ResultSet rs) throws java.sql.SQLException {
+        java.sql.Date from = rs.getDate(3);
+        return new GradeFrom(rs.getString(2), from == null ? null : from.toLocalDate().toString());
+    }
+
+    /** The person with their patrons and grades, showing the grade in force on the sheet's today. */
+    private static Person complete(Person p, List<Long> patronIds, List<GradeFrom> grades, String today) {
+        String grade = grades.isEmpty() ? p.grade() : GradeFrom.on(grades, today);
+        return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
+                p.statedTotal(), p.statementDate(), p.retiredFrom(), p.held(), List.copyOf(patronIds),
+                List.copyOf(grades));
+    }
+
+    /** A person's grades, by from-date (the one from the start first). */
+    private List<GradeFrom> gradesOf(String sheetId, long personId) {
+        return jdbc.query("SELECT person_id, grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY from_date NULLS FIRST, id", (rs, i) -> grade(rs), sheetId, personId);
     }
 
     private Person withPatrons(String sheetId, Person p) {
         return p == null ? null
-                : withPatrons(p, jdbc.queryForList(
+                : complete(p, jdbc.queryForList(
                         "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
-                        Long.class, sheetId, p.id()));
+                        Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), sheets.today(sheetId).toString());
+    }
+
+    /** Record a grade for a person from a date (null: from the start), replacing one from that same date. */
+    private void recordGrade(String sheetId, long personId, String grade, java.time.LocalDate from) {
+        java.sql.Date date = from == null ? null : java.sql.Date.valueOf(from);
+        int n = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date IS NOT DISTINCT FROM ?", grade, sheetId, personId, date);
+        if (n == 0) {
+            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)",
+                    sheetId, personId, grade, date);
+        }
     }
 
     static final String SELF_PATRON = "A person cannot be their own patron.";
@@ -167,7 +203,10 @@ public class PersonStore {
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
-        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null, false, List.of());
+        long id = keys.getKey().longValue();
+        // the first grade a person is given applies from the beginning of time
+        recordGrade(sheetId, id, fields.grade(), null);
+        return find(sheetId, id);
     }
 
     /**
@@ -188,9 +227,9 @@ public class PersonStore {
         checkNameFree(sheetId, key, id);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, grade = ?, version = version + 1"
+            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    fields.name(), key, fields.grade(), id, sheetId, current.version());
+                    fields.name(), key, id, sheetId, current.version());
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
@@ -201,9 +240,12 @@ public class PersonStore {
             }
             throw new PersonConflictException(now);
         }
-        return new Person(id, fields.name(), fields.grade(), current.version() + 1, current.statementCount(),
-                current.statedTotal(), current.statementDate(), current.retiredFrom(), current.held(),
-                current.patronIds());
+        // a save leaving the grade as the row showed it, with no from-date, records no grade
+        if (fields.gradeFrom() != null || !fields.grade().equals(current.grade())) {
+            recordGrade(sheetId, id, fields.grade(),
+                    fields.gradeFrom() != null ? fields.gradeFrom() : sheets.today(sheetId));
+        }
+        return find(sheetId, id);
     }
 
     /**
@@ -227,6 +269,7 @@ public class PersonStore {
     /** Remove every person (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM person_patron");
+        jdbc.update("DELETE FROM person_grade");
         jdbc.update("DELETE FROM person");
     }
 }

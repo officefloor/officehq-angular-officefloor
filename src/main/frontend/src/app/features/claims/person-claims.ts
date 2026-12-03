@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
-import { Rate } from '../rates/rates-api';
+import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from './claim-due';
 
@@ -92,8 +92,8 @@ export class PersonClaims {
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
-  /** This person's grade. */
-  readonly grade = input.required<string>();
+  /** This person's grades, each from a date. */
+  readonly grades = input.required<readonly GradeFrom[]>();
   /** The sheet's rates, each from a date or from the start. */
   readonly rates = input.required<readonly Rate[]>();
   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
@@ -118,13 +118,13 @@ export class PersonClaims {
 
   /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
   protected readonly dueTotal = computed(() => showDue(
-    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today(), toCents(this.session.floor()),
+    personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), toCents(this.session.floor()),
       this.session.late(), this.held()),
   ));
 
   /** This person's overdue claims that count: how many, and their dues in cents. */
   protected readonly overdue = computed(() => personOverdue(
-    this.claims(), this.rates(), this.grade(), toCents(this.session.floor()), this.session.late(), this.held(),
+    this.claims(), this.rates(), this.grades(), toCents(this.session.floor()), this.session.late(), this.held(),
   ));
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
 
@@ -141,7 +141,7 @@ export class PersonClaims {
    * force on the claim's date (n/a when the claim is dated before every rate that could apply).
    */
   protected dueOf(c: Claim): string {
-    return showDue(claimDueCents(c, this.rates(), this.grade(), toCents(this.session.floor()), this.session.late()));
+    return showDue(claimDueCents(c, this.rates(), this.grades(), toCents(this.session.floor()), this.session.late()));
   }
 
   /** The name of the period containing the claim's date; blank when none. */

@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { Claim } from '../claims/claims-api';
+import { GradeFrom } from '../rates/rates-api';
 
 export const GRADES = ['A', 'B', 'C'] as const;
 
@@ -9,7 +10,10 @@ export const GRADES = ['A', 'B', 'C'] as const;
 export interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today. */
   grade: string;
+  /** Every grade recorded for them, each from a date (the first from the beginning of time). */
+  grades: GradeFrom[];
   /** Goes up by one each time the person is saved. */
   version: number;
   /** How many statements were taken for them. */
@@ -35,6 +39,8 @@ export interface StatementResult {
 export interface PersonInput {
   name: string;
   grade: string;
+  /** The date the grade is given from (yyyy-mm-dd); blank: the sheet's today. */
+  gradeFrom: string;
   /** On an edit: the version the editor loaded; the save is refused if it is no longer current. */
   version?: number;
 }

@@ -9,6 +9,8 @@ public final class PersonRules {
     }
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
+    private static final java.time.format.DateTimeFormatter ISO = java.time.format.DateTimeFormatter
+            .ofPattern("uuuu-MM-dd").withResolverStyle(java.time.format.ResolverStyle.STRICT);
 
     /** The person form's rules: the fields once valid, else refused. */
     public static PersonFields check(PersonRequest request) throws InvalidSheetRequestException {
@@ -23,6 +25,15 @@ public final class PersonRules {
         if (!GRADES.contains(grade)) {
             throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
         }
-        return new PersonFields(name, grade, request.version());
+        String rawFrom = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        java.time.LocalDate from = null;
+        if (!rawFrom.isEmpty()) {
+            try {
+                from = java.time.LocalDate.parse(rawFrom, ISO);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetRequestException("Enter a grade from-date as yyyy-mm-dd.");
+            }
+        }
+        return new PersonFields(name, grade, from, request.version());
     }
 }

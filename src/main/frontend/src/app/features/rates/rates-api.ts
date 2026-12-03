@@ -53,6 +53,26 @@ export function rateOn(rates: readonly Rate[], grade: string, date: string | nul
   return best?.rate ?? null;
 }
 
+/** A grade a person holds from a date (yyyy-mm-dd); a null from-date applies from the beginning of time. */
+export interface GradeFrom {
+  grade: string;
+  from: string | null;
+}
+
+/**
+ * The grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or before it.
+ * Null when none applies (or there is no date to judge by).
+ */
+export function gradeOn(grades: readonly GradeFrom[], date: string | null): string | null {
+  if (date === null) return null;
+  let best: GradeFrom | null = null;
+  for (const g of grades) {
+    if (g.from !== null && g.from > date) continue;
+    if (best === null || (best.from ?? '') <= (g.from ?? '')) best = g;
+  }
+  return best?.grade ?? null;
+}
+
 /** A sheet's rates with one replaced or added: a grade and from-date that exist are replaced. */
 export function withRate(rates: readonly Rate[], saved: Rate): Rate[] {
   return [...rates.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved].sort(

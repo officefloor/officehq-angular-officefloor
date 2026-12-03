@@ -94,8 +94,8 @@ public class ClaimStore {
     }
 
     /**
-     * A claim's due as it stands now: its amount times the rate of its person's grade in force on the
-     * claim's date (the one with the latest from-date on or before it; no from-date applies from the
+     * A claim's due as it stands now: its amount times the rate of the grade its person held on the
+     * claim's date, in force on that date (the one with the latest from-date on or before it; no from-date applies from the
      * start) divided by 100, rounded half to even to cents; null when no rate applies.
      */
     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
@@ -132,13 +132,29 @@ public class ClaimStore {
                 sheets.today(sheetId), settings.latePct(sheetId));
     }
 
-    /** Whether the person's grade has a rate in force on the date. */
+    /** Whether the person's grade in force on the date has a rate in force on that date. */
     public boolean hasRate(String sheetId, long personId, java.time.LocalDate date) {
-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person p JOIN grade_rate r "
-                + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ? "
-                + "AND (r.from_date IS NULL OR r.from_date <= ?)", Integer.class, personId, sheetId,
-                java.sql.Date.valueOf(date));
-        return n != null && n > 0;
+        return rateOn(sheetId, personId, date) != null;
+    }
+
+    /** The grade a person holds on a date: the one with the latest from-date on or before it; null when none. */
+    private String gradeOn(String sheetId, long personId, java.time.LocalDate date) {
+        List<String> grade = jdbc.query("SELECT grade FROM person_grade WHERE person_id = ? AND sheet_id = ? "
+                + "AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST, id DESC LIMIT 1",
+                (rs, i) -> rs.getString(1), personId, sheetId, java.sql.Date.valueOf(date));
+        return grade.isEmpty() ? null : grade.get(0);
+    }
+
+    /** The rate of the person's grade on a date, in force on that date; null when none applies. */
+    private java.math.BigDecimal rateOn(String sheetId, long personId, java.time.LocalDate date) {
+        String grade = gradeOn(sheetId, personId, date);
+        if (grade == null) {
+            return null;
+        }
+        List<java.math.BigDecimal> rate = jdbc.query("SELECT rate FROM grade_rate WHERE sheet_id = ? AND grade = ? "
+                + "AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1",
+                (rs, i) -> rs.getBigDecimal(1), sheetId, grade, java.sql.Date.valueOf(date));
+        return rate.isEmpty() ? null : rate.get(0);
     }
 
     /** A claim on the sheet; null when the sheet has no such claim. */
@@ -162,15 +178,11 @@ public class ClaimStore {
 
     /** A claim's due at its grade's rate in force on its date, at least the floor; null when no rate applies. */
     private java.math.BigDecimal liveDue(String sheetId, Claim claim) {
-        List<java.math.BigDecimal> rate = jdbc.query("SELECT r.rate FROM person p JOIN grade_rate r "
-                + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ? "
-                + "AND (r.from_date IS NULL OR r.from_date <= ?) ORDER BY r.from_date DESC NULLS LAST LIMIT 1",
-                (rs, i) -> rs.getBigDecimal(1), claim.personId(), sheetId,
-                java.sql.Date.valueOf(java.time.LocalDate.parse(claim.date())));
-        if (rate.isEmpty()) {
+        java.math.BigDecimal rate = rateOn(sheetId, claim.personId(), java.time.LocalDate.parse(claim.date()));
+        if (rate == null) {
             return null;
         }
-        return SettingsStore.floored(new java.math.BigDecimal(claim.amount()).multiply(rate.get(0))
+        return SettingsStore.floored(new java.math.BigDecimal(claim.amount()).multiply(rate)
                 .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN),
                 settings.floor(sheetId));
     }
