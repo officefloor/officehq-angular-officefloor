@@ -37,6 +37,8 @@ public class SettingsStore {
     public static final String CAP = "cap";
     /** The due above which a claim needs a proof to be settled or approved (two decimals); blank: none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
+    /** The due above which a claim cannot be opened with an empty note (two decimals); blank: none. */
+    public static final String NOTE_THRESHOLD = "note-threshold";
 
     /** Whole days after a period's to-date before a today change closes it; blank: off (not dated). */
     public static final String GRACE_DAYS = "grace-days";
@@ -55,7 +57,7 @@ public class SettingsStore {
 
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
-            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD);
+            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -72,6 +74,7 @@ public class SettingsStore {
         BigDecimal limit = clerkLimit(sheetId);
         BigDecimal cap = cap(sheetId);
         BigDecimal proofThreshold = proofThreshold(sheetId, today);
+        BigDecimal noteThreshold = noteThreshold(sheetId, today);
         Map<String, List<DatedValue>> dated = new LinkedHashMap<>();
         for (String key : DATED_KEYS) {
             dated.put(key, history(sheetId, key).entries());
@@ -84,7 +87,8 @@ public class SettingsStore {
                 gradeTermsText(sheetId, "A", today), gradeTermsText(sheetId, "B", today),
                 gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId),
-                graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)), delegations(sheetId));
+                graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)), delegations(sheetId),
+                noteThreshold == null ? null : noteThreshold.toPlainString());
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -320,6 +324,11 @@ public class SettingsStore {
     /** The proof threshold in force on a date (two decimals); null when there is none. */
     public BigDecimal proofThreshold(String sheetId, LocalDate date) {
         return history(sheetId, PROOF_THRESHOLD).decimalOn(date, null);
+    }
+
+    /** The note threshold in force on a date (two decimals); null when there is none. */
+    public BigDecimal noteThreshold(String sheetId, LocalDate date) {
+        return history(sheetId, NOTE_THRESHOLD).decimalOn(date, null);
     }
 
     /** A due-total held to the cap: the cap when it is above it; null (n/a) or no cap leaves it as it is. */

@@ -60,7 +60,9 @@ export interface Settings {
   cap: string | null;
   /** The proof threshold (two decimals): a claim due above it needs a proof to be settled or approved; null: none. */
   proofThreshold: string | null;
-  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold), every value recorded, oldest from-date first. */
+  /** The note threshold (two decimals): a claim due above it cannot be opened with an empty note; null: none. */
+  noteThreshold: string | null;
+  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold, note-threshold), every value recorded, oldest from-date first. */
   dated: Record<string, DatedValue[]>;
   /** The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles that may do it, comma separated; blank: the standing rule. */
   permissions: Record<string, string>;
@@ -87,6 +89,8 @@ export interface SettingsChange {
   cap: string | null;
   /** A blank proof threshold means none. */
   proofThreshold: string | null;
+  /** A blank note threshold means none. */
+  noteThreshold: string | null;
   /** Each dated setting's from-date (yyyy-mm-dd); blank or null: the sheet's today. */
   clerkLimitFrom: string | null;
   floorFrom: string | null;
@@ -97,6 +101,7 @@ export interface SettingsChange {
   termsCFrom: string | null;
   capFrom: string | null;
   proofThresholdFrom: string | null;
+  noteThresholdFrom: string | null;
   /** Each permission entry to change, by action (a blank one keeps the standing rule); an action left out is left as it is. */
   permissions: Record<string, string>;
   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */

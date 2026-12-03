@@ -155,6 +155,15 @@ public class ClaimStore {
             }
         }
         if (ClaimStatus.OPEN.equals(transition.to()) && !rejecting) {
+            // a claim whose due is above the note threshold in force on its date cannot be opened with an empty note
+            java.math.BigDecimal noteThreshold = settings.noteThreshold(sheetId, java.time.LocalDate.parse(claim.date()));
+            java.math.BigDecimal due = noteThreshold == null ? null : shown(sheetId, claim);
+            if (due != null && due.compareTo(noteThreshold) > 0
+                    && (claim.note() == null || claim.note().trim().isEmpty())) {
+                throw new InvalidSheetRequestException("This claim's due (" + due.setScale(2).toPlainString()
+                        + ") is above the note threshold (" + noteThreshold.toPlainString()
+                        + "): add a note before it is opened.");
+            }
             number = nextNumber(sheetId, java.time.LocalDate.parse(claim.date()));
             openedBy = user;
         }

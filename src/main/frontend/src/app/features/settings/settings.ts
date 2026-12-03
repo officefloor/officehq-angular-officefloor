@@ -11,16 +11,16 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, delegations: [] };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, delegations: [] };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
-const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'] as const;
+const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
 type DatedKey = (typeof DATED_KEYS)[number];
-const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' };
+const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
-// floor, the terms (the sheet's, and each grade's own), the late percent, the cap and the proof threshold — each recorded from a
+// floor, the terms (the sheet's, and each grade's own), the late percent, the cap, the proof threshold and the note threshold — each recorded from a
 // from-date (blank: the sheet's today). The setting fields and the display show the values in force on the
 // sheet's today; saving sends only the fields touched since.
 @Component({
@@ -168,6 +168,22 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="fromValue()['proof-threshold']"
           (input)="setFrom('proof-threshold', asValue($event))"
         />
+        <label for="setting-note-threshold">Note threshold (a claim due above it cannot be opened with an empty note; blank: none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          [value]="noteThreshold()"
+          (focus)="noteThresholdDirty = true"
+          (input)="noteThreshold.set(asValue($event)); noteThresholdDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-note-threshold-from">Note threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          [value]="fromValue()['note-threshold']"
+          (input)="setFrom('note-threshold', asValue($event))"
+        />
         <fieldset>
           <legend>Permissions (roles that may do each, comma separated: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -198,6 +214,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Grace days: <strong data-testid="setting-grace-days-current">{{ current().graceDays ?? '' }}</strong></p>
       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
       <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{{ inForce().proofThreshold ?? '' }}</strong></p>
+      <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{{ inForce().noteThreshold ?? '' }}</strong></p>
       @for (a of permActions; track a) {
         <p>Who may {{ a }}: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ current().permissions[a] ?? '' }}</strong></p>
       }
@@ -307,6 +324,7 @@ export class Settings {
       latePct: on('late-pct') ?? DEFAULT_LATE_PCT,
       cap: on('cap'),
       proofThreshold: on('proof-threshold'),
+      noteThreshold: on('note-threshold'),
     };
   });
   protected readonly limit = signal('');
@@ -320,6 +338,7 @@ export class Settings {
   protected readonly graceDays = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
+  protected readonly noteThreshold = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
   protected floorDirty = false;
@@ -331,6 +350,7 @@ export class Settings {
   protected graceDaysDirty = false;
   protected capDirty = false;
   protected proofThresholdDirty = false;
+  protected noteThresholdDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -388,6 +408,8 @@ export class Settings {
     this.session.setCap(s.cap);
     this.proofThreshold.set(s.proofThreshold ?? '');
     this.proofThresholdDirty = false;
+    this.noteThreshold.set(s.noteThreshold ?? '');
+    this.noteThresholdDirty = false;
     this.session.setDated(s.dated ?? {});
     this.fromValue.set(NO_FROM);
     this.permValue.set({ ...NO_PERMS, ...(s.permissions ?? {}) });
@@ -494,6 +516,11 @@ export class Settings {
       this.settingsError.set('Enter a proof threshold with up to two decimals, or leave it blank.');
       return;
     }
+    const noteThreshold = this.noteThreshold().trim();
+    if (this.noteThresholdDirty && noteThreshold && !LIMIT.test(noteThreshold)) {
+      this.settingsError.set('Enter a note threshold with up to two decimals, or leave it blank.');
+      return;
+    }
     const froms = this.fromValue();
     for (const key of DATED_KEYS) {
       const f = froms[key].trim();
@@ -516,7 +543,7 @@ export class Settings {
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
       && !this.periodNumberingFromDirty && !this.graceDaysDirty && !gradeTouched && !this.capDirty
-      && !this.proofThresholdDirty && !permTouched) return;
+      && !this.proofThresholdDirty && !this.noteThresholdDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -539,6 +566,8 @@ export class Settings {
       capFrom: from('cap', this.capDirty),
       proofThreshold: this.proofThresholdDirty ? threshold : null,
       proofThresholdFrom: from('proof-threshold', this.proofThresholdDirty),
+      noteThreshold: this.noteThresholdDirty ? noteThreshold : null,
+      noteThresholdFrom: from('note-threshold', this.noteThresholdDirty),
       permissions,
       graceDays: this.graceDaysDirty ? graceDays : null,
     }).subscribe({

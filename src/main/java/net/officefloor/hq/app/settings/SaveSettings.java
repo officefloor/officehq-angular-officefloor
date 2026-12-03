@@ -104,6 +104,15 @@ public class SaveSettings {
             }
             threshold = new BigDecimal(rawThreshold).setScale(2);
         }
+        String rawNoteThreshold = request == null || request.noteThreshold() == null ? null
+                : request.noteThreshold().trim();
+        BigDecimal noteThreshold = null;
+        if (rawNoteThreshold != null && !rawNoteThreshold.isEmpty()) {
+            if (!AMOUNT.matcher(rawNoteThreshold).matches()) {
+                throw new InvalidSheetRequestException("Enter a note threshold with up to two decimals, or leave it blank.");
+            }
+            noteThreshold = new BigDecimal(rawNoteThreshold).setScale(2);
+        }
         java.time.LocalDate numberingFrom = null;
         if (rawNumbering != null && !rawNumbering.isEmpty()) {
             try {
@@ -120,6 +129,7 @@ public class SaveSettings {
         java.time.LocalDate lateFrom = from(request == null ? null : request.latePctFrom(), "late percent");
         java.time.LocalDate capFrom = from(request == null ? null : request.capFrom(), "cap");
         java.time.LocalDate thresholdFrom = from(request == null ? null : request.proofThresholdFrom(), "proof threshold");
+        java.time.LocalDate noteThresholdFrom = from(request == null ? null : request.noteThresholdFrom(), "note threshold");
         java.util.Map<String, java.time.LocalDate> gradeFrom = new java.util.HashMap<>();
         String[] rawGradeFrom = request == null ? new String[3]
                 : new String[] { request.termsAFrom(), request.termsBFrom(), request.termsCFrom() };
@@ -226,6 +236,13 @@ public class SaveSettings {
                     threshold == null ? null : threshold.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PROOF_THRESHOLD
                     + " value=" + (threshold == null ? "" : threshold.toPlainString()) + fromText(thresholdFrom));
+        }
+        if (rawNoteThreshold != null) {
+            // the note threshold only decides whether an open needs a note: it moves no figure, so no roll-up lines follow
+            store.setDated(sheet, SettingsStore.NOTE_THRESHOLD, or(noteThresholdFrom, today),
+                    noteThreshold == null ? null : noteThreshold.toPlainString());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.NOTE_THRESHOLD
+                    + " value=" + (noteThreshold == null ? "" : noteThreshold.toPlainString()) + fromText(noteThresholdFrom));
         }
         // a permission decides only who may act: it moves no figure, so no roll-up lines follow
         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
