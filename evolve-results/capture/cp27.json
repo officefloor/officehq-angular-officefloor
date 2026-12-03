@@ -1,0 +1,64 @@
+{
+  "checkpoint": 27,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp27_patrons-and-backing",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may name other people on the sheet as their patrons, one at a time from their row (not\nthemselves, and not the same person twice; a refusal shows an error on the row; PATRON_ADDED\nname=<name> patron=<patron name>). Show each person's patrons (names, comma and space separated,\nsorted) and their backing: their patrons' due-totals added up, skipping n/a, 0.00 with no\npatrons.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "23d23802f58cd36c41605d5a22759e705e118285",
+  "reset_sha": "",
+  "preagent_sha": "06c735df884a48f7183aaf5b9b29871876f677c3",
+  "prev_sha": "06c735df884a48f7183aaf5b9b29871876f677c3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0207081999999998,
+    "input_tokens": 38,
+    "output_tokens": 12729,
+    "cache_read_tokens": 986401,
+    "cache_creation_tokens": 71087,
+    "num_turns": 20,
+    "duration_ms": 311320,
+    "duration_api_ms": 116213,
+    "model": "claude-opus-5-5",
+    "session_id": "659421b1-d7d9-4f49-ab62-f7a94fb77786",
+    "stop_reason": "success",
+    "result_text": "People can now name other people on their sheet as patrons, and each row shows their patrons and backing. All 4 Playwright tests in `bin/e2e` pass.\n\n**What it does**\n- **Adding a patron:** each person's row has a patron dropdown and an \"Add patron\" button. The dropdown lists everyone else on the sheet, so a person can't pick themselves. The server also refuses a person as their own patron, and refuses anyone who is already their patron. A refusal shows `person-patron-error` on that row and writes nothing.\n- **Audit:** each accepted patron writes `PATRON_ADDED sheet=<id> by=<user> name=<name> patron=<patron name>`.\n- **Display:** `person-patrons` shows the patrons' names sorted, separated by \", \". `person-backing` adds up the patrons' due-totals as the screen shows them, skips any that are n/a, and shows 0.00 when there are no patrons. Because it uses the shown due-totals, a patron on hold counts as 0.00.\n\n**Where it lives**\n- **Stored data:** a new migration `V18__person_patron.sql` adds a `person_patron` table with one row per person\u2013patron pair.\n- **Server:** a new endpoint `POST /api/sheets/{sheetId}/people/{personId}/patrons` runs `ValidatePatron` then `AddPatron`. `Person` gains a `patronIds` list, which `PersonStore` fills in when it reads people.\n- **Front end:** `people-api.ts` and `people.ts` hold the new column, the backing figure, the add action and its error. That error clears when you change the dropdown or take another action on the same row.\n\nPatrons are stored by id and their names are looked up when the screen is drawn. So if a patron is renamed later, the list shows the new name.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0207081999999998,
+        "num_turns": 20,
+        "duration_ms": 311320,
+        "duration_api_ms": 116213,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp27.agent.jsonl",
+  "agent_diff_file": "cp27.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
