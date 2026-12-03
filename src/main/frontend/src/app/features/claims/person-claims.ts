@@ -116,6 +116,23 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
                 }
               </ol>
             }
+            @if (c.comments?.length) {
+              <ol data-testid="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+                @for (line of c.comments; track $index) {
+                  <li data-testid="claim-comments-line">{{ line }}</li>
+                }
+              </ol>
+            }
+            <label [for]="'claim-comment-text-' + c.id">Comment</label>
+            <input
+              [id]="'claim-comment-text-' + c.id"
+              data-testid="claim-comment-text"
+              [value]="commentTexts()[c.id] ?? ''"
+              (input)="setCommentText(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-comment-add" (click)="addComment(c)">
+              Add comment<span class="visually-hidden"> to claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -277,6 +294,8 @@ export class PersonClaims implements OnInit {
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** The comment typed for each claim, by claim id. */
+  protected readonly commentTexts = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
   protected readonly redates = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
@@ -504,6 +523,37 @@ export class PersonClaims implements OnInit {
     this.api.addProof(sheet, c.id).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  protected setCommentText(id: number, text: string): void {
+    this.commentTexts.update((t) => ({ ...t, [id]: text }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Add the comment typed for a claim; an empty one is refused, and the server refuses a viewer, an archived sheet or the as-of view. */
+  protected addComment(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const text = (this.commentTexts()[c.id] ?? '').trim();
+    if (!text) {
+      this.actionError.set({ id: c.id, text: "Enter the comment's text." });
+      return;
+    }
+    this.api.addComment(sheet, c.id, text).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.commentTexts.update((t) => ({ ...t, [c.id]: '' }));
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

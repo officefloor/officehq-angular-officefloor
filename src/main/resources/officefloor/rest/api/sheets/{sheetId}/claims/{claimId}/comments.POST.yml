@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: comment
+comment:
+  class: net.officefloor.hq.app.claim.AddClaimComment
+  govern: [ transaction ]

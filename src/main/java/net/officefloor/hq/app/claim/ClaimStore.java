@@ -44,7 +44,7 @@ public class ClaimStore {
                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
                 rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
-                rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21));
+                rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of());
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -59,7 +59,14 @@ public class ClaimStore {
                             .add(rs.getString(2) + " by " + rs.getString(3) + " on "
                                     + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
                 }, sheetId);
-        return claims.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))).toList();
+        java.util.Map<Long, List<String>> comments = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    comments.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(rs.getString(2) + " on " + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
+                }, sheetId);
+        return claims.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))
+                .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of())))).toList();
     }
 
     private Claim withLog(String sheetId, Claim claim) {
@@ -181,7 +188,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
@@ -221,6 +228,21 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(refusal);
         }
         return new Deferred(withLog(sheetId, claim), find(sheetId, id));
+    }
+
+    /**
+     * Add a comment to a claim on the sheet (in any status), kept with the user who wrote it and the sheet's
+     * today. Refused (nothing written) when there is no such claim. Answers the claim as it is now.
+     */
+    public Claim comment(String sheetId, long id, String user, String text) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, user, Date.valueOf(sheets.today(sheetId)), text);
+        return find(sheetId, id);
     }
 
     /**
@@ -330,7 +352,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -339,7 +361,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -656,7 +678,7 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy, boolean lateEntry) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref(), fields.tags());
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref(), fields.tags(), List.of());
     }
 
     /**
@@ -825,6 +847,7 @@ public class ClaimStore {
     /** Remove every claim (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM claim_log");
+        jdbc.update("DELETE FROM claim_comment");
         jdbc.update("DELETE FROM claim");
         jdbc.update("DELETE FROM claim_tag_used");
         jdbc.update("DELETE FROM claim_number_seq");

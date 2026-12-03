@@ -45,6 +45,8 @@ export interface Claim {
   tags?: string | null;
   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
+  /** The claim's comments in the order written, each `<user> on <date>: <text>`. */
+  comments?: string[];
 }
 
 /** A claim's tags, sorted (none when it has none). */
@@ -252,6 +254,11 @@ export class ClaimsApi {
   /** Raise a claim's proofs count by one (not on a SETTLED or VOID claim). */
   addProof(sheetId: string, id: number): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/proof`, {});
+  }
+
+  /** Comment on a claim (in any status), kept with the signed-in user and the sheet's today. */
+  addComment(sheetId: string, id: number, text: string): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/comments`, { text });
   }
 
   /** Change a claim's status; a reject carries its reason. */
