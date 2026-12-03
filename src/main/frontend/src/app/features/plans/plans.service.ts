@@ -82,7 +82,20 @@ export class Plans {
     const plan = await firstValueFrom(
       this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/amount`, { user, amount }),
     );
-    if (this.session.sheet()?.id === sheetId) this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
+    if (this.session.sheet()?.id !== sheetId) return;
+    this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
+    // The plan's drafts took the new amount: re-read the sheet's claims to show them.
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ claims: Claim[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/people`),
+      );
+      if (this.session.sheet()?.id === sheetId) {
+        const fresh = new Map(res.claims.map((c) => [c.id, c]));
+        this.claims.list.update((l) => l.map((c) => fresh.get(c.id) ?? c));
+      }
+    } catch {
+      // the change went through; the claims show on the next load
+    }
   }
 
   /** Make the plans' due claims; resolves to how many were made. */

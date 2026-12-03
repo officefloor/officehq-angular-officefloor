@@ -114,6 +114,12 @@ public class PlanRepository {
         return out;
     }
 
+    /** The ids of the claims the plan has made, oldest first. */
+    public List<Long> claimsMade(long planId) {
+        return jdbc.query("SELECT claim_id FROM plan_claim WHERE plan_id = ? AND claim_id IS NOT NULL ORDER BY claim_id",
+                (rs, n) -> rs.getLong("claim_id"), planId);
+    }
+
     public void recordMade(long planId, LocalDate date, long claimId) {
         jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId, Date.valueOf(date),
                 claimId);

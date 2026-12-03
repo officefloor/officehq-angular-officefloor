@@ -1,5 +1,5 @@
 # Change a plan's amount (POST /api/sheets/{sheetId}/plans/{planId}/amount) as of the sheet's today. The new amount
-# applies to the claims generated from then on; claims already generated keep theirs. A bad amount is refused (400)
+# applies to the claims generated from then on; claims already generated keep theirs, but those still DRAFT take it (each audited as CLAIM_EDITED). A bad amount is refused (400)
 # and writes nothing. Audited as PLAN_CHANGED.
 validate:
   class: net.officefloor.hq.app.plan.ValidatePlanAmount
