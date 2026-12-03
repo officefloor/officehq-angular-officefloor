@@ -11,6 +11,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.claim.LateCharge;
+import net.officefloor.hq.app.claim.Rounding;
 import net.officefloor.hq.app.person.GradeFrom;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
@@ -62,6 +63,7 @@ public class Rollup {
         int terms = settings.terms(sheetId);
         BigDecimal latePct = settings.latePct(sheetId);
         java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
+        java.time.LocalDate policy = claims.policyDate(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
@@ -74,9 +76,10 @@ public class Rollup {
                     continue;
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), floor);
+                RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
+                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), floor, rounding);
                 if (c.due() == null && !c.correction()) {
-                    figure = LateCharge.withCharge(figure, c.status(), c.date(), terms, todayDate, latePct);
+                    figure = LateCharge.withCharge(figure, c.status(), c.date(), terms, todayDate, latePct, rounding);
                 }
                 if (figure != null) {
                     due = due.add(figure);
@@ -114,7 +117,8 @@ public class Rollup {
     }
 
     /** The figure under a claim's late charge: settled due, else stated due, else live due (at least the floor); null when none. */
-    private static BigDecimal figure(Claim c, List<Rate> rateList, String grade, BigDecimal floor) {
+    private static BigDecimal figure(Claim c, List<Rate> rateList, String grade, BigDecimal floor,
+            RoundingMode rounding) {
         if (c.due() != null) {
             return new BigDecimal(c.due());
         }
@@ -126,7 +130,7 @@ public class Rollup {
             return null;
         }
         BigDecimal due = new BigDecimal(c.amount()).multiply(rate).divide(BigDecimal.valueOf(100))
-                .setScale(2, RoundingMode.HALF_EVEN);
+                .setScale(2, rounding);
         return c.correction() ? due : SettingsStore.floored(due, floor); // a correction has no floor
     }
 

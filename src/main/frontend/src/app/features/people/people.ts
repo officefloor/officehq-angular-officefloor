@@ -299,7 +299,7 @@ export class People {
       const period = periodOf(this.periods(), c.date);
       const grades = gradesOf.get(c.personId);
       if (period === null || grades === undefined) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late) ?? 0));
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
     }
     return this.periods().map((period) => ({
       period,

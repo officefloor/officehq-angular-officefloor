@@ -27,6 +27,7 @@ export class Session {
   private readonly floorState = signal(DEFAULT_FLOOR);
   private readonly termsState = signal(DEFAULT_TERMS);
   private readonly latePctState = signal(DEFAULT_LATE_PCT);
+  private readonly policyDateState = signal<string | null>(null);
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -47,6 +48,7 @@ export class Session {
     today: this.todayState(),
     terms: Number(this.termsState()),
     pct: this.latePctState(),
+    policyDate: this.policyDateState(),
   }));
 
   signIn(name: string): boolean {
@@ -65,6 +67,7 @@ export class Session {
     this.floorState.set(DEFAULT_FLOOR);
     this.termsState.set(DEFAULT_TERMS);
     this.latePctState.set(DEFAULT_LATE_PCT);
+    this.policyDateState.set(null);
     return this.api.load(trimmed).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) {
@@ -106,6 +109,11 @@ export class Session {
   /** The late percent as read from (or just saved to) the store. */
   setLatePct(pct: string): void {
     this.latePctState.set(pct);
+  }
+
+  /** The policy date as read from (or just saved to) the store; null: the sheet's today. */
+  setPolicyDate(date: string | null): void {
+    this.policyDateState.set(date);
   }
 
   private apply(sheet: SheetInfo): void {

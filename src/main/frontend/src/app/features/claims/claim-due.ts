@@ -6,6 +6,24 @@ export interface LateTerms {
   today: string | null;
   terms: number;
   pct: string;
+  /** The sheet's policy date (yyyy-mm-dd); null: the sheet's today. */
+  policyDate: string | null;
+}
+
+/**
+ * Whether a claim's live figures round half up: the date it rounds by (a correction's is that of the
+ * claim it corrects, found among `siblings`) is before the policy date (blank: the sheet's today).
+ * On or after it they round half to even.
+ */
+export function roundsHalfUp(c: Claim, late: LateTerms, siblings: readonly Claim[]): boolean {
+  const policy = late.policyDate ?? late.today;
+  if (policy === null) return false;
+  let date = c.date;
+  if (isCorrection(c) && c.corrects !== null) {
+    const corrected = siblings.find((s) => s.personId === c.personId && s.number === c.corrects && s.status === 'SETTLED');
+    if (corrected) date = corrected.date;
+  }
+  return date < policy;
 }
 
 /** Days in one late period. */
@@ -23,18 +41,26 @@ export function claimDueCents(
   grades: readonly GradeFrom[],
   floorCents: number,
   late: LateTerms,
+  siblings: readonly Claim[],
 ): number | null {
   if (c.due !== null) return toCents(c.due);
-  const figure = figureCents(c, rates, grades, floorCents);
-  return figure === null ? null : figure + lateChargeCents(c, figure, late);
+  const halfUp = roundsHalfUp(c, late, siblings);
+  const figure = figureCents(c, rates, grades, floorCents, halfUp);
+  return figure === null ? null : figure + lateChargeCents(c, figure, late, halfUp);
 }
 
 /** The figure under a claim's late charge: bound by a statement, else live (at least the floor). */
-function figureCents(c: Claim, rates: readonly Rate[], grades: readonly GradeFrom[], floorCents: number): number | null {
+function figureCents(
+  c: Claim,
+  rates: readonly Rate[],
+  grades: readonly GradeFrom[],
+  floorCents: number,
+  halfUp: boolean,
+): number | null {
   if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
   const grade = gradeOn(grades, c.date);
   if (grade === null) return null;
-  const live = dueCents(toCents(c.amount), rateOn(rates, grade, c.date));
+  const live = dueCents(toCents(c.amount), rateOn(rates, grade, c.date), halfUp);
   if (live === null) return null;
   return isCorrection(c) ? live : Math.max(live, floorCents); // a correction's due has no floor
 }
@@ -43,13 +69,13 @@ function figureCents(c: Claim, rates: readonly Rate[], grades: readonly GradeFro
  * The late charge in cents on an OPEN, overdue claim's figure: the late percent of it for every full
  * 30 days it is overdue (the days from its due-by date to the sheet's today), rounded like a due.
  */
-export function lateChargeCents(c: Claim, figure: number, late: LateTerms): number {
+export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean): number {
   if (c.status !== 'OPEN' || late.today === null || isCorrection(c)) return 0;
   const [y, m, d] = c.date.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const days = toDayNumber(ty, tm, td) - (toDayNumber(y, m, d) + late.terms);
   const periods = days > 0 ? Math.floor(days / LATE_PERIOD_DAYS) : 0;
-  return periods === 0 ? 0 : (dueCents(figure * periods, late.pct) ?? 0);
+  return periods === 0 ? 0 : (dueCents(figure * periods, late.pct, halfUp) ?? 0);
 }
 
 /**
@@ -68,7 +94,7 @@ export function personDueCents(
   held = false,
 ): number | null {
   const counted = claims.filter((c) => counts(c, held));
-  const dues = counted.map((c) => claimDueCents(c, rates, grades, floorCents, late));
+  const dues = counted.map((c) => claimDueCents(c, rates, grades, floorCents, late, claims));
   const gradeToday = gradeOn(grades, today);
   const rateToday = gradeToday === null ? null : rateOn(rates, gradeToday, today);
   if (rateToday === null && !dues.some((d) => d !== null)) return null;
@@ -102,7 +128,7 @@ export function personOverdue(
   for (const c of claims) {
     if (!counts(c, held) || !isOverdue(c, late.terms, late.today)) continue;
     count++;
-    cents += claimDueCents(c, rates, grades, floorCents, late) ?? 0;
+    cents += claimDueCents(c, rates, grades, floorCents, late, claims) ?? 0;
   }
   return { count, cents };
 }

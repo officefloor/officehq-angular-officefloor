@@ -17,6 +17,8 @@ export interface Settings {
   terms: string;
   /** The late percent (two decimals) charged per full 30 days a claim is overdue. */
   latePct: string;
+  /** The policy date (yyyy-mm-dd) the rounding turns on; null: the sheet's today. */
+  policyDate: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -25,6 +27,8 @@ export interface SettingsChange {
   floor: string | null;
   terms: string | null;
   latePct: string | null;
+  /** A blank policy date means the sheet's today. */
+  policyDate: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

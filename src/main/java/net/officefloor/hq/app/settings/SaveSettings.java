@@ -31,6 +31,7 @@ public class SaveSettings {
         String rawFloor = request == null || request.floor() == null ? null : request.floor().trim();
         String rawTerms = request == null || request.terms() == null ? null : request.terms().trim();
         String rawLate = request == null || request.latePct() == null ? null : request.latePct().trim();
+        String rawPolicy = request == null || request.policyDate() == null ? null : request.policyDate().trim();
         BigDecimal limit = null;
         if (rawLimit != null && !rawLimit.isEmpty()) {
             if (!AMOUNT.matcher(rawLimit).matches()) {
@@ -59,6 +60,15 @@ public class SaveSettings {
             }
             latePct = new BigDecimal(rawLate).setScale(2);
         }
+        java.time.LocalDate policy = null;
+        if (rawPolicy != null && !rawPolicy.isEmpty()) {
+            try {
+                policy = java.time.LocalDate.parse(rawPolicy, java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd")
+                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetRequestException("Enter a policy date as yyyy-mm-dd, or leave it blank.");
+            }
+        }
         if (rawLimit != null) {
             store.setClerkLimit(sheet, limit);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CLERK_LIMIT
@@ -83,6 +93,14 @@ public class SaveSettings {
             store.setLatePct(sheet, latePct);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.LATE_PCT
                     + " value=" + latePct.toPlainString());
+            rollup.report(sheet, by, before);
+        }
+        if (rawPolicy != null) {
+            // the policy date decides how live figures round, so the roll-up lines follow its audit line
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setPolicyDate(sheet, policy);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.POLICY_DATE
+                    + " value=" + (policy == null ? "" : policy.toString()));
             rollup.report(sheet, by, before);
         }
         response.send(store.load(sheet));

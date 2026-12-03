@@ -22,6 +22,8 @@ public class SettingsStore {
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
+    public static final String POLICY_DATE = "policy-date";
+
     private final JdbcTemplate jdbc;
 
     public SettingsStore(JdbcTemplate jdbc) {
@@ -33,7 +35,8 @@ public class SettingsStore {
                 (rs, i) -> new Role(rs.getString(1), rs.getString(2)), sheetId);
         BigDecimal limit = clerkLimit(sheetId);
         return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString(),
-                String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString());
+                String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString(),
+                policyDate(sheetId) == null ? null : policyDate(sheetId).toString());
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -102,6 +105,20 @@ public class SettingsStore {
     public void setLatePct(String sheetId, BigDecimal pct) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, LATE_PCT, pct.setScale(2).toPlainString());
+    }
+
+    /** The policy date set on the sheet; null when blank (the sheet's today is the policy date). */
+    public java.time.LocalDate policyDate(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, POLICY_DATE);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : java.time.LocalDate.parse(v);
+    }
+
+    public void setPolicyDate(String sheetId, java.time.LocalDate date) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, POLICY_DATE, date == null ? null : date.toString());
     }
 
     /** A live due raised to the floor; null (no rate) stays null. */

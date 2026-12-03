@@ -151,7 +151,7 @@ export class PersonClaims {
    * force on the claim's date (n/a when the claim is dated before every rate that could apply).
    */
   protected dueOf(c: Claim): string {
-    return showDue(claimDueCents(c, this.rates(), this.grades(), toCents(this.session.floor()), this.session.late()));
+    return showDue(claimDueCents(c, this.rates(), this.grades(), toCents(this.session.floor()), this.session.late(), this.claims()));
   }
 
   /** The name of the period containing the claim's date; blank when none. */

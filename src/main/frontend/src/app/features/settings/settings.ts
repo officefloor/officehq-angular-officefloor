@@ -6,7 +6,8 @@ const ROLES = ['clerk', 'steward'];
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT };
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
 // floor, the terms and the late percent. The setting fields show the values in force; saving sends only the fields touched since.
@@ -52,6 +53,14 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
           (focus)="latePctDirty = true"
           (input)="latePct.set(asValue($event)); latePctDirty = true; settingsError.set(null)"
         />
+        <label for="setting-policy-date">Policy date (yyyy-mm-dd; claims dated before it round half up, others half to even; blank: the sheet's today)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          [value]="policyDate()"
+          (focus)="policyDateDirty = true"
+          (input)="policyDate.set(asValue($event)); policyDateDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -61,6 +70,7 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ current().floor }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ current().terms }}</strong></p>
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ current().latePct }}</strong></p>
+      <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -114,11 +124,13 @@ export class Settings {
   protected readonly floor = signal(DEFAULT_FLOOR);
   protected readonly terms = signal(DEFAULT_TERMS);
   protected readonly latePct = signal(DEFAULT_LATE_PCT);
+  protected readonly policyDate = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
   protected floorDirty = false;
   protected termsDirty = false;
   protected latePctDirty = false;
+  protected policyDateDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -154,6 +166,9 @@ export class Settings {
     this.termsDirty = false;
     this.latePct.set(s.latePct);
     this.latePctDirty = false;
+    this.policyDate.set(s.policyDate ?? '');
+    this.policyDateDirty = false;
+    this.session.setPolicyDate(s.policyDate);
     this.session.setFloor(s.floor);
     this.session.setTerms(s.terms);
     this.session.setLatePct(s.latePct);
@@ -192,13 +207,19 @@ export class Settings {
       this.settingsError.set('Enter a late percent of 0.00 or more with up to two decimals.');
       return;
     }
-    if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty) return;
+    const policyDate = this.policyDate().trim();
+    if (this.policyDateDirty && policyDate && !DATE.test(policyDate)) {
+      this.settingsError.set('Enter a policy date as yyyy-mm-dd, or leave it blank.');
+      return;
+    }
+    if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
       floor: this.floorDirty ? floor : null,
       terms: this.termsDirty ? terms : null,
       latePct: this.latePctDirty ? latePct : null,
+      policyDate: this.policyDateDirty ? policyDate : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

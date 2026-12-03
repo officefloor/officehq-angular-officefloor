@@ -96,7 +96,7 @@ public class ClaimStore {
     /**
      * A claim's due as it stands now: its amount times the rate of the grade its person held on the
      * claim's date, in force on that date (the one with the latest from-date on or before it; no from-date applies from the
-     * start) divided by 100, rounded half to even to cents; null when no rate applies.
+     * start) divided by 100, rounded to cents as {@link Rounding} decides; null when no rate applies.
      */
     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
         if (claim.stated()) {
@@ -132,7 +132,7 @@ public class ClaimStore {
             return figure; // a correction carries no late charge
         }
         return LateCharge.withCharge(figure, claim.status(), claim.date(), settings.terms(sheetId),
-                sheets.today(sheetId), settings.latePct(sheetId));
+                sheets.today(sheetId), settings.latePct(sheetId), rounding(sheetId, claim));
     }
 
     /** Whether the person's grade in force on the date has a rate in force on that date. */
@@ -186,9 +186,24 @@ public class ClaimStore {
             return null;
         }
         java.math.BigDecimal due = new java.math.BigDecimal(claim.amount()).multiply(rate)
-                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, rounding(sheetId, claim));
         // a correction's due has no floor
         return claim.correction() ? due : SettingsStore.floored(due, settings.floor(sheetId));
+    }
+
+    /** The policy date in force on the sheet: the one set, else the sheet's today. */
+    public java.time.LocalDate policyDate(String sheetId) {
+        java.time.LocalDate set = settings.policyDate(sheetId);
+        return set != null ? set : sheets.today(sheetId);
+    }
+
+    /** How the claim's live figures round (see {@link Rounding}). */
+    private java.math.RoundingMode rounding(String sheetId, Claim claim) {
+        List<Claim> corrected = claim.correction() && claim.corrects() != null
+                ? jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ?",
+                        ClaimStore::row, sheetId, claim.personId(), claim.corrects())
+                : List.of();
+        return Rounding.of(Rounding.dateOf(claim, corrected), policyDate(sheetId));
     }
 
     private static String due(java.math.BigDecimal due) {

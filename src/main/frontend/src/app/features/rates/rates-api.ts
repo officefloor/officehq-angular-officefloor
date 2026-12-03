@@ -101,9 +101,10 @@ export function validRate(rate: string): boolean {
 
 /**
  * The due on an amount (in whole cents) at a rate (a percent with two decimals): amount times
- * rate divided by 100, rounded half to even (banker's rounding) to whole cents. Null when there is no rate.
+ * rate divided by 100, rounded half to even (banker's rounding) to whole cents — or half up (away from
+ * zero) when `halfUp`. Null when there is no rate.
  */
-export function dueCents(cents: number, rate: string | null): number | null {
+export function dueCents(cents: number, rate: string | null, halfUp = false): number | null {
   if (rate === null) return null;
   const [whole, frac = ''] = rate.trim().split('.');
   const hundredths = BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
@@ -114,6 +115,6 @@ export function dueCents(cents: number, rate: string | null): number | null {
   const product = negative ? -signed : signed;
   let quotient = product / 10000n;
   const remainder = product % 10000n;
-  if (remainder > 5000n || (remainder === 5000n && quotient % 2n === 1n)) quotient += 1n;
+  if (remainder > 5000n || (remainder === 5000n && (halfUp || quotient % 2n === 1n))) quotient += 1n;
   return Number(negative ? -quotient : quotient);
 }

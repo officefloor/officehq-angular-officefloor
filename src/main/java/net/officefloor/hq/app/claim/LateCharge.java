@@ -7,7 +7,7 @@ import java.time.temporal.ChronoUnit;
 
 /**
  * The late charge on an overdue claim: the sheet's late percent of the claim's figure for every full
- * 30 days it is overdue, rounded half to even to cents like a due. Never bound by a statement — it
+ * 30 days it is overdue, rounded to cents like the claim's due (see {@link Rounding}). Never bound by a statement — it
  * follows the sheet's today until settling freezes it into the claim's due.
  */
 public final class LateCharge {
@@ -19,7 +19,7 @@ public final class LateCharge {
 
     /** The charge on a figure (null: none) for a claim; zero unless it is OPEN and overdue. */
     public static BigDecimal of(BigDecimal figure, String status, String claimDate, int terms, LocalDate today,
-            BigDecimal latePct) {
+            BigDecimal latePct, RoundingMode rounding) {
         if (figure == null || !ClaimStatus.OPEN.equals(status) || latePct.signum() == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
@@ -30,12 +30,12 @@ public final class LateCharge {
             return BigDecimal.ZERO.setScale(2);
         }
         return figure.multiply(latePct).multiply(BigDecimal.valueOf(periods)).divide(BigDecimal.valueOf(100))
-                .setScale(2, RoundingMode.HALF_EVEN);
+                .setScale(2, rounding);
     }
 
     /** A figure with the charge added on top; null stays null. */
     public static BigDecimal withCharge(BigDecimal figure, String status, String claimDate, int terms,
-            LocalDate today, BigDecimal latePct) {
-        return figure == null ? null : figure.add(of(figure, status, claimDate, terms, today, latePct));
+            LocalDate today, BigDecimal latePct, RoundingMode rounding) {
+        return figure == null ? null : figure.add(of(figure, status, claimDate, terms, today, latePct, rounding));
     }
 }
