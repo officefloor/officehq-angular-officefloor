@@ -82,6 +82,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
+            <span>Split from: <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             @if (c.log?.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -117,6 +118,17 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             />
             <button type="button" data-testid="claim-defer" (click)="defer(c)">
               Defer<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
+            <input
+              [id]="'claim-split-amount-' + c.id"
+              data-testid="claim-split-amount"
+              inputmode="decimal"
+              [value]="splitAmounts()[c.id] ?? ''"
+              (input)="setSplitAmount(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-split" (click)="split(c)">
+              Split<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
@@ -193,6 +205,8 @@ export class PersonClaims {
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** The amount typed to split off each claim, by claim id. */
+  protected readonly splitAmounts = signal<Record<number, string>>({});
   /** The person each claim is to be moved to (a person id), by claim id. */
   protected readonly reassignTo = signal<Record<number, string>>({});
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
@@ -252,6 +266,38 @@ export class PersonClaims {
         if (this.session.sheetId() !== sheet) return;
         this.deferDates.update((d) => ({ ...d, [c.id]: '' }));
         this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  protected setSplitAmount(id: number, amount: string): void {
+    this.splitAmounts.update((d) => ({ ...d, [id]: amount }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Split the amount typed for it off an OPEN claim; the server refuses any other claim, a bad amount, a closed period or a role that may not open. */
+  protected split(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.splitAmounts()[c.id] ?? '').trim();
+    if (!amount) {
+      this.actionError.set({ id: c.id, text: 'Enter the amount to split off the claim.' });
+      return;
+    }
+    this.api.split(sheet, c.id, amount).subscribe({
+      next: (r) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.splitAmounts.update((d) => ({ ...d, [c.id]: '' }));
+        this.saved.emit(r.claim);
+        this.saved.emit(r.split);
       },
       error: (e: unknown) => {
         if (this.session.sheetId() !== sheet) return;

@@ -32,7 +32,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -40,7 +40,7 @@ public class ClaimStore {
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
                 rs.getDate(14).toLocalDate().toString(),
-                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), List.of());
+                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of());
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -153,7 +153,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), List.of());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
@@ -244,7 +244,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), List.of());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -253,7 +253,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), List.of());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -473,7 +473,7 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, List.of());
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of());
     }
 
     /**
@@ -538,6 +538,75 @@ public class ClaimStore {
             throw new InvalidSheetRequestException("Only a draft, open or pending claim can be moved to another person.");
         }
         return new Moved(withLog(sheetId, claim), find(sheetId, id));
+    }
+
+    /** A split: the claim as it was, as it is now (with the rest of its amount), and the new claim split off it. */
+    public record Split(Claim before, Claim after, Claim split) {
+    }
+
+    /**
+     * Split an amount off an OPEN claim on the sheet: the claim keeps the rest of its amount and loses any
+     * figure a statement bound it to; a new OPEN claim with the amount, the same date and note, the next
+     * number, opened by the user, with a due-by fixed now from the terms in force on its date, splits from it.
+     * Refused (nothing written) when there is no such claim, it is not OPEN or is deferred, the amount is not
+     * more than 0 and less than its amount, or the user's role may not open a claim.
+     */
+    public Split split(String sheetId, long id, java.math.BigDecimal amount, String user)
+            throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        String refusal = "Only an open claim can be split.";
+        if (!ClaimStatus.OPEN.equals(claim.status())) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        if (claim.deferredOn(sheets.today(sheetId).toString())) {
+            throw new InvalidSheetRequestException("This claim is deferred until " + claim.deferredUntil()
+                    + ": it cannot be split.");
+        }
+        java.math.BigDecimal whole = new java.math.BigDecimal(claim.amount());
+        if (amount.signum() <= 0 || amount.compareTo(whole) >= 0) {
+            throw new InvalidSheetRequestException("Split off an amount more than 0.00 and less than the claim's ("
+                    + claim.amount() + ").");
+        }
+        if (!settings.allowed(sheetId, user, "open")) {
+            throw new InvalidSheetRequestException("Your role (" + settings.role(sheetId, user)
+                    + ") may not open a claim, so it may not split one.");
+        }
+        java.math.BigDecimal rest = whole.subtract(amount).setScale(2);
+        int n = jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL "
+                + "WHERE id = ? AND sheet_id = ? AND status = ?", rest, id, sheetId, ClaimStatus.OPEN);
+        if (n != 1) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
+        java.time.LocalDate dueBy = date.plusDays(settings.termsOf(sheetId, gradeOn(sheetId, claim.personId(), date), date));
+        String number = nextNumber(sheetId, date);
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, "
+                            + "opened_by, split_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    new String[] { "ID" });
+            ps.setString(1, sheetId);
+            ps.setLong(2, claim.personId());
+            ps.setBigDecimal(3, amount.setScale(2));
+            ps.setDate(4, Date.valueOf(date));
+            ps.setString(5, claim.note());
+            ps.setDate(6, Date.valueOf(dueBy));
+            ps.setString(7, ClaimStatus.OPEN);
+            ps.setString(8, number);
+            ps.setString(9, user);
+            ps.setString(10, claim.number());
+            return ps;
+        }, keys);
+        long newId = keys.getKey().longValue();
+        Claim split = find(sheetId, newId);
+        log(sheetId, split, user);
+        return new Split(withLog(sheetId, claim), find(sheetId, id), find(sheetId, newId));
     }
 
     /** Remove every claim (test reset). */
