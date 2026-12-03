@@ -1,0 +1,617 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index c9c9b6d9d..6ec82350d 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -20,7 +20,7 @@ export interface Person {
+   statementCount: number;
+   /** The last statement's due-total (two decimals); null when none was taken or it was n/a. */
+   statedTotal: string | null;
+-  /** The last statement's date (the sheet's today when taken); null when none was taken. */
++  /** The last statement's date (the sheet's today when taken, or the date it was taken as of); null when none was taken. */
+   statementDate: string | null;
+   /** The date they are retired from; null when not retired. Set at all, they count as retired. */
+   retiredFrom: string | null;
+@@ -89,9 +89,10 @@ export class PeopleApi {
+     return this.http.post<Person>(this.base(sheetId), person);
+   }
+ 
+-  /** Take a person's statement. */
+-  statement(sheetId: string, id: number): Observable<StatementResult> {
+-    return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement`, {});
++  /** Take a person's statement: now, or as of a date (yyyy-mm-dd) on or before the sheet's today. */
++  statement(sheetId: string, id: number, asOf: string | null = null): Observable<StatementResult> {
++    const query = asOf ? `?asof=${encodeURIComponent(asOf)}` : '';
++    return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement${query}`, {});
+   }
+ 
+   /** Cancel a person's last statement (a steward only). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 64c07edb6..60703cbcc 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -232,7 +232,16 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+                 <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>
+                 <p>Last stated due: <span data-testid="person-stated-total">{{ statedTotalOf(p) }}</span></p>
+                 <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
+-                <button type="button" data-testid="person-statement" (click)="takeStatement(p)">
++                <label [for]="'person-statement-asof-' + p.id">Statement as of (yyyy-mm-dd; blank: now)</label>
++                <input
++                  #statementAsOf
++                  [id]="'person-statement-asof-' + p.id"
++                  data-testid="person-statement-asof"
++                  inputmode="numeric"
++                  placeholder="yyyy-mm-dd"
++                  (input)="clearRowError(p.id)"
++                />
++                <button type="button" data-testid="person-statement" (click)="takeStatement(p, statementAsOf)">
+                   Take statement<span class="visually-hidden"> for {{ p.name }}</span>
+                 </button>
+                 <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)">
+@@ -637,8 +646,9 @@ export class People {
+   }
+ 
+   /** Take a person's statement: their row and claims then show what it bound. */
+-  protected takeStatement(p: Person): void {
+-    this.stateAction(p, (sheet) => this.api.statement(sheet, p.id));
++  protected takeStatement(p: Person, asOfInput: HTMLInputElement): void {
++    const asOf = asOfInput.value.trim();
++    this.stateAction(p, (sheet) => this.api.statement(sheet, p.id, asOf || null), () => (asOfInput.value = ''));
+   }
+ 
+   /** Cancel a person's last statement (stewards only): its claims are live again, the row shows the one before. */
+@@ -646,7 +656,7 @@ export class People {
+     this.stateAction(p, (sheet) => this.api.cancelStatement(sheet, p.id));
+   }
+ 
+-  private stateAction(p: Person, call: (sheet: string) => Observable<StatementResult>): void {
++  private stateAction(p: Person, call: (sheet: string) => Observable<StatementResult>, done?: () => void): void {
+     this.rowError.set(null);
+     this.patronError.set(null);
+     const sheet = this.session.sheetId();
+@@ -659,6 +669,7 @@ export class People {
+     call(sheet).subscribe({
+       next: ({ person, claims }) => {
+         this.stating.delete(p.id);
++        done?.();
+         if (this.session.sheetId() !== sheet) return;
+         this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+         this.claims.update((list) =>
+@@ -667,6 +678,7 @@ export class People {
+       },
+       error: (e: unknown) => {
+         this.stating.delete(p.id);
++        done?.();
+         if (this.session.sheetId() !== sheet) return;
+         this.rowError.set({ id: p.id, text: errorText(e) });
+       },
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index dc4c2e6ff..4e6012d8d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -369,6 +369,31 @@ public class ClaimStore {
+         return SettingsStore.floored(charged, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
+     }
+ 
++    /** A claim's rate figure at the given rate (no floor, no late charge); null when no rate applies. */
++    public java.math.BigDecimal figureAt(String sheetId, Claim claim, java.math.BigDecimal rate) {
++        if (rate == null) {
++            return null;
++        }
++        return new java.math.BigDecimal(claim.amount()).multiply(rate)
++                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, rounding(sheetId, claim));
++    }
++
++    /**
++     * The due a claim of the given status showed on a past day from the figure under it: the late charge
++     * as it was on that day (at the late percents then) on top, and the floor then on its date applied last.
++     * A correction has neither.
++     */
++    public java.math.BigDecimal shownOn(String sheetId, Claim claim, String status, java.math.BigDecimal figure,
++            java.time.LocalDate day, java.util.function.Function<java.time.LocalDate, java.math.BigDecimal> latePct,
++            java.math.BigDecimal floor) {
++        if (claim.correction()) {
++            return figure;
++        }
++        java.math.BigDecimal charged = LateCharge.withCharge(figure, status, claim.dueBy(), day, latePct,
++                rounding(sheetId, claim));
++        return SettingsStore.floored(charged, floor);
++    }
++
+     /** Whether the person's grade in force on the date has a rate in force on that date. */
+     public boolean hasRate(String sheetId, long personId, java.time.LocalDate date) {
+         return rateOn(sheetId, personId, date) != null;
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 3c746aea3..b3c9d1fc3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -113,6 +113,8 @@ public class PersonStore {
+             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)",
+                     sheetId, personId, grade, date);
+         }
++        jdbc.update("INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on) VALUES (?, ?, ?, ?, ?)",
++                sheetId, personId, grade, date, java.sql.Date.valueOf(sheets.today(sheetId)));
+     }
+ 
+     static final String SELF_PATRON = "A person cannot be their own patron.";
+@@ -159,8 +161,8 @@ public class PersonStore {
+      * the date); null when there is no such person.
+      */
+     public Person retire(String sheetId, long id, java.time.LocalDate from) {
+-        int n = jdbc.update("UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
+-                java.sql.Date.valueOf(from), id, sheetId);
++        int n = jdbc.update("UPDATE person SET retired_from = ?, retired_on = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
++                java.sql.Date.valueOf(from), java.sql.Date.valueOf(sheets.today(sheetId)), id, sheetId);
+         return n == 0 ? null : find(sheetId, id);
+     }
+ 
+@@ -173,8 +175,9 @@ public class PersonStore {
+         if (n == 0) {
+             return null;
+         }
+-        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
+-                sheetId, id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to));
++        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?, ?)",
++                sheetId, id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to),
++                java.sql.Date.valueOf(sheets.today(sheetId)));
+         return find(sheetId, id);
+     }
+ 
+@@ -214,16 +217,18 @@ public class PersonStore {
+         String key = nameKey(fields.name());
+         checkNameFree(sheetId, key, null);
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
++        java.sql.Date addedOn = java.sql.Date.valueOf(sheets.today(sheetId));
+         try {
+             jdbc.update(con -> {
+                 PreparedStatement ps = con.prepareStatement(
+-                        "INSERT INTO person (sheet_id, name, name_key, grade, terms) VALUES (?, ?, ?, ?, ?)",
++                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on) VALUES (?, ?, ?, ?, ?, ?)",
+                         Statement.RETURN_GENERATED_KEYS);
+                 ps.setString(1, sheetId);
+                 ps.setString(2, fields.name());
+                 ps.setString(3, key);
+                 ps.setString(4, fields.grade());
+                 ps.setObject(5, fields.terms(), java.sql.Types.INTEGER);
++                ps.setDate(6, addedOn);
+                 return ps;
+             }, keys);
+         } catch (DuplicateKeyException e) {
+@@ -287,11 +292,17 @@ public class PersonStore {
+     /** Record a statement taken for a person: one more, with its due-total (null = n/a) and date. */
+     public Person recordStatement(String sheetId, Person person, java.math.BigDecimal dueTotal,
+             java.time.LocalDate date) {
++        return recordStatement(sheetId, person, dueTotal, date, sheets.today(sheetId));
++    }
++
++    /** Record a statement dated on the date, taken while the sheet's today was madeOn. */
++    public Person recordStatement(String sheetId, Person person, java.math.BigDecimal dueTotal,
++            java.time.LocalDate date, java.time.LocalDate madeOn) {
+         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
+                 + " WHERE id = ? AND sheet_id = ?", dueTotal, java.sql.Date.valueOf(date), person.id(), sheetId);
+-        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date)"
+-                + " VALUES (?, ?, ?, ?, ?)", sheetId, person.id(), person.statementCount() + 1, dueTotal,
+-                java.sql.Date.valueOf(date));
++        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date, made_on)"
++                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, person.id(), person.statementCount() + 1, dueTotal,
++                java.sql.Date.valueOf(date), java.sql.Date.valueOf(madeOn));
+         return find(sheetId, person.id());
+     }
+ 
+@@ -316,6 +327,7 @@ public class PersonStore {
+     public void clear() {
+         jdbc.update("DELETE FROM person_patron");
+         jdbc.update("DELETE FROM person_grade");
++        jdbc.update("DELETE FROM person_grade_history");
+         jdbc.update("DELETE FROM person_hold");
+         jdbc.update("DELETE FROM person_statement");
+         jdbc.update("DELETE FROM person");
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateStore.java b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+index 467095f38..8608bf917 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateStore.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+@@ -10,9 +10,11 @@ import org.springframework.stereotype.Service;
+ public class RateStore {
+ 
+     private final JdbcTemplate jdbc;
++    private final net.officefloor.hq.app.sheet.SheetStore sheets;
+ 
+-    public RateStore(JdbcTemplate jdbc) {
++    public RateStore(JdbcTemplate jdbc, net.officefloor.hq.app.sheet.SheetStore sheets) {
+         this.jdbc = jdbc;
++        this.sheets = sheets;
+     }
+ 
+     /** The sheet's rates, by grade then from-date (the one from the start first). */
+@@ -39,6 +41,9 @@ public class RateStore {
+             jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                     sheetId, fields.grade(), fields.rate(), from, to);
+         }
++        jdbc.update("INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on) "
++                + "VALUES (?, ?, ?, ?, ?, ?)", sheetId, fields.grade(), fields.rate(), from, to,
++                Date.valueOf(sheets.today(sheetId)));
+         return new Rate(fields.grade(), fields.rate().toPlainString(),
+                 fields.from() == null ? null : fields.from().toString(),
+                 fields.to() == null ? null : fields.to().toString());
+@@ -47,5 +52,6 @@ public class RateStore {
+     /** Remove every rate (test reset). */
+     public void clear() {
+         jdbc.update("DELETE FROM grade_rate");
++        jdbc.update("DELETE FROM grade_rate_history");
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 365bfa77b..0e5d29bdb 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -224,6 +224,9 @@ public class SettingsStore {
+         jdbc.update("MERGE INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_value) "
+                 + "KEY (sheet_id, setting_key, from_date) VALUES (?, ?, ?, ?)", sheetId, key,
+                 java.sql.Date.valueOf(from), value);
++        jdbc.update("INSERT INTO sheet_setting_dated_history (sheet_id, setting_key, from_date, setting_value, made_on) "
++                + "VALUES (?, ?, ?, ?, ?)", sheetId, key, java.sql.Date.valueOf(from), value,
++                java.sql.Date.valueOf(sheets.today(sheetId)));
+     }
+ 
+     /** The clerk limit in force on the sheet's today (two decimals); null when there is no limit. */
+@@ -335,5 +338,6 @@ public class SettingsStore {
+         jdbc.update("DELETE FROM sheet_delegation");
+         jdbc.update("DELETE FROM sheet_setting");
+         jdbc.update("DELETE FROM sheet_setting_dated");
++        jdbc.update("DELETE FROM sheet_setting_dated_history");
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+new file mode 100644
+index 000000000..04efc5276
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+@@ -0,0 +1,140 @@
++package net.officefloor.hq.app.statement;
++
++import java.math.BigDecimal;
++import java.sql.Date;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.person.HoldSpan;
++import net.officefloor.hq.app.settings.SettingsStore;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Service;
++
++/**
++ * The sheet as it stood at the end of a date: every change made while the sheet's today was on or before
++ * that date counts, every later change does not (each change is kept with made_on, the sheet's today when
++ * it was made; a change kept from before that history began, with none, counts always).
++ */
++@Service
++public class AsOfStore {
++
++    private final JdbcTemplate jdbc;
++
++    public AsOfStore(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** A person as they stood: when added (null: always), retired from (null: not retired) and held. */
++    public record PersonThen(LocalDate addedOn, String retiredFrom, List<HoldSpan> holds) {
++
++        /** Whether they were on the sheet at the end of the date. */
++        public boolean existed(LocalDate asOf) {
++            return addedOn == null || !addedOn.isAfter(asOf);
++        }
++
++        /** Whether their OPEN or PENDING claim dated on the date was kept out of the totals on asOf. */
++        public boolean heldOn(String date, LocalDate asOf) {
++            return HoldSpan.anyCovers(holds, date)
++                    || (retiredFrom != null && retiredFrom.compareTo(asOf.toString()) <= 0);
++        }
++    }
++
++    /** The person on the sheet as they stood at the end of asOf; null when there is no such person. */
++    public PersonThen person(String sheetId, long personId, LocalDate asOf) {
++        List<PersonThen> found = jdbc.query("SELECT added_on, retired_from, retired_on FROM person WHERE sheet_id = ? AND id = ?",
++                (rs, i) -> {
++                    Date added = rs.getDate(1);
++                    Date retired = rs.getDate(2);
++                    Date retiredOn = rs.getDate(3);
++                    boolean retiredThen = retired != null && (retiredOn == null || !retiredOn.toLocalDate().isAfter(asOf));
++                    return new PersonThen(added == null ? null : added.toLocalDate(),
++                            retiredThen ? retired.toLocalDate().toString() : null, List.of());
++                }, sheetId, personId);
++        if (found.isEmpty()) {
++            return null;
++        }
++        List<HoldSpan> holds = jdbc.query("SELECT from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ? "
++                + "AND (made_on IS NULL OR made_on <= ?) ORDER BY id", (rs, i) -> {
++                    Date from = rs.getDate(1);
++                    Date to = rs.getDate(2);
++                    return new HoldSpan(from == null ? null : from.toLocalDate().toString(),
++                            to == null ? null : to.toLocalDate().toString());
++                }, sheetId, personId, Date.valueOf(asOf));
++        PersonThen p = found.get(0);
++        return new PersonThen(p.addedOn(), p.retiredFrom(), holds);
++    }
++
++    /** When the person's last statement was taken (the sheet's today then); null when none or not known. */
++    public LocalDate lastStatementMadeOn(String sheetId, long personId) {
++        List<LocalDate> found = jdbc.query("SELECT made_on FROM person_statement WHERE sheet_id = ? AND person_id = ? "
++                + "ORDER BY seq DESC FETCH FIRST 1 ROWS ONLY", (rs, i) -> {
++                    Date d = rs.getDate(1);
++                    return d == null ? LocalDate.MIN : d.toLocalDate();
++                }, sheetId, personId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** The grade the person held on the date, as recorded at the end of asOf; null when none. */
++    public String gradeOn(String sheetId, long personId, LocalDate date, LocalDate asOf) {
++        Map<LocalDate, String> byFrom = new LinkedHashMap<>();
++        jdbc.query("SELECT from_date, grade FROM person_grade_history WHERE sheet_id = ? AND person_id = ? "
++                + "AND made_on <= ? ORDER BY id", rs -> {
++                    Date from = rs.getDate(1);
++                    byFrom.put(from == null ? null : from.toLocalDate(), rs.getString(2));
++                }, sheetId, personId, Date.valueOf(asOf));
++        LocalDate best = null;
++        boolean found = false;
++        for (LocalDate from : byFrom.keySet()) {
++            if (from == null ? !found : (!from.isAfter(date) && (best == null || from.isAfter(best)))) {
++                best = from;
++                found = true;
++            }
++        }
++        return found ? byFrom.get(best) : null;
++    }
++
++    private record RateThen(BigDecimal rate, LocalDate to) {
++    }
++
++    /** The rate of a grade in force on the date, as recorded at the end of asOf; null when none applies. */
++    public BigDecimal rateOn(String sheetId, String grade, LocalDate date, LocalDate asOf) {
++        if (grade == null) {
++            return null;
++        }
++        Map<LocalDate, RateThen> byFrom = new LinkedHashMap<>();
++        jdbc.query("SELECT from_date, rate, to_date FROM grade_rate_history WHERE sheet_id = ? AND grade = ? "
++                + "AND made_on <= ? ORDER BY id", rs -> {
++                    Date from = rs.getDate(1);
++                    Date to = rs.getDate(3);
++                    byFrom.put(from == null ? null : from.toLocalDate(),
++                            new RateThen(rs.getBigDecimal(2), to == null ? null : to.toLocalDate()));
++                }, sheetId, grade, Date.valueOf(asOf));
++        LocalDate best = null;
++        boolean found = false;
++        for (LocalDate from : byFrom.keySet()) {
++            if (from == null ? !found : (!from.isAfter(date) && (best == null || from.isAfter(best)))) {
++                best = from;
++                found = true;
++            }
++        }
++        if (!found) {
++            return null;
++        }
++        RateThen r = byFrom.get(best);
++        return r.to() != null && r.to().isBefore(date) ? null : r.rate();
++    }
++
++    /** The values recorded for a dated setting at the end of asOf, oldest from-date first. */
++    public SettingsStore.History setting(String sheetId, String key, LocalDate asOf) {
++        Map<String, String> byFrom = new java.util.TreeMap<>();
++        jdbc.query("SELECT from_date, setting_value FROM sheet_setting_dated_history WHERE sheet_id = ? "
++                + "AND setting_key = ? AND made_on <= ? ORDER BY id", rs -> {
++                    byFrom.put(rs.getDate(1).toLocalDate().toString(), rs.getString(2));
++                }, sheetId, key, Date.valueOf(asOf));
++        List<SettingsStore.DatedValue> entries = new ArrayList<>();
++        byFrom.forEach((from, value) -> entries.add(new SettingsStore.DatedValue(from, value)));
++        return new SettingsStore.History(entries);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index f1b6dedaa..a51d5dc59 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -30,8 +30,11 @@ public class StatementStore {
+     private final ClaimStore claims;
+     private final SheetStore sheets;
+     private final SettingsStore settings;
++    private final AsOfStore history;
+ 
+-    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings) {
++    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings,
++            AsOfStore history) {
++        this.history = history;
+         this.settings = settings;
+         this.people = people;
+         this.claims = claims;
+@@ -69,6 +72,101 @@ public class StatementStore {
+         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
+     }
+ 
++    private static final java.util.regex.Pattern LOG_LINE =
++            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=(\\S*)$");
++
++    /**
++     * Take a person's statement as of a date on or before the sheet's today: it binds the claims of theirs
++     * that counted at the end of that date to their figures as they stood then (every change made while the
++     * sheet's today was on or before that date counts, every later change does not; the date stands in for
++     * the sheet's today in every figure), and leaves every other claim of theirs unstated. Refused, writing
++     * nothing, for a date after the sheet's today or one before the person was on the sheet.
++     */
++    public Taken takeAsOf(String sheetId, long personId, LocalDate asOf) throws InvalidSheetRequestException {
++        Person person = people.lockForStatement(sheetId, personId);
++        if (person == null) {
++            throw new InvalidSheetRequestException(NO_PERSON);
++        }
++        LocalDate today = sheets.today(sheetId);
++        if (asOf.isAfter(today)) {
++            throw new InvalidSheetRequestException(
++                    "A statement cannot be taken as of a date after the sheet's today (" + today + ").");
++        }
++        AsOfStore.PersonThen then = history.person(sheetId, personId, asOf);
++        if (then == null) {
++            throw new InvalidSheetRequestException(NO_PERSON);
++        }
++        if (!then.existed(asOf)) {
++            throw new InvalidSheetRequestException(person.name() + " was not on the sheet on " + asOf + ".");
++        }
++        LocalDate lastMade = history.lastStatementMadeOn(sheetId, personId);
++        boolean bindingThen = lastMade != null && !lastMade.isAfter(asOf);
++        SettingsStore.History floors = history.setting(sheetId, SettingsStore.FLOOR, asOf);
++        SettingsStore.History latePcts = history.setting(sheetId, SettingsStore.LATE_PCT, asOf);
++        java.util.function.Function<LocalDate, BigDecimal> latePct =
++                d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT);
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        boolean anyFigure = false;
++        int counted = 0;
++        List<long[]> unbind = new java.util.ArrayList<>();
++        List<Object[]> bind = new java.util.ArrayList<>();
++        for (Claim c : claims.listOfPerson(sheetId, personId)) {
++            String status = null;
++            String settledDue = null;
++            for (String line : c.log()) {
++                java.util.regex.Matcher m = LOG_LINE.matcher(line);
++                if (m.matches() && m.group(2).compareTo(asOf.toString()) <= 0) {
++                    status = m.group(1);
++                    settledDue = m.group(3);
++                }
++            }
++            if (c.log().isEmpty()) {
++                status = c.status();
++                settledDue = c.due();
++            }
++            boolean bound = bindingThen && c.stated() && !ClaimStatus.PENDING.equals(status);
++            boolean counts = status != null
++                    && !(ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
++                            && c.deferredUntil().compareTo(asOf.toString()) > 0)
++                    && ClaimStatus.counts(status, then.heldOn(c.date(), asOf) && !bound);
++            if (!counts) {
++                unbind.add(new long[] { c.id() });
++                continue;
++            }
++            LocalDate date = LocalDate.parse(c.date());
++            BigDecimal figure;
++            BigDecimal shown;
++            if (ClaimStatus.SETTLED.equals(status)) {
++                figure = settledDue == null || "n/a".equals(settledDue) ? null : new BigDecimal(settledDue);
++                shown = figure;
++            } else {
++                figure = bound
++                        ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
++                        : claims.figureAt(sheetId, c,
++                                history.rateOn(sheetId, history.gradeOn(sheetId, personId, date, asOf), date, asOf));
++                shown = claims.shownOn(sheetId, c, status, figure, asOf, latePct,
++                        floors.decimalOn(date, SettingsStore.DEFAULT_FLOOR));
++            }
++            if (shown != null) {
++                total = total.add(shown);
++                anyFigure = true;
++            }
++            bind.add(new Object[] { c.id(), figure });
++            counted++;
++        }
++        for (long[] u : unbind) {
++            claims.bind(sheetId, u[0], false, null);
++        }
++        for (Object[] b : bind) {
++            claims.bind(sheetId, (Long) b[0], true, (BigDecimal) b[1]);
++        }
++        boolean hasRate = history.rateOn(sheetId, history.gradeOn(sheetId, personId, asOf, asOf), asOf, asOf) != null;
++        BigDecimal cap = history.setting(sheetId, SettingsStore.CAP, asOf).decimalOn(asOf, null);
++        BigDecimal dueTotal = anyFigure || hasRate ? SettingsStore.capped(total, cap) : null;
++        Person now = people.recordStatement(sheetId, person, dueTotal, asOf, today);
++        return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
++    }
++
+     /** A statement cancelled: the result to show and the cancelled statement's due-total (null = n/a). */
+     public record Cancelled(StatementResult result, BigDecimal dueTotal) {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index f2fd6be9b..f4575c680 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  */
+ public class TakeStatement {
+     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @org.springframework.web.bind.annotation.RequestParam(name = "asof", required = false) String asOf,
+             StatementStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
+             Audit audit, Rollup rollup, ObjectResponse<StatementResult> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+@@ -25,11 +26,19 @@ public class TakeStatement {
+             throw new InvalidSheetRequestException(StatementStore.NO_PERSON);
+         }
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+-        StatementStore.Taken taken = store.take(sheet, id);
++        java.time.LocalDate asOfDate = null;
++        if (asOf != null && !asOf.isBlank()) {
++            try {
++                asOfDate = java.time.LocalDate.parse(asOf.trim());
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidSheetRequestException("Give the statement's date as yyyy-mm-dd.");
++            }
++        }
++        StatementStore.Taken taken = asOfDate == null ? store.take(sheet, id) : store.takeAsOf(sheet, id, asOfDate);
+         audit.record("STATEMENT sheet=" + sheet + " by=" + SignedInUser.name(user) + " name="
+                 + taken.result().person().name() + " due-total="
+                 + (taken.dueTotal() == null ? "n/a" : taken.dueTotal().setScale(2).toPlainString()) + " claims="
+-                + taken.claims());
++                + taken.claims() + (asOfDate == null ? "" : " asof=" + asOfDate));
+         rollup.report(sheet, SignedInUser.name(user), before);
+         response.send(taken.result());
+     }
+diff --git a/src/main/resources/db/migration/V39__as_of_history.sql b/src/main/resources/db/migration/V39__as_of_history.sql
+new file mode 100644
+index 000000000..ca5b9c1c7
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__as_of_history.sql
+@@ -0,0 +1,50 @@
++-- History for statements taken as of a date: each change is kept with made_on, the sheet's today when it
++-- was made, so the figures as they stood at the end of a date can be rebuilt (every change made while the
++-- sheet's today was on or before that date counts, every later change does not). What was kept from
++-- before this history began is recorded as made at the start of time.
++
++-- Each rate set (a grade's rate from a from-date, replacing one from that same from-date), in order.
++CREATE TABLE grade_rate_history (
++    id         BIGINT        GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id   VARCHAR(200)  NOT NULL,
++    grade      VARCHAR(10)   NOT NULL,
++    rate       DECIMAL(14,2) NOT NULL,
++    from_date  DATE,
++    to_date    DATE,
++    made_on    DATE          NOT NULL
++);
++CREATE INDEX grade_rate_history_sheet ON grade_rate_history (sheet_id, grade, id);
++INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on)
++    SELECT sheet_id, grade, rate, from_date, to_date, DATE '0001-01-01' FROM grade_rate;
++
++-- Each grade recorded for a person (from a from-date, replacing one from that same from-date), in order.
++CREATE TABLE person_grade_history (
++    id         BIGINT        GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id   VARCHAR(200)  NOT NULL,
++    person_id  BIGINT        NOT NULL,
++    grade      CHAR(1)       NOT NULL,
++    from_date  DATE,
++    made_on    DATE          NOT NULL
++);
++CREATE INDEX person_grade_history_sheet ON person_grade_history (sheet_id, person_id, id);
++INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on)
++    SELECT sheet_id, person_id, grade, from_date, DATE '0001-01-01' FROM person_grade;
++
++-- Each dated setting recorded (a value from a from-date, replacing one from that same from-date), in order.
++CREATE TABLE sheet_setting_dated_history (
++    id            BIGINT        GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id      VARCHAR(200)  NOT NULL,
++    setting_key   VARCHAR(100)  NOT NULL,
++    from_date     DATE          NOT NULL,
++    setting_value VARCHAR(200),
++    made_on       DATE          NOT NULL
++);
++CREATE INDEX sheet_setting_dated_history_sheet ON sheet_setting_dated_history (sheet_id, setting_key, id);
++INSERT INTO sheet_setting_dated_history (sheet_id, setting_key, from_date, setting_value, made_on)
++    SELECT sheet_id, setting_key, from_date, setting_value, DATE '0001-01-01' FROM sheet_setting_dated;
++
++-- When a person was added, retired, held, and a statement taken (null: from the start).
++ALTER TABLE person ADD COLUMN added_on DATE;
++ALTER TABLE person ADD COLUMN retired_on DATE;
++ALTER TABLE person_hold ADD COLUMN made_on DATE;
++ALTER TABLE person_statement ADD COLUMN made_on DATE;
