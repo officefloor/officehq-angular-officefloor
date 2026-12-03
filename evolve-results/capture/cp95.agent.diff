@@ -1,0 +1,322 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates-api.ts b/src/main/frontend/src/app/features/rates/rates-api.ts
+index 3c37e8a1f..e4aa259ac 100644
+--- a/src/main/frontend/src/app/features/rates/rates-api.ts
++++ b/src/main/frontend/src/app/features/rates/rates-api.ts
+@@ -22,6 +22,12 @@ export interface RateInput {
+   to: string;
+ }
+ 
++/** A rate preview: the claims whose due would change and the sum of the changes (two decimals). */
++export interface RatePreview {
++  count: number;
++  diff: string;
++}
++
+ /** The rates endpoints of a sheet. */
+ @Injectable({ providedIn: 'root' })
+ export class RatesApi {
+@@ -38,6 +44,11 @@ export class RatesApi {
+   set(sheetId: string, rate: RateInput): Observable<Rate> {
+     return this.http.put<Rate>(this.base(sheetId), rate);
+   }
++
++  /** How many open or pending claims of a grade would change due under a candidate rate; nothing is saved. */
++  preview(sheetId: string, grade: string, rate: string): Observable<RatePreview> {
++    return this.http.post<RatePreview>(`${this.base(sheetId)}/preview`, { grade, rate, from: '', to: '' });
++  }
+ }
+ 
+ /**
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 1cc37064a..69899e7ee 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -1,7 +1,7 @@
+-import { Component, computed, inject, input, output, signal } from '@angular/core';
++import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+ import { GRADES } from '../people/people-api';
+-import { Rate, RatesApi, rateOn, validFrom, validRate } from './rates-api';
++import { Rate, RatePreview, RatesApi, rateOn, validFrom, validRate } from './rates-api';
+ 
+ // The sheet's rates (per grade, each from a date or from the start, and
+ // optionally through a to-date), the rate in force on the
+@@ -52,6 +52,37 @@ import { Rate, RatesApi, rateOn, validFrom, validRate } from './rates-api';
+           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
+         }
+       </form>
++      <form data-testid="rate-preview-form" (submit)="runPreview($event)">
++        <label for="rate-preview-grade">Preview grade</label>
++        <select
++          id="rate-preview-grade"
++          data-testid="rate-preview-grade"
++          [value]="previewGrade()"
++          (change)="previewGrade.set(asValue($event)); previewError.set(null); preview.set(null)"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
++          }
++        </select>
++        <label for="rate-preview-pct">Candidate rate (%)</label>
++        <input
++          id="rate-preview-pct"
++          data-testid="rate-preview-pct"
++          inputmode="decimal"
++          [value]="previewPct()"
++          (input)="previewPct.set(asValue($event)); previewError.set(null); preview.set(null)"
++        />
++        <button type="submit" data-testid="rate-preview">Preview</button>
++        @if (previewError(); as err) {
++          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
++        }
++        @if (preview(); as p) {
++          <p aria-live="polite">
++            Claims that would change: <span data-testid="rate-preview-count">{{ p.count }}</span>;
++            difference: <span data-testid="rate-preview-diff">{{ p.diff }}</span>
++          </p>
++        }
++      </form>
+       <table data-testid="rate-current-list">
+         <caption>Rate in force today</caption>
+         <thead>
+@@ -110,6 +141,21 @@ export class Rates {
+     return m;
+   });
+   protected readonly error = signal<string | null>(null);
++  protected readonly previewGrade = signal<string>('A');
++  protected readonly previewPct = signal('');
++  protected readonly preview = signal<RatePreview | null>(null);
++  protected readonly previewError = signal<string | null>(null);
++  private previewBusy = false;
++
++  constructor() {
++    // a preview is of the rates and claims as they were: reloaded or changed rates clear it
++    effect(() => {
++      this.rates();
++      this.session.sheetId();
++      this.preview.set(null);
++    });
++  }
++
+   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
+   private busy = false;
+ 
+@@ -167,4 +213,33 @@ export class Rates {
+       },
+     });
+   }
++
++  protected runPreview(event: Event): void {
++    event.preventDefault();
++    if (this.previewBusy) return;
++    this.previewError.set(null);
++    this.preview.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.previewError.set('Load a sheet first.');
++      return;
++    }
++    const rate = this.previewPct().trim();
++    if (!validRate(rate)) {
++      this.previewError.set('Enter a rate from 0.00 to 100.00 with up to two decimals.');
++      return;
++    }
++    this.previewBusy = true;
++    this.api.preview(sheet, this.previewGrade(), rate).subscribe({
++      next: (p) => {
++        this.previewBusy = false;
++        if (this.session.sheetId() !== sheet) return;
++        this.preview.set(p);
++      },
++      error: (e: unknown) => {
++        this.previewBusy = false;
++        this.previewError.set(errorText(e));
++      },
++    });
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+new file mode 100644
+index 000000000..ac677be3f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+@@ -0,0 +1,21 @@
++package net.officefloor.hq.app.rate;
++
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * POST /api/sheets/{sheetId}/rates/preview: how many OPEN and PENDING claims of the grade would show a
++ * different due were the candidate rate to apply to the grade on every date, and the sum of the
++ * differences. Nothing is saved or audited.
++ */
++public class PreviewRate {
++    public void preview(@PathVariable("sheetId") String sheetId, @Val RateFields fields, Rollup rollup,
++            ObjectResponse<Rollup.Preview> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        response.send(rollup.preview(sheet, fields.grade(), fields.rate()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 242a26c09..ac12c9736 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -58,25 +58,104 @@ public class Rollup {
+         this.audit = audit;
+     }
+ 
++    /** What a claim's due depends on, read once per sheet. */
++    private final class Context {
++        final String today;
++        final java.time.LocalDate todayDate;
++        final List<Rate> rateList;
++        final List<Claim> claimList;
++        final SettingsStore.History floors;
++        final SettingsStore.History latePcts;
++        final java.util.function.BiFunction<String, java.time.LocalDate, Integer> graceOn;
++        final java.time.LocalDate policy;
++
++        Context(String sheetId) {
++            today = sheets.today(sheetId).toString();
++            todayDate = java.time.LocalDate.parse(today);
++            rateList = rates.list(sheetId);
++            claimList = claims.list(sheetId);
++            // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
++            floors = settings.history(sheetId, SettingsStore.FLOOR);
++            latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
++            // a grade's grace in force on a claim's date shifts when it is overdue (its due-by stays as it is)
++            Map<String, SettingsStore.History> graces = new java.util.HashMap<>();
++            for (String g : SettingsStore.GRADES) {
++                graces.put(g, settings.history(sheetId, SettingsStore.graceKey(g)));
++            }
++            graceOn = (g, d) -> {
++                SettingsStore.History h = graces.get(g);
++                return h == null ? null : h.daysOn(d, null);
++            };
++            policy = claims.policyDate(sheetId);
++        }
++
++        String overdueFrom(Claim c, String grade) {
++            return SettingsStore.overdueFrom(c.dueBy(), c.date(), grade, graceOn);
++        }
++
++        /** A claim's due under the given rates: its figure, late charge and floor; null when none. */
++        BigDecimal due(Claim c, String grade, List<Rate> under) {
++            RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
++            BigDecimal figure = figure(c, under, grade, rounding);
++            if (c.due() == null && !c.correction()) {
++                // the late charge on the rate (or stated) figure, then the floor in force on its date last
++                figure = LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
++                        d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
++                figure = SettingsStore.floored(figure,
++                        floors.decimalOn(java.time.LocalDate.parse(c.date()), SettingsStore.DEFAULT_FLOOR));
++            }
++            return figure;
++        }
++    }
++
++    /** A rate preview: how many claims' dues would change and the sum of the changes. */
++    public record Preview(int count, String diff) {
++    }
++
++    /**
++     * How many OPEN and PENDING claims of people on the grade (in force on the claim's date) would show a
++     * different due were the rate to apply to the grade on every date, and the sum of the differences
++     * (new minus current). Nothing is written.
++     */
++    public Preview preview(String sheetId, String grade, BigDecimal rate) {
++        Context ctx = new Context(sheetId);
++        List<Rate> candidate = new java.util.ArrayList<>();
++        for (Rate r : ctx.rateList) {
++            if (!r.grade().equals(grade)) {
++                candidate.add(r);
++            }
++        }
++        candidate.add(new Rate(grade, rate.setScale(2).toPlainString(), null, null));
++        Map<Long, Person> byId = new java.util.HashMap<>();
++        for (Person p : people.list(sheetId)) {
++            byId.put(p.id(), p);
++        }
++        int count = 0;
++        BigDecimal diff = BigDecimal.ZERO.setScale(2);
++        for (Claim c : ctx.claimList) {
++            Person p = byId.get(c.personId());
++            if (p == null || !ClaimStatus.open(c.status()) || !grade.equals(GradeFrom.on(p.grades(), c.date()))) {
++                continue;
++            }
++            BigDecimal now = ctx.due(c, grade, ctx.rateList);
++            BigDecimal then = ctx.due(c, grade, candidate);
++            BigDecimal a = now == null ? BigDecimal.ZERO : now;
++            BigDecimal b = then == null ? BigDecimal.ZERO : then;
++            if (!Objects.equals(now == null ? null : now.setScale(2, RoundingMode.HALF_EVEN),
++                    then == null ? null : then.setScale(2, RoundingMode.HALF_EVEN))) {
++                count++;
++                diff = diff.add(b.subtract(a));
++            }
++        }
++        return new Preview(count, text(diff));
++    }
++
+     public Snapshot snapshot(String sheetId) {
+-        String today = sheets.today(sheetId).toString();
+-        List<Rate> rateList = rates.list(sheetId);
+-        List<Claim> claimList = claims.list(sheetId);
+-        // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
+-        SettingsStore.History floors = settings.history(sheetId, SettingsStore.FLOOR);
+-        SettingsStore.History latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
++        Context ctx = new Context(sheetId);
++        String today = ctx.today;
++        List<Rate> rateList = ctx.rateList;
++        List<Claim> claimList = ctx.claimList;
+         BigDecimal cap = settings.cap(sheetId);
+-        // a grade's grace in force on a claim's date shifts when it is overdue (its due-by stays as it is)
+-        Map<String, SettingsStore.History> graces = new java.util.HashMap<>();
+-        for (String g : SettingsStore.GRADES) {
+-            graces.put(g, settings.history(sheetId, SettingsStore.graceKey(g)));
+-        }
+-        java.util.function.BiFunction<String, java.time.LocalDate, Integer> graceOn = (g, d) -> {
+-            SettingsStore.History h = graces.get(g);
+-            return h == null ? null : h.daysOn(d, null);
+-        };
+-        java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
+-        java.time.LocalDate policy = claims.policyDate(sheetId);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         List<BigDecimal> dueFigures = new java.util.ArrayList<>();
+@@ -91,17 +170,9 @@ public class Rollup {
+                     continue;
+                 }
+                 claimed = claimed.add(new BigDecimal(c.amount()));
+-                RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
+-                java.time.LocalDate claimDate = java.time.LocalDate.parse(c.date());
+                 String grade = GradeFrom.on(p.grades(), c.date());
+-                BigDecimal figure = figure(c, rateList, grade, rounding);
+-                String overdueFrom = SettingsStore.overdueFrom(c.dueBy(), c.date(), grade, graceOn);
+-                if (c.due() == null && !c.correction()) {
+-                    // the late charge on the rate (or stated) figure, then the floor in force on its date last
+-                    figure = LateCharge.withCharge(figure, c.status(), overdueFrom, todayDate,
+-                            d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
+-                    figure = SettingsStore.floored(figure, floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR));
+-                }
++                BigDecimal figure = ctx.due(c, grade, rateList);
++                String overdueFrom = ctx.overdueFrom(c, grade);
+                 if (figure != null) {
+                     due = due.add(figure);
+                     anyFigure = true;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/preview.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/preview.POST.yml
+new file mode 100644
+index 000000000..a9a4f1334
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/preview.POST.yml
+@@ -0,0 +1,6 @@
++validate:
++  class: net.officefloor.hq.app.rate.ValidateRate
++  next: preview
++preview:
++  class: net.officefloor.hq.app.rate.PreviewRate
++  govern: [ readonly-transaction ]

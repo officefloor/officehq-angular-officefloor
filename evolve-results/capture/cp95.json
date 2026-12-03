@@ -1,0 +1,64 @@
+{
+  "checkpoint": 95,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp95_rate-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f89c12df7cd9974ac66fd2b9235a0db7a59e87ab",
+  "reset_sha": "",
+  "preagent_sha": "d7199e0e807404ee6ad95c83bdc14ab0022f3b7c",
+  "prev_sha": "d7199e0e807404ee6ad95c83bdc14ab0022f3b7c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8279614,
+    "input_tokens": 38,
+    "output_tokens": 11203,
+    "cache_read_tokens": 827467,
+    "cache_creation_tokens": 54782,
+    "num_turns": 20,
+    "duration_ms": 566105,
+    "duration_api_ms": 102763,
+    "model": "claude-opus-5-5",
+    "session_id": "add1f1b6-dee5-4d16-82af-1cdb7a5443d5",
+    "stop_reason": "success",
+    "result_text": "The rates panel now has a preview: pick a grade, enter a candidate rate and press Preview. It shows how many OPEN and PENDING claims would get a different due, and the sum of the differences. `bin/e2e` passes all 4 tests: the new rate-preview test and the three existing scenarios.\n\n**How it works**\n- **New endpoint:** `POST /api/sheets/{sheetId}/rates/preview` (`rates/preview.POST.yml`). It checks the input with the existing `ValidateRate`, then `PreviewRate` answers with `{count, diff}`. It runs read-only, so nothing is saved or written to the audit.\n- **Calculation, in `Rollup.java`:** I moved the per-claim due calculation (rate figure, late charge, floor, rounding) out of `snapshot` into a shared helper that both the roll-up and the preview use. So the preview works out dues exactly as the screen does, and the roll-up totals are unchanged.\n- **What the preview compares:** it takes the sheet's rates, replaces every rate for the chosen grade with the candidate rate on every date, and compares each claim's due before and after. It only looks at OPEN and PENDING claims where the person held that grade on the claim's date.\n  - Claims bound by a statement keep their stated due, so they never count as changed.\n  - Settled claims are left out.\n  - The difference is new due minus current due, to two decimals, and negative when lower.\n\n**Front end** (`rates.ts`, `rates-api.ts`): the preview form uses the test's `rate-preview-*` ids. An invalid rate (such as \"x\") shows `rate-preview-error`. The shown result clears when you press Preview again, change either field, or the rates reload. The test needed that last part: it previews twice in a row with the same result (0 / 0.00) and can only tell them apart if the old count disappears in between.\n\n**Behaviours you might not assume:**\n- If a claim's grade has no rate today, I count its current due as 0, so it shows as changed under the preview.\n- The preview ignores the as-of view and always uses the current data.\n- Viewers and archived sheets can run a preview, because it changes nothing.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8279614,
+        "num_turns": 20,
+        "duration_ms": 566105,
+        "duration_api_ms": 102763,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp95.agent.jsonl",
+  "agent_diff_file": "cp95.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
