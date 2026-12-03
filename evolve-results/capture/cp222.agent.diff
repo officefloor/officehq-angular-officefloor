@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 7bb9dab77..a3e8aeaf3 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -79,15 +79,20 @@ export class HeaderCounters {
+     return this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
+   });
+ 
+-  /** The steward's dashboard: the sheet's PENDING and REVIEW claims and its overdue claims that count (the
+-   *  rollup's overdue count); null — the cells left empty — for a user who is not a steward. */
++  /** The steward's dashboard over the sheet and all its descendants: their PENDING and REVIEW claims and their
++   *  overdue claims that count (each sheet's rollup overdue count), added up; null — the cells left empty — for a
++   *  user who is not a steward of the sheet, or until the descendants' figures have been read. */
+   protected readonly dash = computed(() => {
+     if (!this.steward()) return null;
++    const d = this.people.descendants();
++    if (!d) return null;
+     const claims = this.claims.list();
++    const count = (status: string) =>
++      claims.filter((c) => (c.status as string) === status).length + (d.statusCounts?.[status] ?? 0);
+     return {
+-      pending: claims.filter((c) => (c.status as string) === 'PENDING').length,
+-      review: claims.filter((c) => (c.status as string) === 'REVIEW').length,
+-      overdue: this.claims.sheetOverdueCount(this.people.list()),
++      pending: count('PENDING'),
++      review: count('REVIEW'),
++      overdue: this.claims.sheetOverdueCount(this.people.list()) + (d.overdueCount ?? 0),
+     };
+   });
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 2060307d4..09cdc0dfb 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -27,6 +27,8 @@ export interface DescendantFigures {
+   statusCounts?: Record<string, number>;
+   /** Each descendant person, every sheet's: name, aliases and their own figures as their sheet shows them. */
+   people?: DescendantPerson[];
++  /** The descendants' overdue claims that count (each sheet's rollup overdue count), added up. */
++  overdueCount?: number;
+ }
+ 
+ /** A person on a descendant sheet, with their due-total ("n/a" when none) and overdue-total. */
+diff --git a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+index 966382710..c3fb5c3af 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+@@ -9,11 +9,13 @@ package net.officefloor.hq.app.statement;
+  * descendants; per status, the count of the descendants' claims in it. {@code people} holds each
+  * descendant person (every sheet's, in tree order): their name and aliases and their own due-total ("n/a"
+  * when none) and overdue-total — so the tree's figures can be trimmed once over all its people, and people
+- * matching by name or alias counted once.
++ * matching by name or alias counted once. {@code overdueCount}: the descendants' overdue claims that count
++ * (each sheet's rollup overdue count), added up — for the steward's dashboard over the tree.
+  */
+ public record DescendantsResponse(int peopleCount, String dueTotal, String overdueTotal, int ownPeopleCount,
+         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+-        java.util.Map<String, Integer> statusCounts, java.util.List<DescendantPerson> people) {
++        java.util.Map<String, Integer> statusCounts, java.util.List<DescendantPerson> people,
++        int overdueCount) {
+ 
+     /** A person on a descendant sheet: their name, their aliases and their figures as their sheet shows them. */
+     public record DescendantPerson(String sheet, String name, java.util.List<String> aliases, String dueTotal,
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+index b750fb978..cfc73c02d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+@@ -45,6 +45,7 @@ public class LoadDescendants {
+         }
+         out.set(view.read(id, descendants, asOf, () -> {
+             int people = 0;
++            int overdueCount = 0;
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             Map<String, BigDecimal> grades = new TreeMap<>();
+@@ -55,6 +56,9 @@ public class LoadDescendants {
+                 people += s.people().size();
+                 for (PersonResponse p : personRepository.list(child)) {
+                     Rollup.Figures f = s.people().get(p.id());
++                    if (f != null) {
++                        overdueCount += f.overdueCount();
++                    }
+                     if (f != null) {
+                         persons.add(new DescendantsResponse.DescendantPerson(child, p.name(),
+                                 p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal()));
+@@ -72,7 +76,8 @@ public class LoadDescendants {
+             }
+             Rollup.Snapshot own = rollup.take(id);
+             return new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+-                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses, persons);
++                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses, persons,
++                    overdueCount);
+         }));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index c5206943f..df272eaf2 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -30,7 +30,7 @@ public class Rollup {
+      * A person's figures: claimed, due-total ("n/a" when none) and overdue-total, and their score (the due of their
+      * SETTLED claims that count and correct nothing, divided by 100, minus 5 per overdue claim that counts, rounded half to even).
+      */
+-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score) {
++    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score, int overdueCount) {
+     }
+ 
+     /** The figures of every person on a sheet, by id in the order they were added, and the sheet's totals. */
+@@ -116,7 +116,7 @@ public class Rollup {
+             }
+             figures.put(p.id(), new Figures(p.name(), claimed.toPlainString(),
+                     due == null ? "n/a" : due.toPlainString(), overdue.toPlainString(),
+-                    score(settled, overdueCount)));
++                    score(settled, overdueCount), overdueCount));
+         }
+         return new Snapshot(figures, claimedTotal.toPlainString(), trimmedSum(dueFigures).toPlainString(),
+                 trimmedSum(overdueFigures).toPlainString());
