@@ -1,0 +1,161 @@
+diff --git a/src/main/frontend/src/app/features/plans/plans.service.ts b/src/main/frontend/src/app/features/plans/plans.service.ts
+index 429b17ce..66a8fca7 100644
+--- a/src/main/frontend/src/app/features/plans/plans.service.ts
++++ b/src/main/frontend/src/app/features/plans/plans.service.ts
+@@ -82,7 +82,20 @@ export class Plans {
+     const plan = await firstValueFrom(
+       this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${planId}/amount`, { user, amount }),
+     );
+-    if (this.session.sheet()?.id === sheetId) this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
++    if (this.session.sheet()?.id !== sheetId) return;
++    this.list.update((l) => l.map((p) => (p.id === plan.id ? plan : p)));
++    // The plan's drafts took the new amount: re-read the sheet's claims to show them.
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ claims: Claim[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/people`),
++      );
++      if (this.session.sheet()?.id === sheetId) {
++        const fresh = new Map(res.claims.map((c) => [c.id, c]));
++        this.claims.list.update((l) => l.map((c) => fresh.get(c.id) ?? c));
++      }
++    } catch {
++      // the change went through; the claims show on the next load
++    }
+   }
+ 
+   /** Make the plans' due claims; resolves to how many were made. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/DraftAmounts.java b/src/main/java/net/officefloor/hq/app/claim/DraftAmounts.java
+new file mode 100644
+index 00000000..c4a156ba
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/DraftAmounts.java
+@@ -0,0 +1,55 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.statement.Rollup;
++
++/**
++ * Edit a DRAFT claim's amount as the claim form would, keeping its date, note, corrects, ref and tags: audited as
++ * CLAIM_EDITED. A claim that is not a DRAFT, already has the amount, or that the claim form would refuse (locked by
++ * another, in a closed period, after a retirement, with lines, a correction too large) is left as it is.
++ */
++public final class DraftAmounts {
++    private DraftAmounts() {
++    }
++
++    /** True when the claim was edited. */
++    public static boolean edit(String sheetId, long claimId, BigDecimal amount, String user, ClaimRepository claims,
++            PersonRepository people, PeriodRepository periods, Audit audit, Rollup rollup) {
++        ClaimResponse current = claims.find(sheetId, claimId).orElse(null);
++        if (current == null || !"DRAFT".equals(current.status())
++                || new BigDecimal(current.amount()).compareTo(amount) == 0) {
++            return false;
++        }
++        if (current.lockedBy() != null && !current.lockedBy().equals(user)) {
++            return false;
++        }
++        LocalDate date = LocalDate.parse(current.date());
++        try {
++            ClosedPeriods.refuse(periods, sheetId, current);
++            Retirement.refuse(people, sheetId, current.personId(), date);
++            Corrections.refuse(claims, sheetId, current.personId(), current.corrects(), amount, claimId);
++        } catch (InvalidClaimException e) {
++            return false;
++        }
++        if (claims.hasLines(sheetId, claimId)) {
++            return false;
++        }
++        Rollup.Snapshot before = rollup.take(sheetId);
++        ClaimResponse edited = claims.update(sheetId, claimId, amount, date, current.note(), current.corrects(),
++                current.ref(), current.tags()).orElse(null);
++        if (edited == null) {
++            return false;
++        }
++        claims.setEditedBy(sheetId, claimId, user);
++        edited = claims.find(sheetId, claimId).orElse(edited);
++        String name = people.name(sheetId, edited.personId()).orElse("");
++        audit.change("CLAIM_EDITED", sheetId, user, "person=" + name, "amount=" + edited.amount(),
++                "date=" + edited.date());
++        rollup.record(sheetId, user, before);
++        return true;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java b/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
+index 9acf14bf..b2768894 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
+@@ -2,7 +2,11 @@ package net.officefloor.hq.app.plan;
+ 
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.DraftAmounts;
++import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.statement.Rollup;
+ import net.officefloor.hq.app.sheet.SheetNotFoundException;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+@@ -11,12 +15,14 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Change a plan's amount as of the sheet's today: the claims generated from then on take the new amount, those already
+- * generated keep theirs. The change is listed on the plan. Audited as PLAN_CHANGED.
++ * generated keep theirs, except those still DRAFT: each takes the new amount as the claim form would edit it (audited as
++ * CLAIM_EDITED; one the claim form would refuse keeps its amount). The change is listed on the plan. Audited as
++ * PLAN_CHANGED.
+  */
+ public class ChangePlanAmount {
+     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("planId") String planId,
+             @Val ValidPlanAmount request, SheetRepository sheets, PersonRepository people, PlanRepository plans,
+-            Audit audit, Out<PlanResponse> plan) throws SheetNotFoundException, InvalidPlanException {
++            ClaimRepository claims, PeriodRepository periods, Rollup rollup, Audit audit, Out<PlanResponse> plan) throws SheetNotFoundException, InvalidPlanException {
+         String id = sheetId.trim();
+         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
+         long pid;
+@@ -31,6 +37,11 @@ public class ChangePlanAmount {
+         String name = people.name(id, found.personId()).orElse("");
+         audit.change("PLAN_CHANGED", id, request.user(), "name=" + name, "start=" + found.start(),
+                 "amount=" + changed.amount());
+-        plan.set(changed);
++        // the drafts it made take the new amount, on the sheet they were made on
++        String on = found.sheet() == null ? id : found.sheet();
++        for (long cid : plans.claimsMade(pid)) {
++            DraftAmounts.edit(on, cid, request.amount(), request.user(), claims, people, periods, audit, rollup);
++        }
++        plan.set(plans.find(id, pid).orElse(changed));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index d11bcb42..3c032574 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -114,6 +114,12 @@ public class PlanRepository {
+         return out;
+     }
+ 
++    /** The ids of the claims the plan has made, oldest first. */
++    public List<Long> claimsMade(long planId) {
++        return jdbc.query("SELECT claim_id FROM plan_claim WHERE plan_id = ? AND claim_id IS NOT NULL ORDER BY claim_id",
++                (rs, n) -> rs.getLong("claim_id"), planId);
++    }
++
+     public void recordMade(long planId, LocalDate date, long claimId) {
+         jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId, Date.valueOf(date),
+                 claimId);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+index 74cb0a75..9f46b0c5 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}/amount.POST.yml
+@@ -1,5 +1,5 @@
+ # Change a plan's amount (POST /api/sheets/{sheetId}/plans/{planId}/amount) as of the sheet's today. The new amount
+-# applies to the claims generated from then on; claims already generated keep theirs. A bad amount is refused (400)
++# applies to the claims generated from then on; claims already generated keep theirs, but those still DRAFT take it (each audited as CLAIM_EDITED). A bad amount is refused (400)
+ # and writes nothing. Audited as PLAN_CHANGED.
+ validate:
+   class: net.officefloor.hq.app.plan.ValidatePlanAmount

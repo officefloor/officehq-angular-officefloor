@@ -1,0 +1,70 @@
+{
+  "checkpoint": 220,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp220_plan-amount-reaches-drafts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    205,
+    212
+  ],
+  "replaced_tests": [
+    "cp205_plan-history.spec.ts::plan history",
+    "cp212_score-without-corrections.spec.ts::score without corrections scenario 2"
+  ],
+  "request": {
+    "spec": "Changing a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nChanging a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e321b7e477b2834a3261aa2bc2248896339ba1b2",
+  "reset_sha": "",
+  "preagent_sha": "72afe81ee6d824ec7ec57cdefeca6e7649205a26",
+  "prev_sha": "72afe81ee6d824ec7ec57cdefeca6e7649205a26",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7918208000000001,
+    "input_tokens": 44,
+    "output_tokens": 8184,
+    "cache_read_tokens": 974304,
+    "cache_creation_tokens": 54138,
+    "num_turns": 22,
+    "duration_ms": 313475,
+    "duration_api_ms": 79941,
+    "model": "claude-opus-5-5",
+    "session_id": "e7069ff1-c43c-4a21-a319-2c2342ed2b75",
+    "stop_reason": "success",
+    "result_text": "Changing a plan's amount now also changes the amount of the claims that plan generated that are still DRAFT. Claims in any other status keep their amount. `bin/e2e` passes all 4 tests.\n\n**Server**\n- **`claim/DraftAmounts.java`** (new): edits one generated claim the way the claim form does. It applies the form's checks (locked by someone else, closed period, retirement, claim has lines, correction limit), keeps the claim's date, note, reference and tags, sets the new amount and the last editor, and writes `CLAIM_EDITED person=\u2026 amount=\u2026 date=\u2026`.\n- **`PlanRepository.claimsMade(planId)`**: lists the ids of the claims a plan made, oldest first.\n- **`ChangePlanAmount`**: after it writes `PLAN_CHANGED`, it runs that edit on each claim the plan made. If the plan makes its claims on a descendant sheet, it edits them there. I also updated the comments on the class and on `amount.POST.yml`.\n\n**Front end**\n- **`plans.service.ts`**: after saving a new plan amount, it re-reads the sheet's claims so the edited drafts show their new amount without reloading the sheet.\n\nThe request doesn't cover two cases, so I made these choices:\n- **The claim form would refuse the edit** (for example, the claim is in a closed period or locked by another user): that draft keeps its old amount and the plan change still goes through. The other option was to refuse the whole plan change.\n- **A draft already has the new amount**: it is left alone and no `CLAIM_EDITED` line is written. Saving the claim form with an unchanged amount does write `CLAIM_EDITED`, so this differs from the form; it matches how pasting claims already behaves.\n\nThe tests don't check either case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7918208000000001,
+        "num_turns": 22,
+        "duration_ms": 313475,
+        "duration_api_ms": 79941,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp220.agent.jsonl",
+  "agent_diff_file": "cp220.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
