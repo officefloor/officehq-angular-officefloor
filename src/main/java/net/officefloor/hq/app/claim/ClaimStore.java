@@ -46,8 +46,8 @@ public class ClaimStore {
      * Move a claim on the sheet to the transition's status; refused (nothing written) when there is no
      * such claim or its status does not allow the change.
      */
-    /** A status change: the claim as it was and as it is now. */
-    public record Changed(Claim before, Claim after) {
+    /** A status change: the claim as it was and as it is now, and the change made (its event names it). */
+    public record Changed(Claim before, Claim after, ClaimStatus.Transition made) {
     }
 
     public Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user)
@@ -61,36 +61,50 @@ public class ClaimStore {
         if (!transition.from().contains(claim.status())) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
-        if (ClaimStatus.SETTLED.equals(transition.to()) && user.equals(claim.openedBy())) {
+        boolean approving = ClaimStatus.PENDING.equals(claim.status()) && ClaimStatus.SETTLED.equals(transition.to());
+        boolean rejecting = ClaimStatus.PENDING.equals(claim.status()) && ClaimStatus.OPEN.equals(transition.to());
+        if ((approving || rejecting) && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
+            throw new InvalidSheetRequestException(
+                    "Only a steward can " + (approving ? "approve" : "reject") + " a pending claim.");
+        }
+        if (approving && user.equals(claim.openedBy())) {
+            throw new InvalidSheetRequestException("The user who opened a claim cannot approve it.");
+        }
+        if (ClaimStatus.SETTLED.equals(transition.to()) && !approving && user.equals(claim.openedBy())) {
             throw new InvalidSheetRequestException("The user who opened a claim cannot settle it.");
         }
+        ClaimStatus.Transition made = transition;
         String number = claim.number();
         String openedBy = claim.openedBy();
         java.math.BigDecimal settledDue = null;
         if (ClaimStatus.SETTLED.equals(transition.to())) {
-            // settling freezes the late charge in with the figure under it
+            // settling (or approving) freezes the late charge in with the figure under it; a pending
+            // claim's figure is live
             settledDue = withLateCharge(sheetId, claim, currentDue(sheetId, claim));
-            // a clerk settles only a claim whose due is within the clerk limit; an n/a due is within any
+            // a clerk's settle of a claim whose due is above the clerk limit waits for a steward instead;
+            // an n/a due is within any
             java.math.BigDecimal limit = settings.clerkLimit(sheetId);
-            if (limit != null && settledDue != null && settledDue.compareTo(limit) > 0
+            if (!approving && limit != null && settledDue != null && settledDue.compareTo(limit) > 0
                     && SettingsStore.CLERK.equals(settings.role(sheetId, user))) {
-                throw new InvalidSheetRequestException(
-                        "A clerk can settle a claim only when its due is at or below the clerk limit of " + limit + ".");
+                made = ClaimStatus.PEND_IT;
+                settledDue = null;
             }
         }
-        if (ClaimStatus.OPEN.equals(transition.to())) {
+        if (ClaimStatus.OPEN.equals(transition.to()) && !rejecting) {
             number = nextNumber(sheetId, java.time.LocalDate.parse(claim.date()));
             openedBy = user;
         }
-        // a voided claim keeps the number it had; numbers are never reused
+        // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
+        // statement binding (stated, stated_due): it is not bound while pending, and is again once rejected
         int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
-                transition.to(), number, settledDue, openedBy, id, sheetId, claim.status());
+                made.to(), number, settledDue, openedBy, id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
-                transition.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects()));
+                made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects()),
+                made);
     }
 
     /**
@@ -99,7 +113,8 @@ public class ClaimStore {
      * start) divided by 100, rounded to cents as {@link Rounding} decides; null when no rate applies.
      */
     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
-        if (claim.stated()) {
+        // a statement does not bind a PENDING claim: it shows and totals its live figure
+        if (claim.stated() && !ClaimStatus.PENDING.equals(claim.status())) {
             return claim.statedDue() == null ? null : new java.math.BigDecimal(claim.statedDue());
         }
         return liveDue(sheetId, claim);
@@ -118,7 +133,7 @@ public class ClaimStore {
 
     /**
      * The due a claim shows now: its {@link #figure} with the late charge on top while it is OPEN and
-     * overdue (the charge follows the sheet's today; a statement never binds it). Null when it has none.
+     * overdue, or PENDING and overdue (the charge follows the sheet's today; a statement never binds it). Null when it has none.
      */
     public java.math.BigDecimal shown(String sheetId, Claim claim) {
         if (claim.due() != null) {

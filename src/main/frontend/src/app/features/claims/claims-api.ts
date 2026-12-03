@@ -32,18 +32,27 @@ export function isCorrection(c: Pick<Claim, 'amount'>): boolean {
   return c.amount.trim().startsWith('-');
 }
 
-/** A claim starts DRAFT, is opened (OPEN) then settled (SETTLED); a DRAFT or OPEN claim can be voided (VOID). */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/**
+ * A claim starts DRAFT, is opened (OPEN) then settled (SETTLED). A clerk settling one whose due is above
+ * the clerk limit makes it PENDING instead: a steward approves it (SETTLED) or rejects it (OPEN again).
+ * A DRAFT, OPEN or PENDING claim can be voided (VOID).
+ */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+
+/** Whether a claim is open in every total: OPEN, or PENDING a steward's approval. */
+export function isOpen(c: Pick<Claim, 'status'>): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
 
 /**
- * Whether a claim counts toward claimed, due and every total: only OPEN and SETTLED ones do, and an
- * OPEN one only while its person is not on hold.
+ * Whether a claim counts toward claimed, due and every total: only OPEN, PENDING and SETTLED ones do,
+ * and an OPEN or PENDING one only while its person is not on hold.
  */
 export function counts(c: Claim, held = false): boolean {
-  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held);
+  return c.status === 'SETTLED' || (isOpen(c) && !held);
 }
 
 /** The whole cents of the claims that count toward the totals (`held`: whose person is on hold). */
@@ -94,8 +103,9 @@ export class ClaimsApi {
     return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });
   }
 
-  changeStatus(sheetId: string, id: number, action: ClaimAction): Observable<Claim> {
-    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action });
+  /** Change a claim's status; a reject carries its reason. */
+  changeStatus(sheetId: string, id: number, action: ClaimAction, reason?: string): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action, reason: reason ?? null });
   }
 }
 

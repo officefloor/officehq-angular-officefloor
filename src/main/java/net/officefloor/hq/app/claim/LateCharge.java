@@ -17,10 +17,10 @@ public final class LateCharge {
     /** Days in one late period. */
     public static final int PERIOD_DAYS = 30;
 
-    /** The charge on a figure (null: none) for a claim; zero unless it is OPEN and overdue. */
+    /** The charge on a figure (null: none) for a claim; zero unless it is OPEN or PENDING and overdue. */
     public static BigDecimal of(BigDecimal figure, String status, String claimDate, int terms, LocalDate today,
             BigDecimal latePct, RoundingMode rounding) {
-        if (figure == null || !ClaimStatus.OPEN.equals(status) || latePct.signum() == 0) {
+        if (figure == null || !ClaimStatus.open(status) || latePct.signum() == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
         LocalDate dueBy = LocalDate.parse(claimDate).plusDays(terms);

@@ -24,7 +24,7 @@ export interface Person {
   statementDate: string | null;
   /** The date they are retired from; null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
-  /** Whether they are on hold: their OPEN claims then count in no live total; SETTLED ones still do. */
+  /** Whether they are on hold: their OPEN and PENDING claims then count in no live total; SETTLED ones still do. */
   held: boolean;
   /** The ids of the other people on the sheet named as their patrons. */
   patronIds: number[];

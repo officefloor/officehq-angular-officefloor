@@ -122,7 +122,7 @@ public class Rollup {
         if (c.due() != null) {
             return new BigDecimal(c.due());
         }
-        if (c.stated()) {
+        if (c.stated() && !ClaimStatus.PENDING.equals(c.status())) { // a PENDING claim is not bound
             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         }
         BigDecimal rate = rateOn(rateList, grade, c.date());

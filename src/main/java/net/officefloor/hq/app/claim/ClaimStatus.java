@@ -7,6 +7,8 @@ import java.util.Set;
 public final class ClaimStatus {
     public static final String DRAFT = "DRAFT";
     public static final String OPEN = "OPEN";
+    /** Settled by a clerk above the clerk limit: waits for a steward to approve (SETTLED) or reject (OPEN). */
+    public static final String PENDING = "PENDING";
     public static final String SETTLED = "SETTLED";
     public static final String VOID = "VOID";
 
@@ -18,26 +20,40 @@ public final class ClaimStatus {
             "Only a draft claim can be opened.");
     private static final Transition SETTLE_IT = new Transition(List.of(OPEN), SETTLED, "CLAIM_SETTLED",
             "Only an open claim can be settled.");
-    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN), VOID, "CLAIM_VOIDED",
-            "Only a draft or open claim can be voided.");
+    /** A clerk's settle of a claim whose due is above the clerk limit ends here instead of SETTLED. */
+    static final Transition PEND_IT = new Transition(List.of(OPEN), PENDING, "CLAIM_PENDING",
+            "Only an open claim can be settled.");
+    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING), VOID, "CLAIM_VOIDED",
+            "Only a draft, open or pending claim can be voided.");
+    private static final Transition APPROVE_IT = new Transition(List.of(PENDING), SETTLED, "CLAIM_APPROVED",
+            "Only a pending claim can be approved.");
+    private static final Transition REJECT_IT = new Transition(List.of(PENDING), OPEN, "CLAIM_REJECTED",
+            "Only a pending claim can be rejected.");
 
     /** Statuses that count toward claimed and due totals. */
-    public static final Set<String> COUNTED = Set.of(OPEN, SETTLED);
+    public static final Set<String> COUNTED = Set.of(OPEN, PENDING, SETTLED);
 
-    /** Whether a claim of this status counts in the live totals: a held person's OPEN claims do not. */
+    /** Whether a claim is open in every total: OPEN, or PENDING a steward's approval. */
+    public static boolean open(String status) {
+        return OPEN.equals(status) || PENDING.equals(status);
+    }
+
+    /** Whether a claim of this status counts in the live totals: a held person's OPEN or PENDING claims do not. */
     public static boolean counts(String status, boolean held) {
-        return SETTLED.equals(status) || (OPEN.equals(status) && !held);
+        return SETTLED.equals(status) || (open(status) && !held);
     }
 
     private ClaimStatus() {
     }
 
-    /** The change for an action (open, settle, void); null when there is no such action. */
+    /** The change for an action (open, settle, void, approve, reject); null when there is no such action. */
     static Transition transition(String action) {
         return switch (action) {
             case "open" -> OPEN_IT;
             case "settle" -> SETTLE_IT;
             case "void" -> VOID_IT;
+            case "approve" -> APPROVE_IT;
+            case "reject" -> REJECT_IT;
             default -> null;
         };
     }

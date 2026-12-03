@@ -1,4 +1,4 @@
-import { Claim, counts, isCorrection, toCents } from './claims-api';
+import { Claim, counts, isCorrection, isOpen, toCents } from './claims-api';
 import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
 
 /** What a late charge follows: the sheet's today, its terms (whole days) and its late percent (two decimals). */
@@ -49,7 +49,7 @@ export function claimDueCents(
   return figure === null ? null : figure + lateChargeCents(c, figure, late, halfUp);
 }
 
-/** The figure under a claim's late charge: bound by a statement, else live (at least the floor). */
+/** The figure under a claim's late charge: bound by a statement (not while PENDING), else live (at least the floor). */
 function figureCents(
   c: Claim,
   rates: readonly Rate[],
@@ -57,7 +57,7 @@ function figureCents(
   floorCents: number,
   halfUp: boolean,
 ): number | null {
-  if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
+  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : toCents(c.statedDue);
   const grade = gradeOn(grades, c.date);
   if (grade === null) return null;
   const live = dueCents(toCents(c.amount), rateOn(rates, grade, c.date), halfUp);
@@ -66,11 +66,11 @@ function figureCents(
 }
 
 /**
- * The late charge in cents on an OPEN, overdue claim's figure: the late percent of it for every full
+ * The late charge in cents on an OPEN or PENDING, overdue claim's figure: the late percent of it for every full
  * 30 days it is overdue (the days from its due-by date to the sheet's today), rounded like a due.
  */
 export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean): number {
-  if (c.status !== 'OPEN' || late.today === null || isCorrection(c)) return 0;
+  if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
   const [y, m, d] = c.date.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const days = toDayNumber(ty, tm, td) - (toDayNumber(y, m, d) + late.terms);
@@ -82,7 +82,7 @@ export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfU
  * A person's due-total in cents: the sum of the already-rounded figures of the claims that count
  * (0 with none). Null (n/a) when the grade in force today has no rate today and no counted claim
  * has a figure.
- * While the person is on hold (`held`), their OPEN claims do not count.
+ * While the person is on hold (`held`), their OPEN and PENDING claims do not count.
  */
 export function personDueCents(
   claims: readonly Claim[],
@@ -106,9 +106,9 @@ export function dueBy(c: Claim, terms: number): string {
   return addDays(c.date, terms);
 }
 
-/** Whether a claim is overdue: OPEN and due by a date before the sheet's today. */
+/** Whether a claim is overdue: OPEN or PENDING and due by a date before the sheet's today. */
 export function isOverdue(c: Claim, terms: number, today: string | null): boolean {
-  return c.status === 'OPEN' && today !== null && dueBy(c, terms) < today;
+  return isOpen(c) && today !== null && dueBy(c, terms) < today;
 }
 
 /**

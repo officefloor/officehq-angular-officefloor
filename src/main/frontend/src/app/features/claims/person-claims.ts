@@ -87,6 +87,19 @@ import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from '
             <button type="button" data-testid="claim-void" (click)="act(c, 'void')">
               Void<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')">
+              Approve<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+            <input
+              [id]="'claim-reject-reason-' + c.id"
+              data-testid="claim-reject-reason"
+              [value]="rejectReasons()[c.id] ?? ''"
+              (input)="setRejectReason(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')">
+              Reject<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             @if (actionError()?.id === c.id) {
               <p role="alert" data-testid="claim-error">{{ actionError()?.text }}</p>
             }
@@ -117,7 +130,7 @@ export class PersonClaims {
   readonly rates = input.required<readonly Rate[]>();
   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
   readonly periods = input.required<readonly Period[]>();
-  /** Whether the person is on hold: their OPEN claims then count in neither claimed nor due. */
+  /** Whether the person is on hold: their OPEN and PENDING claims then count in neither claimed nor due. */
   readonly held = input(false);
   /** A claim the form added or changed. */
   readonly saved = output<Claim>();
@@ -132,6 +145,8 @@ export class PersonClaims {
   private busy = false;
   /** The refusal of the last status change, shown on its claim. */
   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
+  /** The reason typed to reject each pending claim, by claim id. */
+  protected readonly rejectReasons = signal<Record<number, string>>({});
   protected readonly claimed = computed(() =>
     formatCents(countedCents(this.claims(), () => this.held())),
   );
@@ -169,7 +184,15 @@ export class PersonClaims {
     return periodOf(this.periods(), c.date)?.name ?? '';
   }
 
-  /** Open, settle or void a claim; the server refuses a change its status does not allow. */
+  protected setRejectReason(id: number, reason: string): void {
+    this.rejectReasons.update((r) => ({ ...r, [id]: reason }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /**
+   * Open, settle, void, approve or reject a claim (a reject carries its reason); the server refuses a
+   * change its status or the user's role does not allow.
+   */
   protected act(c: Claim, action: ClaimAction): void {
     this.actionError.set(null);
     const sheet = this.session.sheetId();
@@ -177,9 +200,15 @@ export class PersonClaims {
       this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
       return;
     }
-    this.api.changeStatus(sheet, c.id, action).subscribe({
+    const reason = action === 'reject' ? (this.rejectReasons()[c.id] ?? '').trim() : undefined;
+    if (action === 'reject' && !reason) {
+      this.actionError.set({ id: c.id, text: 'Enter a reason to reject the claim.' });
+      return;
+    }
+    this.api.changeStatus(sheet, c.id, action, reason).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
+        if (action === 'reject') this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

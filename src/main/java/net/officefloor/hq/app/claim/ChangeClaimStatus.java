@@ -13,8 +13,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open, settle or void a claim, audit it and answer
- * with it. A change its current status does not allow is refused and writes nothing.
+ * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open, settle, void, approve or reject a claim, audit it
+ * and answer with it. A clerk's settle above the clerk limit makes the claim PENDING; a steward who did not
+ * open it approves it (SETTLED), or any steward rejects it with a reason (OPEN again). A change its current
+ * status or the user's role does not allow is refused and writes nothing.
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -27,7 +29,11 @@ public class ChangeClaimStatus {
                 : request.action().trim().toLowerCase(Locale.ROOT);
         ClaimStatus.Transition transition = ClaimStatus.transition(action);
         if (transition == null) {
-            throw new InvalidSheetRequestException("Choose open, settle or void.");
+            throw new InvalidSheetRequestException("Choose open, settle, void, approve or reject.");
+        }
+        String reason = request.reason() == null ? "" : request.reason().trim();
+        if (action.equals("reject") && reason.isEmpty()) {
+            throw new InvalidSheetRequestException("Enter a reason to reject the claim.");
         }
         Claim existing = store.find(sheet, id);
         if (existing != null) {
@@ -38,11 +44,13 @@ public class ChangeClaimStatus {
         Claim changed = change.after();
         // a voided claim keeps its number, and its line carries it
         String number = changed.number();
-        audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
+        String event = change.made().event();
+        audit.record(event + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
                 + changed.date() + (number != null ? " number=" + number : "")
                 + (ClaimStatus.SETTLED.equals(changed.status()) ? " due=" + (changed.due() != null ? changed.due() : "n/a")
-                        : ""));
+                        : "")
+                + ("CLAIM_REJECTED".equals(event) ? " reason=" + reason : ""));
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(changed);
     }
