@@ -1,0 +1,56 @@
+diff --git a/src/main/java/net/officefloor/hq/app/grade/ApplyGradeMerge.java b/src/main/java/net/officefloor/hq/app/grade/ApplyGradeMerge.java
+index 4d4d7fc7b..980012102 100644
+--- a/src/main/java/net/officefloor/hq/app/grade/ApplyGradeMerge.java
++++ b/src/main/java/net/officefloor/hq/app/grade/ApplyGradeMerge.java
+@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /**
+  * Merges a grade into another (GRADE_MERGED): every person whose grade in force on the sheet's today is the merged
+  * grade is given the other from the sheet's today, in list order, exactly as the person form's save would (the
+- * version raised, PERSON_EDITED and the rollup lines), then the rollup lines of the merge as a whole. A retired grade to merge into is refused.
++ * version raised, PERSON_EDITED and the rollup lines), then the rollup lines of the merge as a whole. Then, retroactively, every grade record of each moved
++ * person on the merged grade becomes the other grade. A retired grade to merge into is refused.
+  */
+ public class ApplyGradeMerge {
+     public void apply(@PathVariable("sheetId") String sheetId, @Val GradeMergeRequest request, SheetRepository sheets,
+@@ -44,6 +45,10 @@ public class ApplyGradeMerge {
+             rollup.record(id, request.user(), before);
+             changed.add(edited);
+         }
++        // the merge is retroactive: every grade record of a moved person on the merged grade becomes the other
++        for (PersonResponse moved : changed) {
++            people.regrade(id, moved.id(), request.from(), request.into());
++        }
+         // then the merge as a whole: the figures that moved since before it
+         rollup.record(id, request.user(), start);
+         out.set(new GradeMergeResponse(changed.size(), changed));
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index c206ec897..1649c2623 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -307,6 +307,12 @@ public class PersonRepository {
+      * Record the person's grade from a date (null: from the beginning of time), replacing one from that same date;
+      * a grade recorded from a later date is kept and takes over from its own from-date.
+      */
++    /** Every grade record of the person on grade {@code from}, whatever its date, becomes grade {@code into}. */
++    public void regrade(String sheetId, long id, String from, String into) {
++        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?",
++                into, sheetId, id, from);
++    }
++
+     public void setGrade(String sheetId, long id, String grade, java.time.LocalDate from) {
+         java.sql.Date fromDate = from == null ? null : java.sql.Date.valueOf(from);
+         int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ?"
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml
+index 38dce4433..be1b49d78 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml
+@@ -1,6 +1,8 @@
+ # Merge a grade into another (POST /api/sheets/{sheetId}/grades/merge): GRADE_MERGED, then every person whose grade
+ # in force on the sheet's today is the merged grade is given the other from the sheet's today, in list order, each
+-# as the person form's save would (PERSON_EDITED and the rollup lines). Anyone but a steward, the same grade twice,
++# as the person form's save would (PERSON_EDITED and the rollup lines);
++# then, retroactively, every grade record of each moved person on the merged grade becomes the other grade, and the
++# rollup lines of the merge as a whole. Anyone but a steward, the same grade twice,
+ # or a grade other than A, B or C is refused with 400 and writes nothing. Answers how many people moved.
+ validate:
+   class: net.officefloor.hq.app.grade.ValidateGradeMerge
