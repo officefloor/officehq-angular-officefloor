@@ -28,7 +28,7 @@ export interface Person {
   held: boolean;
   /** Their holds, oldest first: their OPEN and PENDING claims dated within one (unless bound by a statement) count in no live total. */
   holds: HoldSpan[];
-  /** The ids of the other people on the sheet named as their patrons. */
+  /** The ids of the other people on the sheet named as their patrons, in the order named (shares are split in this order). */
   patronIds: number[];
   /** Their own terms (whole days a claim is due by after its date); null when they have none. */
   terms: number | null;

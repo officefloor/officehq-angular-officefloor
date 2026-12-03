@@ -1023,19 +1023,33 @@ export class People {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-  /** A person's patrons' names, sorted, comma and space separated. */
+  /**
+   * A person's patrons' shares in hundredths, in the order named: 100.00 split equally, each share
+   * rounded half to even, the remainder to the first-named patron.
+   */
+  private patronShares(p: Person): { id: number; share: number }[] {
+    const ids = p.patronIds ?? [];
+    if (ids.length === 0) return [];
+    const each = divHalfEven(10000, ids.length);
+    const first = 10000 - each * (ids.length - 1);
+    return ids.map((id, i) => ({ id, share: i === 0 ? first : each }));
+  }
+
+  /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   protected patronNamesOf(p: Person): string {
     const names = new Map(this.people().map((x) => [x.id, x.name]));
-    return (p.patronIds ?? [])
-      .map((id) => names.get(id))
-      .filter((n): n is string => n !== undefined)
-      .sort((a, b) => a.localeCompare(b))
+    return this.patronShares(p)
+      .map(({ id, share }) => ({ name: names.get(id), share }))
+      .filter((x): x is { name: string; share: number } => x.name !== undefined)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((x) => `${x.name} ${formatCents(x.share)}`)
       .join(', ');
   }
 
   /**
-   * A person's backing: their patrons' settled figures over their SETTLED claims dated within the 90
-   * days up to and including the sheet's today, each at its frozen figure (0.00 with none).
+   * A person's backing: over their patrons, each patron's settled figures (their SETTLED claims dated
+   * within the 90 days up to and including the sheet's today, each at its frozen figure) times their
+   * share divided by 100, the sum rounded half to even (0.00 with none).
    */
   protected backingOf(p: Person): string {
     const today = this.session.today();
@@ -1044,17 +1058,21 @@ export class People {
     const floor = this.session.floorOn();
     const late = this.session.late();
     const byId = new Map(this.people().map((x) => [x.id, x]));
-    let total = 0;
-    for (const id of p.patronIds ?? []) {
+    // cents times hundredths of a share: ten-thousandths of a cent
+    let weighted = 0;
+    for (const { id, share } of this.patronShares(p)) {
       const patron = byId.get(id);
       const claims = this.claimsOf(id);
+      let figure = 0;
       for (const c of claims) {
         if (c.status !== 'SETTLED' || c.date < since || c.date > today) continue;
-        total += c.due !== null
+        figure += c.due !== null
           ? toCents(c.due)
           : (claimDueCents(c, this.rates(), patron?.grades ?? [], floor, late, claims) ?? 0);
       }
+      weighted += figure * share;
     }
+    const total = divHalfEven(weighted, 10000);
     return formatCents(total);
   }
 
@@ -1457,4 +1475,12 @@ function trimmedSum(figures: readonly number[]): number {
 function liveHoldsOf(p: Person, today: string | null): readonly HoldSpan[] {
   const retired = p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
   return retired ? [...p.holds, { from: null, to: null }] : p.holds;
+}
+
+/** a / b (b > 0, both whole) rounded half to even. */
+function divHalfEven(a: number, b: number): number {
+  const q = Math.floor(a / b);
+  const r = a - q * b;
+  if (r * 2 > b || (r * 2 === b && q % 2 !== 0)) return q + 1;
+  return q;
 }

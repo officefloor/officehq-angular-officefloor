@@ -43,7 +43,7 @@ public class PersonStore {
         List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
-        jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
+        jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named",
                 (java.sql.ResultSet rs) -> {
                     patrons.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getLong(2));
                 }, sheetId);
@@ -131,7 +131,7 @@ public class PersonStore {
     private Person withPatrons(String sheetId, Person p) {
         return p == null ? null
                 : complete(p, jdbc.queryForList(
-                        "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
+                        "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named",
                         Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
                         aliasesOf(sheetId, p.id()), sheets.today(sheetId).toString());
     }
@@ -413,7 +413,7 @@ public class PersonStore {
                 from.name(), nameKey(from.name()));
         // patrons: the merged person's are added to the other's; whoever named them names the other
         List<Long> theirPatrons = jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ?"
-                + " AND person_id = ? ORDER BY patron_id", Long.class, sheetId, f);
+                + " AND person_id = ? ORDER BY named", Long.class, sheetId, f);
         List<Long> namingThem = jdbc.queryForList("SELECT person_id FROM person_patron WHERE sheet_id = ?"
                 + " AND patron_id = ? ORDER BY person_id", Long.class, sheetId, f);
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, f, f);
