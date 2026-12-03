@@ -100,6 +100,20 @@ import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from '
             <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')">
               Reject<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+            <select
+              [id]="'claim-reassign-to-' + c.id"
+              data-testid="claim-reassign-to"
+              (change)="setReassignTo(c.id, asValue($event))"
+            >
+              <option value="" [selected]="!reassignTo()[c.id]">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="reassignTo()[c.id] === '' + o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button type="button" data-testid="claim-reassign" (click)="reassign(c)">
+              Move<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             @if (actionError()?.id === c.id) {
               <p role="alert" data-testid="claim-error">{{ actionError()?.text }}</p>
             }
@@ -132,6 +146,8 @@ export class PersonClaims {
   readonly periods = input.required<readonly Period[]>();
   /** Whether the person is on hold: their OPEN and PENDING claims then count in neither claimed nor due. */
   readonly held = input(false);
+  /** Everyone on the sheet: a claim can be moved to any of them but its own person. */
+  readonly people = input<readonly { id: number; name: string }[]>([]);
   /** A claim the form added or changed. */
   readonly saved = output<Claim>();
 
@@ -147,6 +163,9 @@ export class PersonClaims {
   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
   /** The reason typed to reject each pending claim, by claim id. */
   protected readonly rejectReasons = signal<Record<number, string>>({});
+  /** The person each claim is to be moved to (a person id), by claim id. */
+  protected readonly reassignTo = signal<Record<number, string>>({});
+  protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
   protected readonly claimed = computed(() =>
     formatCents(countedCents(this.claims(), () => this.held())),
   );
@@ -187,6 +206,37 @@ export class PersonClaims {
   protected setRejectReason(id: number, reason: string): void {
     this.rejectReasons.update((r) => ({ ...r, [id]: reason }));
     if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  protected setReassignTo(id: number, personId: string): void {
+    this.reassignTo.update((r) => ({ ...r, [id]: personId }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Move a claim to the person chosen for it; the server refuses anyone but a steward, or a settled or void claim. */
+  protected reassign(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const to = this.reassignTo()[c.id] ?? '';
+    if (!to) {
+      this.actionError.set({ id: c.id, text: 'Choose the person to move the claim to.' });
+      return;
+    }
+    this.api.reassign(sheet, c.id, Number(to)).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.reassignTo.update((r) => ({ ...r, [c.id]: '' }));
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
   }
 
   /**

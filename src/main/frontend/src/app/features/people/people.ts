@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, counts, countedCents, formatCents, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, byListed, counts, countedCents, formatCents, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
@@ -171,6 +171,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                   [held]="p.held"
                   [rates]="rates()"
                   [periods]="periods()"
+                  [people]="people()"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -420,12 +421,12 @@ export class People {
     return this.claimsByPerson().get(personId) ?? People.NO_CLAIMS;
   }
 
-  /** A claim was added (goes first: newest first) or changed (stays in place). */
+  /** A claim was added (goes first: newest first) or changed (stays in place; a moved one goes first under its new person). */
   protected claimSaved(saved: Claim): void {
     this.claims.update((list) =>
       list.some((c) => c.id === saved.id)
         ? list.map((c) => (c.id === saved.id ? saved : c))
-        : [saved, ...list].sort((a, b) => b.id - a.id),
+        : [saved, ...list].sort(byListed),
     );
   }
 
@@ -457,7 +458,7 @@ export class People {
         if (this.session.sheetId() !== sheet) return;
         this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
         this.claims.update((list) =>
-          [...list.filter((c) => c.personId !== person.id), ...claims].sort((a, b) => b.id - a.id),
+          [...list.filter((c) => c.personId !== person.id), ...claims].sort(byListed),
         );
       },
       error: (e: unknown) => {

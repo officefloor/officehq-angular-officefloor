@@ -7,11 +7,12 @@ package net.officefloor.hq.app.claim;
  * settled while its grade had no rate), and openedBy: the user who opened it (null if never opened);
  * stated: whether the person's last statement bound it, statedDue the figure it was bound to (two
  * decimals; null when it had none); corrects: the number of the settled claim a correction (negative
- * amount) corrects, null for any other claim.
+ * amount) corrects, null for any other claim; listed: its place in its person's list (higher is listed first:
+ * newest first, and a claim moved to a person is listed first under them).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
-        boolean stated, String statedDue, String corrects) {
+        boolean stated, String statedDue, String corrects, long listed) {
 
     /** Whether this claim is a correction: a negative amount, due with no floor and no late charge. */
     public boolean correction() {

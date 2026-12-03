@@ -2,7 +2,6 @@ package net.officefloor.hq.app.claim;
 
 import java.sql.Date;
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.util.List;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.settings.SettingsStore;
@@ -30,16 +29,16 @@ public class ClaimStore {
 
     public List<Claim> list(String sheetId) {
         return jdbc.query(
-                "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
+                "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId);
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                due(rs.getBigDecimal(11)), rs.getString(12));
+                due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13));
     }
 
     /**
@@ -103,7 +102,7 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
-                made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects()),
+                made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed()),
                 made);
     }
 
@@ -184,7 +183,7 @@ public class ClaimStore {
 
     /** A person's claims on the sheet, newest first. */
     public List<Claim> listOfPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC, id DESC",
                 ClaimStore::row, sheetId, personId);
     }
 
@@ -263,7 +262,7 @@ public class ClaimStore {
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS);
+                    new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, fields.amount());
@@ -272,7 +271,8 @@ public class ClaimStore {
             ps.setString(6, fields.corrects());
             return ps;
         }, keys);
-        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null, false, null);
+        long id = keys.getKey().longValue();
+        return claim(id, personId, fields, ClaimStatus.DRAFT, null, null, null, false, null, listedOf(sheetId, id));
     }
 
     /**
@@ -298,7 +298,7 @@ public class ClaimStore {
             throw new ClaimNotDraftException();
         }
         return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
-                owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue());
+                owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue(), owner.get(0).listed());
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -308,9 +308,9 @@ public class ClaimStore {
     }
 
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
-            String due, String openedBy, boolean stated, String statedDue) {
+            String due, String openedBy, boolean stated, String statedDue, long listed) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects());
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed);
     }
 
     /**
@@ -330,6 +330,51 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(
                     "A correction must name the number of a settled claim of the same person.");
         }
+    }
+
+    private long listedOf(String sheetId, long id) {
+        return jdbc.queryForObject("SELECT listed FROM claim WHERE id = ? AND sheet_id = ?", Long.class, id, sheetId);
+    }
+
+    /** A move of a claim to another person: the claim as it was and as it is now. */
+    public record Moved(Claim before, Claim after) {
+    }
+
+    /** The statuses a claim may be moved to another person from. */
+    private static final java.util.Set<String> MOVABLE = java.util.Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN,
+            ClaimStatus.PENDING);
+
+    /**
+     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its number and date,
+     * loses any figure a statement bound it to (live again) and is listed first under its new person.
+     * Refused (nothing written) when there is no such claim or person, the person is its own, or its status
+     * does not allow it.
+     */
+    public Moved move(String sheetId, long id, long toPersonId) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        if (!MOVABLE.contains(claim.status())) {
+            throw new InvalidSheetRequestException("Only a draft, open or pending claim can be moved to another person.");
+        }
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",
+                Integer.class, toPersonId, sheetId);
+        if (n == null || n == 0) {
+            throw new InvalidSheetRequestException(NO_PERSON);
+        }
+        if (toPersonId == claim.personId()) {
+            throw new InvalidSheetRequestException("Choose another person to move the claim to.");
+        }
+        int updated = jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                + "listed = NEXT VALUE FOR claim_listed_seq WHERE id = ? AND sheet_id = ? AND status = ?",
+                toPersonId, id, sheetId, claim.status());
+        if (updated != 1) {
+            throw new InvalidSheetRequestException("Only a draft, open or pending claim can be moved to another person.");
+        }
+        return new Moved(claim, find(sheetId, id));
     }
 
     /** Remove every claim (test reset). */

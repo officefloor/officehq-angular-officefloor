@@ -25,6 +25,13 @@ export interface Claim {
   statedDue: string | null;
   /** The number of the settled claim this correction (a negative amount) corrects; null for any other claim. */
   corrects: string | null;
+  /** The claim's place in its person's list: higher is listed first (newest first; a moved claim goes first). */
+  listed: number;
+}
+
+/** Claims in list order: newest first, a claim moved to its person first. */
+export function byListed(a: Claim, b: Claim): number {
+  return b.listed - a.listed || b.id - a.id;
 }
 
 /** Whether a claim is a correction: a negative amount, due with no floor and no late charge. */
@@ -101,6 +108,11 @@ export class ClaimsApi {
   /** Open the selected claims that can be opened, numbered in list order; the rest are refused. */
   bulkOpen(sheetId: string, ids: readonly number[]): Observable<BulkOpenResult> {
     return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });
+  }
+
+  /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only). */
+  reassign(sheetId: string, id: number, personId: number): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/person`, { personId });
   }
 
   /** Change a claim's status; a reject carries its reason. */

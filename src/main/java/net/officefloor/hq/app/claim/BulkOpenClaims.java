@@ -45,7 +45,7 @@ public class BulkOpenClaims {
                 found.add(c);
             }
         }
-        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Comparator.comparingLong(Claim::id).reversed()));
+        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
         ClaimStatus.Transition transition = ClaimStatus.transition("open");
         List<Claim> opened = new ArrayList<>();
         for (Claim c : found) {
