@@ -1,0 +1,91 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index 53c3d1dc6..5c5d34562 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * order (people in the order they were added, newest claim first within a person), by exactly the rules of
+  * settling one claim. A claim that goes to PENDING counts as settled; one that cannot be settled is left as
+  * it is and counted as refused. Each settled claim is audited as a single settle is.
+- * A bulk settle that settles at least one claim is a batch: each claim it settled carries the batch's number.
++ * All or nothing: when any selected claim would be refused, none is settled and every one counts as refused.
++ * A bulk settle that settles at least one claim is a batch (audited BATCH_SETTLED after the claims' lines): each claim it settled carries the batch's number.
+  */
+ public class BulkSettleClaims {
+     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
+@@ -56,7 +57,23 @@ public class BulkSettleClaims {
+         found.sort(Comparator.comparingLong(Claim::personId)
+                 .thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
+         ClaimStatus.Transition transition = ClaimStatus.transition("settle");
++        // all or nothing: when any selected claim would be refused, none is settled and every one is refused
++        boolean anyRefused = refused > 0;
++        for (Claim c : found) {
++            if (anyRefused) break;
++            try {
++                periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.dueBy()));
++                store.checkStatus(sheet, c.id(), transition, by);
++            } catch (InvalidSheetRequestException e) {
++                anyRefused = true;
++            }
++        }
++        if (anyRefused) {
++            response.send(new BulkSettleResult(0, ids.size(), List.of(), null));
++            return;
++        }
+         List<Claim> settled = new ArrayList<>();
++        java.math.BigDecimal total = java.math.BigDecimal.ZERO.setScale(2);
+         for (Claim c : found) {
+             Rollup.Snapshot before;
+             ClaimStore.Changed change;
+@@ -76,12 +93,17 @@ public class BulkSettleClaims {
+             }
+             rollup.report(sheet, by, before);
+             settled.add(changed);
++            if (ClaimStatus.SETTLED.equals(changed.status()) && changed.due() != null) {
++                total = total.add(new java.math.BigDecimal(changed.due()));
++            }
+         }
+         Integer batch = null;
+         if (!settled.isEmpty()) {
+             // a bulk settle that settles at least one claim is the sheet's next batch
+             batch = sheets.nextBatch(sheet);
+             settled = store.assignBatch(sheet, settled, batch);
++            audit.record("BATCH_SETTLED sheet=" + sheet + " by=" + by + " batch=" + batch + " count="
++                    + settled.size() + " total=" + total.setScale(2).toPlainString());
+         }
+         response.send(new BulkSettleResult(settled.size(), refused, settled, batch));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 24ebb13a0..4922b1f4d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -92,6 +92,20 @@ public class ClaimStore {
+ 
+     public Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user)
+             throws InvalidSheetRequestException {
++        return changeStatus(sheetId, id, transition, user, false);
++    }
++
++    /**
++     * Refuse (throwing exactly as {@link #changeStatus} would) when the claim cannot be moved by the
++     * transition; writes nothing. Returns the change that would be made (PENDING for a clerk above the limit).
++     */
++    public ClaimStatus.Transition checkStatus(String sheetId, long id, ClaimStatus.Transition transition, String user)
++            throws InvalidSheetRequestException {
++        return changeStatus(sheetId, id, transition, user, true).made();
++    }
++
++    private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
++            boolean checkOnly) throws InvalidSheetRequestException {
+         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                 ClaimStore::row, id, sheetId);
+         if (found.isEmpty()) {
+@@ -191,6 +205,9 @@ public class ClaimStore {
+         // settling one at a time (or a rejection back to OPEN) leaves the claim in no batch; a bulk settle
+         // sets the batch afterwards (assignBatch); approving keeps the batch that sent it to PENDING
+         Integer batch = (!approving && ClaimStatus.SETTLED.equals(transition.to())) || rejecting ? null : claim.batch();
++        if (checkOnly) {
++            return new Changed(claim, claim, made);
++        }
+         int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ?, settle_batch = ? "
+                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
+                 made.to(), number, settledDue, openedBy, batch, id, sheetId, claim.status());
