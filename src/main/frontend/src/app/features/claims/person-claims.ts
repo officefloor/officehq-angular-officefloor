@@ -305,6 +305,17 @@ import { ClaimTimeline } from './claim-timeline';
           <button type="button" data-testid="claim-redate" (click)="redate(c)">
             Re-date<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
+          <label [for]="'claim-due-by-new-' + c.id">New due-by</label>
+          <input
+            [id]="'claim-due-by-new-' + c.id"
+            type="date"
+            data-testid="claim-due-by-new"
+            [value]="dueBys()[c.id] ?? ''"
+            (input)="onDueBy($event, c)"
+          />
+          <button type="button" data-testid="claim-set-due-by" (click)="setDueBy(c)">
+            Set due-by<span class="visually-hidden"> of claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
           <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
           <input
             [id]="'claim-split-amount-' + c.id"
@@ -629,6 +640,37 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be re-dated.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The new due-by typed for each claim, by claim id. */
+  protected readonly dueBys = signal<Readonly<Record<number, string>>>({});
+
+  protected onDueBy(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.dueBys.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async setDueBy(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const date = (this.dueBys()[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.actionError.set({ id: c.id, message: 'Pick the claim\'s new due-by (yyyy-mm-dd).' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.setDueBy(c.id, date);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim\'s due-by could not be set.' });
     } finally {
       this.acting.delete(c.id);
     }

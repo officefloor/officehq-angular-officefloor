@@ -155,7 +155,7 @@ public class ClaimRepository {
         record Due(long id, LocalDate date, LocalDate dueBy, Integer terms) {
         }
         List<Due> dues = jdbc.query("SELECT id, claim_date, due_by, due_terms FROM claim WHERE sheet_id = ? "
-                + "AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
+                + "AND status NOT IN ('SETTLED', 'VOID') AND due_by_set = FALSE AND due_by >= ?",
                 (rs, n) -> new Due(rs.getLong("id"), rs.getDate("claim_date").toLocalDate(),
                         rs.getDate("due_by").toLocalDate(), (Integer) rs.getObject("due_terms")),
                 sheetId, Date.valueOf(holiday));
@@ -424,6 +424,15 @@ public class ClaimRepository {
     public boolean redate(String sheetId, long id, LocalDate date) {
         return jdbc.update("UPDATE claim SET claim_date = ? WHERE sheet_id = ? AND id = ? "
                 + "AND status IN ('OPEN', 'PENDING')", Date.valueOf(date), sheetId, id) == 1;
+    }
+
+    /**
+     * Set a DRAFT, OPEN or PENDING claim's due-by directly; it stays as set (a holiday added later does not move
+     * it). False when it is in no such status.
+     */
+    public boolean setDueBy(String sheetId, long id, LocalDate dueBy) {
+        return jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE sheet_id = ? AND id = ? "
+                + "AND status IN ('DRAFT', 'OPEN', 'PENDING')", Date.valueOf(dueBy), sheetId, id) == 1;
     }
 
     /** Lock a claim's row for the rest of the transaction; false when the sheet has no such claim. */
