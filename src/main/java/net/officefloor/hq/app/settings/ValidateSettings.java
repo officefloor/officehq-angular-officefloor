@@ -22,7 +22,7 @@ public class ValidateSettings {
             "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold",
             "clerk-limit-A", "clerk-limit-B", "clerk-limit-C");
 
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, net.officefloor.hq.app.grade.GradeRepository grades, @RequestBody @Valid SettingsRequest request, Out<ValidSettings> body)
             throws InvalidSettingException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
         boolean limitChanged = request.clerkLimit() != null;
@@ -344,8 +344,8 @@ public class ValidateSettings {
         if (defaultGradeChanged) {
             String text = request.defaultGrade().trim();
             if (!text.isEmpty()) {
-                if (!GRADES.contains(text)) {
-                    throw new InvalidSettingException("The default grade must be A, B or C, or blank for A.");
+                if (!grades.isGrade(sheetId, text)) {
+                    throw new InvalidSettingException("The default grade must be one of the sheet's grades, or blank for A.");
                 }
                 defaultGrade = text;
             }

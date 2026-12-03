@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * nothing. An archived sheet refuses it.
  */
 public class ValidateBulkGrade {
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, net.officefloor.hq.app.grade.GradeRepository grades,
             @RequestBody @Valid BulkGradeRequest request, Out<BulkGradeRequest> body)
             throws InvalidPersonException, ViewerRefusedException {
         if (viewerSettings.archived(sheetId == null ? "" : sheetId.trim())) {
@@ -27,8 +27,8 @@ public class ValidateBulkGrade {
         }
         boolean viewer = SettingsRepository.VIEWER.equals(viewerSettings.roleOf(sheetId == null ? "" : sheetId.trim(),
                 request.user() == null ? "" : request.user().trim()));
-        if (request.grade() == null || !ValidatePerson.GRADES.contains(request.grade())) {
-            throw new InvalidPersonException("The grade must be A, B or C.");
+        if (request.grade() == null || !grades.grades(sheetId).contains(request.grade())) {
+            throw new InvalidPersonException("The grade must be one of the sheet's grades.");
         }
         String from = request.from() == null || request.from().isBlank() ? null : request.from().trim();
         if (from != null) {

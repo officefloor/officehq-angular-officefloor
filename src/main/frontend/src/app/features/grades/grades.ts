@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
-import { GRADES, Grade, People } from '../people/people.service';
+import { Grade, People } from '../people/people.service';
 import { Grades } from './grades.service';
 
 function refusal(err: unknown, fallback: string): string {
@@ -24,10 +24,21 @@ function refusal(err: unknown, fallback: string): string {
           </li>
         }
       </ul>
+      <form (submit)="add($event)" aria-label="Add a grade">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input
+          id="grade-add-code"
+          data-testid="grade-add-code"
+          autocomplete="off"
+          [value]="code()"
+          (input)="onCode($event)"
+        />
+        <button type="submit" data-testid="grade-add" [disabled]="busy()">Add grade</button>
+      </form>
       <form (submit)="submit($event)" aria-label="Retire a grade">
         <label for="grade-retire-select">Grade to retire</label>
         <select id="grade-retire-select" data-testid="grade-retire-select" (change)="onGrade($event)">
-          @for (g of choices; track g) {
+          @for (g of choices(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -36,13 +47,13 @@ function refusal(err: unknown, fallback: string): string {
       <form (submit)="merge($event)" aria-label="Merge a grade into another">
         <label for="grade-merge-from">Grade to merge</label>
         <select id="grade-merge-from" data-testid="grade-merge-from" (change)="onMergeFrom($event)">
-          @for (g of choices; track g) {
+          @for (g of choices(); track g) {
             <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
           }
         </select>
         <label for="grade-merge-into">Into grade</label>
         <select id="grade-merge-into" data-testid="grade-merge-into" (change)="onMergeInto($event)">
-          @for (g of choices; track g) {
+          @for (g of choices(); track g) {
             <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
           }
         </select>
@@ -59,14 +70,16 @@ function refusal(err: unknown, fallback: string): string {
 })
 export class GradesSection {
   protected readonly grades = inject(Grades);
-  protected readonly choices = GRADES;
-  protected readonly grade = signal<string>(GRADES[0]);
+  protected readonly choices = this.grades.codes;
+  protected readonly grade = signal<string>('A');
+  /** The code typed for a new grade. */
+  protected readonly code = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly people = inject(People);
   private readonly session = inject(Session);
-  protected readonly mergeFrom = signal<Grade>(GRADES[0]);
-  protected readonly mergeInto = signal<Grade>(GRADES[1]);
+  protected readonly mergeFrom = signal<Grade>('A');
+  protected readonly mergeInto = signal<Grade>('B');
   /** How many people the last merge moved; null while one runs or before any. */
   protected readonly merged = signal<number | null>(null);
 
@@ -100,6 +113,36 @@ export class GradesSection {
       this.merged.set(await this.people.mergeGrade(this.mergeFrom(), this.mergeInto()));
     } catch (err: unknown) {
       this.error.set(refusal(err, 'The grade could not be merged.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected onCode(e: Event): void {
+    this.code.set((e.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  /** Add the typed code as a grade (GRADE_ADDED); one to three capital letters, not already a grade. */
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set(null);
+    const code = this.code().trim();
+    if (!/^[A-Z]{1,3}$/.test(code)) {
+      this.error.set('A grade\'s code must be one to three capital letters.');
+      return;
+    }
+    if (this.choices().includes(code)) {
+      this.error.set(`The grade ${code} already exists.`);
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.grades.add(code);
+      this.code.set('');
+    } catch (err: unknown) {
+      this.error.set(refusal(err, 'The grade could not be added.'));
     } finally {
       this.busy.set(false);
     }

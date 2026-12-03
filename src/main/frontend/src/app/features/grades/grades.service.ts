@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
@@ -9,6 +9,8 @@ export interface GradeState {
   retired: boolean;
 }
 
+const BUILT_IN: readonly string[] = ['A', 'B', 'C'];
+
 /** The grades of the active sheet, A first, each with whether it is retired. */
 @Injectable({ providedIn: 'root' })
 export class Grades {
@@ -17,6 +19,12 @@ export class Grades {
   private request = 0;
 
   readonly list = signal<GradeState[]>([]);
+
+  /** The sheet's grade codes in order: A, B and C, then those added to it (just A, B and C until they are read). */
+  readonly codes = computed<readonly string[]>(() => {
+    const list = this.list();
+    return list.length ? list.map((g) => g.grade) : BUILT_IN;
+  });
 
   constructor() {
     effect(() => {
@@ -40,6 +48,20 @@ export class Grades {
       if (token === this.request && this.session.sheet()?.id === sheet.id) this.list.set(res.grades);
     } catch {
       // the list stays empty
+    }
+  }
+
+  /** Add a grade (its code, sent as typed). Rejects when the store refuses it. */
+  async add(grade: string): Promise<void> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const res = await firstValueFrom(
+      this.http.post<{ grades: GradeState[] }>(`${this.base(sheet.id)}/add`, { user, grade }),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      this.request++;
+      this.list.set(res.grades);
     }
   }
 

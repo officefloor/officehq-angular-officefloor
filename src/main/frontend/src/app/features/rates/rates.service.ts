@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { GRADES } from '../people/people.service';
+import { Grades } from '../grades/grades.service';
 
 export interface Rate {
   grade: string;
@@ -70,6 +70,7 @@ function byGradeThenFrom(a: Rate, b: Rate): number {
 export class Rates {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly gradeCodes = inject(Grades).codes;
 
   readonly list = signal<Rate[]>([]);
   /** The rates of the sheets the sheet falls back to (its parents, then the sheet it was cloned from), each marked with its level. */
@@ -136,7 +137,7 @@ export class Rates {
   /** Each grade's rate in force on the first day of each calendar month, keyed by grade then month; absent when none. */
   readonly calendar = computed(() => {
     const out = new Map<string, Map<string, string>>();
-    for (const g of GRADES) {
+    for (const g of this.gradeCodes()) {
       const months = new Map<string, string>();
       for (const m of this.calendarMonths()) {
         const r = this.rateOn(g, `${m}-01`);

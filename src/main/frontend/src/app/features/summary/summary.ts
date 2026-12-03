@@ -6,7 +6,8 @@ import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
 import { formatCents, toCents } from '../claims/money';
 import { gradeOn } from '../people/grades';
-import { GRADES, People } from '../people/people.service';
+import { People } from '../people/people.service';
+import { Grades } from '../grades/grades.service';
 import { Periods } from '../periods/periods.service';
 import { Settings } from '../settings/settings.service';
 
@@ -159,6 +160,7 @@ export class SummarySection {
   private readonly periods = inject(Periods);
   private readonly settings = inject(Settings);
   private readonly http = inject(HttpClient);
+  private readonly gradeCodes = inject(Grades).codes;
 
   /** The id of the sheet to compare this one with, and the lines of the last comparison:
    *  per grade of this sheet, `<grade> <this sheet's due-total> <the other sheet's>`. */
@@ -211,7 +213,7 @@ export class SummarySection {
   protected readonly byGrade = computed(() => {
     const today = this.session.figureToday() ?? '';
     const current = this.people.list().filter((p) => p.retiredFrom === null);
-    return GRADES.map((grade) => {
+    return this.gradeCodes().map((grade) => {
       const mine = current.filter((p) => (gradeOn(p.grades, today) ?? p.grade) === grade);
       const cents = mine.reduce((s, p) => {
         const d = this.claims.dueTotal(p.id, p.grades);

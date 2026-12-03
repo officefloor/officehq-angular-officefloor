@@ -8,7 +8,7 @@ import { formatCents, toCents } from '../claims/money';
 import { Crews } from '../crews/crews.service';
 import { crewDueCents } from '../crews/crews';
 import { Settings } from '../settings/settings.service';
-import { GRADES } from '../people/people.service';
+import { Grades } from '../grades/grades.service';
 import { gradeOn } from '../people/grades';
 
 // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
@@ -65,6 +65,7 @@ import { gradeOn } from '../people/grades';
 export class HeaderCounters {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
+  private readonly gradeCodes = inject(Grades).codes;
   private readonly session = inject(Session);
   private readonly crews = inject(Crews);
   private readonly settings = inject(Settings);
@@ -122,7 +123,7 @@ export class HeaderCounters {
       people: d.people ? distinctPeople(everyone.map((p) => p.names)) : list.length + d.peopleCount,
       due: formatCents(trimmedSum(dues)),
       overdue: formatCents(trimmedSum(overdues)),
-      grades: GRADES.map((grade) => {
+      grades: this.gradeCodes().map((grade) => {
         const own = list
           .filter((p) => p.retiredFrom === null && (gradeOn(p.grades, today) ?? p.grade) === grade)
           .reduce((sum, p) => {

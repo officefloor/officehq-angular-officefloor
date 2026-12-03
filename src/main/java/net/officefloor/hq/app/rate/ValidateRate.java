@@ -9,30 +9,28 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
-import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidateRate {
-    static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     private static final BigDecimal MAX = new BigDecimal("99999.99");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, net.officefloor.hq.app.grade.GradeRepository grades, @PathVariable("grade") String grade, @RequestBody @Valid RateRequest request,
             Out<ValidRate> body) throws InvalidRateException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
-        body.set(check(request.user().trim(), grade, request.rate(), request.from(), request.to()));
+        body.set(check(grades.grades(sheetId), request.user().trim(), grade, request.rate(), request.from(), request.to()));
     }
 
     /** Checks one rate with the rate form's rules; the rate as it would be set. */
-    static ValidRate check(String user, String grade, String rateText, String fromInput, String toInput) throws InvalidRateException {
+    static ValidRate check(java.util.Collection<String> grades, String user, String grade, String rateText, String fromInput, String toInput) throws InvalidRateException {
         String g = grade == null ? "" : grade.trim();
-        if (!GRADES.contains(g)) {
-            throw new InvalidRateException("The grade must be A, B or C.");
+        if (!grades.contains(g)) {
+            throw new InvalidRateException("The grade must be one of the sheet's grades.");
         }
         String rate = rateText == null ? "" : rateText.trim();
         if (rate.isEmpty()) {

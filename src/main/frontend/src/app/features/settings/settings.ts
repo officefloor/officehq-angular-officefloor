@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { FigurePipe } from '../../core/locale';
 import { AMOUNT_PATTERN, RATE_PATTERN } from '../claims/money';
 import { GRADES, Grade, People } from '../people/people.service';
+import { Grades } from '../grades/grades.service';
 import { PERM_ACTIONS, PermAction, ROLES, Role, STANDING_PERMS, Settings, SettingsChange } from './settings.service';
 
 function refusal(err: unknown): string | null {
@@ -243,7 +244,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
           (input)="onProofKinds($event)"
           (focus)="onFocus('proofKinds')"
         />
-        <label for="setting-default-grade">Default grade (A, B or C: the grade a quick-added person, or an import line with a blank grade, takes; blank: A)</label>
+        <label for="setting-default-grade">Default grade (one of the sheet's grades: the grade a quick-added person, or an import line with a blank grade, takes; blank: A)</label>
         <input
           id="setting-default-grade"
           data-testid="setting-default-grade"
@@ -685,6 +686,7 @@ export class SettingsSection {
   private readonly people = inject(People);
   protected readonly roles = ROLES;
   protected readonly grades = GRADES;
+  private readonly sheetGrades = inject(Grades).codes;
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standingPerms = STANDING_PERMS;
   /** The permission entries typed in, by action. */
@@ -1322,8 +1324,8 @@ export class SettingsSection {
     }
     if (this.touched.has('defaultGrade')) {
       const grade = this.defaultGrade().trim();
-      if (grade && !(this.grades as readonly string[]).includes(grade)) {
-        this.settingsError.set('The default grade must be A, B or C, or blank for A.');
+      if (grade && !this.sheetGrades().includes(grade)) {
+        this.settingsError.set('The default grade must be one of the sheet\'s grades, or blank for A.');
         return;
       }
       change.defaultGrade = grade;

@@ -9,11 +9,12 @@ public class ValidateRatePreview {
     private static final Pattern PERCENT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     private static final BigDecimal MAX = new BigDecimal("99999.99");
 
-    public void validate(@RequestBody RatePreviewRequest request, Out<ValidRatePreview> body)
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId,
+            net.officefloor.hq.app.grade.GradeRepository grades, @RequestBody RatePreviewRequest request, Out<ValidRatePreview> body)
             throws InvalidRateException {
         String g = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!ValidateRate.GRADES.contains(g)) {
-            throw new InvalidRateException("The grade must be A, B or C.");
+        if (!grades.isGrade(sheetId, g)) {
+            throw new InvalidRateException("The grade must be one of the sheet's grades.");
         }
         String rate = request.rate() == null ? "" : request.rate().trim();
         if (rate.isEmpty()) {

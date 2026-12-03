@@ -3,7 +3,8 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { FigurePipe } from '../../core/locale';
 import { GRADE_RATE_PATTERN } from '../claims/money';
-import { GRADES, Grade } from '../people/people.service';
+import { Grade } from '../people/people.service';
+import { Grades } from '../grades/grades.service';
 import { Rates } from './rates.service';
 
 // The sheet's rates for each grade: a form that sets one (optionally from a date), each grade's
@@ -17,7 +18,7 @@ import { Rates } from './rates.service';
       <form (submit)="submit($event)" aria-label="Set a rate">
         <label for="rate-form-grade">Grade</label>
         <select id="rate-form-grade" data-testid="rate-form-grade" (change)="onGrade($event)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -53,7 +54,7 @@ import { Rates } from './rates.service';
       <form (submit)="runPreview($event)" aria-label="Preview a rate">
         <label for="rate-preview-grade">Preview grade</label>
         <select id="rate-preview-grade" data-testid="rate-preview-grade" (change)="onPreviewGrade($event)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
           }
         </select>
@@ -104,7 +105,7 @@ import { Rates } from './rates.service';
           </tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               @for (m of rates.calendarMonths(); track m) {
@@ -115,7 +116,7 @@ import { Rates } from './rates.service';
         </tbody>
       </table>
       <ul aria-label="Rate of each grade">
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <li>
             Grade {{ g }}, in force today:
             <span [attr.data-testid]="'rate-current-' + g">{{ rates.current().get(g) ?? 'n/a' | fig }}</span>
@@ -142,7 +143,7 @@ import { Rates } from './rates.service';
 export class RatesSection {
   protected readonly rates = inject(Rates);
   private readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
@@ -203,8 +204,8 @@ export class RatesSection {
     this.previewResult.set(null);
     const grade = this.previewGrade();
     const pct = this.previewPct().trim();
-    if (!GRADES.includes(grade)) {
-      this.previewError.set('Pick a grade: A, B or C.');
+    if (!this.grades().includes(grade)) {
+      this.previewError.set('Pick one of the sheet\'s grades.');
       return;
     }
     if (!pct) {
@@ -281,8 +282,8 @@ export class RatesSection {
     const pct = this.pct().trim();
     const from = this.from().trim();
     const to = this.to().trim();
-    if (!GRADES.includes(grade)) {
-      this.error.set('Pick a grade: A, B or C.');
+    if (!this.grades().includes(grade)) {
+      this.error.set('Pick one of the sheet\'s grades.');
       return;
     }
     if (!pct) {

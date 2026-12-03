@@ -13,7 +13,8 @@ import { PersonPlans } from '../plans/person-plans';
 import { Plans } from '../plans/plans.service';
 import { Settings } from '../settings/settings.service';
 import { gradeOn } from './grades';
-import { GRADES, Grade, People, Person, PersonConflict } from './people.service';
+import { Grade, People, Person, PersonConflict } from './people.service';
+import { Grades } from '../grades/grades.service';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
@@ -106,7 +107,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
           [value]="grade()"
           (change)="onGrade($event)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -264,7 +265,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
       <form (submit)="bulkGrade($event)" aria-label="Grade the selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()" (change)="onBulkGrade($event)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
           }
         </select>
@@ -321,7 +322,7 @@ import { GRADES, Grade, People, Person, PersonConflict } from './people.service'
               [value]="inlineGrades()[p.id] ?? gradeNow(p)"
               (change)="onInlineGrade(p, $event)"
             >
-              @for (g of grades; track g) {
+              @for (g of grades(); track g) {
                 <option [value]="g" [selected]="(inlineGrades()[p.id] ?? gradeNow(p)) === g">{{ g }}</option>
               }
             </select>
@@ -572,7 +573,7 @@ export class PeopleSection {
   protected readonly poolCuts = inject(PoolCuts);
   private readonly periods = inject(Periods);
   private readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   /** How this user's screen orders the list; the list order itself is untouched. */
   protected readonly sortKey = signal<SortKey>('added');
   private readonly crews = inject(Crews);
@@ -1612,8 +1613,8 @@ export class PeopleSection {
       this.error.set('Type a name for the person.');
       return;
     }
-    if (!GRADES.includes(grade)) {
-      this.error.set('Pick a grade: A, B or C.');
+    if (!this.grades().includes(grade)) {
+      this.error.set('Pick one of the sheet\'s grades.');
       return;
     }
     const id = this.editingId();

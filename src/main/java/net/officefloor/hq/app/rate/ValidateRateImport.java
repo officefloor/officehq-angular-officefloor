@@ -15,12 +15,13 @@ import org.springframework.web.bind.annotation.RequestBody;
  * rules before anything is set; the first that fails refuses the whole import.
  */
 public class ValidateRateImport {
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, net.officefloor.hq.app.grade.GradeRepository grades,
             @RequestBody @Valid RateImportRequest request, Out<ValidRateImport> body)
             throws InvalidRateException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
         String user = request.user().trim();
         String text = request.text() == null ? "" : request.text();
+        List<String> sheetGrades = grades.grades(sheetId);
         List<ValidRate> out = new ArrayList<>();
         int lineNo = 0;
         for (String line : text.split("\\r?\\n", -1)) {
@@ -33,7 +34,7 @@ public class ValidateRateImport {
                 throw new InvalidRateException("Line " + lineNo + ": expected grade,rate[,from[,to]].");
             }
             try {
-                out.add(ValidateRate.check(user, f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
+                out.add(ValidateRate.check(sheetGrades, user, f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
             } catch (InvalidRateException e) {
                 throw new InvalidRateException("Line " + lineNo + ": " + e.getMessage());
             }

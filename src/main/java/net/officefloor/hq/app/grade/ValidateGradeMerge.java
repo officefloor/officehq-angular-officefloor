@@ -9,11 +9,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Checks a grade merge before anything is written: only a steward may merge, both grades must be A, B or C, and
+ * Checks a grade merge before anything is written: only a steward may merge, both grades must be grades of the sheet, and
  * they must differ.
  */
 public class ValidateGradeMerge {
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, GradeRepository grades,
             @RequestBody @Valid GradeMergeRequest request, Out<GradeMergeRequest> body)
             throws InvalidGradeException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
@@ -24,8 +24,8 @@ public class ValidateGradeMerge {
         }
         String from = request.from() == null ? "" : request.from().trim();
         String into = request.into() == null ? "" : request.into().trim();
-        if (!GradeRepository.GRADES.contains(from) || !GradeRepository.GRADES.contains(into)) {
-            throw new InvalidGradeException("The grades must be A, B or C.");
+        if (!grades.isGrade(id, from) || !grades.isGrade(id, into)) {
+            throw new InvalidGradeException("The grades must be grades of the sheet.");
         }
         if (from.equals(into)) {
             throw new InvalidGradeException("A grade cannot be merged into itself.");

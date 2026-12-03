@@ -7,27 +7,25 @@ import net.officefloor.hq.app.settings.ViewerRefusedException;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidatePerson {
-    static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,4}");
 
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid PersonRequest request, Out<PersonRequest> body)
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, net.officefloor.hq.app.grade.GradeRepository grades, @RequestBody @Valid PersonRequest request, Out<PersonRequest> body)
             throws InvalidPersonException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
-        body.set(check(request));
+        body.set(check(request, grades.grades(sheetId)));
     }
 
     /** The person form's rules for one person: refuses an invalid one, else gives it trimmed and normalised. */
-    static PersonRequest check(PersonRequest request) throws InvalidPersonException {
+    static PersonRequest check(PersonRequest request, java.util.Collection<String> grades) throws InvalidPersonException {
         if (request.name() == null || request.name().trim().isEmpty()) {
             throw new InvalidPersonException("A person needs a name.");
         }
-        if (request.grade() == null || !GRADES.contains(request.grade())) {
-            throw new InvalidPersonException("The grade must be A, B or C.");
+        if (request.grade() == null || !grades.contains(request.grade())) {
+            throw new InvalidPersonException("The grade must be one of the sheet's grades.");
         }
         String from = request.gradeFrom() == null || request.gradeFrom().isBlank() ? null : request.gradeFrom().trim();
         if (from != null) {

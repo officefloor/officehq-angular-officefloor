@@ -518,13 +518,13 @@ export class Claims {
     return cap === null || cap === '' ? null : toCents(cap);
   }
 
-  /** What a person's figures and their cut total add up to over the cap, two decimals; 0.00 when not over it or n/a. */
+  /** How much the cap holds a person's figures back: their figures over what their due-total is held to (the cap less
+   *  their cut total, not below 0.00), two decimals; 0.00 when not over it or n/a. */
   excess(personId: number, grades: GradeHistory): string {
     const sum = this.personSumCents(personId, grades);
-    const cap = this.capCents();
-    if (sum === null || cap === null) return formatCents(0);
-    const total = sum + this.cutCents(personId);
-    return formatCents(total <= cap ? 0 : total - cap);
+    const held = this.personCapCents(personId);
+    if (sum === null || held === null) return formatCents(0);
+    return formatCents(sum <= held ? 0 : sum - held);
   }
 
   /** The sum of a person's figures before the cap; null (n/a) as for the due-total. */

@@ -18,12 +18,13 @@ import org.springframework.web.bind.annotation.RequestBody;
  * contact repeated within the paste refuses it.
  */
 public class ValidateImportPeople {
-    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings,
+    public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, net.officefloor.hq.app.grade.GradeRepository grades,
             @RequestBody @Valid ImportPeopleRequest request, Out<ValidImportPeople> body)
             throws InvalidPersonException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
         String user = request.user().trim();
         String text = request.text() == null ? "" : request.text();
+        List<String> sheetGrades = grades.grades(sheetId);
         String defaultGrade = viewerSettings.defaultGrade(sheetId.trim());
         String[] raw = text.split("\\r?\\n|\\r", -1);
         List<PersonRequest> people = new ArrayList<>();
@@ -41,7 +42,7 @@ public class ValidateImportPeople {
             PersonRequest person;
             try {
                 person = ValidatePerson.check(new PersonRequest(user, f[0], f[1].trim().isEmpty() ? defaultGrade : f[1].trim(), null, null,
-                        f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null));
+                        f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null), sheetGrades);
             } catch (InvalidPersonException e) {
                 throw refused(n, e.getMessage());
             }

@@ -9,7 +9,9 @@ import { Crews } from '../crews/crews.service';
 import { Rate, Rates } from '../rates/rates.service';
 import { GradeFrom, HoldFrom } from './grades';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: A, B or C, or one added to the sheet (one to three capital letters). */
+export type Grade = string;
+/** The built-in grades every sheet has; a sheet's own list is `Grades.codes`. */
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
 /** The figures of a sheet's descendants (the sheet itself left out), each sheet's as that sheet shows them, added up. */
