@@ -27,9 +27,10 @@ public class ApplyInlineGrade {
             throw new PersonNotFoundException(id, personId);
         }
         PersonResponse stored = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
-        String today = sheets.today(id).orElseThrow(() -> new PersonNotFoundException(id, personId)).toString();
+        sheets.today(id).orElseThrow(() -> new PersonNotFoundException(id, personId));
+        // no from-date: a changed grade is recorded from the sheet's today, an unchanged one records nothing
         PersonRequest edit = new PersonRequest(request.user(), stored.name(), request.grade(), stored.version(),
-                today, stored.terms() == null ? null : String.valueOf(stored.terms()), stored.contact(), stored.tags());
+                null, stored.terms() == null ? null : String.valueOf(stored.terms()), stored.contact(), stored.tags());
         if (ApplyPerson.choosesRetired(grades, id, stored, edit)) {
             throw new InvalidPersonException(net.officefloor.hq.app.grade.GradeRepository.refusal(request.grade()));
         }

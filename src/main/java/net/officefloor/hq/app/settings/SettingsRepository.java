@@ -243,6 +243,39 @@ public class SettingsRepository {
                 sheetId);
     }
 
+    /**
+     * Each of the sheet's policy versions, oldest first: its number, from-date (null: none), the setting changed and
+     * its value, and the count of the sheet's claims under it (a claim is under the number of versions whose
+     * from-date is on or before its date, or that have none).
+     */
+    public List<PolicyVersionResponse> policyVersionLines(String sheetId) {
+        List<PolicyVersionResponse> versions = jdbc.query(
+                "SELECT version_no, setting_key, setting_value, from_date FROM policy_version WHERE sheet_id = ? "
+                        + "ORDER BY version_no",
+                (rs, n) -> new PolicyVersionResponse(rs.getInt("version_no"),
+                        rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(),
+                        rs.getString("setting_key"), rs.getString("setting_value"), 0),
+                sheetId);
+        int[] counts = new int[versions.size() + 1];
+        for (java.sql.Date d : jdbc.queryForList("SELECT claim_date FROM claim WHERE sheet_id = ?",
+                java.sql.Date.class, sheetId)) {
+            String date = d == null ? null : d.toLocalDate().toString();
+            int under = 0;
+            for (PolicyVersionResponse v : versions) {
+                if (v.from() == null || (date != null && v.from().compareTo(date) <= 0)) {
+                    under++;
+                }
+            }
+            counts[under]++;
+        }
+        List<PolicyVersionResponse> lines = new java.util.ArrayList<>();
+        for (PolicyVersionResponse v : versions) {
+            int c = v.version() < counts.length ? counts[v.version()] : 0;
+            lines.add(new PolicyVersionResponse(v.version(), v.from(), v.key(), v.value(), c));
+        }
+        return lines;
+    }
+
     /** Record a change to a policy setting as the sheet's next policy version (from: null for none). */
     public void addPolicyVersion(String sheetId, String key, String value, java.time.LocalDate from) {
         Integer last = jdbc.queryForObject("SELECT COALESCE(MAX(version_no), 0) FROM policy_version WHERE sheet_id = ?",

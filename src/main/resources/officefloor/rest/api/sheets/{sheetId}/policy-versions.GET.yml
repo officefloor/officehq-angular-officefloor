@@ -1,0 +1,9 @@
+# A sheet's policy versions, oldest first, each with the count of claims under it
+# (GET /api/sheets/{sheetId}/policy-versions). Never creates the sheet.
+load:
+  class: net.officefloor.hq.app.settings.LoadPolicyVersions
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.settings.RespondWithPolicyVersions
+  govern: [ readonly-transaction ]

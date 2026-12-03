@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { FigurePipe } from '../../core/locale';
+import { PolicyVersions } from './policy-versions';
 import { AMOUNT_PATTERN, RATE_PATTERN } from '../claims/money';
 import { GRADES, Grade, People } from '../people/people.service';
 import { Grades } from '../grades/grades.service';
@@ -39,7 +40,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
 
 @Component({
   selector: 'app-settings',
-  imports: [FigurePipe],
+  imports: [FigurePipe, PolicyVersions],
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -609,6 +610,7 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         Policy version:
         <span data-testid="policy-version">{{ settings.policyVersion() }}</span>
       </p>
+      <app-policy-versions />
       <p>
         Rounding mode in force:
         <span data-testid="setting-rounding-current">{{ settings.rounding() ?? '' }}</span>
