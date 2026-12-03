@@ -1,0 +1,364 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 27f7b6ee3..4cee5fe11 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -9,6 +9,23 @@ export interface Claim {
+   amount: string;
+   date: string;
+   note: string;
++  status: ClaimStatus;
++}
++
++/** A claim starts DRAFT, is opened (OPEN) then settled (SETTLED); a DRAFT or OPEN claim can be voided (VOID). */
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
++
++/** A change of a claim's status. */
++export type ClaimAction = 'open' | 'settle' | 'void';
++
++/** Whether a claim counts toward claimed, due and every total: only OPEN and SETTLED ones do. */
++export function counts(c: Claim): boolean {
++  return c.status === 'OPEN' || c.status === 'SETTLED';
++}
++
++/** The whole cents of the claims that count toward the totals. */
++export function countedCents(claims: readonly Claim[]): number {
++  return claims.reduce((sum, c) => (counts(c) ? sum + toCents(c.amount) : sum), 0);
+ }
+ 
+ /** A claim as entered: a blank date takes the sheet's today. */
+@@ -39,6 +56,10 @@ export class ClaimsApi {
+   update(sheetId: string, id: number, claim: ClaimInput): Observable<Claim> {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}`, claim);
+   }
++
++  changeStatus(sheetId: string, id: number, action: ClaimAction): Observable<Claim> {
++    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action });
++  }
+ }
+ 
+ const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 8f0ba0486..ca4aeb8e2 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,6 +1,6 @@
+ import { Component, computed, inject, input, output, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+-import { Claim, ClaimsApi, formatCents, toCents, validAmount } from './claims-api';
++import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
+ import { dueCents } from '../rates/rates-api';
+ 
+ // One person's claims, newest first, with one form to add a claim or edit one of them.
+@@ -48,6 +48,19 @@ import { dueCents } from '../rates/rates-api';
+             <span data-testid="claim-date">{{ c.date }}</span>
+             <span data-testid="claim-note">{{ c.note }}</span>
+             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
++            <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
++            <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
++              Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
++            <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
++              Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
++            <button type="button" data-testid="claim-void" (click)="act(c, 'void')">
++              Void<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
++            @if (actionError()?.id === c.id) {
++              <p role="alert" data-testid="claim-error">{{ actionError()?.text }}</p>
++            }
+             <button type="button" data-testid="claim-edit" (click)="edit(c)">
+               Edit<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
+@@ -78,18 +91,40 @@ export class PersonClaims {
+   protected readonly note = signal('');
+   protected readonly editingId = signal<number | null>(null);
+   protected readonly error = signal<string | null>(null);
++  /** The refusal of the last status change, shown on its claim. */
++  protected readonly actionError = signal<{ id: number; text: string } | null>(null);
+   protected readonly claimed = computed(() =>
+-    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
++    formatCents(countedCents(this.claims())),
+   );
+ 
+   protected readonly dueTotal = computed(() => showDue(
+-    dueCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0), this.rate()),
++    dueCents(countedCents(this.claims()), this.rate()),
+   ));
+ 
+   protected dueOf(c: Claim): string {
+     return showDue(dueCents(toCents(c.amount), this.rate()));
+   }
+ 
++  /** Open, settle or void a claim; the server refuses a change its status does not allow. */
++  protected act(c: Claim, action: ClaimAction): void {
++    this.actionError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
++      return;
++    }
++    this.api.changeStatus(sheet, c.id, action).subscribe({
++      next: (claim) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.saved.emit(claim);
++      },
++      error: (e: unknown) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.actionError.set({ id: c.id, text: errorText(e) });
++      },
++    });
++  }
++
+   protected fieldId(field: string): string {
+     return `claim-form-${field}-${this.personId()}`;
+   }
+@@ -99,6 +134,7 @@ export class PersonClaims {
+   }
+ 
+   protected edit(c: Claim): void {
++    this.actionError.set(null);
+     this.editingId.set(c.id);
+     this.amount.set(c.amount);
+     this.date.set(c.date);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4d0cb2401..be5fa4d5a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { forkJoin } from 'rxjs';
+ import { Session, errorText } from '../../core/session';
+ import { GRADES, PeopleApi, Person } from './people-api';
+-import { Claim, ClaimsApi, formatCents, toCents } from '../claims/claims-api';
++import { Claim, ClaimsApi, countedCents, formatCents } from '../claims/claims-api';
+ import { PersonClaims } from '../claims/person-claims';
+ import { Rate, RatesApi, dueCents } from '../rates/rates-api';
+ import { Rates } from '../rates/rates';
+@@ -97,13 +97,13 @@ export class People {
+     return by;
+   });
+   protected readonly claimedTotal = computed(() =>
+-    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
++    formatCents(countedCents(this.claims())),
+   );
+   /** Everyone's due-total added up, skipping those whose grade has no rate. */
+   protected readonly dueTotal = computed(() => {
+     let total = 0;
+     for (const p of this.people()) {
+-      const claimed = this.claimsOf(p.id).reduce((sum, c) => sum + toCents(c.amount), 0);
++      const claimed = countedCents(this.claimsOf(p.id));
+       total += dueCents(claimed, this.rates().get(p.grade) ?? null) ?? 0;
+     }
+     return formatCents(total);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+new file mode 100644
+index 000000000..d52fefbc1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.Locale;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open, settle or void a claim, audit it and answer
++ * with it. A change its current status does not allow is refused and writes nothing.
++ */
++public class ChangeClaimStatus {
++    public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @RequestBody ClaimStatusRequest request, ClaimStore store,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
++            ObjectResponse<Claim> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
++        String action = request == null || request.action() == null ? ""
++                : request.action().trim().toLowerCase(Locale.ROOT);
++        ClaimStatus.Transition transition = ClaimStatus.transition(action);
++        if (transition == null) {
++            throw new InvalidSheetRequestException("Choose open, settle or void.");
++        }
++        Claim changed = store.changeStatus(sheet, id, transition);
++        audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
++                + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
++                + changed.date());
++        response.send(changed);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index b23606dc1..a5a8f55c6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -1,5 +1,8 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** A claim as the screen sees it: its amount with two decimals, its date (yyyy-mm-dd) and note. */
+-public record Claim(long id, long personId, String amount, String date, String note) {
++/**
++ * A claim as the screen sees it: its amount with two decimals, its date (yyyy-mm-dd), note and status
++ * (DRAFT, OPEN, SETTLED or VOID).
++ */
++public record Claim(long id, long personId, String amount, String date, String note, String status) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+new file mode 100644
+index 000000000..318d29dcf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -0,0 +1,39 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++import java.util.Set;
++
++/** A claim's statuses and the changes allowed between them. */
++public final class ClaimStatus {
++    public static final String DRAFT = "DRAFT";
++    public static final String OPEN = "OPEN";
++    public static final String SETTLED = "SETTLED";
++    public static final String VOID = "VOID";
++
++    /** A status change: the statuses it may start from, the status it ends in and its audit event. */
++    public record Transition(List<String> from, String to, String event, String refusal) {
++    }
++
++    private static final Transition OPEN_IT = new Transition(List.of(DRAFT), OPEN, "CLAIM_OPENED",
++            "Only a draft claim can be opened.");
++    private static final Transition SETTLE_IT = new Transition(List.of(OPEN), SETTLED, "CLAIM_SETTLED",
++            "Only an open claim can be settled.");
++    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN), VOID, "CLAIM_VOIDED",
++            "Only a draft or open claim can be voided.");
++
++    /** Statuses that count toward claimed and due totals. */
++    public static final Set<String> COUNTED = Set.of(OPEN, SETTLED);
++
++    private ClaimStatus() {
++    }
++
++    /** The change for an action (open, settle, void); null when there is no such action. */
++    static Transition transition(String action) {
++        return switch (action) {
++            case "open" -> OPEN_IT;
++            case "settle" -> SETTLE_IT;
++            case "void" -> VOID_IT;
++            default -> null;
++        };
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+new file mode 100644
+index 000000000..23ab4df28
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Body of a claim's status change: the action to take (open, settle or void). */
++public record ClaimStatusRequest(String action) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 3fe3db2c3..2d7b93d4b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -24,10 +24,37 @@ public class ClaimStore {
+ 
+     public List<Claim> list(String sheetId) {
+         return jdbc.query(
+-                "SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+-                (rs, i) -> new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                        rs.getDate(4).toLocalDate().toString(), rs.getString(5)),
+-                sheetId);
++                "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
++    }
++
++    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status";
++
++    private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
++        return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
++                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6));
++    }
++
++    /**
++     * Move a claim on the sheet to the transition's status; refused (nothing written) when there is no
++     * such claim or its status does not allow the change.
++     */
++    public Claim changeStatus(String sheetId, long id, ClaimStatus.Transition transition)
++            throws InvalidSheetRequestException {
++        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
++                ClaimStore::row, id, sheetId);
++        if (found.isEmpty()) {
++            throw new InvalidSheetRequestException(NO_CLAIM);
++        }
++        Claim claim = found.get(0);
++        if (!transition.from().contains(claim.status())) {
++            throw new InvalidSheetRequestException(transition.refusal());
++        }
++        int n = jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
++                transition.to(), id, sheetId, claim.status());
++        if (n != 1) {
++            throw new InvalidSheetRequestException(transition.refusal());
++        }
++        return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), transition.to());
+     }
+ 
+     public Claim add(String sheetId, long personId, ClaimFields fields) throws InvalidSheetRequestException {
+@@ -48,19 +75,19 @@ public class ClaimStore {
+             ps.setString(5, fields.note());
+             return ps;
+         }, keys);
+-        return claim(keys.getKey().longValue(), personId, fields);
++        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT);
+     }
+ 
+     /** Change a claim on the sheet; null when the sheet has no such claim. */
+     public Claim update(String sheetId, long id, ClaimFields fields) {
+-        List<Long> owner = jdbc.query("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?",
+-                (rs, i) -> rs.getLong(1), id, sheetId);
++        List<Claim> owner = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?",
++                ClaimStore::row, id, sheetId);
+         if (owner.isEmpty()) {
+             return null;
+         }
+         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+                 fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
+-        return claim(id, owner.get(0), fields);
++        return claim(id, owner.get(0).personId(), fields, owner.get(0).status());
+     }
+ 
+     /** The name of a person on the sheet (as it is now). */
+@@ -69,9 +96,9 @@ public class ClaimStore {
+                 personId, sheetId);
+     }
+ 
+-    private static Claim claim(long id, long personId, ClaimFields fields) {
++    private static Claim claim(long id, long personId, ClaimFields fields, String status) {
+         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
+-                fields.note());
++                fields.note(), status);
+     }
+ 
+     /** Remove every claim (test reset). */
+diff --git a/src/main/resources/db/migration/V6__claim_status.sql b/src/main/resources/db/migration/V6__claim_status.sql
+new file mode 100644
+index 000000000..12c1038fc
+--- /dev/null
++++ b/src/main/resources/db/migration/V6__claim_status.sql
+@@ -0,0 +1,3 @@
++-- A claim's status: DRAFT -> OPEN -> SETTLED; DRAFT or OPEN -> VOID. Only OPEN and SETTLED claims
++-- count toward the totals.
++ALTER TABLE claim ADD COLUMN status VARCHAR(10) DEFAULT 'DRAFT' NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+new file mode 100644
+index 000000000..0d434bbd5
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+@@ -0,0 +1,3 @@
++change:
++  class: net.officefloor.hq.app.claim.ChangeClaimStatus
++  govern: [ transaction ]
