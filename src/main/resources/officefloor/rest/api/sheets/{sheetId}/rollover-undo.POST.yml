@@ -1,0 +1,14 @@
+# Undo the sheet's last rollover (POST /api/sheets/{sheetId}/rollover-undo), by the steward who made it, on the
+# sheet-today it was made: the periods it generated are removed and the opening balances it set are taken back;
+# then ROLLOVER_UNDONE fy=FY<old>. No rollover to undo, a later day, anyone else, or a generated period that a claim
+# now belongs to (dated within it) is refused with 400. Answers the sheet's periods.
+validate:
+  class: net.officefloor.hq.app.period.ValidateRolloverUndo
+  next: undo
+undo:
+  class: net.officefloor.hq.app.period.UndoRollover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriodsGenerated
+  govern: [ transaction ]

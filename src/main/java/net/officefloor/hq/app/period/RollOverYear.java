@@ -27,12 +27,13 @@ import org.springframework.web.bind.annotation.PathVariable;
  * Roll a fiscal year over, by a steward only: the next fiscal year's twelve months are generated as the fiscal
  * year generator does, and each person's open figure at the end of the old year's last period is added to their
  * opening balance for the new year's first period (OPENING_SET); then ROLLOVER fy=FY<old> periods=<made>.
- * A year with no periods on the sheet is refused.
+ * A repeat rollover of the fiscal year last rolled over (not undone) adds no openings again. A year with no periods
+ * on the sheet is refused.
  */
 public class RollOverYear {
     public void rollover(@PathVariable("sheetId") String sheetId, @Val ValidRollover request, SheetRepository sheets,
             PeriodRepository periods, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            SettingsRepository settings, Audit audit, Out<PeriodsGenerated> result)
+            SettingsRepository settings, RolloverRepository rollovers, Audit audit, Out<PeriodsGenerated> result)
             throws SheetNotFoundException, InvalidPeriodException {
         String id = sheetId.trim();
         LocalDate today = sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id));
@@ -91,19 +92,29 @@ public class RollOverYear {
 
         // the next fiscal year's twelve months, as the fiscal year generator makes them
         LocalDate[] newFy = GeneratePeriods.fiscalYear(id, request.year() + 1, settings);
+        java.util.Set<String> before = new java.util.HashSet<>();
+        for (PeriodResponse p : periods.list(id)) {
+            before.add(p.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        // a repeat rollover of the fiscal year last rolled over (and not undone) does not add its openings again
+        boolean repeat = rollovers.last(id).map(r -> r.fy() == request.year()).orElse(false);
         int made = GeneratePeriods.months(id, user, newFy[0], newFy[1], periods, audit);
+        rollovers.record(id, user, today, request.year());
+        rollovers.periods(id, periods.list(id).stream().map(PeriodResponse::name)
+                .filter(n -> !before.contains(n.toLowerCase(java.util.Locale.ROOT))).toList());
         String newFrom = newFy[0].toString();
         String newTo = newFy[1].toString();
         PeriodResponse first = periods.list(id).stream()
                 .filter(p -> p.from().compareTo(newFrom) >= 0 && p.from().compareTo(newTo) <= 0)
                 .min(Comparator.comparing(PeriodResponse::from)).orElse(null);
-        if (first != null) {
+        if (first != null && !repeat) {
             for (PersonResponse p : persons) {
                 BigDecimal amount = open.get(p.id());
                 if (amount == null || amount.signum() == 0) {
                     continue;
                 }
                 periods.addOpening(id, first.name(), p.id(), amount);
+                rollovers.opening(id, first.name(), p.id(), amount);
                 audit.change("OPENING_SET", id, user, "name=" + p.name(), "period=" + first.name(),
                         "amount=" + amount.setScale(2).toPlainString());
             }

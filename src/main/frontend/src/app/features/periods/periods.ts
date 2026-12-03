@@ -106,6 +106,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           (input)="onRolloverField($event)"
         />
         <button type="submit" data-testid="rollover" [disabled]="rolling()">Roll year over</button>
+        <button type="button" data-testid="rollover-undo" [disabled]="rolling()" (click)="rolloverUndo()">
+          Undo last rollover
+        </button>
         @if (rolloverMade() !== null) {
           <p role="status">Made <span data-testid="rollover-made">{{ rolloverMade() }}</span> periods.</p>
         }
@@ -398,6 +401,24 @@ export class PeriodsSection {
           ? err.error
           : null;
       this.rolloverError.set(refusal ?? 'The year could not be rolled over.');
+    } finally {
+      this.rolling.set(false);
+    }
+  }
+
+  protected async rolloverUndo(): Promise<void> {
+    if (this.rolling()) return;
+    this.rolloverError.set(null);
+    this.rolloverMade.set(null);
+    this.rolling.set(true);
+    try {
+      await this.periods.rolloverUndo();
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rolloverError.set(refusal ?? 'The rollover could not be undone.');
     } finally {
       this.rolling.set(false);
     }

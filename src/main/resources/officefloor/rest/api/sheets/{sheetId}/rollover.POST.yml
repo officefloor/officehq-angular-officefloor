@@ -4,7 +4,9 @@
 # period of the old year, OPEN or PENDING at that period's end) is added to their opening balance for the new
 # year's first period, audited as OPENING_SET name=<name> period=<period> amount=<amount>; then
 # ROLLOVER fy=FY<old> periods=<made>. A year that is not a year (yyyy), a year with no periods on the sheet,
-# or anyone but a steward is refused with 400. Answers how many periods were made and the sheet's periods.
+# or anyone but a steward is refused with 400. A repeat rollover of the fiscal year last rolled over (not undone)
+# adds no openings again. The rollover is kept as the sheet's last, so it can be undone (rollover-undo.POST).
+# Answers how many periods were made and the sheet's periods.
 validate:
   class: net.officefloor.hq.app.period.ValidateRollover
   next: rollover

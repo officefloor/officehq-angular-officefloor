@@ -152,6 +152,23 @@ export class Periods {
     return result.made;
   }
 
+  /** Undo the sheet's last rollover (the steward who made it, on the same sheet-today). Rejects when the store
+   *  refuses it. */
+  async rolloverUndo(): Promise<void> {
+    const user = this.session.user();
+    const sheet = this.session.sheet();
+    if (!user || !sheet) throw new Error('Load a sheet first.');
+    const result = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/rollover-undo`,
+        { user },
+      ),
+    );
+    if (this.session.sheet()?.id === sheet.id) {
+      this.list.set(result.periods);
+    }
+  }
+
   /** Paste opening balances, one name,period,amount per line. Resolves to how many lines went through;
    *  rejects when the store refuses the paste (any line in error refuses the whole paste). */
   async importOpenings(text: string): Promise<number> {
