@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class BuildImportPeople {
     public void build(@PathVariable("sheetId") String sheetId, @Val ValidImportPeople request, SheetRepository sheets,
-            PersonRepository people, Audit audit, Rollup rollup, Out<ImportedPeople> out)
+            PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades, Audit audit, Rollup rollup, Out<ImportedPeople> out)
             throws SheetNotFoundException, InvalidPersonException {
         String id = sheetId.trim();
         if (sheets.today(id).isEmpty()) {
@@ -29,6 +29,9 @@ public class BuildImportPeople {
         for (PersonRequest p : request.people()) {
             PersonResponse stored = people.findByName(id, p.name()).orElse(null);
             matched.add(stored);
+            if (grades.isRetired(id, p.grade()) && (stored == null || !p.grade().equals(stored.grade()))) {
+                throw new InvalidPersonException(p.name() + ": " + net.officefloor.hq.app.grade.GradeRepository.refusal(p.grade()));
+            }
             if (stored == null) {
                 if (people.nameTaken(id, p.name(), null)) {
                     throw new InvalidPersonException(p.name() + ": " + InvalidPersonException.nameInUse().getMessage());

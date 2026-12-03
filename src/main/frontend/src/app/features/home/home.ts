@@ -5,6 +5,7 @@ import { HeaderCounters } from '../header/header';
 import { PeopleSection } from '../people/people';
 import { PeriodsSection } from '../periods/periods';
 import { RatesSection } from '../rates/rates';
+import { GradesSection } from '../grades/grades';
 import { SettingsSection } from '../settings/settings';
 import { DelegationSection } from '../settings/delegation';
 import { VoidReasonsSection } from '../settings/void-reasons';
@@ -30,7 +31,7 @@ function errorText(err: unknown, fallback: string): string {
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, DuplicatesSection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, SnapshotCompareSection, UserLocaleSection, UserColumnsSection],
+  imports: [HeaderCounters, PeopleSection, PeriodsSection, RatesSection, GradesSection, SettingsSection, DelegationSection, VoidReasonsSection, TemplatesSection, SummarySection, DuplicatesSection, PoolsSection, CrewsSection, NotesSection, TreeSearchSection, AuditViewerSection, ActivitySection, SnapshotCompareSection, UserLocaleSection, UserColumnsSection],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -106,6 +107,7 @@ function errorText(err: unknown, fallback: string): string {
           <app-void-reasons />
           <app-templates />
           <app-rates />
+          <app-grades />
           <app-periods />
           <app-summary />
           <app-duplicates />

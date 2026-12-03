@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 public class ApplyPerson {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @Val PersonRequest request, PersonRepository people, SheetRepository sheets, Audit audit, Rollup rollup, Out<PersonResponse> person)
+            @Val PersonRequest request, PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades, SheetRepository sheets, Audit audit, Rollup rollup, Out<PersonResponse> person)
             throws PersonNotFoundException, InvalidPersonException, PersonConflictException {
         String id = sheetId.trim();
         long pid;
@@ -22,6 +22,9 @@ public class ApplyPerson {
         PersonResponse stored = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         if (request.version() != null && request.version() != stored.version()) {
             throw new PersonConflictException(stored);
+        }
+        if (choosesRetired(grades, id, stored, request)) {
+            throw new InvalidPersonException(net.officefloor.hq.app.grade.GradeRepository.refusal(request.grade()));
         }
         if (people.nameTaken(id, request.name(), pid)) {
             throw InvalidPersonException.nameInUse();
@@ -42,6 +45,16 @@ public class ApplyPerson {
         }
         PersonResponse edited = people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId));
         person.set(edited);
+    }
+
+    /**
+     * Whether the edit chooses a retired grade: one that records a grade (a from-date given, or the grade changed from
+     * the one the row showed) that is retired on the sheet. An edit leaving a retired grade as it was chooses nothing.
+     */
+    static boolean choosesRetired(net.officefloor.hq.app.grade.GradeRepository grades, String id, PersonResponse stored,
+            PersonRequest request) {
+        boolean records = request.gradeFrom() != null || !request.grade().equals(stored.grade());
+        return records && grades.isRetired(id, request.grade());
     }
 
     /**

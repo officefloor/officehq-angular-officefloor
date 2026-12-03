@@ -412,9 +412,16 @@ public class SettingsRepository {
         return found.isEmpty() || found.get(0) == null || found.get(0).isBlank() ? null : found.get(0);
     }
 
-    /** The grade a quick-added person or an import line with a blank grade takes: the default grade, A when blank. */
+    /**
+     * The grade a quick-added person or an import line with a blank grade takes: the default grade, A when blank or
+     * when the default grade is retired.
+     */
     public String defaultGrade(String sheetId) {
         String grade = storedDefaultGrade(sheetId);
+        if (grade != null && !jdbc.queryForList("SELECT grade FROM retired_grade WHERE sheet_id = ? AND grade = ?",
+                String.class, sheetId, grade).isEmpty()) {
+            return "A";
+        }
         return grade == null ? "A" : grade;
     }
 

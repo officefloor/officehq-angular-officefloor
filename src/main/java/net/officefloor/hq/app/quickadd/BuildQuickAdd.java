@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class BuildQuickAdd {
 
     public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd request, SheetRepository sheets,
-            PersonRepository people, ClaimRepository claims, PeriodRepository periods, net.officefloor.hq.app.settings.SettingsRepository settings, Audit audit, Rollup rollup,
+            PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades, ClaimRepository claims, PeriodRepository periods, net.officefloor.hq.app.settings.SettingsRepository settings, Audit audit, Rollup rollup,
             Out<QuickAddResponse> out) throws SheetNotFoundException, InvalidClaimException {
         String id = sheetId.trim();
         LocalDate today = settings.newClaimDate(id, sheets.today(id).orElseThrow(() -> new SheetNotFoundException(id)));
@@ -43,6 +43,9 @@ public class BuildQuickAdd {
             if (people.usedInTree(id, request.name())) {
                 throw new InvalidClaimException("The name " + request.name().trim()
                         + " is already a name or alias in this sheet's tree.");
+            }
+            if (grades.isRetired(id, newGrade)) {
+                throw new InvalidClaimException("The grade " + newGrade + " is retired and cannot be chosen.");
             }
             Rollup.Snapshot before = rollup.take(id);
             person = people.add(id, request.name(), newGrade);

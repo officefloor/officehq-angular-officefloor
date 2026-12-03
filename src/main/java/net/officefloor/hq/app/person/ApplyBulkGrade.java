@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.PathVariable;
  * on the sheet, else nothing is written.
  */
 public class ApplyBulkGrade {
-    public void apply(@PathVariable("sheetId") String sheetId, @Val BulkGradeRequest request, PersonRepository people,
+    public void apply(@PathVariable("sheetId") String sheetId, @Val BulkGradeRequest request, PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades,
             SheetRepository sheets, Audit audit, Rollup rollup, Out<BulkGradeResponse> result)
-            throws PersonNotFoundException {
+            throws PersonNotFoundException, InvalidPersonException {
         String id = sheetId.trim();
         for (Long pid : request.personIds()) {
             if (!people.lock(id, pid)) {
@@ -28,6 +28,10 @@ public class ApplyBulkGrade {
         }
         List<PersonResponse> selected = people.list(id).stream()
                 .filter(p -> request.personIds().contains(p.id())).toList();
+        if (grades.isRetired(id, request.grade()) && (request.from() != null
+                || selected.stream().anyMatch(p -> !request.grade().equals(p.grade())))) {
+            throw new InvalidPersonException(net.officefloor.hq.app.grade.GradeRepository.refusal(request.grade()));
+        }
         List<PersonResponse> changed = new ArrayList<>();
         for (PersonResponse stored : selected) {
             long pid = stored.id();

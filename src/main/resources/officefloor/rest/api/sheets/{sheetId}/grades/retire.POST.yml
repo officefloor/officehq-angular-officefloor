@@ -1,0 +1,12 @@
+# Retire a grade (POST /api/sheets/{sheetId}/grades/retire): GRADE_RETIRED. A grade other than A, B or C, or one
+# already retired, is refused with 400 and writes nothing. Responds with the grades.
+validate:
+  class: net.officefloor.hq.app.grade.ValidateGradeRetire
+  next: apply
+apply:
+  class: net.officefloor.hq.app.grade.ApplyGradeRetire
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.grade.RespondWithGrades
+  govern: [ transaction ]

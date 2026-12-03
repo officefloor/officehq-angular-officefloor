@@ -1,0 +1,8 @@
+# The sheet's grades (GET /api/sheets/{sheetId}/grades), A first, each with whether it is retired.
+load:
+  class: net.officefloor.hq.app.grade.LoadGrades
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.grade.RespondWithGrades
+  govern: [ readonly-transaction ]

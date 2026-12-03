@@ -10,11 +10,14 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 public class BuildPerson {
     public void build(@PathVariable("sheetId") String sheetId, @Val PersonRequest request,
-            SheetRepository sheets, PersonRepository people, Audit audit, Rollup rollup, Out<PersonResponse> person)
+            SheetRepository sheets, PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades, Audit audit, Rollup rollup, Out<PersonResponse> person)
             throws SheetNotFoundException, InvalidPersonException {
         String id = sheetId.trim();
         if (sheets.today(id).isEmpty()) {
             throw new SheetNotFoundException(id);
+        }
+        if (grades.isRetired(id, request.grade())) {
+            throw new InvalidPersonException(net.officefloor.hq.app.grade.GradeRepository.refusal(request.grade()));
         }
         if (people.nameTaken(id, request.name(), null)) {
             throw InvalidPersonException.nameInUse();

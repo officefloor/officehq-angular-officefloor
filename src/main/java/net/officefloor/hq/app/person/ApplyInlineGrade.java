@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class ApplyInlineGrade {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @Val InlineGradeRequest request, PersonRepository people, SheetRepository sheets, Audit audit,
-            Rollup rollup, Out<PersonResponse> person) throws PersonNotFoundException {
+            @Val InlineGradeRequest request, PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades, SheetRepository sheets, Audit audit,
+            Rollup rollup, Out<PersonResponse> person) throws PersonNotFoundException, InvalidPersonException {
         String id = sheetId.trim();
         long pid;
         try {
@@ -30,6 +30,9 @@ public class ApplyInlineGrade {
         String today = sheets.today(id).orElseThrow(() -> new PersonNotFoundException(id, personId)).toString();
         PersonRequest edit = new PersonRequest(request.user(), stored.name(), request.grade(), stored.version(),
                 today, stored.terms() == null ? null : String.valueOf(stored.terms()), stored.contact(), stored.tags());
+        if (ApplyPerson.choosesRetired(grades, id, stored, edit)) {
+            throw new InvalidPersonException(net.officefloor.hq.app.grade.GradeRepository.refusal(request.grade()));
+        }
         ApplyPerson.edit(id, pid, stored, edit, people, sheets, audit, rollup);
         person.set(people.find(id, pid).orElseThrow(() -> new PersonNotFoundException(id, personId)));
     }
