@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 835ddd2dd..67959b0ce 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -163,3 +163,9 @@ function toDayNumber(y: number, m: number, d: number): number {
+ function fromDayNumber(n: number): string {
+   return new Date(n * 86_400_000).toISOString().slice(0, 10);
+ }
++
++/** The date (yyyy-mm-dd) the given number of days after (negative: before) a date. */
++export function addDays(date: string, days: number): string {
++  const [y, m, d] = date.split('-').map(Number);
++  return fromDayNumber(toDayNumber(y, m, d) + days);
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 56258d1dc..41d7e7b05 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -6,7 +6,7 @@ import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents
+ import { PersonClaims } from '../claims/person-claims';
+ import { ClaimSelection } from '../claims/claim-selection';
+ import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
+-import { cappedCents, claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
++import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
+ import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
+ import { PeriodTotal, Periods } from '../periods/periods';
+ import { Settings } from '../settings/settings';
+@@ -124,13 +124,14 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+         <h3 id="summary-heading">Summary</h3>
+         <table>
+           <caption>By grade (people not retired, on that grade today)</caption>
+-          <thead><tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th></tr></thead>
++          <thead><tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th><th scope="col">Active</th></tr></thead>
+           <tbody>
+             @for (g of gradeSummary(); track g.grade) {
+               <tr>
+                 <th scope="row">{{ g.grade }}</th>
+                 <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+                 <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
++                <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
+               </tr>
+             }
+           </tbody>
+@@ -199,7 +200,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+       </p>
+       <table data-testid="people-list">
+         <thead>
+-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
++          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (p of shownPeople(); track p.id) {
+@@ -207,6 +208,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+               <td data-testid="person-name">{{ p.name }}</td>
+               <td data-testid="person-grade">{{ gradeShown(p) }}</td>
+               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
++              <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
+               <td>
+                 @for (period of periods(); track period.name) {
+                   <p>{{ period.name }}: <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{ personPeriodTotal(p.id, period) }}</span></p>
+@@ -434,13 +436,29 @@ export class People {
+       dueTotal: formatCents(this.people().reduce((sum, p) => sum + this.personPeriodCents(p.id, period), 0)),
+     })),
+   );
++  /**
++   * The ids of the active people: those with an OPEN or PENDING claim that counts (not held, not deferred)
++   * dated within the 30 days up to and including the sheet's today.
++   */
++  protected readonly activeIds = computed(() => {
++    const today = this.session.today();
++    const ids = new Set<number>();
++    if (today === null) return ids;
++    const since = addDays(today, -29);
++    const holds = this.holdsById();
++    for (const c of this.claims()) {
++      if (isOpen(c) && counts(c, this.heldClaim(c, holds)) && c.date >= since && c.date <= today) ids.add(c.personId);
++    }
++    return ids;
++  });
+   /** Per grade: the people not retired on it today, and their due-totals added up (n/a adds nothing). */
+   protected readonly gradeSummary = computed(() => {
+     const due = this.dueCentsById();
+     return GRADES.map((grade) => {
+       const on = this.people().filter((p) => p.retiredFrom === null && this.gradeShown(p) === grade);
+       const cents = on.reduce((sum, p) => sum + (due.get(p.id) ?? 0), 0);
+-      return { grade, count: on.length, dueTotal: formatCents(cents) };
++      const active = on.filter((p) => this.activeIds().has(p.id)).length;
++      return { grade, count: on.length, dueTotal: formatCents(cents), active };
+     });
+   });
+   /** Per status: how many of the sheet's claims have it. */
