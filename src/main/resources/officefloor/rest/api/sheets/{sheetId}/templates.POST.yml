@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.template.ValidateTemplate
+  next: save
+save:
+  class: net.officefloor.hq.app.template.SaveTemplate
+  govern: [ transaction ]

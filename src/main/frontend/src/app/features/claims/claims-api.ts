@@ -202,6 +202,11 @@ export class ClaimsApi {
     return this.http.post<Claim>(`${this.sheet(sheetId)}/people/${personId}/claims`, claim);
   }
 
+  /** Add a DRAFT claim with a template's amount and note as stored now, dated like a claim added with no date. */
+  addFromTemplate(sheetId: string, personId: number, template: string): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/people/${personId}/claims/from-template`, { template });
+  }
+
   update(sheetId: string, id: number, claim: ClaimInput): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}`, claim);
   }

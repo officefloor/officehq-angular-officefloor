@@ -1,0 +1,10 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.template.ValidateTemplateClaim
+  govern: [ transaction ]
+  next: create
+create:
+  class: net.officefloor.hq.app.claim.CreateClaim
+  govern: [ transaction ]

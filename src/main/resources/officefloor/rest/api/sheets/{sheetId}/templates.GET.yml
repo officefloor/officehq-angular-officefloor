@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.template.ListTemplates
+  govern: [ readonly-transaction ]

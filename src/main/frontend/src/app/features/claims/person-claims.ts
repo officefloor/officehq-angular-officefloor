@@ -6,6 +6,7 @@ import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
 import { VoidReasons } from '../void-reasons/void-reasons-api';
+import { ClaimTemplates } from '../templates/templates-api';
 import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personSplitCents } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
@@ -77,6 +78,22 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
         <p role="alert" data-testid="claim-form-error">{{ err }}</p>
       }
     </form>
+    <div class="claim-template">
+      <label [for]="fieldId('template')">Template</label>
+      <select
+        [id]="fieldId('template')"
+        data-testid="claim-template-select"
+        (change)="templateChoice.set(asValue($event)); clearErrors()"
+      >
+        <option value="">Choose a template</option>
+        @for (t of templates.list(); track t.name) {
+          <option [value]="t.name" [selected]="t.name === templateChoice()">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" (click)="addFromTemplate()">
+        Add claim from template<span class="visually-hidden"> for {{ personName() }}</span>
+      </button>
+    </div>
     @if (claims().length > 0) {
       <ul [attr.aria-label]="'Claims of ' + personName()">
         @for (c of claims(); track c.id) {
@@ -289,6 +306,9 @@ export class PersonClaims implements OnInit {
   /** The refusal of the last status change, shown on its claim. */
   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
   protected readonly voidReasons = inject(VoidReasons);
+  protected readonly templates = inject(ClaimTemplates);
+  /** The name of the template chosen to add a claim from. */
+  protected readonly templateChoice = signal('');
   /** The void reason chosen for each claim, by claim id. */
   protected readonly voidChoices = signal<Record<number, string>>({});
   /** The reason typed to reject each pending claim, by claim id. */
@@ -792,6 +812,35 @@ export class PersonClaims implements OnInit {
     this.ref.set('');
     this.tags.set('');
     this.error.set(null);
+  }
+
+  /** Add a DRAFT claim from the chosen template, by every rule of the claim form; a refusal shows on the claim form. */
+  protected addFromTemplate(): void {
+    if (this.busy) return;
+    this.clearErrors();
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const template = this.templateChoice();
+    if (!template) {
+      this.error.set('Choose a template.');
+      return;
+    }
+    this.busy = true;
+    this.api.addFromTemplate(sheet, this.personId(), template).subscribe({
+      next: (claim) => {
+        this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.error.set(errorText(e));
+      },
+    });
   }
 
   protected submit(event: Event): void {
