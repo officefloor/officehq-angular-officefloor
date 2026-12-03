@@ -1,0 +1,253 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index ec69d2000..28658a6fc 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -10,7 +10,7 @@ export interface Claim {
+   date: string;
+   note: string;
+   status: ClaimStatus;
+-  /** The claim's number on the sheet, given when it is opened; null for a draft or a voided claim. */
++  /** The claim's number on the sheet, given when it is opened; null for a draft (a voided claim keeps the number it had). */
+   number: number | null;
+   /**
+    * The due fixed when the claim was settled (two decimals); null while its due is live (not settled,
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0d107fd05..499e092b6 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,3 +1,4 @@
++import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, inject, input, output, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+ import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, validAmount } from './claims-api';
+@@ -18,7 +19,7 @@ import { claimDueCents, personDueCents } from './claim-due';
+         data-testid="claim-form-amount"
+         inputmode="decimal"
+         [value]="amount()"
+-        (input)="amount.set(asValue($event)); error.set(null)"
++        (input)="amount.set(asValue($event)); clearErrors()"
+       />
+       <label [for]="fieldId('date')">Date (yyyy-mm-dd)</label>
+       <input
+@@ -26,14 +27,14 @@ import { claimDueCents, personDueCents } from './claim-due';
+         data-testid="claim-form-date"
+         placeholder="yyyy-mm-dd"
+         [value]="date()"
+-        (input)="date.set(asValue($event)); error.set(null)"
++        (input)="date.set(asValue($event)); clearErrors()"
+       />
+       <label [for]="fieldId('note')">Note</label>
+       <input
+         [id]="fieldId('note')"
+         data-testid="claim-form-note"
+         [value]="note()"
+-        (input)="note.set(asValue($event)); error.set(null)"
++        (input)="note.set(asValue($event)); clearErrors()"
+       />
+       <button type="submit" data-testid="claim-form-submit">
+         {{ editingId() === null ? 'Add claim' : 'Save claim' }}<span class="visually-hidden"> for {{ personName() }}</span>
+@@ -155,8 +156,14 @@ export class PersonClaims {
+     return (event.target as HTMLInputElement).value;
+   }
+ 
++  /** Only a draft can be edited: an open, settled or void claim is refused with an error on it. */
+   protected edit(c: Claim): void {
+     this.actionError.set(null);
++    if (c.status !== 'DRAFT') {
++      this.reset();
++      this.actionError.set({ id: c.id, text: NOT_DRAFT });
++      return;
++    }
+     this.editingId.set(c.id);
+     this.amount.set(c.amount);
+     this.date.set(c.date);
+@@ -164,7 +171,19 @@ export class PersonClaims {
+     this.error.set(null);
+   }
+ 
++  /** The form changed: its error, and a refused save's error on the claim being edited, go. */
++  protected clearErrors(): void {
++    this.error.set(null);
++    this.clearEditError();
++  }
++
++  private clearEditError(): void {
++    const editing = this.editingId();
++    if (editing !== null && this.actionError()?.id === editing) this.actionError.set(null);
++  }
++
+   protected reset(): void {
++    this.clearEditError();
+     this.editingId.set(null);
+     this.amount.set('');
+     this.date.set('');
+@@ -175,7 +194,7 @@ export class PersonClaims {
+   protected submit(event: Event): void {
+     event.preventDefault();
+     if (this.busy) return;
+-    this.error.set(null);
++    this.clearErrors();
+     const sheet = this.session.sheetId();
+     if (!sheet) {
+       this.error.set('Load a sheet first.');
+@@ -203,12 +222,25 @@ export class PersonClaims {
+       },
+       error: (e: unknown) => {
+         this.busy = false;
+-        this.error.set(errorText(e));
++        if (this.session.sheetId() !== sheet) return;
++        // a refused edit of a claim that is no longer a draft is shown on the claim; the editor stays open
++        if (editing !== null && isConflict(e)) {
++          this.actionError.set({ id: editing, text: errorText(e) });
++        } else {
++          this.error.set(errorText(e));
++        }
+       },
+     });
+   }
+ }
+ 
++const NOT_DRAFT = 'Only a draft claim can be edited; void it and add a new one.';
++
++/** The server refused an edit because the claim is no longer a draft. */
++function isConflict(e: unknown): boolean {
++  return e instanceof HttpErrorResponse && e.status === 409;
++}
++
+ function showDue(cents: number | null): string {
+   return cents === null ? 'n/a' : formatCents(cents);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index d5febfd42..8acd1d2a2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -36,8 +36,8 @@ public class ChangeClaimStatus {
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));
+         Claim changed = change.after();
+-        // a voided claim's line carries the number it had
+-        Long number = changed.number() != null ? changed.number() : change.before().number();
++        // a voided claim keeps its number, and its line carries it
++        Long number = changed.number();
+         audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
+                 + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
+                 + changed.date() + (number != null ? " number=" + number : "")
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 939fefe0e..c30ec23b7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.claim;
+ 
+ /**
+  * A claim as the screen sees it: its amount with two decimals, its date (yyyy-mm-dd), note and status
+- * (DRAFT, OPEN, SETTLED or VOID) and number (given when opened; null for a draft or a voided claim), and
++ * (DRAFT, OPEN, SETTLED or VOID) and number (given when opened; null for a draft; a voided claim keeps the number it had), and
+  * due: the figure fixed when it was settled (two decimals), null while its due is live (not settled, or
+  * settled while its grade had no rate), and openedBy: the user who opened it (null if never opened);
+  * stated: whether the person's last statement bound it, statedDue the figure it was bound to (two
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNotDraftException.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNotDraftException.java
+new file mode 100644
+index 000000000..d889142c6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNotDraftException.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++
++/** An edit of a claim that is no longer a draft; answered 409 with the message. */
++public class ClaimNotDraftException extends InvalidSheetRequestException {
++    private static final long serialVersionUID = 1L;
++
++    public ClaimNotDraftException() {
++        super("Only a draft claim can be edited; void it and add a new one.");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index f15629ccb..3b648e729 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -70,9 +70,8 @@ public class ClaimStore {
+         if (ClaimStatus.OPEN.equals(transition.to())) {
+             number = nextNumber(sheetId);
+             openedBy = user;
+-        } else if (ClaimStatus.VOID.equals(transition.to())) {
+-            number = null;
+         }
++        // a voided claim keeps the number it had; numbers are never reused
+         int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
+                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
+                 transition.to(), number, settledDue, openedBy, id, sheetId, claim.status());
+@@ -183,15 +182,25 @@ public class ClaimStore {
+         return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null, false, null);
+     }
+ 
+-    /** Change a claim on the sheet; null when the sheet has no such claim. */
+-    public Claim update(String sheetId, long id, ClaimFields fields) {
+-        List<Claim> owner = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?",
++    /**
++     * Change a draft claim on the sheet; null when the sheet has no such claim. Refused (nothing
++     * written) when the claim is no longer a draft.
++     */
++    public Claim update(String sheetId, long id, ClaimFields fields) throws ClaimNotDraftException {
++        List<Claim> owner = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                 ClaimStore::row, id, sheetId);
+         if (owner.isEmpty()) {
+             return null;
+         }
+-        jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+-                fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
++        if (!ClaimStatus.DRAFT.equals(owner.get(0).status())) {
++            throw new ClaimNotDraftException();
++        }
++        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? "
++                + "WHERE id = ? AND sheet_id = ? AND status = ?",
++                fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId, ClaimStatus.DRAFT);
++        if (n != 1) {
++            throw new ClaimNotDraftException();
++        }
+         return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
+                 owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue());
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/HandleClaimNotDraft.java b/src/main/java/net/officefloor/hq/app/claim/HandleClaimNotDraft.java
+new file mode 100644
+index 000000000..b15cf8a77
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/HandleClaimNotDraft.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.Map;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleClaimNotDraft {
++    public void handle(@Parameter ClaimNotDraftException ex,
++            ObjectResponse<ResponseEntity<Map<String, String>>> response) {
++        response.send(new ResponseEntity<>(Map.of("error", ex.getMessage()), HttpStatus.CONFLICT));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+index 293f79229..616418551 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+@@ -24,6 +24,9 @@ public class UpdateClaim {
+         ClaimFields dated = fields.date() != null ? fields
+                 : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
+         Claim existing = store.find(sheet, id);
++        if (existing != null && !ClaimStatus.DRAFT.equals(existing.status())) {
++            throw new ClaimNotDraftException();
++        }
+         if (existing != null) {
+             periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
+         }
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.claim.ClaimNotDraftException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.claim.ClaimNotDraftException.yml
+new file mode 100644
+index 000000000..ba659783d
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.claim.ClaimNotDraftException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.claim.HandleClaimNotDraft
