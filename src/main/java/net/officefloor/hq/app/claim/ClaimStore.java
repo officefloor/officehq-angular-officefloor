@@ -115,6 +115,13 @@ public class ClaimStore {
         return n != null && n > 0;
     }
 
+    /** A claim on the sheet; null when the sheet has no such claim. */
+    public Claim find(String sheetId, long id) {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?",
+                ClaimStore::row, id, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** A person's claims on the sheet, newest first. */
     public List<Claim> listOfPerson(String sheetId, long personId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",

@@ -16,7 +16,7 @@ import { Rates } from '../rates/rates';
   imports: [PersonClaims, Rates, Periods],
   template: `
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
-    <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" />
+    <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">
@@ -128,7 +128,7 @@ export class People {
     }
     return formatCents(total);
   });
-  /** Each period's due-total: the figures of the counted claims dated in it (none: 0). */
+  /** Each period's due-total: fixed when it was closed, else the figures of the counted claims dated in it (none: 0). */
   protected readonly periodTotals = computed<PeriodTotal[]>(() => {
     const cents = new Map<string, number>();
     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
@@ -139,7 +139,10 @@ export class People {
       if (period === null || grade === undefined) continue;
       cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grade) ?? 0));
     }
-    return this.periods().map((period) => ({ period, dueTotal: formatCents(cents.get(period.name) ?? 0) }));
+    return this.periods().map((period) => ({
+      period,
+      dueTotal: period.closed && period.closedTotal != null ? period.closedTotal : formatCents(cents.get(period.name) ?? 0),
+    }));
   });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');

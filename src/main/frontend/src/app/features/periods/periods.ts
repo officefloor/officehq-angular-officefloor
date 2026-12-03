@@ -46,7 +46,7 @@ export interface PeriodTotal {
       </form>
       <table data-testid="period-list">
         <thead>
-          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th></tr>
+          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (t of totals(); track t.period.name) {
@@ -55,6 +55,17 @@ export interface PeriodTotal {
               <td data-testid="period-from">{{ t.period.from }}</td>
               <td data-testid="period-to">{{ t.period.to }}</td>
               <td data-testid="period-due-total">{{ t.dueTotal }}</td>
+              <td data-testid="period-closed">{{ t.period.closed ? 'yes' : 'no' }}</td>
+              <td>
+                @if (!t.period.closed) {
+                  <button type="button" data-testid="period-close" (click)="close(t.period)">
+                    Close<span class="visually-hidden"> period {{ t.period.name }}</span>
+                  </button>
+                }
+                @if (rowError()?.name === t.period.name) {
+                  <p role="alert" data-testid="period-error">{{ rowError()?.text }}</p>
+                }
+              </td>
             </tr>
           }
         </tbody>
@@ -70,6 +81,12 @@ export class Periods {
   readonly totals = input.required<readonly PeriodTotal[]>();
   /** A period the form added. */
   readonly added = output<Period>();
+  /** A period that was closed. */
+  readonly closed = output<Period>();
+  /** The refusal of the last action taken on a period's row, shown on that row. */
+  protected readonly rowError = signal<{ name: string; text: string } | null>(null);
+  /** Periods whose close is waiting for its answer: a second press is ignored until it comes. */
+  private readonly closing = new Set<string>();
 
   protected readonly name = signal('');
   protected readonly from = signal('');
@@ -77,6 +94,29 @@ export class Periods {
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
   private busy = false;
+
+  protected close(period: Period): void {
+    this.rowError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ name: period.name, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.closing.has(period.name)) return;
+    this.closing.add(period.name);
+    this.api.close(sheet, period.name).subscribe({
+      next: (closed) => {
+        this.closing.delete(period.name);
+        if (this.session.sheetId() !== sheet) return;
+        this.closed.emit(closed);
+      },
+      error: (e: unknown) => {
+        this.closing.delete(period.name);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ name: period.name, text: errorText(e) });
+      },
+    });
+  }
 
   protected asValue(event: Event): string {
     return (event.target as HTMLInputElement).value;

@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.util.Locale;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimStatusRequest request, ClaimStore store,
+            @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
@@ -27,6 +28,10 @@ public class ChangeClaimStatus {
         ClaimStatus.Transition transition = ClaimStatus.transition(action);
         if (transition == null) {
             throw new InvalidSheetRequestException("Choose open, settle or void.");
+        }
+        Claim existing = store.find(sheet, id);
+        if (existing != null) {
+            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));

@@ -20,10 +20,51 @@ public class PeriodStore {
     }
 
     public List<Period> list(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date",
-                (rs, i) -> new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
-                        rs.getDate(3).toLocalDate().toString()),
-                sheetId);
+        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date",
+                PeriodStore::row, sheetId);
+    }
+
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total";
+
+    private static Period row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        java.math.BigDecimal total = rs.getBigDecimal(5);
+        return new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
+                rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
+                total == null ? null : total.setScale(2).toPlainString());
+    }
+
+    /** The period, locked for closing; refused when there is no such period or it is already closed. */
+    public Period lockForClose(String sheetId, String name) throws InvalidSheetRequestException {
+        List<Period> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND name = ? FOR UPDATE",
+                PeriodStore::row, sheetId, name);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException("No such period on this sheet.");
+        }
+        if (found.get(0).closed()) {
+            throw new InvalidSheetRequestException("Period " + name + " is already closed.");
+        }
+        return found.get(0);
+    }
+
+    /** Mark a period closed with its due-total fixed. */
+    public Period close(String sheetId, Period period, java.math.BigDecimal total) {
+        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?", total,
+                sheetId, period.name());
+        return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString());
+    }
+
+    /**
+     * Refuse a change to a claim dated on the given date when that date lies inside a closed period
+     * (the period row is locked so a close at the same moment waits for the change, or the change for it).
+     */
+    public void refuseIfClosed(String sheetId, java.time.LocalDate date) throws InvalidSheetRequestException {
+        List<Period> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND from_date <= ? "
+                + "AND to_date >= ? FOR UPDATE", PeriodStore::row, sheetId, Date.valueOf(date), Date.valueOf(date));
+        for (Period p : found) {
+            if (p.closed()) {
+                throw new InvalidSheetRequestException("Period " + p.name() + " is closed: claims dated in it cannot change.");
+            }
+        }
     }
 
     /** Add a period; refused (nothing written) when its name is taken or its dates overlap another's. */
@@ -43,7 +84,7 @@ public class PeriodStore {
         }
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()));
-        return new Period(fields.name(), fields.from().toString(), fields.to().toString());
+        return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null);
     }
 
     /** Remove every period (test reset). */

@@ -7,6 +7,10 @@ export interface Period {
   name: string;
   from: string;
   to: string;
+  /** Whether the period is closed: no claim dated in it can then change. */
+  closed?: boolean;
+  /** The due-total fixed when the period was closed (two decimals); null while it is open. */
+  closedTotal?: string | null;
 }
 
 /** The periods endpoints of a sheet. */
@@ -25,6 +29,11 @@ export class PeriodsApi {
 
   add(sheetId: string, period: Period): Observable<Period> {
     return this.http.post<Period>(this.base(sheetId), period);
+  }
+
+  /** Close a period, fixing its due-total as it is now. */
+  close(sheetId: string, name: string): Observable<Period> {
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});
   }
 }
 
