@@ -1,0 +1,320 @@
+diff --git a/src/main/frontend/src/app/features/periods/periods-api.ts b/src/main/frontend/src/app/features/periods/periods-api.ts
+index 39ba21d33..a145ec569 100644
+--- a/src/main/frontend/src/app/features/periods/periods-api.ts
++++ b/src/main/frontend/src/app/features/periods/periods-api.ts
+@@ -15,6 +15,12 @@ export interface Period {
+   personTotals?: Readonly<Record<string, string>>;
+ }
+ 
++/** A generate done: how many periods were made, and those periods, by month. */
++export interface GenerateResult {
++  made: number;
++  periods: Period[];
++}
++
+ /** The periods endpoints of a sheet. */
+ @Injectable({ providedIn: 'root' })
+ export class PeriodsApi {
+@@ -33,6 +39,11 @@ export class PeriodsApi {
+     return this.http.post<Period>(this.base(sheetId), period);
+   }
+ 
++  /** Make one period per calendar month from the from-date's month to the to-date's month. */
++  generate(sheetId: string, from: string, to: string): Observable<GenerateResult> {
++    return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate`, { from, to });
++  }
++
+   /** Close a period, fixing its due-total as it is now. */
+   close(sheetId: string, name: string): Observable<Period> {
+     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index b37783bc5..fb151e65e 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -1,4 +1,4 @@
+-import { Component, inject, input, output, signal } from '@angular/core';
++import { Component, effect, inject, input, output, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+ import { validFrom } from '../rates/rates-api';
+ import { Period, PeriodsApi } from './periods-api';
+@@ -44,6 +44,31 @@ export interface PeriodTotal {
+           <p role="alert" data-testid="period-form-error">{{ err }}</p>
+         }
+       </form>
++      <form data-testid="period-generate-form" aria-label="Generate monthly periods" (submit)="generate($event)">
++        <label for="period-generate-from">Generate from (yyyy-mm-dd)</label>
++        <input
++          id="period-generate-from"
++          data-testid="period-generate-from"
++          placeholder="yyyy-mm-dd"
++          [value]="genFrom()"
++          (input)="genFrom.set(asValue($event)); genError.set(null)"
++        />
++        <label for="period-generate-to">Generate to (yyyy-mm-dd)</label>
++        <input
++          id="period-generate-to"
++          data-testid="period-generate-to"
++          placeholder="yyyy-mm-dd"
++          [value]="genTo()"
++          (input)="genTo.set(asValue($event)); genError.set(null)"
++        />
++        <button type="submit" data-testid="period-generate">Generate monthly periods</button>
++        @if (generated() !== null) {
++          <span role="status">Made: <strong data-testid="period-generated">{{ generated() }}</strong></span>
++        }
++        @if (genError(); as err) {
++          <p role="alert" data-testid="period-generate-error">{{ err }}</p>
++        }
++      </form>
+       <table data-testid="period-list">
+         <thead>
+           <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+@@ -100,6 +125,63 @@ export class Periods {
+   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
+   private busy = false;
+ 
++  protected readonly genFrom = signal('');
++  protected readonly genTo = signal('');
++  /** How many periods the last generate made; gone while the next one runs. */
++  protected readonly generated = signal<number | null>(null);
++  protected readonly genError = signal<string | null>(null);
++  private genBusy = false;
++
++  constructor() {
++    // A sheet loaded afresh starts with no generate result or refusal showing.
++    effect(() => {
++      this.session.sheetId();
++      this.generated.set(null);
++      this.genError.set(null);
++    });
++  }
++
++  /** Generate one period per calendar month between the two dates; months that clash are left out. */
++  protected generate(event: Event): void {
++    event.preventDefault();
++    if (this.genBusy) return;
++    this.generated.set(null);
++    this.genError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.genError.set('Load a sheet first.');
++      return;
++    }
++    const from = this.genFrom().trim() || (this.session.today() ?? '');
++    const to = this.genTo().trim();
++    if (!from || !validFrom(from)) {
++      this.genError.set('Enter a from-date as yyyy-mm-dd.');
++      return;
++    }
++    if (!to || !validFrom(to)) {
++      this.genError.set('Enter a to-date as yyyy-mm-dd.');
++      return;
++    }
++    if (to < from) {
++      this.genError.set('The to-date must be on or after the from-date.');
++      return;
++    }
++    this.genBusy = true;
++    this.api.generate(sheet, from, to).subscribe({
++      next: (r) => {
++        this.genBusy = false;
++        if (this.session.sheetId() !== sheet) return;
++        for (const p of r.periods) this.added.emit(p);
++        this.generated.set(r.made);
++      },
++      error: (e: unknown) => {
++        this.genBusy = false;
++        if (this.session.sheetId() !== sheet) return;
++        this.genError.set(errorText(e));
++      },
++    });
++  }
++
+   protected close(period: Period): void {
+     this.act(period, 'close');
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/period/GenerateFields.java b/src/main/java/net/officefloor/hq/app/period/GenerateFields.java
+new file mode 100644
+index 000000000..f35420b75
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/GenerateFields.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.period;
++
++import java.time.LocalDate;
++
++/** A generate once validated: from on or before to. */
++public record GenerateFields(LocalDate from, LocalDate to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/GeneratePeriods.java b/src/main/java/net/officefloor/hq/app/period/GeneratePeriods.java
+new file mode 100644
+index 000000000..d5ad9562e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/GeneratePeriods.java
+@@ -0,0 +1,41 @@
++package net.officefloor.hq.app.period;
++
++import java.time.YearMonth;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * POST /api/sheets/{sheetId}/periods/generate: one period per calendar month from the from-date's month
++ * to the to-date's month, named yyyy-mm and running from the first to the last day of its month; a month
++ * whose name is taken or whose days overlap a period is left out. Each made period is audited.
++ */
++public class GeneratePeriods {
++    public void generate(@PathVariable("sheetId") String sheetId, @Val GenerateFields fields, PeriodStore store,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
++            ObjectResponse<GenerateResult> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        String by = SignedInUser.name(user);
++        store.lockSheet(sheet);
++        List<Period> made = new ArrayList<>();
++        YearMonth last = YearMonth.from(fields.to());
++        for (YearMonth m = YearMonth.from(fields.from()); !m.isAfter(last); m = m.plusMonths(1)) {
++            PeriodFields month = new PeriodFields(m.toString(), m.atDay(1), m.atEndOfMonth());
++            if (store.clashes(sheet, month) != null) {
++                continue;
++            }
++            Period added = store.insert(sheet, month);
++            audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + by + " period=" + added.name()
++                    + " from=" + added.from() + " to=" + added.to());
++            made.add(added);
++        }
++        response.send(new GenerateResult(made.size(), made));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/GenerateRequest.java b/src/main/java/net/officefloor/hq/app/period/GenerateRequest.java
+new file mode 100644
+index 000000000..b47d3fca5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/GenerateRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.period;
++
++/** Body of generating monthly periods: the from-date and the to-date (yyyy-mm-dd). */
++public record GenerateRequest(String from, String to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/GenerateResult.java b/src/main/java/net/officefloor/hq/app/period/GenerateResult.java
+new file mode 100644
+index 000000000..dd67607ba
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/GenerateResult.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.period;
++
++import java.util.List;
++
++/** A generate done: how many periods were made, and those periods, by month. */
++public record GenerateResult(int made, List<Period> periods) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+index e1cf8b732..85e3eebb8 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+@@ -106,19 +106,38 @@ public class PeriodStore {
+ 
+     /** Add a period; refused (nothing written) when its name is taken or its dates overlap another's. */
+     public Period add(String sheetId, PeriodFields fields) throws InvalidSheetRequestException {
+-        sheets.today(sheetId); // the sheet row exists; lock it so periods added at once wait for each other
++        lockSheet(sheetId);
++        String clash = clashes(sheetId, fields);
++        if (clash != null) {
++            throw new InvalidSheetRequestException(clash);
++        }
++        return insert(sheetId, fields);
++    }
++
++    /** Lock the sheet's row (creating it if new) so periods added at once wait for each other. */
++    public void lockSheet(String sheetId) {
++        sheets.today(sheetId);
+         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), sheetId);
++    }
++
++    /** Why the period cannot be added (its name is taken or its dates overlap another's); null when it can. */
++    public String clashes(String sheetId, PeriodFields fields) {
+         Integer named = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND name = ?",
+                 Integer.class, sheetId, fields.name());
+         if (named != null && named > 0) {
+-            throw new InvalidSheetRequestException("A period named " + fields.name() + " already exists.");
++            return "A period named " + fields.name() + " already exists.";
+         }
+         List<String> overlaps = jdbc.query("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? "
+                 + "AND to_date >= ? ORDER BY from_date", (rs, i) -> rs.getString(1), sheetId,
+                 Date.valueOf(fields.to()), Date.valueOf(fields.from()));
+         if (!overlaps.isEmpty()) {
+-            throw new InvalidSheetRequestException("The dates overlap period " + overlaps.get(0) + ".");
++            return "The dates overlap period " + overlaps.get(0) + ".";
+         }
++        return null;
++    }
++
++    /** Write a period already checked against the others. */
++    public Period insert(String sheetId, PeriodFields fields) {
+         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
+                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()));
+         return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of());
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidateGenerate.java b/src/main/java/net/officefloor/hq/app/period/ValidateGenerate.java
+new file mode 100644
+index 000000000..0cb9bc2a4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ValidateGenerate.java
+@@ -0,0 +1,34 @@
++package net.officefloor.hq.app.period;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validate a generate of monthly periods before anything is written. */
++public class ValidateGenerate {
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody GenerateRequest request, Out<GenerateFields> fields)
++            throws InvalidSheetRequestException {
++        LocalDate from = date(request == null ? null : request.from(), "from");
++        LocalDate to = date(request.to(), "to");
++        if (to.isBefore(from)) {
++            throw new InvalidSheetRequestException("The to-date must be on or after the from-date.");
++        }
++        fields.set(new GenerateFields(from, to));
++    }
++
++    private static LocalDate date(String raw, String which) throws InvalidSheetRequestException {
++        String t = raw == null ? "" : raw.trim();
++        try {
++            return LocalDate.parse(t, ISO);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetRequestException("Enter a " + which + "-date as yyyy-mm-dd.");
++        }
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate.POST.yml
+new file mode 100644
+index 000000000..4a6e555ef
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate.POST.yml
+@@ -0,0 +1,9 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
++validate:
++  class: net.officefloor.hq.app.period.ValidateGenerate
++  next: generate
++generate:
++  class: net.officefloor.hq.app.period.GeneratePeriods
++  govern: [ transaction ]
