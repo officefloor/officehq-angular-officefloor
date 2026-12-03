@@ -1,0 +1,68 @@
+{
+  "checkpoint": 92,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp92_four-eyes-editor",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    88
+  ],
+  "replaced_tests": [
+    "cp88_compound-late-charge.spec.ts::compound late charge scenario 3"
+  ],
+  "request": {
+    "spec": "The user who last edited a claim (through the claim form or the row's amount entry) can no longer\nsettle or approve it, exactly as its opener cannot: the action is refused with an error on the\nclaim and nothing changes. Selecting claims to settle together follows the same rule.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe user who last edited a claim (through the claim form or the row's amount entry) can no longer\nsettle or approve it, exactly as its opener cannot: the action is refused with an error on the\nclaim and nothing changes. Selecting claims to settle together follows the same rule.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0363dafbb17449a0916710ac17b2921b57dbb40c",
+  "reset_sha": "",
+  "preagent_sha": "f4c06f6762a6c5aec6dd1a09e54917efd33660d8",
+  "prev_sha": "f4c06f6762a6c5aec6dd1a09e54917efd33660d8",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9376262,
+    "input_tokens": 56,
+    "output_tokens": 8199,
+    "cache_read_tokens": 1346911,
+    "cache_creation_tokens": 63005,
+    "num_turns": 29,
+    "duration_ms": 885981,
+    "duration_api_ms": 98804,
+    "model": "claude-opus-5-5",
+    "session_id": "abc2fefa-2be0-4b81-a9d1-7d41b35ee983",
+    "stop_reason": "success",
+    "result_text": "The person who last edited a claim (through the claim form or the row's amount entry) can no longer settle or approve it. The action is refused with an error on the claim and nothing is written, and bulk settle counts such claims as refused. All 4 tests in `bin/e2e` now pass.\n\n**The change**\n- **Stored data:** a new migration, `V48__claim_edited_by.sql`, adds an `edited_by` column to claims.\n- **Saving an edit:** `UpdateClaim` handles both kinds of edit, and it now records the signed-in user as the last editor (`ClaimStore.update`).\n- **Settling and approving:** `ClaimStore.changeStatus` now refuses the last editor too, with \"The user who last edited a claim cannot settle it.\" (or \"approve it.\"). It sits right after the existing check on who opened the claim. Bulk settle uses the same method, so it follows the rule without changes of its own.\n- **Front end:** no change needed. The server's refusal already shows in the claim's error element.\n\n**A second fix the tests needed:** \"scenario 1\" failed on every run, and the failure had nothing to do with claims. When moving the sheet's today auto-closes overdue periods, the history behind the as-of view filed that close under the *previous* today. So viewing the sheet as of 2026-03-15 showed P1 as already closed, although it was closed on 03-22. I fixed it in `SaveToday` by saving a history snapshot once the new today is stored, before periods are auto-closed and claim locks released. It affects every as-of view, not just this feature, so you may want to look at it on its own.\n\nOn one run Chromium crashed with a segfault before any test ran. That was the test environment; the next run was clean.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9376262,
+        "num_turns": 29,
+        "duration_ms": 885981,
+        "duration_api_ms": 98804,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp92.agent.jsonl",
+  "agent_diff_file": "cp92.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
