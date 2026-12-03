@@ -1,0 +1,64 @@
+{
+  "checkpoint": 18,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp18_close-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aca39075fc4692ac8b17ab0a35b703e12b8189a2",
+  "reset_sha": "",
+  "preagent_sha": "5ab4eea6a3441abd9a177e3493b5dc52a1313b90",
+  "prev_sha": "5ab4eea6a3441abd9a177e3493b5dc52a1313b90",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.811416,
+    "input_tokens": 34,
+    "output_tokens": 9724,
+    "cache_read_tokens": 706160,
+    "cache_creation_tokens": 59446,
+    "num_turns": 17,
+    "duration_ms": 201401,
+    "duration_api_ms": 86306,
+    "model": "claude-opus-5-5",
+    "session_id": "5f57db38-e20b-4191-9b19-7603d0806d12",
+    "stop_reason": "success",
+    "result_text": "Periods can now be closed, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- Each period row has a **Close** button and a **Closed** column showing `yes` or `no`.\n- Closing works out the period's due-total from the open and settled claims dated in it, and stores that figure. A closed period always shows the stored figure, so later rate changes don't alter it. Claims' own dues and the overall totals still follow the current rates.\n- Closing writes `PERIOD_CLOSED sheet=\u2026 by=\u2026 period=<name> total=<due-total>` to the audit file.\n- Adding, editing, opening, settling or voiding a claim dated inside a closed period is refused with an error, and nothing is written. An edit is also refused if it would move a claim's date into a closed period.\n\n**Where the changes are**\n- **Database:** a new migration, `V14__period_closed.sql`, adds a closed flag and the stored total to periods.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/periods/{periodName}/close`, handled by `ClosePeriod.java`. `PeriodStore` has the closed-period check, which `CreateClaim`, `UpdateClaim` and `ChangeClaimStatus` now call.\n- **Front end:** `periods.ts` has the new column, the button and a per-row error (`period-error`). `people.ts` shows the stored total for closed periods.\n\n**Choices the request didn't settle:**\n- Closing a period that is already closed is refused with an error. Since the button only appears on open periods, this only happens if two users close the same period at once.\n- There is no way to reopen a closed period.\n- Taking a statement is still allowed for claims in a closed period, because the request didn't list it among the blocked actions.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.811416,
+        "num_turns": 17,
+        "duration_ms": 201401,
+        "duration_api_ms": 86306,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp18.agent.jsonl",
+  "agent_diff_file": "cp18.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
