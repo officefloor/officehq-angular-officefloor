@@ -100,6 +100,16 @@ export function personDueCents(
   return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0);
 }
 
+/** A due-total in cents held to the cap (cents; null: no cap); n/a (null) is not capped. */
+export function cappedCents(total: number | null, capCents: number | null): number | null {
+  return total === null || capCents === null ? total : Math.min(total, capCents);
+}
+
+/** How far a due-total in cents is above the cap (cents; null: no cap): 0 when it is not, or it is n/a. */
+export function excessCents(total: number | null, capCents: number | null): number {
+  return total === null || capCents === null ? 0 : Math.max(0, total - capCents);
+}
+
 /** Whether a claim is overdue: OPEN or PENDING and due by a date before the sheet's today. */
 export function isOverdue(c: Claim, today: string | null): boolean {
   return isOpen(c) && today !== null && c.dueBy < today;

@@ -27,6 +27,8 @@ public class SettingsStore {
     public static final String POLICY_DATE = "policy-date";
     /** The date from which claims opened are numbered within their period; blank: off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    /** The most a person's due-total can be (two decimals); blank: no cap. */
+    public static final String CAP = "cap";
 
     private final JdbcTemplate jdbc;
 
@@ -42,7 +44,8 @@ public class SettingsStore {
                 String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString(),
                 policyDate(sheetId) == null ? null : policyDate(sheetId).toString(),
                 periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString(),
-                gradeTermsText(sheetId, "A"), gradeTermsText(sheetId, "B"), gradeTermsText(sheetId, "C"));
+                gradeTermsText(sheetId, "A"), gradeTermsText(sheetId, "B"), gradeTermsText(sheetId, "C"),
+                cap(sheetId) == null ? null : cap(sheetId).toPlainString());
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -169,6 +172,25 @@ public class SettingsStore {
     public void setPeriodNumberingFrom(String sheetId, java.time.LocalDate date) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, PERIOD_NUMBERING_FROM, date == null ? null : date.toString());
+    }
+
+    /** The cap (two decimals): the most a person's due-total can be; null when there is none. */
+    public BigDecimal cap(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, CAP);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    public void setCap(String sheetId, BigDecimal cap) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, CAP, cap == null ? null : cap.setScale(2).toPlainString());
+    }
+
+    /** A due-total held to the cap: the cap when it is above it; null (n/a) or no cap leaves it as it is. */
+    public static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+        return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
     }
 
     /** A live due raised to the floor; null (no rate) stays null. */

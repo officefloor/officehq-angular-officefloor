@@ -27,6 +27,8 @@ export interface Settings {
   termsB: string | null;
   /** Grade C's own terms (whole days); null: it uses the sheet's terms. */
   termsC: string | null;
+  /** The cap (two decimals) on a person's due-total; null: none. */
+  cap: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -42,6 +44,8 @@ export interface SettingsChange {
   termsA: string | null;
   termsB: string | null;
   termsC: string | null;
+  /** A blank cap means none. */
+  cap: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

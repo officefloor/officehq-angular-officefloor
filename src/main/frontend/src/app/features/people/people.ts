@@ -6,7 +6,7 @@ import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
-import { claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
+import { cappedCents, claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { Settings } from '../settings/settings';
@@ -321,8 +321,9 @@ export class People {
     let total = 0;
     const floor = toCents(this.session.floor());
     const late = this.session.late();
+    const cap = this.session.capCents();
     for (const p of this.people()) {
-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds) ?? 0;
+      total += cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap) ?? 0;
     }
     return formatCents(total);
   });
@@ -510,14 +511,15 @@ export class People {
     if (this.patronError()?.id === id) this.patronError.set(null);
   }
 
-  /** Each person's due-total in cents; null when n/a. */
+  /** Each person's due-total in cents, held to the cap; null when n/a. */
   private readonly dueCentsById = computed(() => {
+    const cap = this.session.capCents();
     const floor = toCents(this.session.floor());
     const late = this.session.late();
     const today = this.session.today();
     const by = new Map<number, number | null>();
     for (const p of this.people()) {
-      by.set(p.id, personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.holds));
+      by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.holds), cap));
     }
     return by;
   });

@@ -27,6 +27,7 @@ export class Session {
   private readonly floorState = signal(DEFAULT_FLOOR);
   private readonly latePctState = signal(DEFAULT_LATE_PCT);
   private readonly policyDateState = signal<string | null>(null);
+  private readonly capState = signal<string | null>(null);
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -40,6 +41,13 @@ export class Session {
   readonly floor = this.floorState.asReadonly();
   /** The active sheet's late percent (two decimals), charged per full 30 days a claim is overdue. */
   readonly latePct = this.latePctState.asReadonly();
+  /** The active sheet's cap (two decimals) on a person's due-total; null: none. */
+  readonly cap = this.capState.asReadonly();
+  /** The cap in cents; null: none. */
+  readonly capCents = computed(() => {
+    const cap = this.capState();
+    return cap === null ? null : Math.round(Number(cap) * 100);
+  });
   /** What a late charge follows: the sheet's today and late percent. */
   readonly late = computed<LateTerms>(() => ({
     today: this.todayState(),
@@ -63,6 +71,7 @@ export class Session {
     this.floorState.set(DEFAULT_FLOOR);
     this.latePctState.set(DEFAULT_LATE_PCT);
     this.policyDateState.set(null);
+    this.capState.set(null);
     return this.api.load(trimmed).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) {
@@ -104,6 +113,11 @@ export class Session {
   /** The policy date as read from (or just saved to) the store; null: the sheet's today. */
   setPolicyDate(date: string | null): void {
     this.policyDateState.set(date);
+  }
+
+  /** The cap as read from (or just saved to) the store; null: none. */
+  setCap(cap: string | null): void {
+    this.capState.set(cap);
   }
 
   private apply(sheet: SheetInfo): void {

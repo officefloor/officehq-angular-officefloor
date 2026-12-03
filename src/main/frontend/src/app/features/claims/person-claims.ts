@@ -5,7 +5,7 @@ import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCe
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
-import { claimDueCents, isOverdue, personDueCents, personOverdue } from './claim-due';
+import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, personOverdue } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -13,6 +13,7 @@ import { claimDueCents, isOverdue, personDueCents, personOverdue } from './claim
   template: `
     <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
     <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
+    <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
     <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
     <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
     <form data-testid="claim-form" (submit)="submit($event)">
@@ -177,11 +178,15 @@ export class PersonClaims {
     formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()))),
   );
 
-  /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
-  protected readonly dueTotal = computed(() => showDue(
+  /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
+  private readonly uncappedCents = computed(() =>
     personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), toCents(this.session.floor()),
       this.session.late(), this.holds()),
-  ));
+  );
+  /** The due-total: the sum, at most the cap. */
+  protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents())));
+  /** How far the sum is above the cap (0.00 when it is not, there is no cap, or it is n/a). */
+  protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.session.capCents())));
 
   /** This person's overdue claims that count: how many, and their dues in cents. */
   protected readonly overdue = computed(() => personOverdue(

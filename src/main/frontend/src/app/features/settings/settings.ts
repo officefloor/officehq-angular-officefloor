@@ -7,7 +7,7 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 
@@ -82,6 +82,15 @@ type Grade = (typeof GRADE_TERMS)[number];
           (focus)="periodNumberingFromDirty = true"
           (input)="periodNumberingFrom.set(asValue($event)); periodNumberingFromDirty = true; settingsError.set(null)"
         />
+        <label for="setting-cap">Cap (the most a person's due-total can be; blank: none)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          [value]="cap()"
+          (focus)="capDirty = true"
+          (input)="cap.set(asValue($event)); capDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -96,6 +105,7 @@ type Grade = (typeof GRADE_TERMS)[number];
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ current().latePct }}</strong></p>
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
+      <p>Cap in force: <strong data-testid="setting-cap-current">{{ current().cap ?? '' }}</strong></p>
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -154,6 +164,7 @@ export class Settings {
   protected readonly gradeTermsValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
+  protected readonly cap = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
   protected floorDirty = false;
@@ -162,6 +173,7 @@ export class Settings {
   protected gradeTermsDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
   protected policyDateDirty = false;
   protected periodNumberingFromDirty = false;
+  protected capDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -206,6 +218,9 @@ export class Settings {
     this.gradeTermsValue.set({ A: s.termsA ?? '', B: s.termsB ?? '', C: s.termsC ?? '' });
     this.gradeTermsDirty = { A: false, B: false, C: false };
     this.session.setLatePct(s.latePct);
+    this.cap.set(s.cap ?? '');
+    this.capDirty = false;
+    this.session.setCap(s.cap);
   }
 
   protected gradeTermsOf(s: SheetSettings, g: Grade): string | null {
@@ -274,8 +289,13 @@ export class Settings {
       this.settingsError.set('Enter a period numbering from-date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    const cap = this.cap().trim();
+    if (this.capDirty && cap && !LIMIT.test(cap)) {
+      this.settingsError.set('Enter a cap with up to two decimals, or leave it blank.');
+      return;
+    }
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !gradeTouched) return;
+      && !this.periodNumberingFromDirty && !gradeTouched && !this.capDirty) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -287,6 +307,7 @@ export class Settings {
       termsA: gradeChange('A'),
       termsB: gradeChange('B'),
       termsC: gradeChange('C'),
+      cap: this.capDirty ? cap : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

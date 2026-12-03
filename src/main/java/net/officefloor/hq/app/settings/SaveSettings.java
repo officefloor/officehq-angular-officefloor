@@ -86,6 +86,14 @@ public class SaveSettings {
                 throw new InvalidSheetRequestException("Enter a policy date as yyyy-mm-dd, or leave it blank.");
             }
         }
+        String rawCap = request == null || request.cap() == null ? null : request.cap().trim();
+        BigDecimal cap = null;
+        if (rawCap != null && !rawCap.isEmpty()) {
+            if (!AMOUNT.matcher(rawCap).matches()) {
+                throw new InvalidSheetRequestException("Enter a cap with up to two decimals, or leave it blank.");
+            }
+            cap = new BigDecimal(rawCap).setScale(2);
+        }
         java.time.LocalDate numberingFrom = null;
         if (rawNumbering != null && !rawNumbering.isEmpty()) {
             try {
@@ -138,6 +146,14 @@ public class SaveSettings {
             store.setPeriodNumberingFrom(sheet, numberingFrom);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PERIOD_NUMBERING_FROM
                     + " value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
+        }
+        if (rawCap != null) {
+            // the cap holds down due-totals, so the roll-up lines follow its audit line
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setCap(sheet, cap);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CAP + " value="
+                    + (cap == null ? "" : cap.toPlainString()));
+            rollup.report(sheet, by, before);
         }
         response.send(store.load(sheet));
     }

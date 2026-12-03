@@ -61,6 +61,7 @@ public class Rollup {
         List<Claim> claimList = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
         BigDecimal latePct = settings.latePct(sheetId);
+        BigDecimal cap = settings.cap(sheetId);
         java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
         java.time.LocalDate policy = claims.policyDate(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
@@ -87,6 +88,7 @@ public class Rollup {
             }
             // n/a when the grade in force today has no rate today and no counted claim has a figure
             boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
+            due = SettingsStore.capped(due, cap); // a due-total is at most the cap
             claimedTotal = claimedTotal.add(claimed);
             if (!na) {
                 dueTotal = dueTotal.add(due);

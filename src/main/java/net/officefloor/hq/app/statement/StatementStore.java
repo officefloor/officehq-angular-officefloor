@@ -8,6 +8,7 @@ import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.stereotype.Service;
@@ -28,8 +29,10 @@ public class StatementStore {
     private final PersonStore people;
     private final ClaimStore claims;
     private final SheetStore sheets;
+    private final SettingsStore settings;
 
-    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets) {
+    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings) {
+        this.settings = settings;
         this.people = people;
         this.claims = claims;
         this.sheets = sheets;
@@ -60,7 +63,8 @@ public class StatementStore {
             }
         }
         // n/a when the grade in force today has no rate today and no counted claim has a figure
-        BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today) ? total : null;
+        BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today)
+                ? SettingsStore.capped(total, settings.cap(sheetId)) : null; // at most the cap
         Person now = people.recordStatement(sheetId, person, dueTotal, today);
         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
     }
