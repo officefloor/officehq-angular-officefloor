@@ -1,0 +1,207 @@
+diff --git a/src/main/frontend/src/app/features/periods/periods.service.ts b/src/main/frontend/src/app/features/periods/periods.service.ts
+index a6835e54a..b67c11067 100644
+--- a/src/main/frontend/src/app/features/periods/periods.service.ts
++++ b/src/main/frontend/src/app/features/periods/periods.service.ts
+@@ -28,6 +28,8 @@ export interface Period {
+   personOpening?: Readonly<Record<string, string>>;
+   /** Whether a steward has locked the period: a locked period cannot be reopened. */
+   locked?: boolean;
++  /** The order the period was added in on its sheet: a larger number was added later. */
++  added?: number;
+ }
+ 
+ /** An action taken on a period's row. */
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 80a2059bd..8fb9a9c73 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -133,6 +133,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+           <p role="alert" data-testid="opening-error">{{ err }}</p>
+         }
+       </form>
++      <button type="button" data-testid="export-periods" (click)="exportCsv()">Export period figures as CSV</button>
+       <ul aria-label="Periods of the sheet">
+         @for (p of periods.list(); track p.name) {
+           <li [attr.data-testid]="'period-row-' + p.name">
+@@ -424,6 +425,39 @@ export class PeriodsSection {
+     }
+   }
+ 
++  /**
++   * Download the period figures as CSV: a header, then one line per person and period, people in list
++   * order and periods in the order added, with the due-total and carried figures as the rows show them.
++   */
++  protected async exportCsv(): Promise<void> {
++    await this.session.settled();
++    const all = this.periods.list();
++    const added = all
++      .map((p, i) => ({ p, i }))
++      .sort((a, b) => (a.p.added ?? 0) - (b.p.added ?? 0) || a.i - b.i)
++      .map((e) => e.p);
++    const lines = [['person', 'period', 'figure', 'carried']];
++    for (const person of this.people.list()) {
++      const who = { id: person.id, grades: person.grades };
++      for (const p of added) {
++        lines.push([
++          person.name,
++          p.name,
++          this.claims.shownPersonPeriodDueTotal(p, who),
++          this.claims.personPeriodCarried(p, all, who),
++        ]);
++      }
++    }
++    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
++    const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
++    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `periods-${this.session.sheet()?.id ?? 'sheet'}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected fiscalYear(date: string): string {
+     return Periods.fiscalYear(date, this.settings.fiscalStartMonth());
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 63558dcca..f11bf33f7 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -23,7 +23,7 @@ public class PeriodRepository {
+             rs.getBoolean("closed"),
+             rs.getBigDecimal("closed_total") == null ? null : rs.getBigDecimal("closed_total").setScale(2).toPlainString(),
+             Map.of(), rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap"), Map.of(), Map.of(),
+-            rs.getBoolean("locked"));
++            rs.getBoolean("locked"), rs.getLong("id"));
+ 
+     private final JdbcTemplate jdbc;
+     private final ObjectProvider<PoolCutFreezer> freezer;
+@@ -45,7 +45,7 @@ public class PeriodRepository {
+ 
+     /** The sheet's periods, by from-date. */
+     public List<PeriodResponse> list(String sheetId) {
+-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date, id",
++        List<PeriodResponse> found = jdbc.query("SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+                 ROW, sheetId);
+         Map<String, Map<Long, String>> totals = new LinkedHashMap<>();
+         Map<String, Map<Long, String>> carried = new LinkedHashMap<>();
+@@ -71,7 +71,7 @@ public class PeriodRepository {
+     private static PeriodResponse withTotals(PeriodResponse p, Map<Long, String> totals, Map<Long, String> carried,
+             Map<Long, String> openings) {
+         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, p.soft(), p.cap(),
+-                carried, openings, p.locked());
++                carried, openings, p.locked(), p.added());
+     }
+ 
+     /** Add an amount to a person's opening balance for the sheet's period of a name. */
+@@ -127,14 +127,14 @@ public class PeriodRepository {
+ 
+     /** The sheet's period whose dates contain the date, locked until the transaction ends; empty when none. */
+     public Optional<PeriodResponse> lockContaining(String sheetId, LocalDate date) {
+-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period "
++        return jdbc.query("SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period "
+                 + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? ORDER BY from_date LIMIT 1 FOR UPDATE", ROW,
+                 sheetId, Date.valueOf(date), Date.valueOf(date)).stream().findFirst();
+     }
+ 
+     /** The sheet's period of a name (without regard to case), locked until the transaction ends; empty when none. */
+     public Optional<PeriodResponse> lockByName(String sheetId, String name) {
+-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? "
++        return jdbc.query("SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? "
+                 + "AND name_key = ? FOR UPDATE", ROW, sheetId, name.trim().toLowerCase(Locale.ROOT)).stream().findFirst();
+     }
+ 
+@@ -193,6 +193,13 @@ public class PeriodRepository {
+     }
+ 
+     /** Whether the sheet's period of a name is locked (false when there is none). */
++    /** The order the sheet's period of a name was added in (a larger number was added later); 0 when there is none. */
++    public long added(String sheetId, String name) {
++        List<Long> found = jdbc.queryForList("SELECT id FROM period WHERE sheet_id = ? AND name_key = ?",
++                Long.class, sheetId, name.trim().toLowerCase(Locale.ROOT));
++        return found.isEmpty() || found.get(0) == null ? 0L : found.get(0);
++    }
++
+     public boolean locked(String sheetId, String name) {
+         List<Boolean> found = jdbc.queryForList("SELECT locked FROM period WHERE sheet_id = ? AND name_key = ?",
+                 Boolean.class, sheetId, name.trim().toLowerCase(Locale.ROOT));
+@@ -211,7 +218,7 @@ public class PeriodRepository {
+      * containing the date are locked, so a claim change and a close of its period run one after the other.
+      */
+     public String closedOn(String sheetId, LocalDate date) {
+-        List<PeriodResponse> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period "
++        List<PeriodResponse> found = jdbc.query("SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period "
+                 + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? FOR UPDATE", ROW, sheetId,
+                 Date.valueOf(date), Date.valueOf(date));
+         return found.stream().filter(PeriodResponse::closed).map(PeriodResponse::name).findFirst().orElse(null);
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+index 847476a59..59f3b65ce 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+@@ -10,11 +10,24 @@ import java.util.Map;
+  * and the most OPEN or PENDING claims a person may have in it (null for no cap), and each person's carried
+  * figure for it fixed when it was closed or soft-closed, by person id (empty while open), and each person's
+  * opening balance for it (the amounts pasted as opening balances, added to their carried figure), by person id,
+- * and whether a steward has locked it (a locked period cannot be reopened).
++ * and whether a steward has locked it (a locked period cannot be reopened), and the order it was added in
++ * on its sheet (a larger number was added later; 0 when not known).
+  */
+ public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+         Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
+-        Map<Long, String> personOpening, boolean locked) {
++        Map<Long, String> personOpening, boolean locked, long added) {
++
++    public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
++            Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
++            Map<Long, String> personOpening, boolean locked) {
++        this(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, personOpening, locked, 0L);
++    }
++
++    /** The same period, with the order it was added in. */
++    public PeriodResponse withAdded(long added) {
++        return new PeriodResponse(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried,
++                personOpening, locked, added);
++    }
+ 
+     public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+             Map<Long, String> personTotals, boolean soft, Integer cap, Map<Long, String> personCarried,
+@@ -25,7 +38,7 @@ public record PeriodResponse(String name, String from, String to, boolean closed
+     /** The same period, locked or not. */
+     public PeriodResponse withLocked(boolean locked) {
+         return new PeriodResponse(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried,
+-                personOpening, locked);
++                personOpening, locked, added);
+     }
+ 
+     public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java
+index af3fe4a05..042f4bc39 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriod.java
+@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class RespondWithPeriod {
+     public void respond(@PathVariable("sheetId") String sheetId, @Val PeriodResponse period, PeriodRepository periods,
+             ObjectResponse<PeriodResponse> response) {
+-        response.send(period.withLocked(periods.locked(sheetId.trim(), period.name())));
++        String sheet = sheetId.trim();
++        response.send(period.withLocked(periods.locked(sheet, period.name())).withAdded(periods.added(sheet, period.name())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java
+index 9e2b3d6ff..e2cc4211f 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithPeriodCreated.java
+@@ -4,9 +4,11 @@ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.ResponseEntity;
++import org.springframework.web.bind.annotation.PathVariable;
+ 
+ public class RespondWithPeriodCreated {
+-    public void respond(@Val PeriodResponse period, ObjectResponse<ResponseEntity<PeriodResponse>> response) {
+-        response.send(new ResponseEntity<>(period, HttpStatus.CREATED));
++    public void respond(@PathVariable("sheetId") String sheetId, @Val PeriodResponse period, PeriodRepository periods,
++            ObjectResponse<ResponseEntity<PeriodResponse>> response) {
++        response.send(new ResponseEntity<>(period.withAdded(periods.added(sheetId.trim(), period.name())), HttpStatus.CREATED));
+     }
+ }

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 231,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp231_period-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the period figures as a CSV file: a header line person,period,figure,carried\nthen one line per person and period, people in list order and periods in the order added, with the\nfigures as the rows show them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the period figures as a CSV file: a header line person,period,figure,carried\nthen one line per person and period, people in list order and periods in the order added, with the\nfigures as the rows show them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "41603d3c179175a3d174a361498932f0a277aac9",
+  "reset_sha": "",
+  "preagent_sha": "7b010d265587e2ff580dbdb2e1dc35c707a3341c",
+  "prev_sha": "7b010d265587e2ff580dbdb2e1dc35c707a3341c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7804660000000001,
+    "input_tokens": 46,
+    "output_tokens": 8153,
+    "cache_read_tokens": 995550,
+    "cache_creation_tokens": 52264,
+    "num_turns": 23,
+    "duration_ms": 348791,
+    "duration_api_ms": 85483,
+    "model": "claude-opus-5-5",
+    "session_id": "f3a844a8-b7cb-4902-8642-62c332096feb",
+    "stop_reason": "success",
+    "result_text": "There's now an **Export period figures as CSV** button (`export-periods`) in the Periods section, and all 4 tests in `bin/e2e` pass.\n\nIt downloads `periods-<sheet>.csv`. The first line is `person,period,figure,carried`, then one line for each person and period. People come in list order. Each line's figure and carried value are the same numbers that person's row shows for that period. Fields with commas or quotes are quoted, like the existing people and claims exports.\n\n**Ordering periods by when they were added took a server change.** The screen lists periods by start date, and nothing it received said which period was added first. A period added after a later one would have come out in the wrong order. So the server now sends each period's add order (its database id) as a new `added` field, and the export sorts by that. Places that touched:\n- `PeriodResponse.java`: the new `added` field, plus `withAdded`.\n- `PeriodRepository.java`: reads the id for the period list and the other queries that load periods, and a new `added(sheet, name)` lookup.\n- `RespondWithPeriod.java` and `RespondWithPeriodCreated.java`: fill in `added` on single-period replies (add, close, soft-close, reopen, lock, unlock).\n\nThe test only adds periods in date order, so the case where the two orders differ isn't tested.\n\n**Figures appear as stored, not in the user's locale format.** A German-locale user sees `1.234,56` on screen but `1234.56` in the file. That matches how the existing exports work and keeps the CSV's commas unambiguous.\n\nThe button and export code are in `src/main/frontend/src/app/features/periods/periods.ts`, and `added` is declared on the `Period` type in `periods.service.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7804660000000001,
+        "num_turns": 23,
+        "duration_ms": 348791,
+        "duration_api_ms": 85483,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp231.agent.jsonl",
+  "agent_diff_file": "cp231.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
