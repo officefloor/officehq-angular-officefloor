@@ -36,8 +36,8 @@ public class BulkOpenClaims {
                 if (id != null) ids.add(id);
             }
         }
-        if (settings.isViewer(sheet, by)) {
-            // a viewer changes nothing: every selected claim is refused
+        if (settings.isViewer(sheet, by) || settings.isArchived(sheet)) {
+            // a viewer, or anyone on an archived sheet, changes nothing: every selected claim is refused
             response.send(new BulkOpenResult(0, ids.size(), List.of()));
             return;
         }

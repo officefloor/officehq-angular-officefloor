@@ -34,7 +34,21 @@ public class SheetStore {
 
     /** Change the sheet's today. */
     public synchronized void setToday(String sheetId, LocalDate today) {
-        jdbc.update("MERGE INTO sheet (id, today) KEY (id) VALUES (?, ?)", sheetId, Date.valueOf(today));
+        today(sheetId);
+        jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), sheetId);
+    }
+
+    /** Whether the sheet is archived (creating the sheet if it was never used). */
+    public synchronized boolean archived(String sheetId) {
+        today(sheetId);
+        Boolean found = jdbc.queryForObject("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId);
+        return Boolean.TRUE.equals(found);
+    }
+
+    /** Archive the sheet: true when it was not archived before. */
+    public synchronized boolean archive(String sheetId) {
+        today(sheetId);
+        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", sheetId) == 1;
     }
 
     /** Remove every sheet (test reset). */

@@ -2,10 +2,11 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
-/** A sheet as the server returns it: its id and its today (yyyy-mm-dd). */
+/** A sheet as the server returns it: its id, its today (yyyy-mm-dd) and whether it is archived. */
 export interface SheetInfo {
   id: string;
   today: string;
+  archived: boolean;
 }
 
 /** The sheet endpoints. */
@@ -19,5 +20,9 @@ export class SheetApi {
 
   setToday(id: string, today: string): Observable<SheetInfo> {
     return this.http.put<SheetInfo>(`/api/sheets/${encodeURIComponent(id)}/today`, { today });
+  }
+
+  archive(id: string): Observable<SheetInfo> {
+    return this.http.post<SheetInfo>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
   }
 }

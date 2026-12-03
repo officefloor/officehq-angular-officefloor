@@ -24,6 +24,7 @@ export class Session {
   private readonly userState = signal<string | null>(null);
   private readonly sheetState = signal<string | null>(null);
   private readonly todayState = signal<string | null>(null);
+  private readonly archivedState = signal(false);
   private readonly loadsState = signal(0);
   private readonly floorState = signal(DEFAULT_FLOOR);
   private readonly latePctState = signal(DEFAULT_LATE_PCT);
@@ -36,6 +37,8 @@ export class Session {
   readonly sheetId = this.sheetState.asReadonly();
   /** The active sheet's today (yyyy-mm-dd), null until it has been read from the store. */
   readonly today = this.todayState.asReadonly();
+  /** Whether the active sheet is archived: it stays visible and every change to it is refused. */
+  readonly archived = this.archivedState.asReadonly();
   readonly signedIn = computed(() => this.userState() !== null);
   /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
   readonly loads = this.loadsState.asReadonly();
@@ -81,6 +84,7 @@ export class Session {
     if (!trimmed) return of('Enter a sheet id.');
     const seq = ++this.loadSeq;
     this.todayState.set(null);
+    this.archivedState.set(false);
     this.floorState.set(DEFAULT_FLOOR);
     this.latePctState.set(DEFAULT_LATE_PCT);
     this.policyDateState.set(null);
@@ -106,6 +110,20 @@ export class Session {
     if (!trimmed) return of('Enter a date.');
     const seq = this.loadSeq;
     return this.api.setToday(id, trimmed).pipe(
+      map((sheet) => {
+        if (seq === this.loadSeq) this.apply(sheet);
+        return null;
+      }),
+      catchError((e: unknown) => of(errorText(e))),
+    );
+  }
+
+  /** Archive the active sheet (a steward only). Emits null on success, else an error. */
+  archive(): Observable<string | null> {
+    const id = this.sheetState();
+    if (!id) return of('Load a sheet first.');
+    const seq = this.loadSeq;
+    return this.api.archive(id).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) this.apply(sheet);
         return null;
@@ -142,6 +160,7 @@ export class Session {
   private apply(sheet: SheetInfo): void {
     this.sheetState.set(sheet.id);
     this.todayState.set(sheet.today);
+    this.archivedState.set(sheet.archived === true);
   }
 }
 

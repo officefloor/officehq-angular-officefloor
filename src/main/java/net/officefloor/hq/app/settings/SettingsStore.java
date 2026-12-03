@@ -116,6 +116,11 @@ public class SettingsStore {
         return roles.contains(role(sheetId, user));
     }
 
+    /** Whether the sheet is archived: every change to it is refused. */
+    public boolean isArchived(String sheetId) {
+        return sheets.archived(sheetId);
+    }
+
     /** Whether the user's role on the sheet is viewer: every change by them is refused. */
     public boolean isViewer(String sheetId, String user) {
         return VIEWER.equals(role(sheetId, user));

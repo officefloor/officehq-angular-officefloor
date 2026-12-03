@@ -40,6 +40,8 @@ import { People } from '../people/people';
           @if (session.today(); as today) {
             <p>Today: <strong data-testid="sheet-today">{{ today }}</strong></p>
           }
+          <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
+          <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form data-testid="sheet-today-form" (submit)="saveToday($event)">
             <label for="sheet-today-input">Change today (yyyy-mm-dd)</label>
             <input
@@ -72,6 +74,8 @@ export class Home {
   protected readonly todayInput = signal('');
   /** A today change is waiting for its answer: a second submit is ignored until it comes. */
   private savingToday = false;
+  /** An archive is waiting for its answer: a second press is ignored until it comes. */
+  private archiving = false;
 
   protected asValue(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -86,6 +90,16 @@ export class Home {
     event.preventDefault();
     this.sheetError.set(null);
     this.session.loadSheet(this.sheetInput()).subscribe((err) => this.sheetError.set(err));
+  }
+
+  protected archive(): void {
+    if (this.archiving) return;
+    this.archiving = true;
+    this.sheetError.set(null);
+    this.session.archive().subscribe({
+      next: (err) => this.sheetError.set(err),
+      complete: () => (this.archiving = false),
+    });
   }
 
   protected saveToday(event: Event): void {

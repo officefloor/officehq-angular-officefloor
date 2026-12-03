@@ -8,6 +8,6 @@ public class LoadSheet {
     public void load(@PathVariable("sheetId") String sheetId, SheetStore store,
             ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
         String id = SheetIds.check(sheetId);
-        response.send(new SheetResponse(id, store.today(id).toString()));
+        response.send(new SheetResponse(id, store.today(id).toString(), store.archived(id)));
     }
 }
