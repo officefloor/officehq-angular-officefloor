@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a user the permission matrix allows (stewards by default) moves a DRAFT, OPEN or PENDING claim to
  * another person on the sheet, audits it (CLAIM_REASSIGNED, then the roll-up) and answers with it. The claim
- * keeps its number and date, loses any figure a statement bound it to and is listed first under its new
+ * keeps its date, takes the next number in its sequence (a draft has none), loses any figure a statement bound it to and is listed first under its new
  * person. Refused, writing nothing, for a role the permission matrix does not allow, a settled or voided claim, or a claim dated
  * in a closed period, or a claim dated after the date the person it goes to is retired from.
  */

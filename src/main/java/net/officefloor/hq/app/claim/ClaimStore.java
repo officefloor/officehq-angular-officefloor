@@ -803,7 +803,8 @@ public class ClaimStore {
             ClaimStatus.PENDING);
 
     /**
-     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its number and date,
+     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its date, takes the next
+     * number of its sequence (a draft stays unnumbered),
      * loses any figure a statement bound it to (live again) and is listed first under its new person.
      * Refused (nothing written) when there is no such claim or person, the person is its own, or its status
      * does not allow it.
@@ -834,9 +835,12 @@ public class ClaimStore {
         if (!samePerson && toPersonId == claim.personId()) {
             throw new InvalidSheetRequestException("Choose another person to move the claim to.");
         }
-        int updated = jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+        // a numbered claim takes the next number of the sequence it is numbered in; its old one is never reused.
+        // a draft has no number and gets none
+        String number = claim.number() == null ? null : nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
+        int updated = jdbc.update("UPDATE claim SET person_id = ?, number = ?, stated = FALSE, stated_due = NULL, "
                 + "listed = NEXT VALUE FOR claim_listed_seq WHERE id = ? AND sheet_id = ? AND status = ?",
-                toPersonId, id, sheetId, claim.status());
+                toPersonId, number, id, sheetId, claim.status());
         if (updated != 1) {
             throw new InvalidSheetRequestException("Only a draft, open or pending claim can be moved to another person.");
         }
