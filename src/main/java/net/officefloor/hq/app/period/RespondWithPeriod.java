@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class RespondWithPeriod {
     public void respond(@PathVariable("sheetId") String sheetId, @Val PeriodResponse period, PeriodRepository periods,
             ObjectResponse<PeriodResponse> response) {
-        response.send(period.withLocked(periods.locked(sheetId.trim(), period.name())));
+        String sheet = sheetId.trim();
+        response.send(period.withLocked(periods.locked(sheet, period.name())).withAdded(periods.added(sheet, period.name())));
     }
 }

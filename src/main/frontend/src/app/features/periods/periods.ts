@@ -133,6 +133,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <p role="alert" data-testid="opening-error">{{ err }}</p>
         }
       </form>
+      <button type="button" data-testid="export-periods" (click)="exportCsv()">Export period figures as CSV</button>
       <ul aria-label="Periods of the sheet">
         @for (p of periods.list(); track p.name) {
           <li [attr.data-testid]="'period-row-' + p.name">
@@ -422,6 +423,39 @@ export class PeriodsSection {
     } finally {
       this.rolling.set(false);
     }
+  }
+
+  /**
+   * Download the period figures as CSV: a header, then one line per person and period, people in list
+   * order and periods in the order added, with the due-total and carried figures as the rows show them.
+   */
+  protected async exportCsv(): Promise<void> {
+    await this.session.settled();
+    const all = this.periods.list();
+    const added = all
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => (a.p.added ?? 0) - (b.p.added ?? 0) || a.i - b.i)
+      .map((e) => e.p);
+    const lines = [['person', 'period', 'figure', 'carried']];
+    for (const person of this.people.list()) {
+      const who = { id: person.id, grades: person.grades };
+      for (const p of added) {
+        lines.push([
+          person.name,
+          p.name,
+          this.claims.shownPersonPeriodDueTotal(p, who),
+          this.claims.personPeriodCarried(p, all, who),
+        ]);
+      }
+    }
+    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `periods-${this.session.sheet()?.id ?? 'sheet'}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   protected fiscalYear(date: string): string {

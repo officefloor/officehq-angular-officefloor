@@ -28,6 +28,8 @@ export interface Period {
   personOpening?: Readonly<Record<string, string>>;
   /** Whether a steward has locked the period: a locked period cannot be reopened. */
   locked?: boolean;
+  /** The order the period was added in on its sheet: a larger number was added later. */
+  added?: number;
 }
 
 /** An action taken on a period's row. */
