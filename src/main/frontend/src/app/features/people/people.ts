@@ -18,7 +18,7 @@ import { Rates } from '../rates/rates';
   template: `
     <app-settings />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
-    <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" />
+    <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">

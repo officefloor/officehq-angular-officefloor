@@ -62,6 +62,9 @@ export interface PeriodTotal {
                     Close<span class="visually-hidden"> period {{ t.period.name }}</span>
                   </button>
                 }
+                <button type="button" data-testid="period-reopen" (click)="reopen(t.period)">
+                  Reopen<span class="visually-hidden"> period {{ t.period.name }}</span>
+                </button>
                 @if (rowError()?.name === t.period.name) {
                   <p role="alert" data-testid="period-error">{{ rowError()?.text }}</p>
                 }
@@ -83,9 +86,11 @@ export class Periods {
   readonly added = output<Period>();
   /** A period that was closed. */
   readonly closed = output<Period>();
+  /** A period that was reopened. */
+  readonly reopened = output<Period>();
   /** The refusal of the last action taken on a period's row, shown on that row. */
   protected readonly rowError = signal<{ name: string; text: string } | null>(null);
-  /** Periods whose close is waiting for its answer: a second press is ignored until it comes. */
+  /** Periods whose close or reopen is waiting for its answer: a second press is ignored until it comes. */
   private readonly closing = new Set<string>();
 
   protected readonly name = signal('');
@@ -96,6 +101,14 @@ export class Periods {
   private busy = false;
 
   protected close(period: Period): void {
+    this.act(period, 'close');
+  }
+
+  protected reopen(period: Period): void {
+    this.act(period, 'reopen');
+  }
+
+  private act(period: Period, action: 'close' | 'reopen'): void {
     this.rowError.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
@@ -104,11 +117,12 @@ export class Periods {
     }
     if (this.closing.has(period.name)) return;
     this.closing.add(period.name);
-    this.api.close(sheet, period.name).subscribe({
-      next: (closed) => {
+    const call = action === 'close' ? this.api.close(sheet, period.name) : this.api.reopen(sheet, period.name);
+    call.subscribe({
+      next: (changed) => {
         this.closing.delete(period.name);
         if (this.session.sheetId() !== sheet) return;
-        this.closed.emit(closed);
+        (action === 'close' ? this.closed : this.reopened).emit(changed);
       },
       error: (e: unknown) => {
         this.closing.delete(period.name);

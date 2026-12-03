@@ -53,6 +53,26 @@ public class PeriodStore {
         return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString());
     }
 
+    /** The period, locked for reopening; refused when there is no such period or it is not closed. */
+    public Period lockForReopen(String sheetId, String name) throws InvalidSheetRequestException {
+        List<Period> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND name = ? FOR UPDATE",
+                PeriodStore::row, sheetId, name);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException("No such period on this sheet.");
+        }
+        if (!found.get(0).closed()) {
+            throw new InvalidSheetRequestException("Period " + name + " is not closed.");
+        }
+        return found.get(0);
+    }
+
+    /** Mark a period open again: its due-total is live once more. */
+    public Period reopen(String sheetId, Period period) {
+        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
+                period.name());
+        return new Period(period.name(), period.from(), period.to(), false, null);
+    }
+
     /**
      * Refuse a change to a claim dated on the given date when that date lies inside a closed period
      * (the period row is locked so a close at the same moment waits for the change, or the change for it).

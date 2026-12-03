@@ -35,6 +35,11 @@ export class PeriodsApi {
   close(sheetId: string, name: string): Observable<Period> {
     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});
   }
+
+  /** Reopen a closed period (stewards only), making its due-total live again. */
+  reopen(sheetId: string, name: string): Observable<Period> {
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/reopen`, {});
+  }
 }
 
 /** The period whose dates (inclusive) contain the date; null when none does. */
