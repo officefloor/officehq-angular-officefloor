@@ -94,6 +94,11 @@ export class PeopleApi {
     return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement`, {});
   }
 
+  /** Cancel a person's last statement (a steward only). */
+  cancelStatement(sheetId: string, id: number): Observable<StatementResult> {
+    return this.http.delete<StatementResult>(`${this.base(sheetId)}/${id}/statement`);
+  }
+
   /** Retire a person from a date (blank: the sheet's today). */
   retire(sheetId: string, id: number, from: string): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });

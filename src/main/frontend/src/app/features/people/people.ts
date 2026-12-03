@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { forkJoin } from 'rxjs';
+import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
-import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
+import { GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
@@ -234,6 +234,9 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                 <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
                 <button type="button" data-testid="person-statement" (click)="takeStatement(p)">
                   Take statement<span class="visually-hidden"> for {{ p.name }}</span>
+                </button>
+                <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)">
+                  Cancel last statement<span class="visually-hidden"> for {{ p.name }}</span>
                 </button>
                 <p>Watched: <span data-testid="person-watched">{{ watchedIds().has(p.id) ? 'yes' : 'no' }}</span></p>
                 <button
@@ -625,6 +628,15 @@ export class People {
 
   /** Take a person's statement: their row and claims then show what it bound. */
   protected takeStatement(p: Person): void {
+    this.stateAction(p, (sheet) => this.api.statement(sheet, p.id));
+  }
+
+  /** Cancel a person's last statement (stewards only): its claims are live again, the row shows the one before. */
+  protected cancelStatement(p: Person): void {
+    this.stateAction(p, (sheet) => this.api.cancelStatement(sheet, p.id));
+  }
+
+  private stateAction(p: Person, call: (sheet: string) => Observable<StatementResult>): void {
     this.rowError.set(null);
     this.patronError.set(null);
     const sheet = this.session.sheetId();
@@ -634,7 +646,7 @@ export class People {
     }
     if (this.stating.has(p.id)) return;
     this.stating.add(p.id);
-    this.api.statement(sheet, p.id).subscribe({
+    call(sheet).subscribe({
       next: ({ person, claims }) => {
         this.stating.delete(p.id);
         if (this.session.sheetId() !== sheet) return;

@@ -289,6 +289,26 @@ public class PersonStore {
             java.time.LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                 + " WHERE id = ? AND sheet_id = ?", dueTotal, java.sql.Date.valueOf(date), person.id(), sheetId);
+        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date)"
+                + " VALUES (?, ?, ?, ?, ?)", sheetId, person.id(), person.statementCount() + 1, dueTotal,
+                java.sql.Date.valueOf(date));
+        return find(sheetId, person.id());
+    }
+
+    /**
+     * Cancel a person's last statement: remove it, one fewer, and show the statement before it (its
+     * due-total and date; none when there was none kept).
+     */
+    public Person cancelStatement(String sheetId, Person person) {
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?", sheetId,
+                person.id(), person.statementCount());
+        List<Object[]> prev = jdbc.query("SELECT due_total, statement_date FROM person_statement"
+                + " WHERE sheet_id = ? AND person_id = ? ORDER BY seq DESC FETCH FIRST 1 ROWS ONLY",
+                (rs, i) -> new Object[] { rs.getBigDecimal(1), rs.getDate(2) }, sheetId, person.id());
+        java.math.BigDecimal total = prev.isEmpty() ? null : (java.math.BigDecimal) prev.get(0)[0];
+        java.sql.Date date = prev.isEmpty() ? null : (java.sql.Date) prev.get(0)[1];
+        jdbc.update("UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ?"
+                + " WHERE id = ? AND sheet_id = ? AND statement_count > 0", total, date, person.id(), sheetId);
         return find(sheetId, person.id());
     }
 
@@ -297,6 +317,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_patron");
         jdbc.update("DELETE FROM person_grade");
         jdbc.update("DELETE FROM person_hold");
+        jdbc.update("DELETE FROM person_statement");
         jdbc.update("DELETE FROM person");
     }
 }

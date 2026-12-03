@@ -68,4 +68,27 @@ public class StatementStore {
         Person now = people.recordStatement(sheetId, person, dueTotal, today);
         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
     }
+
+    /** A statement cancelled: the result to show and the cancelled statement's due-total (null = n/a). */
+    public record Cancelled(StatementResult result, BigDecimal dueTotal) {
+    }
+
+    /**
+     * Cancel the person's last statement: the claims it bound become live again (a figure bound by a
+     * statement before it is not restored), and the person shows the statement before it (or none).
+     * Refused, writing nothing, when the person has no statement.
+     */
+    public Cancelled cancel(String sheetId, long personId) throws InvalidSheetRequestException {
+        Person person = people.lockForStatement(sheetId, personId);
+        if (person == null) {
+            throw new InvalidSheetRequestException(NO_PERSON);
+        }
+        if (person.statementCount() <= 0) {
+            throw new InvalidSheetRequestException(person.name() + " has no statement to cancel.");
+        }
+        BigDecimal dueTotal = person.statedTotal() == null ? null : new BigDecimal(person.statedTotal());
+        claims.unbindPerson(sheetId, personId);
+        Person now = people.cancelStatement(sheetId, person);
+        return new Cancelled(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal);
+    }
 }

@@ -425,6 +425,12 @@ public class ClaimStore {
                 ClaimStore::row, sheetId, personId));
     }
 
+    /** Unbind every claim of the person a statement bound (live again). */
+    public void unbindPerson(String sheetId, long personId) {
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND person_id = ? AND stated",
+                sheetId, personId);
+    }
+
     /** Bind a claim to a figure (stated), or unbind it (live again) when not stated. */
     public void bind(String sheetId, long id, boolean stated, java.math.BigDecimal figure) {
         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?", stated,
