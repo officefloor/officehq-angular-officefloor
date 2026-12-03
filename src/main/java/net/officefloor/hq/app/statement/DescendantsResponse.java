@@ -8,7 +8,7 @@ package net.officefloor.hq.app.statement;
  * due-totals of the people on it on each sheet's today (retired people left out) added up over the
  * descendants; per status, the count of the descendants' claims in it. {@code people} holds each
  * descendant person (every sheet's, in tree order): their name and aliases and their own due-total ("n/a"
- * when none) and overdue-total — so the tree's figures can be trimmed once over all its people, and people
+ * when none) overdue-total, settled-total, open-total and cut total — so the tree's figures can be trimmed once over all its people, and people
  * matching by name or alias counted once. {@code overdueCount}: the descendants' overdue claims that count
  * (each sheet's rollup overdue count), added up — for the steward's dashboard over the tree.
  */
@@ -19,6 +19,6 @@ public record DescendantsResponse(int peopleCount, String dueTotal, String overd
 
     /** A person on a descendant sheet: their name, their aliases and their figures as their sheet shows them. */
     public record DescendantPerson(String sheet, String name, java.util.List<String> aliases, String dueTotal,
-            String overdueTotal) {
+            String overdueTotal, String settledTotal, String openTotal, String cutTotal) {
     }
 }

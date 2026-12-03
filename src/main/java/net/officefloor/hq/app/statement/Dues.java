@@ -359,13 +359,20 @@ public final class Dues {
      */
     public static Map<Long, BigDecimal> shareParts(List<ClaimResponse> claims,
             List<net.officefloor.hq.app.person.PersonResponse> people, Dues dues, String today) {
+        return shareParts(claims, people, dues, today, c -> true);
+    }
+
+    /** {@link #shareParts(List, List, Dues, String)} over only the claims the filter takes (e.g. by status). */
+    public static Map<Long, BigDecimal> shareParts(List<ClaimResponse> claims,
+            List<net.officefloor.hq.app.person.PersonResponse> people, Dues dues, String today,
+            java.util.function.Predicate<ClaimResponse> which) {
         Map<Long, net.officefloor.hq.app.person.PersonResponse> byId = new java.util.HashMap<>();
         for (net.officefloor.hq.app.person.PersonResponse p : people) {
             byId.put(p.id(), p);
         }
         Map<Long, BigDecimal> out = new java.util.HashMap<>();
         for (ClaimResponse c : claims) {
-            if (c.shares() == null || c.shares().isEmpty()) {
+            if (c.shares() == null || c.shares().isEmpty() || !which.test(c)) {
                 continue;
             }
             net.officefloor.hq.app.person.PersonResponse owner = byId.get(c.personId());

@@ -141,11 +141,22 @@ export class PoolCuts {
     return fromHundredths(this.personCents().get(id) ?? 0n);
   }
 
-  /** The sheet's cut total (two decimals): everyone's cut totals added up. */
+  /** The sheet's cut total (two decimals): everyone's cut totals added up, trimmed (the single highest and
+   *  lowest left out when three or more people have one). */
   readonly sheetTotal = computed(() => {
-    const ids = new Set(this.people.list().map((p) => p.id));
+    const cuts = this.personCents();
+    const figures = this.people.list().map((p) => cuts.get(p.id) ?? 0n);
     let sum = 0n;
-    for (const [id, c] of this.personCents()) if (ids.has(id)) sum += c;
+    for (const c of figures) sum += c;
+    if (figures.length >= 3) {
+      let max = figures[0];
+      let min = figures[0];
+      for (const c of figures) {
+        if (c > max) max = c;
+        if (c < min) min = c;
+      }
+      sum -= max + min;
+    }
     return fromHundredths(sum);
   });
 }

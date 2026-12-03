@@ -32,7 +32,8 @@ public class Rollup {
      * A person's figures: claimed, due-total ("n/a" when none) and overdue-total, and their score (the due of their
      * SETTLED claims that count and correct nothing, divided by 100, minus 5 per overdue claim that counts, rounded half to even).
      */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score, int overdueCount) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score, int overdueCount,
+            String settledTotal, String openTotal, String cutTotal) {
     }
 
     /** The figures of every person on a sheet, by id in the order they were added, and the sheet's totals. */
@@ -70,14 +71,19 @@ public class Rollup {
         List<BigDecimal> overdueFigures = new ArrayList<>();
         List<PersonResponse> everyone = people.list(sheetId);
         Map<Long, BigDecimal> parts = Dues.shareParts(all, everyone, dues, today);
-        // the cap covers each person's due-total plus their cut total
-        Map<Long, BigDecimal> cuts = cap == null ? Map.of()
-                : PoolCuts.personTotals(pools.list(sheetId), everyone, settings.pot(sheetId).orElse(null), today);
+        Map<Long, BigDecimal> settledParts = Dues.shareParts(all, everyone, dues, today,
+                c -> "SETTLED".equals(c.status()));
+        Map<Long, BigDecimal> openParts = Dues.shareParts(all, everyone, dues, today, Dues::open);
+        // each person's cut total; the cap covers each person's due-total plus their cut total
+        Map<Long, BigDecimal> cuts = PoolCuts.personTotals(pools.list(sheetId), everyone,
+                settings.pot(sheetId).orElse(null), today);
         for (PersonResponse p : everyone) {
             List<ClaimResponse> mine = new ArrayList<>();
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             BigDecimal settled = BigDecimal.ZERO.setScale(2);
+            BigDecimal settledTotal = settledParts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
+            BigDecimal openTotal = openParts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
             int overdueCount = 0;
             boolean retired = p.retiredFrom() != null && today != null && today.compareTo(p.retiredFrom()) >= 0;
             for (ClaimResponse c : all) {
@@ -92,6 +98,16 @@ public class Rollup {
                 }
                 if (Dues.live(c, p.liveHolds(today))) {
                     mine.add(c);
+                    if ("SETTLED".equals(c.status()) || Dues.open(c)) { // the settled- and open-totals
+                        BigDecimal d = dues.due(c, p.grades());
+                        if (d != null) {
+                            if (Dues.open(c)) {
+                                openTotal = openTotal.add(d);
+                            } else {
+                                settledTotal = settledTotal.add(d);
+                            }
+                        }
+                    }
                     if ("SETTLED".equals(c.status()) && c.corrects() == null) { // a correction is not scored
                         BigDecimal d = dues.due(c, p.grades());
                         if (d != null) {
@@ -123,7 +139,9 @@ public class Rollup {
             }
             figures.put(p.id(), new Figures(p.name(), claimed.toPlainString(),
                     due == null ? "n/a" : due.toPlainString(), overdue.toPlainString(),
-                    score(settled, overdueCount), overdueCount));
+                    score(settled, overdueCount), overdueCount, settledTotal.toPlainString(),
+                    openTotal.toPlainString(),
+                    cuts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2).toPlainString()));
         }
         return new Snapshot(figures, claimedTotal.toPlainString(), trimmedSum(dueFigures).toPlainString(),
                 trimmedSum(overdueFigures).toPlainString());

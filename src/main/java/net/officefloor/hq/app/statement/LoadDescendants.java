@@ -61,7 +61,8 @@ public class LoadDescendants {
                     }
                     if (f != null) {
                         persons.add(new DescendantsResponse.DescendantPerson(child, p.name(),
-                                p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal()));
+                                p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal(),
+                                f.settledTotal(), f.openTotal(), f.cutTotal()));
                     }
                     if (p.retiredFrom() != null || p.grade() == null || f == null || "n/a".equals(f.dueTotal())) {
                         continue;

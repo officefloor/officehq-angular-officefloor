@@ -33,13 +33,17 @@ export interface DescendantFigures {
   overdueCount?: number;
 }
 
-/** A person on a descendant sheet, with their due-total ("n/a" when none) and overdue-total. */
+/** A person on a descendant sheet, with their due-total ("n/a" when none), overdue-total, settled-total,
+ *  open-total and cut total. */
 export interface DescendantPerson {
   sheet: string;
   name: string;
   aliases: string[];
   dueTotal: string;
   overdueTotal: string;
+  settledTotal?: string;
+  openTotal?: string;
+  cutTotal?: string;
 }
 
 export interface Person {

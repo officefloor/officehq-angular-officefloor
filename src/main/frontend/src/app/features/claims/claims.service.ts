@@ -615,14 +615,26 @@ export class Claims {
     return formatCents(this.personSplitCents(personId, grades).open);
   }
 
-  /** The sheet's settled-total: everyone's settled-total added up (not trimmed). */
-  sheetSettledTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
-    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).settled, 0));
+  /** A person's settled-total in cents. */
+  settledCents(personId: number, grades: GradeHistory): number {
+    return this.personSplitCents(personId, grades).settled;
   }
 
-  /** The sheet's open-total: everyone's open-total added up (not trimmed). */
+  /** A person's open-total in cents. */
+  openCents(personId: number, grades: GradeHistory): number {
+    return this.personSplitCents(personId, grades).open;
+  }
+
+  /** The sheet's settled-total: everyone's settled-total added up, trimmed (the single highest and lowest left
+   *  out when three or more people have one). */
+  sheetSettledTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+    return formatCents(trimmedSum(people.map((p) => this.personSplitCents(p.id, p.grades).settled)));
+  }
+
+  /** The sheet's open-total: everyone's open-total added up, trimmed (the single highest and lowest left out
+   *  when three or more people have one). */
   sheetOpenTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
-    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).open, 0));
+    return formatCents(trimmedSum(people.map((p) => this.personSplitCents(p.id, p.grades).open)));
   }
 
   /** A person's due-total, or n/a when their grade has no rate in force today and no settled claim keeps a figure. */

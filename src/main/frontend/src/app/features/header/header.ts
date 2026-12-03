@@ -10,6 +10,7 @@ import { crewDueCents } from '../crews/crews';
 import { Settings } from '../settings/settings.service';
 import { Grades } from '../grades/grades.service';
 import { gradeOn } from '../people/grades';
+import { PoolCuts } from '../pools/pool-cuts';
 
 // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
 // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
@@ -44,7 +45,10 @@ import { gradeOn } from '../people/grades';
           Consolidated (this sheet and its descendants):
           people <strong data-testid="consolidated-people-count">{{ c.people }}</strong>,
           due total <strong data-testid="consolidated-due-total">{{ c.due | fig }}</strong>,
-          overdue total <strong data-testid="consolidated-overdue-total">{{ c.overdue | fig }}</strong>
+          overdue total <strong data-testid="consolidated-overdue-total">{{ c.overdue | fig }}</strong>,
+          settled total <strong data-testid="consolidated-settled-total">{{ c.settled | fig }}</strong>,
+          open total <strong data-testid="consolidated-open-total">{{ c.open | fig }}</strong>,
+          cut total <strong data-testid="consolidated-cut-total">{{ c.cut | fig }}</strong>
         </p>
         <p>
           Consolidated due total by grade:
@@ -69,6 +73,7 @@ export class HeaderCounters {
   private readonly session = inject(Session);
   private readonly crews = inject(Crews);
   private readonly settings = inject(Settings);
+  private readonly poolCuts = inject(PoolCuts);
 
   /** Whether the signed-in user acts as a steward on the sheet's today (the as-of date while one is shown):
    *  assigned the steward role, or holding a delegation of it over that day — as the store decides it. */
@@ -98,7 +103,7 @@ export class HeaderCounters {
   });
 
   /** The sheet's own figures, as shown above (per grade and per status, as the summary shows them), with
-   *  those of all its descendants added. The due- and overdue-totals are trimmed once over every person of the
+   *  those of all its descendants added. The due-, overdue-, settled-, open- and cut totals are trimmed once over every person of the
    *  tree (the single highest and lowest figure left out when three or more have one); the people count counts
    *  people whose names or aliases match (as names are compared) across the tree once; a sheet with no
    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
@@ -114,8 +119,18 @@ export class HeaderCounters {
         names: [p.name, ...(p.aliases ?? [])],
         due: this.claims.dueTotal(p.id, p.grades),
         overdue: this.claims.overdueTotal(p.id, p.grades),
+        settled: this.claims.settledCents(p.id, p.grades),
+        open: this.claims.openCents(p.id, p.grades),
+        cut: toCents(this.poolCuts.personTotal(p.id)),
       })),
-      ...others.map((p) => ({ names: [p.name, ...(p.aliases ?? [])], due: p.dueTotal, overdue: p.overdueTotal })),
+      ...others.map((p) => ({
+        names: [p.name, ...(p.aliases ?? [])],
+        due: p.dueTotal,
+        overdue: p.overdueTotal,
+        settled: toCents(p.settledTotal ?? '0.00'),
+        open: toCents(p.openTotal ?? '0.00'),
+        cut: toCents(p.cutTotal ?? '0.00'),
+      })),
     ];
     const dues = everyone.filter((p) => p.due !== 'n/a').map((p) => toCents(p.due));
     const overdues = everyone.map((p) => toCents(p.overdue));
@@ -123,6 +138,9 @@ export class HeaderCounters {
       people: d.people ? distinctPeople(everyone.map((p) => p.names)) : list.length + d.peopleCount,
       due: formatCents(trimmedSum(dues)),
       overdue: formatCents(trimmedSum(overdues)),
+      settled: formatCents(trimmedSum(everyone.map((p) => p.settled))),
+      open: formatCents(trimmedSum(everyone.map((p) => p.open))),
+      cut: formatCents(trimmedSum(everyone.map((p) => p.cut))),
       grades: this.gradeCodes().map((grade) => {
         const own = list
           .filter((p) => p.retiredFrom === null && (gradeOn(p.grades, today) ?? p.grade) === grade)
