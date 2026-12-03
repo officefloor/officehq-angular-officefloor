@@ -4,12 +4,16 @@ import java.util.List;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
+import net.officefloor.hq.app.asof.AsOfHistory;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 /** GET /api/sheets/{sheetId}/people: the sheet's people in the order they were added. */
 public class ListPeople {
-    public void list(@PathVariable("sheetId") String sheetId, PersonStore store,
+    public void list(@PathVariable("sheetId") String sheetId,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, PersonStore store,
             ObjectResponse<List<Person>> response) throws InvalidSheetRequestException {
-        response.send(store.list(SheetIds.check(sheetId)));
+        String sheet = SheetIds.check(sheetId);
+        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
     }
 }

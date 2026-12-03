@@ -54,6 +54,23 @@ import { People } from '../people/people';
             />
             <button type="submit" data-testid="sheet-today-save">Set today</button>
           </form>
+          <form data-testid="asof-form" (submit)="setAsOf($event)">
+            <label for="asof-date">Show as of (yyyy-mm-dd)</label>
+            <input
+              id="asof-date"
+              data-testid="asof-date"
+              inputmode="numeric"
+              placeholder="yyyy-mm-dd"
+              [value]="asOfInput()"
+              (input)="asOfInput.set(asValue($event)); asOfError.set(null)"
+            />
+            <button type="submit" data-testid="asof-set">Set as-of</button>
+            <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as-of</button>
+            <p>As of: <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
+            @if (asOfError(); as err) {
+              <p role="alert" data-testid="asof-error">{{ err }}</p>
+            }
+          </form>
           <app-people />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
@@ -72,6 +89,8 @@ export class Home {
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   protected readonly todayInput = signal('');
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal<string | null>(null);
   /** A today change is waiting for its answer: a second submit is ignored until it comes. */
   private savingToday = false;
   /** An archive is waiting for its answer: a second press is ignored until it comes. */
@@ -100,6 +119,17 @@ export class Home {
       next: (err) => this.sheetError.set(err),
       complete: () => (this.archiving = false),
     });
+  }
+
+  protected setAsOf(event: Event): void {
+    event.preventDefault();
+    this.asOfError.set(null);
+    this.session.setAsOf(this.asOfInput()).subscribe((err) => this.asOfError.set(err));
+  }
+
+  protected clearAsOf(): void {
+    this.asOfError.set(null);
+    this.session.setAsOf(null).subscribe((err) => this.asOfError.set(err));
   }
 
   protected saveToday(event: Event): void {

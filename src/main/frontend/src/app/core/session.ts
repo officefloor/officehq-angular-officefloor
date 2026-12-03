@@ -31,6 +31,7 @@ export class Session {
   private readonly policyDateState = signal<string | null>(null);
   private readonly capState = signal<string | null>(null);
   private readonly datedState = signal<Record<string, DatedValue[]>>({});
+  private readonly asOfState = signal<string | null>(null);
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -39,6 +40,12 @@ export class Session {
   readonly today = this.todayState.asReadonly();
   /** Whether the active sheet is archived: it stays visible and every change to it is refused. */
   readonly archived = this.archivedState.asReadonly();
+  /**
+   * The date this user's screen shows the sheet as of (yyyy-mm-dd), null: as it is now. While set, every
+   * read is of the sheet as it stood at the end of that date (its today standing in as the sheet's today),
+   * and the server refuses every change.
+   */
+  readonly asOf = this.asOfState.asReadonly();
   readonly signedIn = computed(() => this.userState() !== null);
   /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
   readonly loads = this.loadsState.asReadonly();
@@ -102,6 +109,15 @@ export class Session {
     );
   }
 
+  /** Show the sheet as of a date (null: as it is now), re-reading it. Emits null on success, else an error. */
+  setAsOf(date: string | null): Observable<string | null> {
+    const trimmed = date === null ? null : date.trim();
+    if (trimmed !== null && !isDate(trimmed)) return of('Enter the as-of date as yyyy-mm-dd.');
+    this.asOfState.set(trimmed);
+    const id = this.sheetState();
+    return id ? this.loadSheet(id) : of(null);
+  }
+
   /** Change the active sheet's today. Emits null on success, else an error. */
   setToday(date: string): Observable<string | null> {
     const id = this.sheetState();
@@ -162,6 +178,13 @@ export class Session {
     this.todayState.set(sheet.today);
     this.archivedState.set(sheet.archived === true);
   }
+}
+
+function isDate(text: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
 }
 
 export function errorText(e: unknown): string {
