@@ -233,6 +233,50 @@ public class SettingsRepository {
         return text == null || text.isEmpty() ? Optional.empty() : Optional.of(new BigDecimal(text).setScale(2));
     }
 
+    /** The keys of the policy settings, versioned together: every change to one of them is a new policy version. */
+    public static final java.util.Set<String> POLICY = java.util.Set.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
+
+    /** The from-date (yyyy-mm-dd; null: none) of each of the sheet's policy versions, in the order made. */
+    public List<String> policyVersions(String sheetId) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY version_no",
+                (rs, n) -> rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(),
+                sheetId);
+    }
+
+    /** Record a change to a policy setting as the sheet's next policy version (from: null for none). */
+    public void addPolicyVersion(String sheetId, String key, String value, java.time.LocalDate from) {
+        Integer last = jdbc.queryForObject("SELECT COALESCE(MAX(version_no), 0) FROM policy_version WHERE sheet_id = ?",
+                Integer.class, sheetId);
+        jdbc.update("INSERT INTO policy_version (sheet_id, version_no, setting_key, setting_value, from_date) "
+                + "VALUES (?, ?, ?, ?, ?)", sheetId, (last == null ? 0 : last) + 1, key, value,
+                from == null ? null : java.sql.Date.valueOf(from));
+    }
+
+    /** The sheet's cap on each date (yyyy-mm-dd; null: none on that date). */
+    public java.util.function.Function<String, BigDecimal> caps(String sheetId) {
+        Dated d = dated(sheetId, CAP);
+        return date -> money(d.on(date)).orElse(null);
+    }
+
+    /** The sheet's cap in force on a date (yyyy-mm-dd); empty when there is none. */
+    public Optional<BigDecimal> capOn(String sheetId, String date) {
+        return money(dated(sheetId, CAP).on(date));
+    }
+
+    /**
+     * The clerk limit in force for a claim of the given date, of a person of the grade: the grade's own limit in
+     * force on that date when one is set, else the sheet's in force on it; empty when there is none.
+     */
+    public Optional<BigDecimal> clerkLimitOn(String sheetId, String grade, String date) {
+        if (grade != null) {
+            Optional<BigDecimal> own = money(dated(sheetId, gradeClerkLimitKey(grade)).on(date));
+            if (own.isPresent()) {
+                return own;
+            }
+        }
+        return money(dated(sheetId, CLERK_LIMIT).on(date));
+    }
+
     /** The sheet's clerk limit in force on its today; empty when there is none. */
     public Optional<BigDecimal> clerkLimit(String sheetId) {
         return money(dated(sheetId, CLERK_LIMIT).on(today(sheetId)));
@@ -667,7 +711,7 @@ public class SettingsRepository {
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
                 reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId),
                 scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null), scoreLog(sheetId),
-                maxOpen(sheetId).orElse(null), pendingSla(sheetId).orElse(null));
+                maxOpen(sheetId).orElse(null), pendingSla(sheetId).orElse(null), policyVersions(sheetId));
     }
 
     /** The sheet's void reasons, in the order added. */

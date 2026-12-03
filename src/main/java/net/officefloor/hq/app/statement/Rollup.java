@@ -63,7 +63,7 @@ public class Rollup {
     public Snapshot take(String sheetId) {
         String today = sheets.today(sheetId).map(Object::toString).orElse(null);
         Dues dues = new Dues(rates.effective(sheetId), settings.floors(sheetId), settings.late(sheetId, sheets.today(sheetId).orElse(null)), claims.numberDates(sheetId));
-        BigDecimal cap = settings.cap(sheetId).orElse(null);
+        java.util.function.Function<String, BigDecimal> caps = settings.caps(sheetId);
         List<ClaimResponse> all = claims.list(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
@@ -130,6 +130,8 @@ public class Rollup {
                 if (part != null) { // the parts of shared claims: a holder's added, the claim's own person's taken off
                     sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
                 }
+                // the cap in force on the date of the person's latest claim that counts
+                BigDecimal cap = caps.apply(Dues.capDate(mine, today));
                 due = Dues.capped(sum, cap, cuts.getOrDefault(p.id(), BigDecimal.ZERO));
             }
             claimedTotal = claimedTotal.add(claimed);

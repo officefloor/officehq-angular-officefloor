@@ -117,6 +117,7 @@ import { ClaimTimeline } from './claim-timeline';
           <span class="claim-number" aria-label="Claim number" data-testid="claim-number">{{ c.number ?? '' }}</span>
           <span data-testid="claim-amount">{{ c.amount | fig }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
+          — policy <span data-testid="claim-policy">{{ settings.policyVersionOn(c.date) }}</span>
           — period <span data-testid="claim-period">{{ periods.of(c.dueBy)?.name ?? '' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>

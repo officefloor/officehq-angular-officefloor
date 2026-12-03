@@ -82,7 +82,7 @@ public class TakeStatement {
             if (part != null) {
                 sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
             }
-            BigDecimal total = Dues.capped(sum, settings.cap(id).orElse(null));
+            BigDecimal total = Dues.capped(sum, settings.caps(id).apply(Dues.capDate(live, today.toString())));
             dueTotal = total == null ? "n/a" : total.toPlainString();
             for (ClaimResponse c : live) {
                 bound.put(c.id(), dues.due(c, person.grades()));
@@ -133,7 +133,7 @@ public class TakeStatement {
                 }
             }
             BigDecimal total = Dues.capped(dues.dueTotal(live, was.grades(), end),
-                    money(setting.apply(SettingsRepository.CAP).on(end), null));
+                    money(setting.apply(SettingsRepository.CAP).on(Dues.capDate(live, end)), null));
             dueTotal = total == null ? "n/a" : total.toPlainString();
             for (ClaimResponse c : live) {
                 bound.put(c.id(), dues.due(c, was.grades()));

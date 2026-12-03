@@ -606,6 +606,10 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
         }
       </p>
       <p>
+        Policy version:
+        <span data-testid="policy-version">{{ settings.policyVersion() }}</span>
+      </p>
+      <p>
         Rounding mode in force:
         <span data-testid="setting-rounding-current">{{ settings.rounding() ?? '' }}</span>
         @if (settings.rounding() === null) {

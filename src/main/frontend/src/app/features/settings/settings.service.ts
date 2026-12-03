@@ -37,6 +37,8 @@ export interface SheetSettings {
   noteThreshold?: string | null;
   /** Every value recorded for each dated setting, by key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap), oldest first. */
   history: Record<string, DatedValue[]>;
+  /** The from-date (yyyy-mm-dd; null: none, counts on every date) of each policy version, in the order made. */
+  policyVersions?: (string | null)[];
   /** The permission entries set, by action (comma separated roles); an action left out keeps the standing rule. */
   permissions?: Record<string, string>;
   /** The grace days (whole days) before an open period closes itself; null when off. */
@@ -194,6 +196,10 @@ export class Settings {
   readonly roles = signal<RoleAssignment[]>([]);
   /** Every value recorded for each dated setting, by key; null while the sheet's settings are being read. */
   private readonly history = signal<Record<string, DatedValue[]> | null>(null);
+  /** The from-date of each policy version (null: none), in the order made; empty while being read. */
+  private readonly policyVersions = signal<(string | null)[]>([]);
+  /** The current policy version: the number of versions made (0: none). */
+  readonly policyVersion = computed(() => this.policyVersions().length);
   /** The policy date as set; null when blank (the sheet's today stands in) or while being read. */
   readonly policyDate = signal<string | null>(null);
   /** The date period numbering runs from; null when off or while being read. */
@@ -323,6 +329,17 @@ export class Settings {
     return v === null || v === '' ? 0 : Number(v);
   }
 
+  /** The policy version in force on a date: the number of versions whose from-date is on or before it (one
+   *  with no from-date counts always). */
+  policyVersionOn(date: string): number {
+    return this.policyVersions().filter((from) => from === null || from <= date).length;
+  }
+
+  /** The cap in force on a date; null when there is none. */
+  capOn(date: string): string | null {
+    return this.valueOn('cap', date);
+  }
+
   /** A dated setting's value recorded latest on or before the date; null when none (or blank). */
   private valueOn(key: string, date: string | null): string | null {
     const values = this.history()?.[key] ?? [];
@@ -358,6 +375,7 @@ export class Settings {
     this.roles.set(s?.roles ?? []);
     this.history.set(s ? (s.history ?? {}) : null);
     this.policyDate.set(s?.policyDate ?? null);
+    this.policyVersions.set(s?.policyVersions ?? []);
     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
     this.entryDate.set(s?.entryDate ?? null);
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));

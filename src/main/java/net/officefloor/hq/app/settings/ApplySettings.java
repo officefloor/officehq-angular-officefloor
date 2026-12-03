@@ -168,7 +168,11 @@ public class ApplySettings {
     private static void dated(String id, ValidSettings request, String key, String value, java.time.LocalDate today,
             SettingsRepository settings, Audit audit) {
         java.time.LocalDate given = request.fromOf(key);
-        settings.setDated(id, key, given == null ? today : given, value);
+        java.time.LocalDate from = given == null ? today : given;
+        settings.setDated(id, key, from, value);
+        if (SettingsRepository.POLICY.contains(key)) {
+            settings.addPolicyVersion(id, key, value, from);
+        }
         String shown = "value=" + (value == null ? "" : value);
         if (given == null) {
             audit.change("SETTING_CHANGED", id, request.user(), "key=" + key, shown);

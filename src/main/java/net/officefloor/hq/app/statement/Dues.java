@@ -177,6 +177,20 @@ public final class Dues {
         return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
+    /**
+     * The date a person's cap is taken on: the date of their latest claim that counts among those given, else the
+     * fallback (the sheet's today).
+     */
+    public static String capDate(java.util.Collection<ClaimResponse> claims, String fallback) {
+        String latest = null;
+        for (ClaimResponse c : claims) {
+            if (counts(c) && c.date() != null && (latest == null || c.date().compareTo(latest) > 0)) {
+                latest = c.date();
+            }
+        }
+        return latest == null ? fallback : latest;
+    }
+
     /** A due-total held to the cap (null: no cap); n/a (null) is not capped. */
     public static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
         return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);

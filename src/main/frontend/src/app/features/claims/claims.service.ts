@@ -523,9 +523,10 @@ export class Claims {
     return sum === null || cap === null || sum <= cap ? sum : cap;
   }
 
-  /** What a person's due-total is held to: the sheet's cap less their cut total, not below 0.00; null when no cap. */
+  /** What a person's due-total is held to: the cap in force on the date of their latest claim that counts (the
+   *  sheet's today when none) less their cut total, not below 0.00; null when no cap. */
   private personCapCents(personId: number): number | null {
-    const cap = this.capCents();
+    const cap = this.capCents(personId);
     return cap === null ? null : Math.max(0, cap - this.cutCents(personId));
   }
 
@@ -534,9 +535,14 @@ export class Claims {
     return toCents(this.injector.get(PoolCuts).personTotal(personId));
   }
 
-  /** The sheet's cap in cents; null when there is none. */
-  private capCents(): number | null {
-    const cap = this.settings.cap();
+  /** A person's cap in cents: the one in force on the date of their latest claim that counts toward their
+   *  due-total, else on the sheet's today; null when there is none. */
+  private capCents(personId: number): number | null {
+    let latest: string | null = null;
+    for (const c of this.byPerson().get(personId) ?? []) {
+      if (this.live(c) && (latest === null || c.date > latest)) latest = c.date;
+    }
+    const cap = latest === null ? this.settings.cap() : this.settings.capOn(latest);
     return cap === null || cap === '' ? null : toCents(cap);
   }
 
