@@ -1,4 +1,6 @@
-import { Component, computed, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { FigurePipe } from '../../core/locale';
 import { Claims } from '../claims/claims.service';
@@ -36,6 +38,20 @@ export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'
           }
         </tbody>
       </table>
+      <form (submit)="compare($event)" aria-label="Compare with another sheet">
+        <label for="compare-sheet">Compare with sheet</label>
+        <input id="compare-sheet" type="text" data-testid="compare-sheet" [value]="compareWith()"
+          (input)="compareWith.set($any($event.target).value)" />
+        <button type="submit" data-testid="compare" [disabled]="comparing()">Compare</button>
+      </form>
+      @if (compareError(); as err) {
+        <p role="alert" data-testid="compare-error">{{ err }}</p>
+      }
+      <ul aria-label="Due total by grade, this sheet and the other">
+        @for (line of compareLines(); track $index) {
+          <li data-testid="compare-line">{{ line }}</li>
+        }
+      </ul>
       <table>
         <caption>By period</caption>
         <thead>
@@ -142,6 +158,55 @@ export class SummarySection {
   private readonly claims = inject(Claims);
   private readonly periods = inject(Periods);
   private readonly settings = inject(Settings);
+  private readonly http = inject(HttpClient);
+
+  /** The id of the sheet to compare this one with, and the lines of the last comparison:
+   *  per grade of this sheet, `<grade> <this sheet's due-total> <the other sheet's>`. */
+  protected readonly compareWith = signal('');
+  protected readonly compareLines = signal<string[]>([]);
+  protected readonly compareError = signal<string | null>(null);
+  protected readonly comparing = signal(false);
+
+  constructor() {
+    // A newly loaded sheet starts with no comparison shown.
+    effect(() => {
+      this.session.loads();
+      untracked(() => {
+        this.compareLines.set([]);
+        this.compareError.set(null);
+      });
+    });
+  }
+
+  /** Compare this sheet's summary due-total per grade with another sheet's (0.00 for a grade it has no one on);
+   *  a sheet that does not exist gives no lines. */
+  protected async compare(event: Event): Promise<void> {
+    event.preventDefault();
+    const sheet = this.session.sheet();
+    const other = this.compareWith().trim();
+    if (!sheet || this.comparing()) return;
+    this.compareLines.set([]);
+    this.compareError.set(null);
+    if (other === '') {
+      this.compareError.set('Enter a sheet id to compare with.');
+      return;
+    }
+    this.comparing.set(true);
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ exists: boolean; dueTotals: Record<string, string> }>(
+          `/api/sheets/${encodeURIComponent(other)}/grade-due-totals`,
+        ),
+      );
+      this.compareLines.set(
+        res.exists ? this.byGrade().map((g) => `${g.grade} ${g.dueTotal} ${res.dueTotals[g.grade] ?? '0.00'}`) : [],
+      );
+    } catch {
+      this.compareError.set('The sheets could not be compared.');
+    } finally {
+      this.comparing.set(false);
+    }
+  }
 
   protected readonly byGrade = computed(() => {
     const today = this.session.sheet()?.today ?? '';

@@ -1,0 +1,9 @@
+# A sheet's summary due-total per grade (GET /api/sheets/{sheetId}/grade-due-totals), for comparing sheets
+# (see LoadGradeDueTotals). Never creates the sheet.
+load:
+  class: net.officefloor.hq.app.statement.LoadGradeDueTotals
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.statement.RespondWithGradeDueTotals
+  govern: [ readonly-transaction ]
