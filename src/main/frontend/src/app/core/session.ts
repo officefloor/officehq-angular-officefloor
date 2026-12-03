@@ -11,6 +11,8 @@ import { SheetApi, SheetInfo } from './sheet-api';
  */
 /** The floor a sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
+/** The terms (days) a sheet starts with. */
+export const DEFAULT_TERMS = '14';
 
 @Injectable({ providedIn: 'root' })
 export class Session {
@@ -20,6 +22,7 @@ export class Session {
   private readonly todayState = signal<string | null>(null);
   private readonly loadsState = signal(0);
   private readonly floorState = signal(DEFAULT_FLOOR);
+  private readonly termsState = signal(DEFAULT_TERMS);
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -31,6 +34,8 @@ export class Session {
   readonly loads = this.loadsState.asReadonly();
   /** The active sheet's floor (two decimals): the least a claim's live due can be. */
   readonly floor = this.floorState.asReadonly();
+  /** The active sheet's terms (whole days): a claim is due by its date plus these. */
+  readonly terms = this.termsState.asReadonly();
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -46,6 +51,7 @@ export class Session {
     const seq = ++this.loadSeq;
     this.todayState.set(null);
     this.floorState.set(DEFAULT_FLOOR);
+    this.termsState.set(DEFAULT_TERMS);
     return this.api.load(trimmed).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) {
@@ -77,6 +83,11 @@ export class Session {
   /** The floor as read from (or just saved to) the store. */
   setFloor(floor: string): void {
     this.floorState.set(floor);
+  }
+
+  /** The terms as read from (or just saved to) the store. */
+  setTerms(terms: string): void {
+    this.termsState.set(terms);
   }
 
   private apply(sheet: SheetInfo): void {

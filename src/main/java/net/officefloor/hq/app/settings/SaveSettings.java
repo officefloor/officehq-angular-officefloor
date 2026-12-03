@@ -14,11 +14,12 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * PUT /api/sheets/{sheetId}/settings: save each setting the request carries (a null one is left as it
- * is) — the clerk limit (blank: no limit) and the floor — audit each and answer with the settings. Every
+ * is) — the clerk limit (blank: no limit), the floor and the terms — audit each and answer with the settings. Every
  * value is checked before anything is written, so a refusal writes nothing. A floor change moves live
  * dues, so the roll-up lines follow its audit line.
  */
 public class SaveSettings {
+    private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     public void save(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
@@ -28,6 +29,7 @@ public class SaveSettings {
         String by = SignedInUser.name(user);
         String rawLimit = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
         String rawFloor = request == null || request.floor() == null ? null : request.floor().trim();
+        String rawTerms = request == null || request.terms() == null ? null : request.terms().trim();
         BigDecimal limit = null;
         if (rawLimit != null && !rawLimit.isEmpty()) {
             if (!AMOUNT.matcher(rawLimit).matches()) {
@@ -42,6 +44,13 @@ public class SaveSettings {
             }
             floor = new BigDecimal(rawFloor).setScale(2);
         }
+        Integer terms = null;
+        if (rawTerms != null) {
+            if (!DAYS.matcher(rawTerms).matches()) {
+                throw new InvalidSheetRequestException("Enter terms as a whole number of days (0 or more).");
+            }
+            terms = Integer.parseInt(rawTerms);
+        }
         if (rawLimit != null) {
             store.setClerkLimit(sheet, limit);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CLERK_LIMIT
@@ -53,6 +62,11 @@ public class SaveSettings {
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.FLOOR + " value="
                     + floor.toPlainString());
             rollup.report(sheet, by, before);
+        }
+        if (terms != null) {
+            store.setTerms(sheet, terms);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.TERMS + " value="
+                    + terms);
         }
         response.send(store.load(sheet));
     }

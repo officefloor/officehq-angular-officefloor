@@ -38,3 +38,66 @@ export function personDueCents(
 function hasFixedFigure(c: Claim): boolean {
   return c.due !== null || (c.stated && c.statedDue !== null);
 }
+
+/** The date (yyyy-mm-dd) a claim is due by: its date plus the terms (whole days). */
+export function dueBy(c: Claim, terms: number): string {
+  return addDays(c.date, terms);
+}
+
+/** Whether a claim is overdue: OPEN and due by a date before the sheet's today. */
+export function isOverdue(c: Claim, terms: number, today: string | null): boolean {
+  return c.status === 'OPEN' && today !== null && dueBy(c, terms) < today;
+}
+
+/**
+ * A person's overdue claims that count (none while on hold): how many, and the sum of their dues
+ * in cents (a claim with no figure adds nothing).
+ */
+export function personOverdue(
+  claims: readonly Claim[],
+  rates: readonly Rate[],
+  grade: string,
+  today: string | null,
+  floorCents: number,
+  terms: number,
+  held = false,
+): { count: number; cents: number } {
+  let count = 0;
+  let cents = 0;
+  for (const c of claims) {
+    if (!counts(c, held) || !isOverdue(c, terms, today)) continue;
+    count++;
+    cents += claimDueCents(c, rates, grade, floorCents) ?? 0;
+  }
+  return { count, cents };
+}
+
+/** A yyyy-mm-dd date moved on by whole days, in plain calendar arithmetic. */
+function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return fromDayNumber(toDayNumber(y, m, d) + days);
+}
+
+/** Days since 1970-01-01 of a civil date. */
+function toDayNumber(y: number, m: number, d: number): number {
+  const yy = m <= 2 ? y - 1 : y;
+  const era = Math.floor(yy / 400);
+  const yoe = yy - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+/** The civil date (yyyy-mm-dd) of days since 1970-01-01. */
+function fromDayNumber(n: number): string {
+  const z = n + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp < 10 ? mp + 3 : mp - 9;
+  const y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}

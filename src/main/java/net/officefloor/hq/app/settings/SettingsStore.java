@@ -15,6 +15,9 @@ public class SettingsStore {
     public static final String FLOOR = "floor";
     /** The floor a sheet starts with. */
     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+    public static final String TERMS = "terms";
+    /** The terms (days) a sheet starts with. */
+    public static final int DEFAULT_TERMS = 14;
 
     private final JdbcTemplate jdbc;
 
@@ -26,7 +29,8 @@ public class SettingsStore {
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString(1), rs.getString(2)), sheetId);
         BigDecimal limit = clerkLimit(sheetId);
-        return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString());
+        return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString(),
+                String.valueOf(terms(sheetId)));
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -67,6 +71,20 @@ public class SettingsStore {
     public void setFloor(String sheetId, BigDecimal floor) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, FLOOR, floor.setScale(2).toPlainString());
+    }
+
+    /** The terms: the days after a claim's date it is due by; 14 until it is set. */
+    public int terms(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, TERMS);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? DEFAULT_TERMS : Integer.parseInt(v);
+    }
+
+    public void setTerms(String sheetId, int terms) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, TERMS, String.valueOf(terms));
     }
 
     /** A live due raised to the floor; null (no rate) stays null. */

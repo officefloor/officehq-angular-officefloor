@@ -5,7 +5,7 @@ import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, counts, countedCents, formatCents, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { Rate, RatesApi, withRate } from '../rates/rates-api';
-import { claimDueCents, personDueCents } from '../claims/claim-due';
+import { claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { Settings } from '../settings/settings';
@@ -73,6 +73,8 @@ import { Rates } from '../rates/rates';
       </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdue().count }}</strong></p>
+      <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
       <p>
         <input
           id="show-retired"
@@ -194,6 +196,20 @@ export class People {
     }
     return formatCents(total);
   });
+  /** Everyone's overdue claims that count: how many, and their dues in cents. */
+  protected readonly overdue = computed(() => {
+    let count = 0;
+    let cents = 0;
+    const floor = toCents(this.session.floor());
+    const terms = Number(this.session.terms());
+    for (const p of this.people()) {
+      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), floor, terms, p.held);
+      count += o.count;
+      cents += o.cents;
+    }
+    return { count, cents };
+  });
+  protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
   /** Each period's due-total: fixed when it was closed, else the figures of the counted claims dated in it (none: 0). */
   protected readonly periodTotals = computed<PeriodTotal[]>(() => {
     const cents = new Map<string, number>();

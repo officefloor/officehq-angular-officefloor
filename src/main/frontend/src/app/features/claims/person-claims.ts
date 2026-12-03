@@ -4,7 +4,7 @@ import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
 import { Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
-import { claimDueCents, personDueCents } from './claim-due';
+import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -12,6 +12,8 @@ import { claimDueCents, personDueCents } from './claim-due';
   template: `
     <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
     <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
+    <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
+    <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
     <form data-testid="claim-form" (submit)="submit($event)">
       <label [for]="fieldId('amount')">Amount</label>
       <input
@@ -56,6 +58,8 @@ import { claimDueCents, personDueCents } from './claim-due';
             <span>Opened by: <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
             <span>Stated: <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
             <span>Period: <span data-testid="claim-period">{{ periodNameOf(c) }}</span></span>
+            <span>Due by: <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
+            <span>Overdue: <span data-testid="claim-overdue">{{ overdueOf(c) ? 'yes' : 'no' }}</span></span>
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -116,6 +120,21 @@ export class PersonClaims {
   protected readonly dueTotal = computed(() => showDue(
     personDueCents(this.claims(), this.rates(), this.grade(), this.session.today(), toCents(this.session.floor()), this.held()),
   ));
+
+  /** This person's overdue claims that count: how many, and their dues in cents. */
+  protected readonly overdue = computed(() => personOverdue(
+    this.claims(), this.rates(), this.grade(), this.session.today(), toCents(this.session.floor()),
+    Number(this.session.terms()), this.held(),
+  ));
+  protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+
+  protected dueByOf(c: Claim): string {
+    return dueBy(c, Number(this.session.terms()));
+  }
+
+  protected overdueOf(c: Claim): boolean {
+    return isOverdue(c, Number(this.session.terms()), this.session.today());
+  }
 
   /**
    * A settled claim shows the due fixed when it was settled; any other follows the grade's rate in

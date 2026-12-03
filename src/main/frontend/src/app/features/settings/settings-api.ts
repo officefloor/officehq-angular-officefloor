@@ -13,12 +13,15 @@ export interface Settings {
   roles: Role[];
   clerkLimit: string | null;
   floor: string;
+  /** Whole days after a claim's date that it is due by. */
+  terms: string;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
 export interface SettingsChange {
   clerkLimit: string | null;
   floor: string | null;
+  terms: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */
