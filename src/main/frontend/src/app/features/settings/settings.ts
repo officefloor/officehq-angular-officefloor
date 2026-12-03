@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
 import { Role, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
 
-const ROLES = ['clerk', 'steward'];
+const ROLES = ['clerk', 'steward', 'viewer'];
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
@@ -199,7 +199,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="user()"
           (input)="user.set(asValue($event)); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk or steward)</label>
+        <label for="role-form-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -511,7 +511,7 @@ export class Settings {
       return;
     }
     if (!ROLES.includes(input.role)) {
-      this.roleError.set('Choose a role of clerk or steward.');
+      this.roleError.set('Choose a role of clerk, steward or viewer.');
       return;
     }
     this.savingRole = true;

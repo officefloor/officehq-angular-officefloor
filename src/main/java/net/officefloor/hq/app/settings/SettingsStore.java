@@ -15,6 +15,8 @@ public class SettingsStore {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
+    /** Sees every screen and figure and can change nothing. */
+    public static final String VIEWER = "viewer";
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     /** The floor a sheet starts with. */
@@ -108,6 +110,11 @@ public class SettingsStore {
         String entry = permissions(sheetId).getOrDefault(action, "");
         List<String> roles = entry.isEmpty() ? PERM_DEFAULTS.get(action) : List.of(entry.split(","));
         return roles.contains(role(sheetId, user));
+    }
+
+    /** Whether the user's role on the sheet is viewer: every change by them is refused. */
+    public boolean isViewer(String sheetId, String user) {
+        return VIEWER.equals(role(sheetId, user));
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */

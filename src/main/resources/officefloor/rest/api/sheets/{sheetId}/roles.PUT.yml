@@ -1,3 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: set
 set:
   class: net.officefloor.hq.app.settings.SetRole
   govern: [ transaction ]

@@ -1,3 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: close
 close:
   class: net.officefloor.hq.app.period.ClosePeriod
   govern: [ transaction ]

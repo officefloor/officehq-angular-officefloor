@@ -26,6 +26,7 @@ public class BulkSettleClaims {
     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
             ClaimStore store, PeriodStore periods,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+            net.officefloor.hq.app.settings.SettingsStore settings,
             ObjectResponse<BulkSettleResult> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
@@ -34,6 +35,11 @@ public class BulkSettleClaims {
             for (Long id : request.ids()) {
                 if (id != null) ids.add(id);
             }
+        }
+        if (settings.isViewer(sheet, by)) {
+            // a viewer changes nothing: every selected claim is refused
+            response.send(new BulkSettleResult(0, ids.size(), List.of()));
+            return;
         }
         List<Claim> found = new ArrayList<>();
         int refused = 0;

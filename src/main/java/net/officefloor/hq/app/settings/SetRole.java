@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-/** PUT /api/sheets/{sheetId}/roles: assign a user name a role (clerk or steward), audit it and answer with the settings. */
+/** PUT /api/sheets/{sheetId}/roles: assign a user name a role (clerk, steward or viewer), audit it and answer with the settings. */
 public class SetRole {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request, SettingsStore store,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
@@ -21,8 +21,9 @@ public class SetRole {
             throw new InvalidSheetRequestException("Enter a user name.");
         }
         String role = request.role() == null ? "" : request.role().trim().toLowerCase(Locale.ROOT);
-        if (!SettingsStore.CLERK.equals(role) && !SettingsStore.STEWARD.equals(role)) {
-            throw new InvalidSheetRequestException("Choose a role of clerk or steward.");
+        if (!SettingsStore.CLERK.equals(role) && !SettingsStore.STEWARD.equals(role)
+                && !SettingsStore.VIEWER.equals(role)) {
+            throw new InvalidSheetRequestException("Choose a role of clerk, steward or viewer.");
         }
         store.setRole(sheet, name, role);
         audit.record("ROLE_SET sheet=" + sheet + " by=" + SignedInUser.name(user) + " user=" + name + " role=" + role);

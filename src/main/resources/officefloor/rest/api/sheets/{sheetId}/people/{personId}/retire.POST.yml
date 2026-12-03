@@ -1,3 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
 validate:
   class: net.officefloor.hq.app.person.ValidateRetire
   next: retire
