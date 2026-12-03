@@ -1,0 +1,165 @@
+diff --git a/.tmp/e2e-run.log b/.tmp/e2e-run.log
+new file mode 100644
+index 000000000..094241a88
+--- /dev/null
++++ b/.tmp/e2e-run.log
+@@ -0,0 +1,12 @@
++Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/202611221-ao/tmp
++
++Running 4 tests using 1 worker
++
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › shared due per holder › shared due per holder (10.8s)
++  ✓  2 [chromium] › acceptance.spec.ts:103:7 › shared due per holder › shared due per holder scenario 1 (28.7s)
++  ✓  3 [chromium] › acceptance.spec.ts:622:7 › shared due per holder › shared due per holder scenario 2 (40.6s)
++  ✓  4 [chromium] › acceptance.spec.ts:1286:7 › shared due per holder › shared due per holder scenario 3 (31.7s)
++
++  Slow test file: [chromium] › acceptance.spec.ts (1.9m)
++  Consider splitting slow test files to speed up parallel execution
++  4 passed (1.9m)
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 532b9f4dd..f4c829654 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -5,7 +5,7 @@ import { Session } from '../../core/session';
+ import { Rates } from '../rates/rates.service';
+ import { Settings } from '../settings/settings.service';
+ import { GradeHistory, HoldFrom, gradeOn, heldOn } from '../people/grades';
+-import { dueCents, formatCents, toCents } from './money';
++import { dueCents, formatCents, partCents, toCents } from './money';
+ import { PoolCuts } from '../pools/pool-cuts';
+ 
+ export interface Claim {
+@@ -201,8 +201,10 @@ export class Claims {
+ 
+   /**
+    * The parts of the shared claims that count toward the live totals, by person: each holder's part is the claim's
+-   * due times their share divided by 100, rounded half to even; a holder gains their parts and the claim's own
+-   * person loses them. Split as the claim counts: settled (SETTLED) or open (OPEN or PENDING). An n/a due gives none.
++   * amount times their share divided by 100, times the rate of the holder's own grade in force on the claim's date
++   * divided by 100, rounded like the claim (0.00 with no rate); a settled claim keeps its parts frozen (its fixed
++   * due times the share divided by 100, rounded half to even). A holder gains their parts and the claim's own person
++   * loses them. Split as the claim counts: settled (SETTLED) or open (OPEN or PENDING).
+    */
+   readonly parts = computed(() => {
+     const out = new Map<number, Parts>();
+@@ -219,12 +221,15 @@ export class Claims {
+       if (!c.shares || c.shares.length === 0) continue;
+       const own = grades.get(c.personId);
+       if (!own || !this.live(c)) continue;
++      const frozen = Claims.frozen(c);
+       const d = this.due(c, own);
+-      if (d === 'n/a') continue;
+-      const cents = toCents(d);
++      if (frozen && d === 'n/a') continue;
+       for (const s of c.shares) {
+-        if (!grades.has(s.personId)) continue;
+-        const part = dueCents(cents, s.share);
++        const holder = grades.get(s.personId);
++        if (!holder) continue;
++        // a settled claim keeps its parts frozen: of its fixed due; else of its amount at the holder's own grade's rate
++        const part = frozen ? dueCents(toCents(d), s.share) : this.holderPartCents(c, holder, s.share);
++        if (part === null) continue; // no rate for the holder's grade: a part of 0.00, leaving an n/a due-total n/a
+         const settled = c.status === 'SETTLED';
+         add(s.personId, part, settled, isOpen(c));
+         add(c.personId, -part, settled, isOpen(c));
+@@ -233,6 +238,16 @@ export class Claims {
+     return out;
+   });
+ 
++  /**
++   * A holder's part of a shared claim: its amount times their share divided by 100, times the rate of the grade the
++   * holder held on the claim's date in force on that date, divided by 100, rounded like the claim; null (a part of 0.00) when no rate.
++   */
++  private holderPartCents(c: Claim, holder: GradeHistory, share: string): number | null {
++    const grade = gradeOn(holder, c.date);
++    const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date, c.added ?? 0);
++    return rate === undefined ? null : partCents(toCents(c.amount), share, rate, this.halfUp(c));
++  }
++
+   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
+    *  statement, dated within a hold of its person. */
+   private live(c: Claim): boolean {
+diff --git a/src/main/frontend/src/app/features/claims/money.ts b/src/main/frontend/src/app/features/claims/money.ts
+index 884f372ff..c3ef5cdd0 100644
+--- a/src/main/frontend/src/app/features/claims/money.ts
++++ b/src/main/frontend/src/app/features/claims/money.ts
+@@ -41,3 +41,17 @@ export function dueCents(cents: number, rate: string, halfUp = false): number {
+ 
+ /** A grade's rate the store accepts: a percent from 0.00 to 99999.99 with up to two decimals (it may be above 100). */
+ export const GRADE_RATE_PATTERN = /^\d{1,5}(\.\d{1,2})?$/;
++
++/**
++ * A holder's part of a shared claim, in cents: the amount (cents) times the share percent divided by 100, times
++ * the rate percent divided by 100, rounded once to the cent (half up, or half to even).
++ */
++export function partCents(cents: number, share: string, rate: string, halfUp = false): number {
++  const n = BigInt(cents) * BigInt(toCents(share)) * BigInt(toCents(rate));
++  const neg = n < 0n;
++  const abs = neg ? -n : n;
++  let q = abs / 100000000n;
++  const r = abs % 100000000n;
++  if (r > 50000000n || (r === 50000000n && (halfUp || q % 2n === 1n))) q += 1n;
++  return Number(neg ? -q : q);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index c0726a23c..504a2a1b6 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -354,8 +354,8 @@ public final class Dues {
+ 
+     /**
+      * The holders' parts of the shared claims that count toward the live due figures, by person: each holder's part is
+-     * the claim's due times their share divided by 100, rounded half to even (two decimals); a holder gains their
+-     * parts and the claim's own person loses them. A claim whose due is n/a gives no parts.
++     * {@link #holderPart} (a settled claim keeps its parts frozen: its fixed due times their share divided by 100,
++     * rounded half to even); a holder gains their parts and the claim's own person loses them.
+      */
+     public static Map<Long, BigDecimal> shareParts(List<ClaimResponse> claims,
+             List<net.officefloor.hq.app.person.PersonResponse> people, Dues dues, String today) {
+@@ -372,15 +372,19 @@ public final class Dues {
+             if (owner == null || !live(c, owner.liveHolds(today))) {
+                 continue;
+             }
+-            BigDecimal due = dues.due(c, owner.grades());
+-            if (due == null) {
+-                continue;
+-            }
++            boolean frozen = ("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null;
++            BigDecimal due = frozen ? new BigDecimal(c.settledDue()) : null;
+             for (net.officefloor.hq.app.claim.ClaimShare s : c.shares()) {
+-                if (!byId.containsKey(s.personId())) {
++                net.officefloor.hq.app.person.PersonResponse holder = byId.get(s.personId());
++                if (holder == null) {
+                     continue;
+                 }
+-                BigDecimal part = part(due, new BigDecimal(s.share()));
++                // a settled claim keeps its parts frozen (of its fixed due); else the holder's own grade's rate
++                BigDecimal part = frozen ? part(due, new BigDecimal(s.share()))
++                        : dues.holderPart(c, holder.grades(), new BigDecimal(s.share()));
++                if (part == null) {
++                    continue; // no rate for the holder's grade: a part of 0.00, leaving an n/a due-total n/a
++                }
+                 out.merge(s.personId(), part, BigDecimal::add);
+                 out.merge(c.personId(), part.negate(), BigDecimal::add);
+             }
+@@ -388,6 +392,20 @@ public final class Dues {
+         return out;
+     }
+ 
++    /**
++     * A holder's part of a live shared claim: its amount times the share divided by 100, times the rate of the grade
++     * the holder held on the claim's date in force on that date divided by 100, rounded like the claim; null (a
++     * part of 0.00) when that grade has no rate.
++     */
++    public BigDecimal holderPart(ClaimResponse c, List<GradeFrom> holderGrades, BigDecimal share) {
++        BigDecimal rate = rateOn(GradeFrom.on(holderGrades, c.date()), c.date(), c.added());
++        if (rate == null) {
++            return null;
++        }
++        return new BigDecimal(c.amount()).multiply(share).multiply(rate).movePointLeft(4)
++                .setScale(2, rounding(roundingDate(c), late));
++    }
++
+     /** A holder's part of a due: the due times the share divided by 100, rounded half to even to two decimals. */
+     public static BigDecimal part(BigDecimal due, BigDecimal share) {
+         return due.multiply(share).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
