@@ -13,7 +13,7 @@ public class ValidateQuickAdd {
     public void validate(@RequestBody QuickAddRequest request, Out<QuickAddFields> fields)
             throws InvalidSheetRequestException {
         QuickAddRequest r = request == null ? new QuickAddRequest(null, null) : request;
-        fields.set(new QuickAddFields(PersonRules.check(new PersonRequest(r.name(), "A", null, null, null)),
+        fields.set(new QuickAddFields(PersonRules.check(new PersonRequest(r.name(), "A", null, null, null, null)),
                 ClaimRules.check(new ClaimRequest(r.amount(), null, ""))));
     }
 }

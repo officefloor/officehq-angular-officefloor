@@ -32,6 +32,8 @@ export interface Person {
   patronIds: number[];
   /** Their own terms (whole days a claim is due by after its date); null when they have none. */
   terms: number | null;
+  /** Their contact (trimmed, lower-cased); null when they have none. */
+  contact: string | null;
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
@@ -47,6 +49,8 @@ export interface PersonInput {
   gradeFrom: string;
   /** Their own terms (whole days); blank: none. */
   terms: string;
+  /** Their contact; blank: none. */
+  contact: string;
   /** On an edit: the version the editor loaded; the save is refused if it is no longer current. */
   version?: number;
 }

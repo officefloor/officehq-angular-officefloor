@@ -73,6 +73,13 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           [value]="terms()"
           (input)="terms.set(asValue($event)); error.set(null)"
         />
+        <label for="person-form-contact">Contact (blank: none)</label>
+        <input
+          id="person-form-contact"
+          data-testid="person-form-contact"
+          [value]="contact()"
+          (input)="contact.set(asValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -294,7 +301,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
@@ -312,6 +319,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeShown(p) }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+              <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
               <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
               <td>
                 @for (period of periods(); track period.name) {
@@ -651,6 +659,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms (whole days); blank: none. */
   protected readonly terms = signal('');
+  /** The person's contact; blank: none. */
+  protected readonly contact = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion: number | null = null;
@@ -1165,6 +1175,7 @@ export class People {
     this.grade.set(this.gradeShown(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
+    this.contact.set(p.contact ?? '');
     this.error.set(null);
   }
 
@@ -1175,6 +1186,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set(null);
   }
 
@@ -1187,7 +1199,7 @@ export class People {
       this.error.set('Load a sheet first.');
       return;
     }
-    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim() };
+    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() };
     if (!input.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -1219,6 +1231,7 @@ export class People {
             this.name.set(current.name);
             this.grade.set(this.gradeShown(current));
             this.terms.set(current.terms === null || current.terms === undefined ? '' : String(current.terms));
+            this.contact.set(current.contact ?? '');
           }
         } else if (editing !== null && this.editingId() === editing) {
           // A refused edit wrote nothing: close the editor so the form is ready to add again.

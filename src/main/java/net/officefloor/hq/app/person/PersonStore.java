@@ -26,7 +26,7 @@ public class PersonStore {
         this.sheets = sheets;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
@@ -36,7 +36,7 @@ public class PersonStore {
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                (Integer) rs.getObject(9, Integer.class));
+                (Integer) rs.getObject(9, Integer.class), rs.getString(10));
     }
 
     public List<Person> list(String sheetId) {
@@ -81,7 +81,7 @@ public class PersonStore {
         String grade = grades.isEmpty() ? p.grade() : GradeFrom.on(grades, today);
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
-                List.copyOf(grades), List.copyOf(holds), p.terms());
+                List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact());
     }
 
     /** A person's holds, oldest first. */
@@ -213,15 +213,35 @@ public class PersonStore {
         }
     }
 
+    static final String CONTACT_TAKEN = "That contact is already in use on this sheet.";
+
+    private void checkContactFree(String sheetId, String contact, Long exceptId) throws InvalidSheetRequestException {
+        if (contact == null) {
+            return;
+        }
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ?"
+                + " AND id IS DISTINCT FROM ?", Integer.class, sheetId, contact, exceptId);
+        if (n != null && n > 0) {
+            throw new InvalidSheetRequestException(CONTACT_TAKEN);
+        }
+    }
+
+    /** The exception a duplicate key stands for: a contact taken when the contact is, else a name taken. */
+    private InvalidSheetRequestException duplicate(DuplicateKeyException e) {
+        String m = String.valueOf(e.getMessage()).toUpperCase(Locale.ROOT);
+        return new InvalidSheetRequestException(m.contains("PERSON_SHEET_CONTACT") ? CONTACT_TAKEN : NAME_TAKEN);
+    }
+
     public Person add(String sheetId, PersonFields fields) throws InvalidSheetRequestException {
         String key = nameKey(fields.name());
         checkNameFree(sheetId, key, null);
+        checkContactFree(sheetId, fields.contact(), null);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         java.sql.Date addedOn = java.sql.Date.valueOf(sheets.today(sheetId));
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on) VALUES (?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS);
                 ps.setString(1, sheetId);
                 ps.setString(2, fields.name());
@@ -229,10 +249,11 @@ public class PersonStore {
                 ps.setString(4, fields.grade());
                 ps.setObject(5, fields.terms(), java.sql.Types.INTEGER);
                 ps.setDate(6, addedOn);
+                ps.setString(7, fields.contact());
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {
-            throw new InvalidSheetRequestException(NAME_TAKEN);
+            throw duplicate(e);
         }
         long id = keys.getKey().longValue();
         // the first grade a person is given applies from the beginning of time
@@ -256,13 +277,14 @@ public class PersonStore {
             throw new PersonConflictException(current);
         }
         checkNameFree(sheetId, key, id);
+        checkContactFree(sheetId, fields.contact(), id);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, terms = ?, version = version + 1"
+            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, terms = ?, contact = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    fields.name(), key, fields.terms(), id, sheetId, current.version());
+                    fields.name(), key, fields.terms(), fields.contact(), id, sheetId, current.version());
         } catch (DuplicateKeyException e) {
-            throw new InvalidSheetRequestException(NAME_TAKEN);
+            throw duplicate(e);
         }
         if (n == 0) {
             Person now = find(sheetId, id);

@@ -33,7 +33,9 @@ public class UpdatePerson {
         audit.record("PERSON_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + updated.name()
                 + " grade=" + updated.grade()
                 + (was == null || java.util.Objects.equals(was.terms(), updated.terms()) ? ""
-                        : " terms=" + (updated.terms() == null ? "" : updated.terms())));
+                        : " terms=" + (updated.terms() == null ? "" : updated.terms()))
+                + (was == null || java.util.Objects.equals(was.contact(), fields.contact()) ? ""
+                        : " contact=" + (fields.contact() == null ? "" : fields.contact())));
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(updated);
     }

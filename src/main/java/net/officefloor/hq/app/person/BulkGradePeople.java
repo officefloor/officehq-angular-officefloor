@@ -43,7 +43,7 @@ public class BulkGradePeople {
             throw new InvalidSheetRequestException("Select at least one person.");
         }
         // check the grade and date by the person form's rules (the name is checked per person)
-        PersonFields check = PersonRules.check(new PersonRequest("-", request.grade(), request.gradeFrom(), null, null));
+        PersonFields check = PersonRules.check(new PersonRequest("-", request.grade(), request.gradeFrom(), null, null, null));
         List<Person> found = new ArrayList<>();
         for (Person p : store.list(sheet)) {
             if (ids.contains(p.id())) found.add(p);
@@ -58,7 +58,7 @@ public class BulkGradePeople {
         }
         List<Person> changed = new ArrayList<>();
         for (Person p : found) {
-            PersonFields fields = new PersonFields(p.name(), check.grade(), check.gradeFrom(), null, p.terms());
+            PersonFields fields = new PersonFields(p.name(), check.grade(), check.gradeFrom(), null, p.terms(), p.contact());
             Rollup.Snapshot before = rollup.snapshot(sheet);
             Person updated = store.update(sheet, p.id(), fields);
             if (updated == null) continue;
