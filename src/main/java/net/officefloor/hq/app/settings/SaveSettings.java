@@ -195,6 +195,14 @@ public class SaveSettings {
                 throw new InvalidSheetRequestException("Enter an entry date as yyyy-mm-dd, or leave it blank.");
             }
         }
+        String rawPot = request == null || request.pot() == null ? null : request.pot().trim();
+        BigDecimal pot = null;
+        if (rawPot != null && !rawPot.isEmpty()) {
+            if (!AMOUNT.matcher(rawPot).matches()) {
+                throw new InvalidSheetRequestException("Enter a pot with up to two decimals, or leave it blank.");
+            }
+            pot = new BigDecimal(rawPot).setScale(2);
+        }
         // each permission entry: a comma separated list of roles (clerk, steward); blank keeps the standing rule
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         java.util.Map<String, String> rawPerms = request == null || request.permissions() == null ? java.util.Map.of()
@@ -329,6 +337,12 @@ public class SaveSettings {
             store.setEntryDate(sheet, entryDate);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ENTRY_DATE
                     + " value=" + (entryDate == null ? "" : entryDate.toString()));
+        }
+        // the pot only decides each balanced pool's cuts, shown on screen: it moves no due, so no roll-up lines follow
+        if (rawPot != null) {
+            store.setPot(sheet, pot);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.POT
+                    + " value=" + (pot == null ? "" : pot.toPlainString()));
         }
         response.send(store.load(sheet));
     }

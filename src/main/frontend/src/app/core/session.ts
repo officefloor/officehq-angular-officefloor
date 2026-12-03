@@ -31,6 +31,7 @@ export class Session {
   private readonly latePctState = signal(DEFAULT_LATE_PCT);
   private readonly policyDateState = signal<string | null>(null);
   private readonly capState = signal<string | null>(null);
+  private readonly potState = signal<string | null>(null);
   private readonly datedState = signal<Record<string, DatedValue[]>>({});
   private readonly asOfState = signal<string | null>(null);
   private loadSeq = 0;
@@ -102,6 +103,7 @@ export class Session {
     this.latePctState.set(DEFAULT_LATE_PCT);
     this.policyDateState.set(null);
     this.capState.set(null);
+    this.potState.set(null);
     this.datedState.set({});
     return this.api.load(trimmed).pipe(
       map((sheet) => {
@@ -167,6 +169,14 @@ export class Session {
   /** The policy date as read from (or just saved to) the store; null: the sheet's today. */
   setPolicyDate(date: string | null): void {
     this.policyDateState.set(date);
+  }
+
+  /** The active sheet's pot (two decimals; not dated); null: none. */
+  readonly pot = computed(() => this.potState());
+
+  /** The pot as read from (or just saved to) the store; null: none. */
+  setPot(pot: string | null): void {
+    this.potState.set(pot);
   }
 
   /** The cap as read from (or just saved to) the store; null: none. */

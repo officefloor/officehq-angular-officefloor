@@ -80,6 +80,8 @@ export interface Settings {
   proofThresholdA: string | null;
   proofThresholdB: string | null;
   proofThresholdC: string | null;
+  /** The pot (two decimals; not dated) shared out by each balanced pool; null: none. */
+  pot: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -134,6 +136,8 @@ export interface SettingsChange {
   proofThresholdAFrom: string | null;
   proofThresholdBFrom: string | null;
   proofThresholdCFrom: string | null;
+  /** The pot (two decimals; blank: none); null: left as it is. */
+  pot: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

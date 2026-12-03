@@ -15,10 +15,56 @@ function formatHundredths(n: number): string {
   return `${Math.floor(n / 100)}.${String(n % 100).padStart(2, '0')}`;
 }
 
+/** Cents of an amount written with at most two decimals. */
+function toCents(amount: string): bigint {
+  const [whole, frac = ''] = amount.split('.');
+  return BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
+}
+
+function formatCents(n: bigint): string {
+  const neg = n < 0n;
+  const a = neg ? -n : n;
+  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+}
+
+/** num / den rounded half to even (den > 0, num >= 0). */
+function divHalfEven(num: bigint, den: bigint): bigint {
+  const q = num / den;
+  const twice = (num % den) * 2n;
+  if (twice > den || (twice === den && q % 2n === 1n)) return q + 1n;
+  return q;
+}
+
+/**
+ * Each member's cut of the pot in cents, by person id: the pot times their share / 100, rounded half to even;
+ * a retired member cuts 0; the remainder goes to the (non-retired) member with the largest share, the earliest
+ * added on a tie, so the cuts total exactly the pot.
+ */
+function cutsOf(pool: Pool, potCents: bigint, retired: ReadonlySet<number>): Map<number, bigint> {
+  const cuts = new Map<number, bigint>();
+  let sum = 0n;
+  let top: { id: number; share: number } | null = null;
+  for (const m of pool.members) {
+    if (retired.has(m.personId)) {
+      cuts.set(m.personId, 0n);
+      continue;
+    }
+    const share = toHundredths(m.share);
+    const cut = divHalfEven(potCents * BigInt(share), 10000n);
+    cuts.set(m.personId, cut);
+    sum += cut;
+    if (top === null || share > top.share) top = { id: m.personId, share };
+  }
+  if (top !== null) cuts.set(top.id, (cuts.get(top.id) ?? 0n) + potCents - sum);
+  return cuts;
+}
+
 interface PoolView {
   pool: Pool;
   total: string;
   balanced: boolean;
+  /** Each member's cut (two decimals) by person id; empty when the pool is unbalanced or there is no pot. */
+  cuts: Map<number, string>;
 }
 
 // The sheet's pools: a form to add one; each pool's members, total share and whether it is balanced,
@@ -50,7 +96,8 @@ interface PoolView {
             <ul>
               @for (m of v.pool.members; track m.personId) {
                 <li [attr.data-testid]="'pool-member-' + v.pool.name + '-' + m.personId">
-                  {{ nameOf(m.personId, m.name) }}: <span data-testid="pool-share">{{ m.share }}</span>%
+                  {{ nameOf(m.personId, m.name) }}: <span data-testid="pool-share">{{ m.share }}</span>%,
+                  cut <span data-testid="pool-cut">{{ v.cuts.get(m.personId) ?? '' }}</span>
                   @if (isRetired(m.personId)) {
                     (retired)
                   }
@@ -106,9 +153,15 @@ export class Pools {
 
   protected readonly views = computed<PoolView[]>(() => {
     const retired = this.retiredIds();
+    const pot = this.session.pot();
     return this.pools.list().map((pool) => {
       const total = pool.members.reduce((s, m) => s + (retired.has(m.personId) ? 0 : toHundredths(m.share)), 0);
-      return { pool, total: formatHundredths(total), balanced: total === 10000 };
+      const balanced = total === 10000;
+      const cuts = new Map<number, string>();
+      if (balanced && pot !== null) {
+        for (const [id, c] of cutsOf(pool, toCents(pot), retired)) cuts.set(id, formatCents(c));
+      }
+      return { pool, total: formatHundredths(total), balanced, cuts };
     });
   });
 

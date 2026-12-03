@@ -46,6 +46,9 @@ public class SettingsStore {
     /** The default date of a new claim in place of the sheet's today; blank: off (not dated). */
     public static final String ENTRY_DATE = "entry-date";
 
+    /** The pot each balanced pool shares out among its members (two decimals); blank: none (not dated). */
+    public static final String POT = "pot";
+
     /** The actions whose roles the permission matrix sets (key perm-<action>; not dated). */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The standing rule of each action: the roles that may do it while its entry is blank. */
@@ -96,7 +99,8 @@ public class SettingsStore {
                 entryDate(sheetId) == null ? null : entryDate(sheetId).toString(),
                 gradeGraceText(sheetId, "A", today), gradeGraceText(sheetId, "B", today),
                 gradeGraceText(sheetId, "C", today), gradeProofThresholdText(sheetId, "A", today),
-                gradeProofThresholdText(sheetId, "B", today), gradeProofThresholdText(sheetId, "C", today));
+                gradeProofThresholdText(sheetId, "B", today), gradeProofThresholdText(sheetId, "C", today),
+                pot(sheetId) == null ? null : pot(sheetId).toPlainString());
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -364,6 +368,20 @@ public class SettingsStore {
     public void setEntryDate(String sheetId, LocalDate date) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, ENTRY_DATE, date == null ? null : date.toString());
+    }
+
+    /** The pot (two decimals); null when blank (none). */
+    public BigDecimal pot(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, POT);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    public void setPot(String sheetId, BigDecimal pot) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, POT, pot == null ? null : pot.setScale(2).toPlainString());
     }
 
     /** The default date of a new claim: the entry date while it is set, else the sheet's today. */
