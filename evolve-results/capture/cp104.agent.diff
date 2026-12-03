@@ -1,0 +1,42 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 4922b1f4d..e8d690834 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -803,7 +803,8 @@ public class ClaimStore {
+             ClaimStatus.PENDING);
+ 
+     /**
+-     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its number and date,
++     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its date, takes the next
++     * number of its sequence (a draft stays unnumbered),
+      * loses any figure a statement bound it to (live again) and is listed first under its new person.
+      * Refused (nothing written) when there is no such claim or person, the person is its own, or its status
+      * does not allow it.
+@@ -834,9 +835,12 @@ public class ClaimStore {
+         if (!samePerson && toPersonId == claim.personId()) {
+             throw new InvalidSheetRequestException("Choose another person to move the claim to.");
+         }
+-        int updated = jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
++        // a numbered claim takes the next number of the sequence it is numbered in; its old one is never reused.
++        // a draft has no number and gets none
++        String number = claim.number() == null ? null : nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
++        int updated = jdbc.update("UPDATE claim SET person_id = ?, number = ?, stated = FALSE, stated_due = NULL, "
+                 + "listed = NEXT VALUE FOR claim_listed_seq WHERE id = ? AND sheet_id = ? AND status = ?",
+-                toPersonId, id, sheetId, claim.status());
++                toPersonId, number, id, sheetId, claim.status());
+         if (updated != 1) {
+             throw new InvalidSheetRequestException("Only a draft, open or pending claim can be moved to another person.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+index 9b1e67a18..d5b5154d6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /**
+  * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a user the permission matrix allows (stewards by default) moves a DRAFT, OPEN or PENDING claim to
+  * another person on the sheet, audits it (CLAIM_REASSIGNED, then the roll-up) and answers with it. The claim
+- * keeps its number and date, loses any figure a statement bound it to and is listed first under its new
++ * keeps its date, takes the next number in its sequence (a draft has none), loses any figure a statement bound it to and is listed first under its new
+  * person. Refused, writing nothing, for a role the permission matrix does not allow, a settled or voided claim, or a claim dated
+  * in a closed period, or a claim dated after the date the person it goes to is retired from.
+  */
