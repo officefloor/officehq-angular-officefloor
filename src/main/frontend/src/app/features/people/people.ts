@@ -9,6 +9,7 @@ import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
 import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
+import { Holidays } from '../holidays/holidays';
 import { Settings } from '../settings/settings';
 import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
@@ -19,7 +20,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Rates, Periods, Settings, SheetHeader],
+  imports: [PersonClaims, Rates, Periods, Holidays, Settings, SheetHeader],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -30,6 +31,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
     <app-settings />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
+    <app-holidays />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">

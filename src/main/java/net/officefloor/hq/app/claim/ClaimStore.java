@@ -20,11 +20,14 @@ public class ClaimStore {
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
     private final SettingsStore settings;
+    private final net.officefloor.hq.app.holiday.HolidayStore holidays;
 
-    public ClaimStore(JdbcTemplate jdbc, SheetStore sheets, SettingsStore settings) {
+    public ClaimStore(JdbcTemplate jdbc, SheetStore sheets, SettingsStore settings,
+            net.officefloor.hq.app.holiday.HolidayStore holidays) {
         this.jdbc = jdbc;
         this.sheets = sheets;
         this.settings = settings;
+        this.holidays = holidays;
     }
 
     public List<Claim> list(String sheetId) {
@@ -608,15 +611,21 @@ public class ClaimStore {
 
     /**
      * The due-by a claim of the person dated on the date would be fixed with if added now: its date plus the
-     * person's own terms, else their grade's on that date, else the sheet's.
+     * person's own terms, else their grade's on that date, else the sheet's — moved past the sheet's holidays
+     * (as they are now) to the next day that is not one.
      */
     public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
-        return date.plusDays(termsOn(sheetId, personId, date));
+        return pastHolidays(sheetId, date.plusDays(termsOn(sheetId, personId, date)));
+    }
+
+    /** The date itself when it is not one of the sheet's holidays, else the next day that is not. */
+    public java.time.LocalDate pastHolidays(String sheetId, java.time.LocalDate date) {
+        return holidays.pastHolidays(sheetId, date);
     }
 
     /** The due-by a claim dated on the date would get for a person (not yet on the sheet) of the grade. */
     public java.time.LocalDate dueByForGrade(String sheetId, String grade, java.time.LocalDate date) {
-        return date.plusDays(settings.termsOf(sheetId, grade, date));
+        return pastHolidays(sheetId, date.plusDays(settings.termsOf(sheetId, grade, date)));
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -738,7 +747,7 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(refusal);
         }
         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
-        java.time.LocalDate dueBy = date.plusDays(termsOn(sheetId, claim.personId(), date));
+        java.time.LocalDate dueBy = dueByFor(sheetId, claim.personId(), date);
         String number = nextNumber(sheetId, dueBy);
         boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();

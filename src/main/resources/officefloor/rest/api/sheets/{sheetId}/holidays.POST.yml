@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.holiday.ValidateHoliday
+  next: add
+add:
+  class: net.officefloor.hq.app.holiday.AddHoliday
+  govern: [ transaction ]
