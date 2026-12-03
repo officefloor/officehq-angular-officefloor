@@ -1,0 +1,47 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 10b5726d7..f0324b4d0 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -84,7 +84,8 @@ function figureCents(
+ /**
+  * The late charge in cents on an OPEN or PENDING, overdue claim's figure, worked out per 30-day boundary:
+  * for each full 30 days it is overdue (the days from `from` — its due-by plus its grade's grace — to the sheet's
+- * today), the late percent in force on that boundary date (from plus 30, 60, 90 ... days) of the figure, rounded
++ * today), the late percent in force on that boundary date (from plus 30, 60, 90 ... days) of the figure plus the
++ * charges of the boundaries before it (the charge compounds), rounded
+  * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
+  */
+ export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean, from: string = c.dueBy): number {
+@@ -98,7 +99,7 @@ export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfU
+   for (let i = 1; i <= periods; i++) {
+     const pct = late.pctOn(fromDayNumber(dueByDay + i * LATE_PERIOD_DAYS));
+     if (Number(pct) === 0) continue;
+-    total += dueCents(figure, pct, halfUp) ?? 0;
++    total += dueCents(figure + total, pct, halfUp) ?? 0; // compounds on the charges before it
+   }
+   return total;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/LateCharge.java b/src/main/java/net/officefloor/hq/app/claim/LateCharge.java
+index a2bb924c2..ce2b1b1ad 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/LateCharge.java
++++ b/src/main/java/net/officefloor/hq/app/claim/LateCharge.java
+@@ -9,7 +9,8 @@ import java.util.function.Function;
+ /**
+  * The late charge on an overdue claim, worked out per 30-day boundary: for each full 30 days it is
+  * overdue, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of
+- * the claim's figure, rounded to cents like the claim's due (see {@link Rounding}), and the charges
++ * the claim's figure plus the charges of the boundaries before it (the charge compounds), rounded to
++ * cents like the claim's due (see {@link Rounding}), and the charges
+  * added up; a boundary whose percent is 0.00 adds nothing. Never bound by a statement — it follows
+  * the sheet's today until settling freezes it into the claim's due.
+  */
+@@ -35,7 +36,8 @@ public final class LateCharge {
+             if (pct == null || pct.signum() == 0) {
+                 continue;
+             }
+-            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, rounding));
++            // compounds: the percent is of the figure plus the charges of the boundaries before it
++            total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, rounding));
+         }
+         return total;
+     }
