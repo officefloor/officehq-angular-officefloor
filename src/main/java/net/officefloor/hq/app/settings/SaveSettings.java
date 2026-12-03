@@ -95,6 +95,15 @@ public class SaveSettings {
             }
             cap = new BigDecimal(rawCap).setScale(2);
         }
+        String rawThreshold = request == null || request.proofThreshold() == null ? null
+                : request.proofThreshold().trim();
+        BigDecimal threshold = null;
+        if (rawThreshold != null && !rawThreshold.isEmpty()) {
+            if (!AMOUNT.matcher(rawThreshold).matches()) {
+                throw new InvalidSheetRequestException("Enter a proof threshold with up to two decimals, or leave it blank.");
+            }
+            threshold = new BigDecimal(rawThreshold).setScale(2);
+        }
         java.time.LocalDate numberingFrom = null;
         if (rawNumbering != null && !rawNumbering.isEmpty()) {
             try {
@@ -110,6 +119,7 @@ public class SaveSettings {
         java.time.LocalDate termsFrom = from(request == null ? null : request.termsFrom(), "terms");
         java.time.LocalDate lateFrom = from(request == null ? null : request.latePctFrom(), "late percent");
         java.time.LocalDate capFrom = from(request == null ? null : request.capFrom(), "cap");
+        java.time.LocalDate thresholdFrom = from(request == null ? null : request.proofThresholdFrom(), "proof threshold");
         java.util.Map<String, java.time.LocalDate> gradeFrom = new java.util.HashMap<>();
         String[] rawGradeFrom = request == null ? new String[3]
                 : new String[] { request.termsAFrom(), request.termsBFrom(), request.termsCFrom() };
@@ -171,6 +181,13 @@ public class SaveSettings {
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CAP + " value="
                     + (cap == null ? "" : cap.toPlainString()) + fromText(capFrom));
             rollup.report(sheet, by, before);
+        }
+        if (rawThreshold != null) {
+            // the threshold only decides whether a settle needs a proof: it moves no figure, so no roll-up lines follow
+            store.setDated(sheet, SettingsStore.PROOF_THRESHOLD, or(thresholdFrom, today),
+                    threshold == null ? null : threshold.toPlainString());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PROOF_THRESHOLD
+                    + " value=" + (threshold == null ? "" : threshold.toPlainString()) + fromText(thresholdFrom));
         }
         response.send(store.load(sheet));
     }

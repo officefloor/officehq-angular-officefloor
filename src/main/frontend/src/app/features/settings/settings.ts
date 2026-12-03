@@ -7,16 +7,16 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, dated: {} };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {} };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
-const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'] as const;
+const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'] as const;
 type DatedKey = (typeof DATED_KEYS)[number];
-const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' };
+const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
-// floor, the terms (the sheet's, and each grade's own), the late percent and the cap — each recorded from a
+// floor, the terms (the sheet's, and each grade's own), the late percent, the cap and the proof threshold — each recorded from a
 // from-date (blank: the sheet's today). The setting fields and the display show the values in force on the
 // sheet's today; saving sends only the fields touched since.
 @Component({
@@ -139,6 +139,22 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="fromValue()['cap']"
           (input)="setFrom('cap', asValue($event))"
         />
+        <label for="setting-proof-threshold">Proof threshold (a claim due above it needs a proof to be settled; blank: none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          [value]="proofThreshold()"
+          (focus)="proofThresholdDirty = true"
+          (input)="proofThreshold.set(asValue($event)); proofThresholdDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-proof-threshold-from">Proof threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          [value]="fromValue()['proof-threshold']"
+          (input)="setFrom('proof-threshold', asValue($event))"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -154,6 +170,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
+      <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{{ inForce().proofThreshold ?? '' }}</strong></p>
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -223,6 +240,7 @@ export class Settings {
       termsC: on('terms-C'),
       latePct: on('late-pct') ?? DEFAULT_LATE_PCT,
       cap: on('cap'),
+      proofThreshold: on('proof-threshold'),
     };
   });
   protected readonly limit = signal('');
@@ -234,6 +252,7 @@ export class Settings {
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   protected readonly cap = signal('');
+  protected readonly proofThreshold = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
   protected floorDirty = false;
@@ -243,6 +262,7 @@ export class Settings {
   protected policyDateDirty = false;
   protected periodNumberingFromDirty = false;
   protected capDirty = false;
+  protected proofThresholdDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -290,6 +310,8 @@ export class Settings {
     this.cap.set(s.cap ?? '');
     this.capDirty = false;
     this.session.setCap(s.cap);
+    this.proofThreshold.set(s.proofThreshold ?? '');
+    this.proofThresholdDirty = false;
     this.session.setDated(s.dated ?? {});
     this.fromValue.set(NO_FROM);
   }
@@ -378,6 +400,11 @@ export class Settings {
       this.settingsError.set('Enter a cap with up to two decimals, or leave it blank.');
       return;
     }
+    const threshold = this.proofThreshold().trim();
+    if (this.proofThresholdDirty && threshold && !LIMIT.test(threshold)) {
+      this.settingsError.set('Enter a proof threshold with up to two decimals, or leave it blank.');
+      return;
+    }
     const froms = this.fromValue();
     for (const key of DATED_KEYS) {
       const f = froms[key].trim();
@@ -388,7 +415,8 @@ export class Settings {
     }
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !gradeTouched && !this.capDirty) return;
+      && !this.periodNumberingFromDirty && !gradeTouched && !this.capDirty
+      && !this.proofThresholdDirty) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -409,6 +437,8 @@ export class Settings {
       termsBFrom: from('terms-B', gradeChange('B') !== null),
       termsCFrom: from('terms-C', gradeChange('C') !== null),
       capFrom: from('cap', this.capDirty),
+      proofThreshold: this.proofThresholdDirty ? threshold : null,
+      proofThresholdFrom: from('proof-threshold', this.proofThresholdDirty),
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

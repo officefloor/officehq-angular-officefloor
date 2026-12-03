@@ -1,0 +1,3 @@
+proof:
+  class: net.officefloor.hq.app.claim.AddClaimProof
+  govern: [ transaction ]

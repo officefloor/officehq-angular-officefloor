@@ -43,7 +43,9 @@ export interface Settings {
   termsC: string | null;
   /** The cap (two decimals) on a person's due-total; null: none. */
   cap: string | null;
-  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap), every value recorded, oldest from-date first. */
+  /** The proof threshold (two decimals): a claim due above it needs a proof to be settled or approved; null: none. */
+  proofThreshold: string | null;
+  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold), every value recorded, oldest from-date first. */
   dated: Record<string, DatedValue[]>;
 }
 
@@ -62,6 +64,8 @@ export interface SettingsChange {
   termsC: string | null;
   /** A blank cap means none. */
   cap: string | null;
+  /** A blank proof threshold means none. */
+  proofThreshold: string | null;
   /** Each dated setting's from-date (yyyy-mm-dd); blank or null: the sheet's today. */
   clerkLimitFrom: string | null;
   floorFrom: string | null;
@@ -71,6 +75,7 @@ export interface SettingsChange {
   termsBFrom: string | null;
   termsCFrom: string | null;
   capFrom: string | null;
+  proofThresholdFrom: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

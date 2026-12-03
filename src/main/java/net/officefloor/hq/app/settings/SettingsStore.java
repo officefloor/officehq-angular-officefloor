@@ -33,10 +33,12 @@ public class SettingsStore {
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The most a person's due-total can be (two decimals); blank: no cap. */
     public static final String CAP = "cap";
+    /** The due above which a claim needs a proof to be settled or approved (two decimals); blank: none. */
+    public static final String PROOF_THRESHOLD = "proof-threshold";
 
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
-            termsKey("C"), LATE_PCT, CAP);
+            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD);
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -52,6 +54,7 @@ public class SettingsStore {
         LocalDate today = sheets.today(sheetId);
         BigDecimal limit = clerkLimit(sheetId);
         BigDecimal cap = cap(sheetId);
+        BigDecimal proofThreshold = proofThreshold(sheetId, today);
         Map<String, List<DatedValue>> dated = new LinkedHashMap<>();
         for (String key : DATED_KEYS) {
             dated.put(key, history(sheetId, key).entries());
@@ -62,7 +65,8 @@ public class SettingsStore {
                 policyDate(sheetId) == null ? null : policyDate(sheetId).toString(),
                 periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString(),
                 gradeTermsText(sheetId, "A", today), gradeTermsText(sheetId, "B", today),
-                gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(), dated);
+                gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(),
+                proofThreshold == null ? null : proofThreshold.toPlainString(), dated);
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -205,6 +209,11 @@ public class SettingsStore {
     /** The cap in force on the sheet's today (two decimals): the most a person's due-total can be; null when there is none. */
     public BigDecimal cap(String sheetId) {
         return history(sheetId, CAP).decimalOn(sheets.today(sheetId), null);
+    }
+
+    /** The proof threshold in force on a date (two decimals); null when there is none. */
+    public BigDecimal proofThreshold(String sheetId, LocalDate date) {
+        return history(sheetId, PROOF_THRESHOLD).decimalOn(date, null);
     }
 
     /** A due-total held to the cap: the cap when it is above it; null (n/a) or no cap leaves it as it is. */

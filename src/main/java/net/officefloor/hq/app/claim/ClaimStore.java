@@ -32,7 +32,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -40,7 +40,7 @@ public class ClaimStore {
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
                 rs.getDate(14).toLocalDate().toString(),
-                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), List.of());
+                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), List.of());
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -113,6 +113,14 @@ public class ClaimStore {
             // settling (or approving) freezes the late charge in with the figure under it; a pending
             // claim's figure is live
             settledDue = withLateCharge(sheetId, claim, currentDue(sheetId, claim));
+            // a claim whose due is above the proof threshold in force on its date needs a proof to be settled
+            // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING
+            java.math.BigDecimal threshold = settings.proofThreshold(sheetId, java.time.LocalDate.parse(claim.date()));
+            if (threshold != null && settledDue != null && settledDue.compareTo(threshold) > 0 && claim.proofs() == 0) {
+                throw new InvalidSheetRequestException("This claim's due (" + settledDue.setScale(2).toPlainString()
+                        + ") is above the proof threshold (" + threshold.toPlainString()
+                        + "): add a proof before it is " + (approving ? "approved." : "settled."));
+            }
             // a clerk's settle of a claim whose due is above the clerk limit waits for a steward instead;
             // an n/a due is within any
             java.math.BigDecimal limit = settings.clerkLimit(sheetId);
@@ -136,7 +144,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), List.of());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), List.of());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
@@ -178,6 +186,33 @@ public class ClaimStore {
         return new Deferred(withLog(sheetId, claim), find(sheetId, id));
     }
 
+    /** A proof added: the claim as it was and as it is now. */
+    public record Proved(Claim before, Claim after) {
+    }
+
+    /**
+     * Raise a claim's proofs count by one. Refused (nothing written) when there is no such claim or it is
+     * SETTLED or VOID.
+     */
+    public Proved addProof(String sheetId, long id) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        String refusal = "A proof cannot be added to a settled or void claim.";
+        if (ClaimStatus.SETTLED.equals(claim.status()) || ClaimStatus.VOID.equals(claim.status())) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        int n = jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?",
+                id, sheetId, claim.status());
+        if (n != 1) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        return new Proved(withLog(sheetId, claim), find(sheetId, id));
+    }
+
     /** A re-settle: the claim as it was and as it is now. */
     public record Resettled(Claim before, Claim after) {
     }
@@ -200,7 +235,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), List.of());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), List.of());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -209,7 +244,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), List.of());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), List.of());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -417,9 +452,7 @@ public class ClaimStore {
         if (n != 1) {
             throw new ClaimNotDraftException();
         }
-        return withLog(sheetId, claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
-                owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue(), owner.get(0).listed(),
-                owner.get(0).dueBy()));
+        return find(sheetId, id);
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -431,7 +464,7 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, List.of());
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, List.of());
     }
 
     /**

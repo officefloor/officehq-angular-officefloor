@@ -31,6 +31,8 @@ export interface Claim {
   dueBy: string;
   /** The date (yyyy-mm-dd) an OPEN claim was last deferred to; null when never deferred (see `isDeferred`). */
   deferredUntil: string | null;
+  /** How many proofs have been added to the claim. One is needed to settle or approve a claim due above the proof threshold. */
+  proofs: number;
   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
 }
@@ -166,6 +168,11 @@ export class ClaimsApi {
   /** Defer an OPEN claim to a date after the sheet's today. */
   defer(sheetId: string, id: number, until: string): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/defer`, { until });
+  }
+
+  /** Raise a claim's proofs count by one (not on a SETTLED or VOID claim). */
+  addProof(sheetId: string, id: number): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/proof`, {});
   }
 
   /** Change a claim's status; a reject carries its reason. */

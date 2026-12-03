@@ -80,7 +80,8 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             <span>Due by: <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
             <span>Overdue: <span data-testid="claim-overdue">{{ overdueOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
-            <span>Deferred until: <span data-testid="claim-deferred-until">{{ deferredOf(c) ? c.deferredUntil : '' }}</span></span>
+            <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
+            <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
             @if (c.log?.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -93,6 +94,9 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             </button>
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
               Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <button type="button" data-testid="claim-proof" (click)="addProof(c)">
+              Add proof<span class="visually-hidden"> to claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
             <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
               Re-settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
@@ -296,6 +300,26 @@ export class PersonClaims {
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.reassignTo.update((r) => ({ ...r, [c.id]: '' }));
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Add a proof to a claim; the server refuses a settled or void claim, or one in a closed period. */
+  protected addProof(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    this.api.addProof(sheet, c.id).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

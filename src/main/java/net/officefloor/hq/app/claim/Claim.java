@@ -11,17 +11,18 @@ package net.officefloor.hq.app.claim;
  * newest first, and a claim moved to a person is listed first under them); dueBy: the date (yyyy-mm-dd) it is due by,
  * fixed when it was created from the terms of its person's grade on its date; log: its status log, one line per
  * status it has had, oldest first, as {@code <STATUS> by <user> on <date> due=<due>}; deferredUntil: the date
- * (yyyy-mm-dd) an OPEN claim was last deferred to, null when never deferred (see {@link #deferredOn}).
+ * (yyyy-mm-dd) an OPEN claim was last deferred to, null when never deferred (see {@link #deferredOn}); proofs: how
+ * many proofs have been added to it (0 at first).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
         boolean stated, String statedDue, String corrects, long listed, String dueBy,
-        String deferredUntil, java.util.List<String> log) {
+        String deferredUntil, int proofs, java.util.List<String> log) {
 
     /** This claim with the given status log. */
     public Claim withLog(java.util.List<String> lines) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, lines);
+                listed, dueBy, deferredUntil, proofs, lines);
     }
 
 
