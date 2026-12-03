@@ -1,0 +1,421 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index fcf7593a8..bd8a6fc52 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -27,6 +27,7 @@ export class Session {
+   private readonly floorState = signal(DEFAULT_FLOOR);
+   private readonly latePctState = signal(DEFAULT_LATE_PCT);
+   private readonly policyDateState = signal<string | null>(null);
++  private readonly capState = signal<string | null>(null);
+   private loadSeq = 0;
+ 
+   readonly user = this.userState.asReadonly();
+@@ -40,6 +41,13 @@ export class Session {
+   readonly floor = this.floorState.asReadonly();
+   /** The active sheet's late percent (two decimals), charged per full 30 days a claim is overdue. */
+   readonly latePct = this.latePctState.asReadonly();
++  /** The active sheet's cap (two decimals) on a person's due-total; null: none. */
++  readonly cap = this.capState.asReadonly();
++  /** The cap in cents; null: none. */
++  readonly capCents = computed(() => {
++    const cap = this.capState();
++    return cap === null ? null : Math.round(Number(cap) * 100);
++  });
+   /** What a late charge follows: the sheet's today and late percent. */
+   readonly late = computed<LateTerms>(() => ({
+     today: this.todayState(),
+@@ -63,6 +71,7 @@ export class Session {
+     this.floorState.set(DEFAULT_FLOOR);
+     this.latePctState.set(DEFAULT_LATE_PCT);
+     this.policyDateState.set(null);
++    this.capState.set(null);
+     return this.api.load(trimmed).pipe(
+       map((sheet) => {
+         if (seq === this.loadSeq) {
+@@ -106,6 +115,11 @@ export class Session {
+     this.policyDateState.set(date);
+   }
+ 
++  /** The cap as read from (or just saved to) the store; null: none. */
++  setCap(cap: string | null): void {
++    this.capState.set(cap);
++  }
++
+   private apply(sheet: SheetInfo): void {
+     this.sheetState.set(sheet.id);
+     this.todayState.set(sheet.today);
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 5c5f49fc7..192545ec5 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -100,6 +100,16 @@ export function personDueCents(
+   return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0);
+ }
+ 
++/** A due-total in cents held to the cap (cents; null: no cap); n/a (null) is not capped. */
++export function cappedCents(total: number | null, capCents: number | null): number | null {
++  return total === null || capCents === null ? total : Math.min(total, capCents);
++}
++
++/** How far a due-total in cents is above the cap (cents; null: no cap): 0 when it is not, or it is n/a. */
++export function excessCents(total: number | null, capCents: number | null): number {
++  return total === null || capCents === null ? 0 : Math.max(0, total - capCents);
++}
++
+ /** Whether a claim is overdue: OPEN or PENDING and due by a date before the sheet's today. */
+ export function isOverdue(c: Claim, today: string | null): boolean {
+   return isOpen(c) && today !== null && c.dueBy < today;
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index a35b3b63f..7fb8f4e71 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -5,7 +5,7 @@ import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCe
+ import { GradeFrom, Rate } from '../rates/rates-api';
+ import { Period, periodOf } from '../periods/periods-api';
+ import { ClaimSelection } from './claim-selection';
+-import { claimDueCents, isOverdue, personDueCents, personOverdue } from './claim-due';
++import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, personOverdue } from './claim-due';
+ 
+ // One person's claims, newest first, with one form to add a claim or edit one of them.
+ @Component({
+@@ -13,6 +13,7 @@ import { claimDueCents, isOverdue, personDueCents, personOverdue } from './claim
+   template: `
+     <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
+     <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
++    <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
+     <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
+     <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
+     <form data-testid="claim-form" (submit)="submit($event)">
+@@ -177,11 +178,15 @@ export class PersonClaims {
+     formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()))),
+   );
+ 
+-  /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
+-  protected readonly dueTotal = computed(() => showDue(
++  /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
++  private readonly uncappedCents = computed(() =>
+     personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), toCents(this.session.floor()),
+       this.session.late(), this.holds()),
+-  ));
++  );
++  /** The due-total: the sum, at most the cap. */
++  protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents())));
++  /** How far the sum is above the cap (0.00 when it is not, there is no cap, or it is n/a). */
++  protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.session.capCents())));
+ 
+   /** This person's overdue claims that count: how many, and their dues in cents. */
+   protected readonly overdue = computed(() => personOverdue(
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 0daf0f386..a9de5387d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -6,7 +6,7 @@ import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents
+ import { PersonClaims } from '../claims/person-claims';
+ import { ClaimSelection } from '../claims/claim-selection';
+ import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
+-import { claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
++import { cappedCents, claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
+ import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
+ import { PeriodTotal, Periods } from '../periods/periods';
+ import { Settings } from '../settings/settings';
+@@ -321,8 +321,9 @@ export class People {
+     let total = 0;
+     const floor = toCents(this.session.floor());
+     const late = this.session.late();
++    const cap = this.session.capCents();
+     for (const p of this.people()) {
+-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds) ?? 0;
++      total += cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap) ?? 0;
+     }
+     return formatCents(total);
+   });
+@@ -510,14 +511,15 @@ export class People {
+     if (this.patronError()?.id === id) this.patronError.set(null);
+   }
+ 
+-  /** Each person's due-total in cents; null when n/a. */
++  /** Each person's due-total in cents, held to the cap; null when n/a. */
+   private readonly dueCentsById = computed(() => {
++    const cap = this.session.capCents();
+     const floor = toCents(this.session.floor());
+     const late = this.session.late();
+     const today = this.session.today();
+     const by = new Map<number, number | null>();
+     for (const p of this.people()) {
+-      by.set(p.id, personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.holds));
++      by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.holds), cap));
+     }
+     return by;
+   });
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index da299c6ce..0282ab683 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -27,6 +27,8 @@ export interface Settings {
+   termsB: string | null;
+   /** Grade C's own terms (whole days); null: it uses the sheet's terms. */
+   termsC: string | null;
++  /** The cap (two decimals) on a person's due-total; null: none. */
++  cap: string | null;
+ }
+ 
+ /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
+@@ -42,6 +44,8 @@ export interface SettingsChange {
+   termsA: string | null;
+   termsB: string | null;
+   termsC: string | null;
++  /** A blank cap means none. */
++  cap: string | null;
+ }
+ 
+ /** The roles and settings endpoints of a sheet. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 122905780..edfcc8b6b 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -7,7 +7,7 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+ const DAYS = /^\d{1,4}$/;
+ const PCT = /^\d{1,10}(\.\d{1,2})?$/;
+ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null };
++const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null };
+ const GRADE_TERMS = ['A', 'B', 'C'] as const;
+ type Grade = (typeof GRADE_TERMS)[number];
+ 
+@@ -82,6 +82,15 @@ type Grade = (typeof GRADE_TERMS)[number];
+           (focus)="periodNumberingFromDirty = true"
+           (input)="periodNumberingFrom.set(asValue($event)); periodNumberingFromDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-cap">Cap (the most a person's due-total can be; blank: none)</label>
++        <input
++          id="setting-cap"
++          data-testid="setting-cap"
++          inputmode="decimal"
++          [value]="cap()"
++          (focus)="capDirty = true"
++          (input)="cap.set(asValue($event)); capDirty = true; settingsError.set(null)"
++        />
+         <button type="submit" data-testid="settings-save">Save settings</button>
+         @if (settingsError(); as err) {
+           <p role="alert" data-testid="settings-error">{{ err }}</p>
+@@ -96,6 +105,7 @@ type Grade = (typeof GRADE_TERMS)[number];
+       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ current().latePct }}</strong></p>
+       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
+       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
++      <p>Cap in force: <strong data-testid="setting-cap-current">{{ current().cap ?? '' }}</strong></p>
+       <form data-testid="role-form" (submit)="saveRole($event)">
+         <label for="role-form-user">User name</label>
+         <input
+@@ -154,6 +164,7 @@ export class Settings {
+   protected readonly gradeTermsValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
+   protected readonly policyDate = signal('');
+   protected readonly periodNumberingFrom = signal('');
++  protected readonly cap = signal('');
+   /** Whether each setting field was touched since the settings were last read or saved. */
+   protected limitDirty = false;
+   protected floorDirty = false;
+@@ -162,6 +173,7 @@ export class Settings {
+   protected gradeTermsDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
+   protected policyDateDirty = false;
+   protected periodNumberingFromDirty = false;
++  protected capDirty = false;
+   protected readonly user = signal('');
+   protected readonly role = signal('');
+   protected readonly settingsError = signal<string | null>(null);
+@@ -206,6 +218,9 @@ export class Settings {
+     this.gradeTermsValue.set({ A: s.termsA ?? '', B: s.termsB ?? '', C: s.termsC ?? '' });
+     this.gradeTermsDirty = { A: false, B: false, C: false };
+     this.session.setLatePct(s.latePct);
++    this.cap.set(s.cap ?? '');
++    this.capDirty = false;
++    this.session.setCap(s.cap);
+   }
+ 
+   protected gradeTermsOf(s: SheetSettings, g: Grade): string | null {
+@@ -274,8 +289,13 @@ export class Settings {
+       this.settingsError.set('Enter a period numbering from-date as yyyy-mm-dd, or leave it blank.');
+       return;
+     }
++    const cap = this.cap().trim();
++    if (this.capDirty && cap && !LIMIT.test(cap)) {
++      this.settingsError.set('Enter a cap with up to two decimals, or leave it blank.');
++      return;
++    }
+     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
+-      && !this.periodNumberingFromDirty && !gradeTouched) return;
++      && !this.periodNumberingFromDirty && !gradeTouched && !this.capDirty) return;
+     this.savingSettings = true;
+     this.api.save(sheet, {
+       clerkLimit: this.limitDirty ? value : null,
+@@ -287,6 +307,7 @@ export class Settings {
+       termsA: gradeChange('A'),
+       termsB: gradeChange('B'),
+       termsC: gradeChange('C'),
++      cap: this.capDirty ? cap : null,
+     }).subscribe({
+       next: (s) => {
+         this.savingSettings = false;
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 8cee3b23a..d330489bb 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -61,6 +61,7 @@ public class Rollup {
+         List<Claim> claimList = claims.list(sheetId);
+         BigDecimal floor = settings.floor(sheetId);
+         BigDecimal latePct = settings.latePct(sheetId);
++        BigDecimal cap = settings.cap(sheetId);
+         java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
+         java.time.LocalDate policy = claims.policyDate(sheetId);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+@@ -87,6 +88,7 @@ public class Rollup {
+             }
+             // n/a when the grade in force today has no rate today and no counted claim has a figure
+             boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
++            due = SettingsStore.capped(due, cap); // a due-total is at most the cap
+             claimedTotal = claimedTotal.add(claimed);
+             if (!na) {
+                 dueTotal = dueTotal.add(due);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+index 5e8a8e5ae..8084bf36d 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+@@ -86,6 +86,14 @@ public class SaveSettings {
+                 throw new InvalidSheetRequestException("Enter a policy date as yyyy-mm-dd, or leave it blank.");
+             }
+         }
++        String rawCap = request == null || request.cap() == null ? null : request.cap().trim();
++        BigDecimal cap = null;
++        if (rawCap != null && !rawCap.isEmpty()) {
++            if (!AMOUNT.matcher(rawCap).matches()) {
++                throw new InvalidSheetRequestException("Enter a cap with up to two decimals, or leave it blank.");
++            }
++            cap = new BigDecimal(rawCap).setScale(2);
++        }
+         java.time.LocalDate numberingFrom = null;
+         if (rawNumbering != null && !rawNumbering.isEmpty()) {
+             try {
+@@ -139,6 +147,14 @@ public class SaveSettings {
+             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PERIOD_NUMBERING_FROM
+                     + " value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
+         }
++        if (rawCap != null) {
++            // the cap holds down due-totals, so the roll-up lines follow its audit line
++            Rollup.Snapshot before = rollup.snapshot(sheet);
++            store.setCap(sheet, cap);
++            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CAP + " value="
++                    + (cap == null ? "" : cap.toPlainString()));
++            rollup.report(sheet, by, before);
++        }
+         response.send(store.load(sheet));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Settings.java b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+index 3b27a594e..051dff795 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Settings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.settings;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms). */
++/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none). */
+ public record Settings(List<Role> roles, String clerkLimit, String floor, String terms, String latePct,
+-        String policyDate, String periodNumberingFrom, String termsA, String termsB, String termsC) {
++        String policyDate, String periodNumberingFrom, String termsA, String termsB, String termsC, String cap) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index ae7d3a8ab..6187c8b8d 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days). */
++/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none). */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+-        String termsA, String termsB, String termsC) {
++        String termsA, String termsB, String termsC, String cap) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 867481a79..a871e18ba 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -27,6 +27,8 @@ public class SettingsStore {
+     public static final String POLICY_DATE = "policy-date";
+     /** The date from which claims opened are numbered within their period; blank: off. */
+     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
++    /** The most a person's due-total can be (two decimals); blank: no cap. */
++    public static final String CAP = "cap";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -42,7 +44,8 @@ public class SettingsStore {
+                 String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString(),
+                 policyDate(sheetId) == null ? null : policyDate(sheetId).toString(),
+                 periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString(),
+-                gradeTermsText(sheetId, "A"), gradeTermsText(sheetId, "B"), gradeTermsText(sheetId, "C"));
++                gradeTermsText(sheetId, "A"), gradeTermsText(sheetId, "B"), gradeTermsText(sheetId, "C"),
++                cap(sheetId) == null ? null : cap(sheetId).toPlainString());
+     }
+ 
+     /** The user's role on the sheet: clerk unless assigned otherwise. */
+@@ -171,6 +174,25 @@ public class SettingsStore {
+                 + "VALUES (?, ?, ?)", sheetId, PERIOD_NUMBERING_FROM, date == null ? null : date.toString());
+     }
+ 
++    /** The cap (two decimals): the most a person's due-total can be; null when there is none. */
++    public BigDecimal cap(String sheetId) {
++        List<String> found = jdbc.query(
++                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
++                (rs, i) -> rs.getString(1), sheetId, CAP);
++        String v = found.isEmpty() ? null : found.get(0);
++        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
++    }
++
++    public void setCap(String sheetId, BigDecimal cap) {
++        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
++                + "VALUES (?, ?, ?)", sheetId, CAP, cap == null ? null : cap.setScale(2).toPlainString());
++    }
++
++    /** A due-total held to the cap: the cap when it is above it; null (n/a) or no cap leaves it as it is. */
++    public static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
++        return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
++    }
++
+     /** A live due raised to the floor; null (no rate) stays null. */
+     public static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+         return due == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index a65b2d2b2..45ce2ad57 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -8,6 +8,7 @@ import net.officefloor.hq.app.claim.ClaimStatus;
+ import net.officefloor.hq.app.claim.ClaimStore;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.settings.SettingsStore;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.hq.app.sheet.SheetStore;
+ import org.springframework.stereotype.Service;
+@@ -28,8 +29,10 @@ public class StatementStore {
+     private final PersonStore people;
+     private final ClaimStore claims;
+     private final SheetStore sheets;
++    private final SettingsStore settings;
+ 
+-    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets) {
++    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings) {
++        this.settings = settings;
+         this.people = people;
+         this.claims = claims;
+         this.sheets = sheets;
+@@ -60,7 +63,8 @@ public class StatementStore {
+             }
+         }
+         // n/a when the grade in force today has no rate today and no counted claim has a figure
+-        BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today) ? total : null;
++        BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today)
++                ? SettingsStore.capped(total, settings.cap(sheetId)) : null; // at most the cap
+         Person now = people.recordStatement(sheetId, person, dueTotal, today);
+         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
+     }
