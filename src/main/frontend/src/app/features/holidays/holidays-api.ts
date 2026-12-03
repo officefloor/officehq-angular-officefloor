@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
-/** A holiday of a sheet: its date (yyyy-mm-dd). A due-by fixed on a holiday moves to the next day that is not one. */
+/** A holiday of a sheet: its date (yyyy-mm-dd). Adding one re-fixes the due-by of every claim not SETTLED or VOID due on or after it. */
 export interface Holiday {
   date: string;
 }

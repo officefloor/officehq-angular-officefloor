@@ -601,13 +601,14 @@ public class ClaimStore {
         refuseBadCorrection(sheetId, personId, fields);
         refuseUsedRef(sheetId, null, fields.ref());
         // the due-by is fixed now: the person's own terms, else their grade's on the claim's date, else the sheet's
-        java.time.LocalDate dueBy = dueByFor(sheetId, personId, fields.date());
+        int terms = termsOn(sheetId, personId, fields.date());
+        java.time.LocalDate dueBy = businessDaysAfter(sheetId, fields.date(), terms);
         boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags, due_terms) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -619,6 +620,7 @@ public class ClaimStore {
             ps.setBoolean(8, lateEntry);
             ps.setString(9, fields.ref());
             ps.setString(10, fields.tags());
+            ps.setInt(11, terms);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -676,6 +678,31 @@ public class ClaimStore {
     /** The terms-th business day after the date: weekends and the sheet's holidays are skipped. */
     public java.time.LocalDate businessDaysAfter(String sheetId, java.time.LocalDate date, int terms) {
         return holidays.businessDaysAfter(sheetId, date, terms);
+    }
+
+    /**
+     * A holiday was added: every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after
+     * the holiday has its due-by worked out again from its date, with the terms it was fixed with, over the
+     * holidays now on the sheet. Answers how many due-bys moved.
+     */
+    public int refixDueBys(String sheetId, java.time.LocalDate holiday) {
+        record Fixed(long id, java.time.LocalDate date, int terms, java.time.LocalDate dueBy) {
+        }
+        List<Fixed> fixed = jdbc.query("SELECT id, claim_date, due_terms, due_by FROM claim WHERE sheet_id = ? "
+                + "AND status NOT IN (?, ?) AND due_by >= ? FOR UPDATE",
+                (rs, i) -> new Fixed(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3),
+                        rs.getDate(4).toLocalDate()),
+                sheetId, ClaimStatus.SETTLED, ClaimStatus.VOID, Date.valueOf(holiday));
+        int moved = 0;
+        for (Fixed f : fixed) {
+            java.time.LocalDate dueBy = businessDaysAfter(sheetId, f.date(), f.terms());
+            if (!dueBy.equals(f.dueBy())) {
+                jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(dueBy), f.id(),
+                        sheetId);
+                moved++;
+            }
+        }
+        return moved;
     }
 
     /** The due-by a claim dated on the date would get for a person (not yet on the sheet) of the grade. */
@@ -825,14 +852,15 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(refusal);
         }
         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
-        java.time.LocalDate dueBy = dueByFor(sheetId, claim.personId(), date);
+        int terms = termsOn(sheetId, claim.personId(), date);
+        java.time.LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
         String number = nextNumber(sheetId, dueBy);
         boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, "
-                            + "opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "opened_by, split_from, late_entry, tags, due_terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, claim.personId());
@@ -846,6 +874,7 @@ public class ClaimStore {
             ps.setString(10, claim.number());
             ps.setBoolean(11, lateEntry);
             ps.setString(12, claim.tags()); // a claim split off carries the original's tags
+            ps.setInt(13, terms);
             return ps;
         }, keys);
         long newId = keys.getKey().longValue();

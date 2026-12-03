@@ -90,6 +90,8 @@ export class Holidays {
         this.holidays.update((list) =>
           [...list.filter((h) => h.date !== added.date), added].sort((a, b) => a.date.localeCompare(b.date)),
         );
+        // the holiday may have re-fixed claims' due-bys (and moved figures): re-read the sheet
+        this.session.loadSheet(sheet).subscribe();
       },
       error: (e: unknown) => {
         this.busy = false;
