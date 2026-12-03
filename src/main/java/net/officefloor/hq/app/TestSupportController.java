@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import java.util.Map;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.rate.RateStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,12 +26,15 @@ public class TestSupportController {
     private final SheetStore sheets;
     private final PersonStore people;
     private final ClaimStore claims;
+    private final RateStore rates;
 
-    public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims) {
+    public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims,
+            RateStore rates) {
         this.audit = audit;
         this.sheets = sheets;
         this.people = people;
         this.claims = claims;
+        this.rates = rates;
     }
 
     /** Truncate all domain tables and clear the audit file so each spec starts clean. */
@@ -38,6 +42,7 @@ public class TestSupportController {
     public void reset() {
         audit.clear();
         claims.clear();
+        rates.clear();
         people.clear();
         sheets.clear();
     }

@@ -1,12 +1,14 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { Claim, ClaimsApi, formatCents, toCents, validAmount } from './claims-api';
+import { dueCents } from '../rates/rates-api';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
   selector: 'app-person-claims',
   template: `
     <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
+    <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
     <form data-testid="claim-form" (submit)="submit($event)">
       <label [for]="fieldId('amount')">Amount</label>
       <input
@@ -45,6 +47,7 @@ import { Claim, ClaimsApi, formatCents, toCents, validAmount } from './claims-ap
             <span data-testid="claim-amount">{{ c.amount }}</span>
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
+            <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
             <button type="button" data-testid="claim-edit" (click)="edit(c)">
               Edit<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -65,6 +68,8 @@ export class PersonClaims {
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
+  /** The rate for this person's grade, null when the grade has none. */
+  readonly rate = input.required<string | null>();
   /** A claim the form added or changed. */
   readonly saved = output<Claim>();
 
@@ -76,6 +81,14 @@ export class PersonClaims {
   protected readonly claimed = computed(() =>
     formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
   );
+
+  protected readonly dueTotal = computed(() => showDue(
+    dueCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0), this.rate()),
+  ));
+
+  protected dueOf(c: Claim): string {
+    return showDue(dueCents(toCents(c.amount), this.rate()));
+  }
 
   protected fieldId(field: string): string {
     return `claim-form-${field}-${this.personId()}`;
@@ -130,4 +143,8 @@ export class PersonClaims {
       error: (e: unknown) => this.error.set(errorText(e)),
     });
   }
+}
+
+function showDue(cents: number | null): string {
+  return cents === null ? 'n/a' : formatCents(cents);
 }

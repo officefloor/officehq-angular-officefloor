@@ -4,12 +4,15 @@ import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person } from './people-api';
 import { Claim, ClaimsApi, formatCents, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
+import { Rate, RatesApi, dueCents } from '../rates/rates-api';
+import { Rates } from '../rates/rates';
 
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims],
+  imports: [PersonClaims, Rates],
   template: `
+    <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">
@@ -42,6 +45,7 @@ import { PersonClaims } from '../claims/person-claims';
         }
       </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+      <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <table data-testid="people-list">
         <thead>
           <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
@@ -56,6 +60,7 @@ import { PersonClaims } from '../claims/person-claims';
                   [personId]="p.id"
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
+                  [rate]="rates().get(p.grade) ?? null"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -75,6 +80,9 @@ export class People {
   private readonly session = inject(Session);
   private readonly api = inject(PeopleApi);
   private readonly claimsApi = inject(ClaimsApi);
+  private readonly ratesApi = inject(RatesApi);
+  /** The sheet's rate per grade; a grade with no rate is absent. */
+  protected readonly rates = signal<ReadonlyMap<string, string>>(new Map());
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
   /** Every claim on the sheet, newest first. */
@@ -91,6 +99,15 @@ export class People {
   protected readonly claimedTotal = computed(() =>
     formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
   );
+  /** Everyone's due-total added up, skipping those whose grade has no rate. */
+  protected readonly dueTotal = computed(() => {
+    let total = 0;
+    for (const p of this.people()) {
+      const claimed = this.claimsOf(p.id).reduce((sum, c) => sum + toCents(c.amount), 0);
+      total += dueCents(claimed, this.rates().get(p.grade) ?? null) ?? 0;
+    }
+    return formatCents(total);
+  });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
@@ -104,6 +121,7 @@ export class People {
       const id = this.session.sheetId();
       this.people.set([]);
       this.claims.set([]);
+      this.rates.set(new Map());
       this.reset();
       if (id) this.reload(id);
     });
@@ -122,6 +140,10 @@ export class People {
         ? list.map((c) => (c.id === saved.id ? saved : c))
         : [saved, ...list].sort((a, b) => b.id - a.id),
     );
+  }
+
+  protected rateSaved(saved: Rate): void {
+    this.rates.update((m) => new Map(m).set(saved.grade, saved.rate));
   }
 
   protected asValue(event: Event): string {
@@ -171,9 +193,14 @@ export class People {
 
   private reload(sheet: string): void {
     const seq = ++this.listSeq;
-    forkJoin({ people: this.api.list(sheet), claims: this.claimsApi.list(sheet) }).subscribe({
-      next: ({ people, claims }) => {
+    forkJoin({
+      people: this.api.list(sheet),
+      claims: this.claimsApi.list(sheet),
+      rates: this.ratesApi.list(sheet),
+    }).subscribe({
+      next: ({ people, claims, rates }) => {
         if (seq !== this.listSeq) return;
+        this.rates.set(new Map(rates.map((r) => [r.grade, r.rate])));
         this.claims.set(claims);
         this.people.set(people);
       },

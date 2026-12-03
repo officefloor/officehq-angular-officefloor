@@ -1,0 +1,31 @@
+package net.officefloor.hq.app.rate;
+
+import java.math.BigDecimal;
+import java.util.Set;
+import java.util.regex.Pattern;
+import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Validate a rate before anything is written. */
+public class ValidateRate {
+    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    private static final Pattern RATE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+    private static final BigDecimal MAX = new BigDecimal("100");
+
+    public void validate(@RequestBody RateRequest request, Out<RateFields> fields)
+            throws InvalidSheetRequestException {
+        String grade = request == null || request.grade() == null ? "" : request.grade().trim().toUpperCase();
+        if (!GRADES.contains(grade)) {
+            throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
+        }
+        String rate = request.rate() == null ? "" : request.rate().trim();
+        if (rate.isEmpty()) {
+            throw new InvalidSheetRequestException("Enter a rate.");
+        }
+        if (!RATE.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
+            throw new InvalidSheetRequestException("Enter a rate from 0.00 to 100.00 with up to two decimals.");
+        }
+        fields.set(new RateFields(grade, new BigDecimal(rate).setScale(2)));
+    }
+}

@@ -1,0 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRate
+  next: set
+set:
+  class: net.officefloor.hq.app.rate.SetRate
+  govern: [ transaction ]

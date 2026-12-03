@@ -1,0 +1,23 @@
+package net.officefloor.hq.app.rate;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.plugin.variable.Val;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/** PUT /api/sheets/{sheetId}/rates: set a grade's rate, audit it and answer with it. */
+public class SetRate {
+    public void set(@PathVariable("sheetId") String sheetId, @Val RateFields fields, RateStore store,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+            ObjectResponse<Rate> response) throws InvalidSheetRequestException {
+        String sheet = SheetIds.check(sheetId);
+        Rate saved = store.set(sheet, fields);
+        audit.record("RATE_SET sheet=" + sheet + " by=" + SignedInUser.name(user) + " grade=" + saved.grade()
+                + " rate=" + saved.rate());
+        response.send(saved);
+    }
+}
