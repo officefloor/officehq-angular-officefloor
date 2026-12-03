@@ -61,7 +61,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="fromValue()['floor']"
           (input)="setFrom('floor', asValue($event))"
         />
-        <label for="setting-terms">Terms (days after a claim's date it is due by)</label>
+        <label for="setting-terms">Terms (business days after a claim's date it is due by)</label>
         <input
           id="setting-terms"
           data-testid="setting-terms"
@@ -78,7 +78,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (input)="setFrom('terms', asValue($event))"
         />
         @for (g of gradeTerms; track g) {
-          <label [for]="'setting-terms-' + g">Grade {{ g }} terms (days; blank: the sheet's terms)</label>
+          <label [for]="'setting-terms-' + g">Grade {{ g }} terms (business days; blank: the sheet's terms)</label>
           <input
             [id]="'setting-terms-' + g"
             [attr.data-testid]="'setting-terms-' + g"

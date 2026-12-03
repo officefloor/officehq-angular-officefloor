@@ -610,22 +610,22 @@ public class ClaimStore {
     }
 
     /**
-     * The due-by a claim of the person dated on the date would be fixed with if added now: its date plus the
-     * person's own terms, else their grade's on that date, else the sheet's — moved past the sheet's holidays
-     * (as they are now) to the next day that is not one.
+     * The due-by a claim of the person dated on the date would be fixed with if added now: the terms-th business
+     * day after its date (skipping weekends and the sheet's holidays as they are now), the terms being the
+     * person's own, else their grade's on that date, else the sheet's.
      */
     public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(termsOn(sheetId, personId, date)));
+        return businessDaysAfter(sheetId, date, termsOn(sheetId, personId, date));
     }
 
-    /** The date itself when it is not one of the sheet's holidays, else the next day that is not. */
-    public java.time.LocalDate pastHolidays(String sheetId, java.time.LocalDate date) {
-        return holidays.pastHolidays(sheetId, date);
+    /** The terms-th business day after the date: weekends and the sheet's holidays are skipped. */
+    public java.time.LocalDate businessDaysAfter(String sheetId, java.time.LocalDate date, int terms) {
+        return holidays.businessDaysAfter(sheetId, date, terms);
     }
 
     /** The due-by a claim dated on the date would get for a person (not yet on the sheet) of the grade. */
     public java.time.LocalDate dueByForGrade(String sheetId, String grade, java.time.LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(settings.termsOf(sheetId, grade, date)));
+        return businessDaysAfter(sheetId, date, settings.termsOf(sheetId, grade, date));
     }
 
     /** The name of a person on the sheet (as it is now). */

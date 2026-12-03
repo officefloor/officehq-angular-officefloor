@@ -62,7 +62,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           [value]="gradeFrom()"
           (input)="gradeFrom.set(asValue($event)); error.set(null)"
         />
-        <label for="person-form-terms">Terms (days; blank: none)</label>
+        <label for="person-form-terms">Terms (business days; blank: none)</label>
         <input
           id="person-form-terms"
           data-testid="person-form-terms"

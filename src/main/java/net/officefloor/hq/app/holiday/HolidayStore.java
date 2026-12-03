@@ -35,14 +35,30 @@ public class HolidayStore {
         return new Holiday(date.toString());
     }
 
-    /** The date itself when it is not one of the sheet's holidays, else the next day that is not. */
-    public LocalDate pastHolidays(String sheetId, LocalDate date) {
+    /**
+     * The terms-th business day after the date: counting forward from the day after it, skipping every
+     * Saturday, Sunday and holiday on the sheet (as they are now). Terms of 0 is the date itself.
+     */
+    public LocalDate businessDaysAfter(String sheetId, LocalDate date, int terms) {
+        if (terms <= 0) {
+            return date;
+        }
         Set<LocalDate> holidays = new HashSet<>(jdbc.query(
-                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date >= ?",
+                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date > ?",
                 (rs, i) -> rs.getDate(1).toLocalDate(), sheetId, Date.valueOf(date)));
+        return businessDaysAfter(date, terms, holidays);
+    }
+
+    /** The terms-th day after the date that is neither a weekend day nor one of the holidays. */
+    public static LocalDate businessDaysAfter(LocalDate date, int terms, Set<LocalDate> holidays) {
         LocalDate d = date;
-        while (holidays.contains(d)) {
+        int counted = 0;
+        while (counted < terms) {
             d = d.plusDays(1);
+            java.time.DayOfWeek w = d.getDayOfWeek();
+            if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d)) {
+                counted++;
+            }
         }
         return d;
     }
