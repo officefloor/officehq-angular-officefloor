@@ -1,7 +1,8 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
-import { Rate, dueCents, rateOn } from '../rates/rates-api';
+import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, validAmount } from './claims-api';
+import { Rate } from '../rates/rates-api';
+import { claimDueCents, personDueCents } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -100,9 +101,9 @@ export class PersonClaims {
     formatCents(countedCents(this.claims())),
   );
 
-  /** The counted claims' total at the grade's rate in force on the sheet's today. */
+  /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
   protected readonly dueTotal = computed(() => showDue(
-    dueCents(countedCents(this.claims()), rateOn(this.rates(), this.grade(), this.session.today())),
+    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today()),
   ));
 
   /**
@@ -110,8 +111,7 @@ export class PersonClaims {
    * force on the claim's date (n/a when the claim is dated before every rate that could apply).
    */
   protected dueOf(c: Claim): string {
-    if (c.due !== null) return c.due;
-    return showDue(dueCents(toCents(c.amount), rateOn(this.rates(), this.grade(), c.date)));
+    return showDue(claimDueCents(c, this.rates(), this.grade()));
   }
 
   /** Open, settle or void a claim; the server refuses a change its status does not allow. */

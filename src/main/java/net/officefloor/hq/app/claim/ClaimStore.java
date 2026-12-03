@@ -80,7 +80,7 @@ public class ClaimStore {
     /**
      * A claim's due as it stands now: its amount times the rate of its person's grade in force on the
      * claim's date (the one with the latest from-date on or before it; no from-date applies from the
-     * start) divided by 100, rounded half up to cents; null when no rate applies.
+     * start) divided by 100, rounded half to even to cents; null when no rate applies.
      */
     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
         List<java.math.BigDecimal> rate = jdbc.query("SELECT r.rate FROM person p JOIN grade_rate r "
@@ -92,7 +92,7 @@ public class ClaimStore {
             return null;
         }
         return new java.math.BigDecimal(claim.amount()).multiply(rate.get(0))
-                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_UP);
+                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
     }
 
     private static String due(java.math.BigDecimal due) {

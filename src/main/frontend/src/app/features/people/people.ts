@@ -4,7 +4,8 @@ import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person } from './people-api';
 import { Claim, ClaimsApi, countedCents, formatCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
-import { Rate, RatesApi, dueCents, rateOn, withRate } from '../rates/rates-api';
+import { Rate, RatesApi, withRate } from '../rates/rates-api';
+import { personDueCents } from '../claims/claim-due';
 import { Rates } from '../rates/rates';
 
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
@@ -101,12 +102,11 @@ export class People {
   protected readonly claimedTotal = computed(() =>
     formatCents(countedCents(this.claims())),
   );
-  /** Everyone's due-total (at their grade's rate in force today) added up, skipping those with none. */
+  /** Everyone's due-total added up, skipping those with none (n/a). */
   protected readonly dueTotal = computed(() => {
     let total = 0;
     for (const p of this.people()) {
-      const claimed = countedCents(this.claimsOf(p.id));
-      total += dueCents(claimed, rateOn(this.rates(), p.grade, this.session.today())) ?? 0;
+      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today()) ?? 0;
     }
     return formatCents(total);
   });
