@@ -1,0 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.person.ValidateRetire
+  next: retire
+retire:
+  class: net.officefloor.hq.app.person.RetirePerson
+  govern: [ transaction ]

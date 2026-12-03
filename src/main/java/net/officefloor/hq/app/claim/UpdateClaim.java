@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
 import net.officefloor.hq.app.period.PeriodStore;
+import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim, audit it and answer with it. */
 public class UpdateClaim {
     public void update(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @Val ClaimFields fields, ClaimStore store, PeriodStore periods, SheetStore sheets,
+            @Val ClaimFields fields, ClaimStore store, PeriodStore periods, SheetStore sheets, PersonStore people,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response)
             throws InvalidSheetRequestException {
@@ -31,6 +32,9 @@ public class UpdateClaim {
             periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
         }
         periods.refuseIfClosed(sheet, dated.date());
+        if (existing != null) {
+            people.refuseIfRetiredBefore(sheet, existing.personId(), dated.date());
+        }
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim updated = store.update(sheet, id, dated);
         if (updated == null) {

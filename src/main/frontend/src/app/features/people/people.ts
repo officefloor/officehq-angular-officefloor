@@ -71,12 +71,22 @@ import { Rates } from '../rates/rates';
       </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>
+        <input
+          id="show-retired"
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="showRetired()"
+          (change)="showRetired.set(asChecked($event))"
+        />
+        <label for="show-retired">Show retired</label>
+      </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
-          @for (p of people(); track p.id) {
+          @for (p of shownPeople(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
@@ -103,6 +113,22 @@ import { Rates } from '../rates/rates';
                 }
               </td>
               <td>
+                <p>Retired: <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span></p>
+                <p>From: <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></p>
+                <label [for]="'person-retire-date-' + p.id">Retire from (yyyy-mm-dd)</label>
+                <input
+                  #retireDate
+                  [id]="'person-retire-date-' + p.id"
+                  data-testid="person-retire-date"
+                  inputmode="numeric"
+                  placeholder="yyyy-mm-dd"
+                  (input)="clearRowError(p.id)"
+                />
+                <button type="button" data-testid="person-retire" (click)="retire(p, retireDate.value)">
+                  Retire<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
+              </td>
+              <td>
                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
                   Edit<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
@@ -127,6 +153,12 @@ export class People {
 
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
+  /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
+  protected readonly showRetired = signal(false);
+  /** The people listed: everyone, or only those not retired (a retirement date set at all retires them). */
+  protected readonly shownPeople = computed(() =>
+    this.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null),
+  );
   /** Every claim on the sheet, newest first. */
   private readonly claims = signal<Claim[]>([]);
   private readonly claimsByPerson = computed(() => {
@@ -249,6 +281,42 @@ export class People {
         this.rowError.set({ id: p.id, text: errorText(e) });
       },
     });
+  }
+
+  protected clearRowError(id: number): void {
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** People whose retirement is waiting for its answer: a second press is ignored until it comes. */
+  private readonly retiring = new Set<number>();
+
+  /** Retire a person from a date (blank: the sheet's today). */
+  protected retire(p: Person, from: string): void {
+    this.rowError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.retiring.has(p.id)) return;
+    this.retiring.add(p.id);
+    this.api.retire(sheet, p.id, from.trim()).subscribe({
+      next: (person) => {
+        this.retiring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        if (this.editingId() === person.id) this.editingVersion = person.version;
+      },
+      error: (e: unknown) => {
+        this.retiring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  protected asChecked(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
   }
 
   protected periodAdded(added: Period): void {

@@ -35,6 +35,9 @@ public class QuickAdd {
         periods.refuseIfClosed(sheet, today);
 
         Person person = people.findByName(sheet, fields.person().name());
+        if (person != null) {
+            people.refuseIfRetiredBefore(sheet, person.id(), today);
+        }
         if (person == null) {
             Rollup.Snapshot before = rollup.snapshot(sheet);
             person = people.add(sheet, fields.person());

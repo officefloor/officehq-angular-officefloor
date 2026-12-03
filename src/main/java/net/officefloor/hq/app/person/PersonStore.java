@@ -23,14 +23,16 @@ public class PersonStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
         java.sql.Date date = rs.getDate(7);
+        java.sql.Date retired = rs.getDate(8);
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
                 total == null ? null : total.setScale(2).toPlainString(),
-                date == null ? null : date.toLocalDate().toString());
+                date == null ? null : date.toLocalDate().toString(),
+                retired == null ? null : retired.toLocalDate().toString());
     }
 
     public List<Person> list(String sheetId) {
@@ -50,6 +52,34 @@ public class PersonStore {
         List<Person> found = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = ?",
                 PersonStore::row, sheetId, nameKey(name));
         return found.isEmpty() ? null : found.get(0);
+    }
+
+    public static final String NO_PERSON = "No such person on this sheet.";
+
+    static final String CLAIM_AFTER_RETIREMENT = "This person is retired from %s: a claim cannot be dated after that.";
+
+    /**
+     * Retire a person on the sheet from a date (a person with a date set counts as retired, whatever
+     * the date); null when there is no such person.
+     */
+    public Person retire(String sheetId, long id, java.time.LocalDate from) {
+        int n = jdbc.update("UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
+                java.sql.Date.valueOf(from), id, sheetId);
+        return n == 0 ? null : find(sheetId, id);
+    }
+
+    /** Refuse a claim for the person dated after the date they are retired from. */
+    public void refuseIfRetiredBefore(String sheetId, long personId, java.time.LocalDate date)
+            throws InvalidSheetRequestException {
+        List<java.sql.Date> found = jdbc.query("SELECT retired_from FROM person WHERE sheet_id = ? AND id = ?",
+                (rs, i) -> rs.getDate(1), sheetId, personId);
+        if (found.isEmpty() || found.get(0) == null) {
+            return;
+        }
+        java.time.LocalDate from = found.get(0).toLocalDate();
+        if (date.isAfter(from)) {
+            throw new InvalidSheetRequestException(String.format(CLAIM_AFTER_RETIREMENT, from));
+        }
     }
 
     static final String NAME_TAKEN = "That name is already in use on this sheet.";
@@ -88,7 +118,7 @@ public class PersonStore {
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
-        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null);
+        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null);
     }
 
     /**
@@ -123,7 +153,7 @@ public class PersonStore {
             throw new PersonConflictException(now);
         }
         return new Person(id, fields.name(), fields.grade(), current.version() + 1, current.statementCount(),
-                current.statedTotal(), current.statementDate());
+                current.statedTotal(), current.statementDate(), current.retiredFrom());
     }
 
     /**

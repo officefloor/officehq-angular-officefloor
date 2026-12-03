@@ -18,6 +18,8 @@ export interface Person {
   statedTotal: string | null;
   /** The last statement's date (the sheet's today when taken); null when none was taken. */
   statementDate: string | null;
+  /** The date they are retired from; null when not retired. Set at all, they count as retired. */
+  retiredFrom: string | null;
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
@@ -68,6 +70,11 @@ export class PeopleApi {
   /** Take a person's statement. */
   statement(sheetId: string, id: number): Observable<StatementResult> {
     return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement`, {});
+  }
+
+  /** Retire a person from a date (blank: the sheet's today). */
+  retire(sheetId: string, id: number, from: string): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });
   }
 
   /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */
