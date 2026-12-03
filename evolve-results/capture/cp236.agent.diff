@@ -1,0 +1,148 @@
+diff --git a/.tmp/e2e-base.log b/.tmp/e2e-base.log
+new file mode 100644
+index 000000000..2d0ab0c83
+--- /dev/null
++++ b/.tmp/e2e-base.log
+@@ -0,0 +1,53 @@
++Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/202611221-ao/tmp
++
++Running 4 tests using 1 worker
++
++  ✘  1 [chromium] › acceptance.spec.ts:6:7 › deferred bound counts › deferred bound counts (11.2s)
++  ✓  2 [chromium] › acceptance.spec.ts:122:7 › deferred bound counts › deferred bound counts scenario 1 (59.4s)
++  ✓  3 [chromium] › acceptance.spec.ts:777:7 › deferred bound counts › deferred bound counts scenario 2 (28.0s)
++  ✓  4 [chromium] › acceptance.spec.ts:1410:7 › deferred bound counts › deferred bound counts scenario 3 (36.3s)
++
++
++  1) [chromium] › acceptance.spec.ts:6:7 › deferred bound counts › deferred bound counts ───────────
++
++    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
++
++    Locator: getByTestId('person-row-1').getByTestId('person-due-total')
++    Expected string: [32m"[7m3[27m.00"[39m
++    Received string: [31m"[7m0[27m.00"[39m
++    Call log:
++      [2m- expect.toHaveText with timeout 5000ms[22m
++    [2m  - waiting for getByTestId('person-row-1').getByTestId('person-due-total')[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++    [2m  -   locator resolved to <strong _ngcontent-ng-c3860400412="" data-testid="person-due-total">0.00</strong>[22m
++    [2m  -   unexpected value "0.00"[22m
++
++
++      21 |     expect(await ui.defer(pg_uma, c_ada_1, "2026-03-20")).toBe(true);
++      22 |     await ui.refresh(pg_uma);
++    > 23 |     await expect(pg_uma.getByTestId("person-row-" + p_ada).getByTestId("person-due-total")).toHaveText("3.00");
++         |                                                                                             ^
++      24 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-due")).toHaveText("2.00");
++      25 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-status")).toHaveText("OPEN");
++      26 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-stated")).toHaveText("yes");
++
++        at /home/daniel/ui-work/runs/202611221-ao/sandbox/officehq-angular-officefloor/e2e/specs/acceptance.spec.ts:23:93
++
++  1 failed
++    [chromium] › acceptance.spec.ts:6:7 › deferred bound counts › deferred bound counts ────────────
++  3 passed (2.3m)
+diff --git a/.tmp/e2e-new.log b/.tmp/e2e-new.log
+new file mode 100644
+index 000000000..4eb51d6bb
+--- /dev/null
++++ b/.tmp/e2e-new.log
+@@ -0,0 +1,12 @@
++Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/202611221-ao/tmp
++
++Running 4 tests using 1 worker
++
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › deferred bound counts › deferred bound counts (8.1s)
++  ✓  2 [chromium] › acceptance.spec.ts:122:7 › deferred bound counts › deferred bound counts scenario 1 (1.1m)
++  ✓  3 [chromium] › acceptance.spec.ts:777:7 › deferred bound counts › deferred bound counts scenario 2 (27.7s)
++  ✓  4 [chromium] › acceptance.spec.ts:1410:7 › deferred bound counts › deferred bound counts scenario 3 (41.2s)
++
++  Slow test file: [chromium] › acceptance.spec.ts (2.4m)
++  Consider splitting slow test files to speed up parallel execution
++  4 passed (2.4m)
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 21f17cb75..928dbf096 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -673,13 +673,14 @@ export class Claims {
+   }
+ 
+   /**
+-   * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral) with a
+-   * deferred-until date after the sheet's today. Until then it
++   * Whether a claim is deferred now: OPEN (or voided, or settled while bound, which keep its deferral) with a
++   * deferred-until date after the sheet's today, and not bound by a statement (the deferral of a bound claim
++   * takes effect only once the binding ends). Until then it
+    * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+    */
+   deferred(c: Claim): boolean {
+     const today = this.session.figureToday();
+-    return (c.status === 'OPEN' || c.status === 'VOID') && !!c.deferUntil && !!today && c.deferUntil > today;
++    return (c.status === 'OPEN' || c.status === 'VOID' || c.status === 'SETTLED') && !c.stated && !!c.deferUntil && !!today && c.deferUntil > today;
+   }
+ 
+   /** The date a claim was last deferred until (kept once the deferral has passed); blank when never deferred. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 7dfc7d228..661d8b492 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -34,11 +34,12 @@ public class ClaimRepository {
+             (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of(), rs.getString("review_assigned"));
+ 
+     /**
+-     * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
+-     * deferred-until date after its sheet's today. Worked in
++     * Whether a claim is deferred now: OPEN (or voided, or settled while bound, which keep its deferral), with a
++     * deferred-until date after its sheet's today, and not bound by a statement (a bound claim's deferral takes
++     * effect only once the binding ends). Worked in
+      * the query so every figure taken in the same transaction sees the sheet's today as it now stands.
+      */
+-    private static final String DEFERRED = "(status IN ('OPEN', 'VOID') AND defer_until IS NOT NULL AND defer_until > "
++    private static final String DEFERRED = "(status IN ('OPEN', 'VOID', 'SETTLED') AND NOT stated AND defer_until IS NOT NULL AND defer_until > "
+             + "(SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)) AS deferred";
+ 
+     private final JdbcTemplate jdbc;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index f04e906bc..8ea8d6339 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -9,7 +9,7 @@ package net.officefloor.hq.app.claim;
+  * claims are listed by, newest (highest) first, and dueBy the due-by fixed when it was created (yyyy-mm-dd), and log its
+  * status log, oldest first: "<STATUS> by <user> on <date> due=<due>", and deferUntil the date an OPEN claim was
+  * deferred until (null when never deferred), and deferred whether it is deferred now: OPEN with that date after the
+- * sheet's today (a deferred claim counts in no total, is not overdue, cannot be settled and is left unbound by a
++ * sheet's today and the claim unbound (a deferred claim counts in no total, is not overdue, cannot be settled and is left unbound by a
+  * statement), and proofs the number of proofs added to it, and splitFrom the number of the claim it was split from (null for
+  * a claim that was not split off another), and lockedBy the user whose open editor locks it for everyone else
+  * (null when no editor holds it), and lateEntry whether it was added while its period was soft-closed, and reminded the last day (yyyy-mm-dd) a reminder was
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 6584f84ac..930b5320e 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -156,9 +156,9 @@ public class TakeStatement {
+         statement.set(new StatementResponse(people.find(id, pid).orElseThrow(), claims.listOf(id, pid)));
+     }
+ 
+-    /** A claim taken as it stood on a date: deferred when OPEN with its defer-until date after it. */
++    /** A claim taken as it stood on a date: deferred when OPEN (or settled while bound), unbound, with its defer-until date after it. */
+     private static ClaimResponse deferredOn(ClaimResponse c, String date) {
+-        boolean deferred = "OPEN".equals(c.status()) && c.deferUntil() != null && c.deferUntil().compareTo(date) > 0;
++        boolean deferred = ("OPEN".equals(c.status()) || "SETTLED".equals(c.status())) && !c.stated() && c.deferUntil() != null && c.deferUntil().compareTo(date) > 0;
+         return new ClaimResponse(c.id(), c.personId(), c.amount(), c.date(), c.note(), c.status(), c.number(),
+                 c.settledDue(), c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.listed(), c.dueBy(), c.log(),
+                 c.deferUntil(), deferred, c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.reminded(), c.ref(), c.tags(), c.voidReason(), c.comments(), c.batch(), c.lines(), c.added(), c.waived(), c.photoProofs(), c.held(), c.shares(), c.reviewAssigned());
