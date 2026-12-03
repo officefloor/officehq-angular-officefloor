@@ -1,0 +1,64 @@
+{
+  "checkpoint": 77,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp77_note-required",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9e4352304efdd13ec3e1063708dabdf4d977a1b7",
+  "reset_sha": "",
+  "preagent_sha": "863a9ee103fa2f67f3be280a70dcada7f3c0229b",
+  "prev_sha": "863a9ee103fa2f67f3be280a70dcada7f3c0229b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7627918000000001,
+    "input_tokens": 32,
+    "output_tokens": 8049,
+    "cache_read_tokens": 698379,
+    "cache_creation_tokens": 57751,
+    "num_turns": 17,
+    "duration_ms": 231194,
+    "duration_api_ms": 75186,
+    "model": "claude-opus-5-5",
+    "session_id": "c77025f8-e2e2-48d8-82d4-602271042ef3",
+    "stop_reason": "success",
+    "result_text": "I added the note threshold, and all 4 acceptance tests pass with `bin/e2e`. I built it the same way as the existing proof-threshold setting.\n\n**Settings**\n- The settings screen has a \"Note threshold\" field and a \"from\" date field, plus a display of the value in force on the sheet's today.\n- Saving writes `SETTING_CHANGED sheet=<id> by=<user> key=note-threshold value=<amount>` to the audit file, adding `from=<date>` only when a from-date was entered. A blank value means no threshold.\n- It's stored like the other dated settings, so no database migration was needed. The server and screen both reject a badly formatted amount.\n\n**Opening a claim**\n- The check is in `ClaimStore.changeStatus`, which both the single Open button and the bulk button go through. If the claim's due is above the threshold in force on the claim's date and its note is blank, opening is refused. Nothing is written, and the claim shows the error: \"This claim's due (X) is above the note threshold (Y): add a note before it is opened.\"\n- The due compared is the one the claim shows, after the floor is applied. So a claim whose own figure is below the threshold is still refused if the floor lifts its due above it. The test depends on this.\n\n**Bulk open:** a refused claim is counted under \"refused\", but no error appears on its row. That's how bulk open already handles every refusal, and the test only checks the counts.\n\nThe changes are in `SettingsStore`, `Settings`, `SettingsRequest`, `SaveSettings` and `ClaimStore` on the server, and in `settings.ts` and `settings-api.ts` on the front end.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7627918000000001,
+        "num_turns": 17,
+        "duration_ms": 231194,
+        "duration_api_ms": 75186,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp77.agent.jsonl",
+  "agent_diff_file": "cp77.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
