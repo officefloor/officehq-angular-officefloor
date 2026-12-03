@@ -17,6 +17,8 @@ export interface Claim {
    * or settled while its grade had no rate) and follows the current rate.
    */
   due: string | null;
+  /** The user who opened the claim; null for a claim never opened. That user cannot settle it. */
+  openedBy: string | null;
 }
 
 /** A claim starts DRAFT, is opened (OPEN) then settled (SETTLED); a DRAFT or OPEN claim can be voided (VOID). */

@@ -30,12 +30,12 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class),
-                due(rs.getBigDecimal(8)));
+                due(rs.getBigDecimal(8)), rs.getString(9));
     }
 
     /**
@@ -46,7 +46,7 @@ public class ClaimStore {
     public record Changed(Claim before, Claim after) {
     }
 
-    public Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition)
+    public Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user)
             throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
@@ -57,24 +57,29 @@ public class ClaimStore {
         if (!transition.from().contains(claim.status())) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
+        if (ClaimStatus.SETTLED.equals(transition.to()) && user.equals(claim.openedBy())) {
+            throw new InvalidSheetRequestException("The user who opened a claim cannot settle it.");
+        }
         Long number = claim.number();
+        String openedBy = claim.openedBy();
         java.math.BigDecimal settledDue = null;
         if (ClaimStatus.SETTLED.equals(transition.to())) {
             settledDue = currentDue(sheetId, claim);
         }
         if (ClaimStatus.OPEN.equals(transition.to())) {
             number = nextNumber(sheetId);
+            openedBy = user;
         } else if (ClaimStatus.VOID.equals(transition.to())) {
             number = null;
         }
-        int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ? "
+        int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
-                transition.to(), number, settledDue, id, sheetId, claim.status());
+                transition.to(), number, settledDue, openedBy, id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
-                transition.to(), number, due(settledDue)));
+                transition.to(), number, due(settledDue), openedBy));
     }
 
     /**
@@ -127,7 +132,7 @@ public class ClaimStore {
             ps.setString(5, fields.note());
             return ps;
         }, keys);
-        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null);
+        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null);
     }
 
     /** Change a claim on the sheet; null when the sheet has no such claim. */
@@ -140,7 +145,7 @@ public class ClaimStore {
         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
         return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
-                owner.get(0).due());
+                owner.get(0).due(), owner.get(0).openedBy());
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -150,9 +155,9 @@ public class ClaimStore {
     }
 
     private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number,
-            String due) {
+            String due, String openedBy) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due);
+                fields.note(), status, number, due, openedBy);
     }
 
     /** Remove every claim (test reset). */

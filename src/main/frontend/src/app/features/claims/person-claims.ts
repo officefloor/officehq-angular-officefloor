@@ -51,6 +51,7 @@ import { claimDueCents, personDueCents } from './claim-due';
             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
             <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
+            <span>Opened by: <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>

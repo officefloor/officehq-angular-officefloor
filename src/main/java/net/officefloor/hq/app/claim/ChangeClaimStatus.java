@@ -27,7 +27,7 @@ public class ChangeClaimStatus {
         if (transition == null) {
             throw new InvalidSheetRequestException("Choose open, settle or void.");
         }
-        ClaimStore.Changed change = store.changeStatus(sheet, id, transition);
+        ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));
         Claim changed = change.after();
         // a voided claim's line carries the number it had
         Long number = changed.number() != null ? changed.number() : change.before().number();
