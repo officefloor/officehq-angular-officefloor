@@ -62,7 +62,7 @@ public class Rollup {
         String today = sheets.today(sheetId).toString();
         List<Rate> rateList = rates.list(sheetId);
         List<Claim> claimList = claims.list(sheetId);
-        // a claim's floor and late percent are the ones in force on its date
+        // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
         SettingsStore.History floors = settings.history(sheetId, SettingsStore.FLOOR);
         SettingsStore.History latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
         BigDecimal cap = settings.cap(sheetId);
@@ -88,7 +88,7 @@ public class Rollup {
                         floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR), rounding);
                 if (c.due() == null && !c.correction()) {
                     figure = LateCharge.withCharge(figure, c.status(), c.dueBy(), todayDate,
-                            latePcts.decimalOn(claimDate, SettingsStore.DEFAULT_LATE_PCT), rounding);
+                            d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
                 }
                 if (figure != null) {
                     due = due.add(figure);

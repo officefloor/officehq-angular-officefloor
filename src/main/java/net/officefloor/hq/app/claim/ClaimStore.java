@@ -298,7 +298,7 @@ public class ClaimStore {
             return figure; // a correction carries no late charge
         }
         return LateCharge.withCharge(figure, claim.status(), claim.dueBy(),
-                sheets.today(sheetId), settings.latePct(sheetId, java.time.LocalDate.parse(claim.date())), rounding(sheetId, claim));
+                sheets.today(sheetId), d -> settings.latePct(sheetId, d), rounding(sheetId, claim));
     }
 
     /** Whether the person's grade in force on the date has a rate in force on that date. */

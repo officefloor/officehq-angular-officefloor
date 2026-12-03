@@ -4,7 +4,7 @@ import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
 /** The floor in cents in force on a claim's date (yyyy-mm-dd). */
 export type FloorOn = (date: string) => number;
 
-/** What a late charge follows: the sheet's today and the late percent (two decimals) in force on a claim's date; a claim's due-by is its own. */
+/** What a late charge follows: the sheet's today and the late percent (two decimals) in force on a date (each 30-day boundary after a claim's due-by); a claim's due-by is its own. */
 export interface LateTerms {
   today: string | null;
   pctOn: (date: string) => string;
@@ -68,16 +68,25 @@ function figureCents(
 }
 
 /**
- * The late charge in cents on an OPEN or PENDING, overdue claim's figure: the late percent in force on its date of it for every full
- * 30 days it is overdue (the days from its due-by date to the sheet's today), rounded like a due.
+ * The late charge in cents on an OPEN or PENDING, overdue claim's figure, worked out per 30-day boundary:
+ * for each full 30 days it is overdue (the days from its due-by date to the sheet's today), the late percent
+ * in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure, rounded like a due, and
+ * the charges added up; a boundary whose percent is 0.00 adds nothing.
  */
 export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean): number {
   if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
   const [y, m, d] = c.dueBy.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
-  const days = toDayNumber(ty, tm, td) - toDayNumber(y, m, d);
+  const dueByDay = toDayNumber(y, m, d);
+  const days = toDayNumber(ty, tm, td) - dueByDay;
   const periods = days > 0 ? Math.floor(days / LATE_PERIOD_DAYS) : 0;
-  return periods === 0 ? 0 : (dueCents(figure * periods, late.pctOn(c.date), halfUp) ?? 0);
+  let total = 0;
+  for (let i = 1; i <= periods; i++) {
+    const pct = late.pctOn(fromDayNumber(dueByDay + i * LATE_PERIOD_DAYS));
+    if (Number(pct) === 0) continue;
+    total += dueCents(figure, pct, halfUp) ?? 0;
+  }
+  return total;
 }
 
 /**
@@ -148,4 +157,9 @@ function toDayNumber(y: number, m: number, d: number): number {
   const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
   const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
   return era * 146097 + doe - 719468;
+}
+
+/** The civil date (yyyy-mm-dd) of a day number since 1970-01-01. */
+function fromDayNumber(n: number): string {
+  return new Date(n * 86_400_000).toISOString().slice(0, 10);
 }
