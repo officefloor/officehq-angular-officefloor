@@ -4,6 +4,7 @@ import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
+import { ClaimSelection } from './claim-selection';
 import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
@@ -57,6 +58,14 @@ import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from '
       <ul [attr.aria-label]="'Claims of ' + personName()">
         @for (c of claims(); track c.id) {
           <li [attr.data-testid]="'claim-row-' + c.id">
+            <input
+              type="checkbox"
+              data-testid="claim-select"
+              [id]="'claim-select-' + c.id"
+              [checked]="selection.has(c.id)"
+              (change)="selection.set(c.id, asChecked($event))"
+            />
+            <label [for]="'claim-select-' + c.id" class="visually-hidden">Select claim of {{ c.amount }} on {{ c.date }}</label>
             <span data-testid="claim-amount">{{ c.amount }}</span>
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
@@ -96,6 +105,7 @@ import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from '
 export class PersonClaims {
   private readonly session = inject(Session);
   private readonly api = inject(ClaimsApi);
+  protected readonly selection = inject(ClaimSelection);
 
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
@@ -181,6 +191,10 @@ export class PersonClaims {
 
   protected fieldId(field: string): string {
     return `claim-form-${field}-${this.personId()}`;
+  }
+
+  protected asChecked(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
   }
 
   protected asValue(event: Event): string {

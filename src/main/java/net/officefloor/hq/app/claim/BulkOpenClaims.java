@@ -1,0 +1,71 @@
+package net.officefloor.hq.app.claim;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.period.PeriodStore;
+import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/**
+ * POST /api/sheets/{sheetId}/claims/bulk-open: open each selected claim that can be opened, in list
+ * order (people in the order they were added, newest claim first within a person), so they are
+ * numbered in that order. Each that cannot be opened (no such claim, not a draft, dated in a closed
+ * period) is left as it is and counted as refused. Each opened claim is audited as a single open is.
+ */
+public class BulkOpenClaims {
+    public void open(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
+            ClaimStore store, PeriodStore periods,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+            ObjectResponse<BulkOpenResult> response) throws InvalidSheetRequestException {
+        String sheet = SheetIds.check(sheetId);
+        String by = SignedInUser.name(user);
+        Set<Long> ids = new LinkedHashSet<>();
+        if (request != null && request.ids() != null) {
+            for (Long id : request.ids()) {
+                if (id != null) ids.add(id);
+            }
+        }
+        List<Claim> found = new ArrayList<>();
+        int refused = 0;
+        for (long id : ids) {
+            Claim c = store.find(sheet, id);
+            if (c == null) {
+                refused++;
+            } else {
+                found.add(c);
+            }
+        }
+        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Comparator.comparingLong(Claim::id).reversed()));
+        ClaimStatus.Transition transition = ClaimStatus.transition("open");
+        List<Claim> opened = new ArrayList<>();
+        for (Claim c : found) {
+            Rollup.Snapshot before;
+            Claim changed;
+            try {
+                periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.date()));
+                before = rollup.snapshot(sheet);
+                changed = store.changeStatus(sheet, c.id(), transition, by).after();
+            } catch (InvalidSheetRequestException e) {
+                refused++;
+                continue;
+            }
+            Long number = changed.number();
+            audit.record(transition.event() + " sheet=" + sheet + " by=" + by + " person="
+                    + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
+                    + changed.date() + (number != null ? " number=" + number : ""));
+            rollup.report(sheet, by, before);
+            opened.add(changed);
+        }
+        response.send(new BulkOpenResult(opened.size(), refused, opened));
+    }
+}

@@ -51,6 +51,13 @@ export function countedCents(claims: readonly Claim[], held: (c: Claim) => boole
   return claims.reduce((sum, c) => (counts(c, held(c)) ? sum + toCents(c.amount) : sum), 0);
 }
 
+/** The answer to a bulk open: how many were opened and refused, and the claims opened. */
+export interface BulkOpenResult {
+  opened: number;
+  refused: number;
+  claims: Claim[];
+}
+
 /** A claim as entered: a blank date takes the sheet's today. */
 export interface ClaimInput {
   amount: string;
@@ -80,6 +87,11 @@ export class ClaimsApi {
 
   update(sheetId: string, id: number, claim: ClaimInput): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}`, claim);
+  }
+
+  /** Open the selected claims that can be opened, numbered in list order; the rest are refused. */
+  bulkOpen(sheetId: string, ids: readonly number[]): Observable<BulkOpenResult> {
+    return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });
   }
 
   changeStatus(sheetId: string, id: number, action: ClaimAction): Observable<Claim> {

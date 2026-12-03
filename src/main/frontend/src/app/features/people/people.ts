@@ -4,6 +4,7 @@ import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, counts, countedCents, formatCents, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
+import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
 import { claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
@@ -136,6 +137,18 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           (change)="showRetired.set(asChecked($event))"
         />
         <label for="show-retired">Show retired</label>
+      </p>
+      <p>
+        <button type="button" data-testid="bulk-open" (click)="bulkOpen()">Open selected claims</button>
+        @if (bulkOpenResult(); as r) {
+          <span role="status">
+            Opened: <strong data-testid="bulk-opened">{{ r.opened }}</strong>
+            Refused: <strong data-testid="bulk-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkOpenError(); as err) {
+          <span role="alert" data-testid="bulk-open-error">{{ err }}</span>
+        }
       </p>
       <p>
         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
@@ -335,6 +348,39 @@ export class People {
   protected readonly quickError = signal<string | null>(null);
   /** A quick-add is waiting for its answer: a second submit is ignored until it comes. */
   private quickBusy = false;
+  private readonly selection = inject(ClaimSelection);
+  /** The counts of the last bulk open; gone while the next one runs. */
+  protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
+  protected readonly bulkOpenError = signal<string | null>(null);
+  private bulkOpenBusy = false;
+
+  /** Open every selected claim that can be opened, numbered in list order; the rest are left as they are. */
+  protected bulkOpen(): void {
+    if (this.bulkOpenBusy) return;
+    this.bulkOpenResult.set(null);
+    this.bulkOpenError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.bulkOpenError.set('Load a sheet first.');
+      return;
+    }
+    const ids = [...this.selection.ids()];
+    this.bulkOpenBusy = true;
+    this.claimsApi.bulkOpen(sheet, ids).subscribe({
+      next: (r) => {
+        this.bulkOpenBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const c of r.claims) this.claimSaved(c);
+        this.selection.clear();
+        this.bulkOpenResult.set({ opened: r.opened, refused: r.refused });
+      },
+      error: (e: unknown) => {
+        this.bulkOpenBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.bulkOpenError.set(errorText(e));
+      },
+    });
+  }
   /** The refusal of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; text: string } | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
@@ -359,6 +405,9 @@ export class People {
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
+      this.selection.clear();
+      this.bulkOpenResult.set(null);
+      this.bulkOpenError.set(null);
       this.reset();
       if (id) this.reload(id);
     });
