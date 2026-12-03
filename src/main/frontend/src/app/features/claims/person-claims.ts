@@ -5,7 +5,7 @@ import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCe
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
-import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue } from './claim-due';
+import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personSplitCents } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -13,6 +13,8 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
   template: `
     <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
     <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
+    <p>Settled: <strong data-testid="person-settled-total">{{ settledTotal() }}</strong></p>
+    <p>Open: <strong data-testid="person-open-total">{{ openTotal() }}</strong></p>
     <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
     <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
     <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
@@ -267,6 +269,13 @@ export class PersonClaims implements OnInit {
   protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents())));
   /** How far the sum is above the cap (0.00 when it is not, there is no cap, or it is n/a). */
   protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.session.capCents())));
+
+  /** The due-total before the cap split into its settled and open parts, in cents. */
+  private readonly splitCents = computed(() => personSplitCents(
+    this.claims(), this.rates(), this.grades(), this.session.floorOn(), this.session.late(), this.holds(),
+  ));
+  protected readonly settledTotal = computed(() => formatCents(this.splitCents().settled));
+  protected readonly openTotal = computed(() => formatCents(this.splitCents().open));
 
   /** This person's overdue claims that count: how many, and their dues in cents. */
   protected readonly overdue = computed(() => personOverdue(

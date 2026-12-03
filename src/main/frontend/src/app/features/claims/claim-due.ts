@@ -112,6 +112,30 @@ export function personDueCents(
   return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0);
 }
 
+/**
+ * A person's due-total before the cap split in two, in cents: settled, the dues of their SETTLED claims
+ * that count (frozen figures, corrections included); open, the dues of their OPEN and PENDING claims that
+ * count (none held by a hold, none deferred). A claim with no figure adds nothing.
+ */
+export function personSplitCents(
+  claims: readonly Claim[],
+  rates: readonly Rate[],
+  grades: readonly GradeFrom[],
+  floorOn: FloorOn,
+  late: LateTerms,
+  holds: readonly HoldSpan[] = [],
+): { settled: number; open: number } {
+  let settled = 0;
+  let open = 0;
+  for (const c of claims) {
+    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
+    const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
+    if (c.status === 'SETTLED') settled += due;
+    else open += due;
+  }
+  return { settled, open };
+}
+
 /** A due-total in cents held to the cap (cents; null: no cap); n/a (null) is not capped. */
 export function cappedCents(total: number | null, capCents: number | null): number | null {
   return total === null || capCents === null ? total : Math.min(total, capCents);

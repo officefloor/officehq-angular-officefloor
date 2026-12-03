@@ -6,7 +6,7 @@ import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
-import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue } from '../claims/claim-due';
+import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { Settings } from '../settings/settings';
@@ -118,6 +118,8 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Settled total: <strong data-testid="rollup-settled-total">{{ split().settled }}</strong></p>
+      <p>Open total: <strong data-testid="rollup-open-total">{{ split().open }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdue().count }}</strong></p>
       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
       <section aria-labelledby="summary-heading" data-testid="summary">
@@ -441,6 +443,19 @@ export class People {
       if (due !== null) figures.push(due);
     }
     return formatCents(trimmedSum(figures));
+  });
+  /** Everyone's settled-total and open-total, each simply added up (not trimmed). */
+  protected readonly split = computed(() => {
+    let settled = 0;
+    let open = 0;
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    for (const p of this.people()) {
+      const s = personSplitCents(this.claimsOf(p.id), this.rates(), p.grades, floor, late, this.liveHolds(p));
+      settled += s.settled;
+      open += s.open;
+    }
+    return { settled: formatCents(settled), open: formatCents(open) };
   });
   /** Everyone's overdue claims that count: how many, and their dues in cents (trimmed of the highest and lowest person). */
   protected readonly overdue = computed(() => {
