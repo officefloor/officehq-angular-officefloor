@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0efe5bf3c3828d56ab9ee11630c26584fc393208",
+  "reset_sha": "",
+  "preagent_sha": "5cd01f90f09b82151e6d11be3dd3bfdfd17459f6",
+  "prev_sha": "5cd01f90f09b82151e6d11be3dd3bfdfd17459f6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9592097999999999,
+    "input_tokens": 34,
+    "output_tokens": 9818,
+    "cache_read_tokens": 820169,
+    "cache_creation_tokens": 74835,
+    "num_turns": 17,
+    "duration_ms": 314571,
+    "duration_api_ms": 89353,
+    "model": "claude-opus-5-5",
+    "session_id": "9f5c8230-2693-4fb5-a3f6-8b0dadcb4cd1",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own proof threshold, and all 4 Playwright tests pass with `bin/e2e`.\n\n**How it works:** when a claim is settled or approved, the threshold used is the one for the grade its person held on the claim's date, as it stood on that date. If that grade has no threshold set, the sheet's own threshold applies, as before. \"The person's grade\" is read the same way the existing per-grade grace days read it.\n\n**Server**\n- `SettingsStore.java` adds three dated keys, `proof-threshold-A`, `-B` and `-C`. They are stored like the floor, and a blank value means none. A new `proofThresholdOf(sheet, grade, date)` picks the grade's threshold if one is set, otherwise the sheet's.\n- `Settings` / `SettingsRequest` now carry each grade's threshold and its from-date.\n- `SaveSettings.java` checks the new values before anything is written, so a refused save writes nothing. Each change is recorded in the audit file as `SETTING_CHANGED ... key=proof-threshold-<grade> value=<amount>`, with ` from=<date>` added only when a from-date was given. Changing a threshold doesn't change any amounts owed, so no roll-up lines follow it, the same as for the sheet's threshold.\n- The settle/approve check in `claim/ClaimStore.java` now uses the new lookup instead of the sheet-only threshold.\n\n**Settings screen** (`settings.ts`, `settings-api.ts`): each grade gets a threshold field (`setting-proof-threshold-<grade>`), a from-date field (`\u2026-from`) and a display of the value in force today (`\u2026-current`). They follow the same pattern as the grade grace fields.\n\nNo database migration was needed, because the existing dated-settings table already stores any key.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9592097999999999,
+        "num_turns": 17,
+        "duration_ms": 314571,
+        "duration_api_ms": 89353,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
