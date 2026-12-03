@@ -100,7 +100,7 @@ public class PeriodStore {
     }
 
     /**
-     * Refuse a change to a claim dated on the given date when that date lies inside a closed period (a
+     * Refuse a change to a claim due by the given date when that date lies inside a closed period (a
      * soft-closed one allows it)
      * (the period row is locked so a close at the same moment waits for the change, or the change for it).
      */
@@ -109,7 +109,7 @@ public class PeriodStore {
                 + "AND to_date >= ? FOR UPDATE", PeriodStore::row, sheetId, Date.valueOf(date), Date.valueOf(date));
         for (Period p : found) {
             if (p.closed() && !p.soft()) {
-                throw new InvalidSheetRequestException("Period " + p.name() + " is closed: claims dated in it cannot change.");
+                throw new InvalidSheetRequestException("Period " + p.name() + " is closed: claims due in it cannot change.");
             }
         }
     }

@@ -38,7 +38,7 @@ public class ChangeClaimStatus {
         }
         Claim existing = store.find(sheet, id);
         if (existing != null) {
-            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
+            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));

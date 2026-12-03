@@ -10,7 +10,7 @@ import net.officefloor.hq.app.person.PersonStore;
 import org.springframework.stereotype.Service;
 
 /**
- * Closes a period: fixes its due-total (the figures of the claims dated in it counted by their status
+ * Closes a period: fixes its due-total (the figures of the claims due in it counted by their status
  * at its end) and each person's due-total for it as they are now. Used by a close by hand and by the
  * auto close of a today change.
  */
@@ -45,7 +45,7 @@ public class PeriodCloser {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         String today = claims.today(sheet).toString();
         for (Claim c : claims.list(sheet)) {
-            LocalDate date = LocalDate.parse(c.date());
+            LocalDate date = LocalDate.parse(c.dueBy()); // a claim belongs to the period of its due-by
             Person person = onSheet.get(c.personId());
             if (person == null || !ClaimStatus.countsAtEnd(c, person, today, period.to()) || date.isBefore(from) || date.isAfter(to)) {
                 continue;

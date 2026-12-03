@@ -43,7 +43,7 @@ public class DeferClaim {
         }
         Claim existing = store.find(sheet, id);
         if (existing != null) {
-            periods.refuseIfClosed(sheet, LocalDate.parse(existing.date()));
+            periods.refuseIfClosed(sheet, LocalDate.parse(existing.dueBy()));
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Deferred deferred = store.defer(sheet, id, until);

@@ -31,7 +31,7 @@ public class ResettleClaim {
         }
         Claim existing = store.find(sheet, id);
         if (existing != null) {
-            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
+            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Resettled resettled = store.resettle(sheet, id, by);

@@ -3,7 +3,7 @@ import { Session, errorText } from '../../core/session';
 import { validFrom } from '../rates/rates-api';
 import { Period, PeriodsApi } from './periods-api';
 
-/** A period with the due-total of the counted claims dated in it, already formatted. */
+/** A period with the due-total of the counted claims due in it (by due-by), already formatted. */
 export interface PeriodTotal {
   period: Period;
   dueTotal: string;

@@ -164,7 +164,7 @@ public class ClaimStore {
                         + ") is above the note threshold (" + noteThreshold.toPlainString()
                         + "): add a note before it is opened.");
             }
-            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.date()));
+            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
             openedBy = user;
         }
         // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
@@ -224,9 +224,8 @@ public class ClaimStore {
     }
 
     /**
-     * Re-date an OPEN or PENDING claim on the sheet. Its due-by and any figure a statement bound it to stay
-     * as they were; while period numbering is on and its period changes with the date, it takes the next
-     * number of its new period's sequence (its old number is never used again). Refused (nothing written)
+     * Re-date an OPEN or PENDING claim on the sheet. Its due-by, and so its period and number, and any figure
+     * a statement bound it to stay as they were. Refused (nothing written)
      * when there is no such claim or its status is not OPEN or PENDING.
      */
     public Redated redate(String sheetId, long id, java.time.LocalDate date) throws InvalidSheetRequestException {
@@ -240,30 +239,14 @@ public class ClaimStore {
         if (!ClaimStatus.open(claim.status())) {
             throw new InvalidSheetRequestException(refusal);
         }
+        // its period follows its due-by, which a re-date leaves as it is: so does its number
         String number = claim.number();
-        if (numberingByPeriod(sheetId)
-                && !periodKey(sheetId, java.time.LocalDate.parse(claim.date())).equals(periodKey(sheetId, date))) {
-            number = nextNumber(sheetId, date);
-        }
         int n = jdbc.update("UPDATE claim SET claim_date = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 Date.valueOf(date), number, id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException(refusal);
         }
         return new Redated(withLog(sheetId, claim), find(sheetId, id));
-    }
-
-    /** Whether claims are numbered within their period on the sheet now. */
-    private boolean numberingByPeriod(String sheetId) {
-        java.time.LocalDate from = settings.periodNumberingFrom(sheetId);
-        return from != null && !sheets.today(sheetId).isBefore(from);
-    }
-
-    /** The numbering sequence of the period a date falls in ({@link #NO_PERIOD} when in none). */
-    private String periodKey(String sheetId, java.time.LocalDate date) {
-        List<String> period = jdbc.query("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?",
-                (rs, i) -> rs.getString(1), sheetId, Date.valueOf(date), Date.valueOf(date));
-        return period.isEmpty() ? NO_PERIOD : period.get(0);
     }
 
     /** A proof added: the claim as it was and as it is now. */
@@ -505,17 +488,17 @@ public class ClaimStore {
      * The sheet's next claim number, taken in one atomic statement: the row lock on the sheet makes
      * claims opened at the same moment wait for each other, so numbers have no gaps and no repeats.
      */
-    private String nextNumber(String sheetId, java.time.LocalDate claimDate) {
+    private String nextNumber(String sheetId, java.time.LocalDate dueBy) {
         java.time.LocalDate today = sheets.today(sheetId); // the sheet row exists from its first load; make sure of it
         java.time.LocalDate from = settings.periodNumberingFrom(sheetId);
         if (from == null || today.isBefore(from)) {
             return String.valueOf(jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
                     + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId));
         }
-        // numbered within the claim's period (X: in no period); the sheet row lock serialises the sequences
+        // numbered within the period of the claim's due-by (X: in no period); the sheet row lock serialises the sequences
         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), sheetId);
         List<String> period = jdbc.query("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?",
-                (rs, i) -> rs.getString(1), sheetId, Date.valueOf(claimDate), Date.valueOf(claimDate));
+                (rs, i) -> rs.getString(1), sheetId, Date.valueOf(dueBy), Date.valueOf(dueBy));
         String key = period.isEmpty() ? NO_PERIOD : period.get(0);
         List<Long> last = jdbc.query("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? AND seq_key = ?",
                 (rs, i) -> rs.getLong(1), sheetId, key);
@@ -536,12 +519,8 @@ public class ClaimStore {
         }
         refuseBadCorrection(sheetId, personId, fields);
         // the due-by is fixed now: the person's own terms, else their grade's on the claim's date, else the sheet's
-        java.time.LocalDate dueBy = fields.date().plusDays(termsOn(sheetId, personId, fields.date()));
-        // added while the period its date lies in is soft-closed: a late entry
-        Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND soft = TRUE "
-                + "AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(fields.date()),
-                Date.valueOf(fields.date()));
-        boolean lateEntry = soft != null && soft > 0;
+        java.time.LocalDate dueBy = dueByFor(sheetId, personId, fields.date());
+        boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -588,6 +567,27 @@ public class ClaimStore {
             throw new ClaimNotDraftException();
         }
         return find(sheetId, id);
+    }
+
+    /** Whether the date lies in a soft-closed period: a claim added with its due-by there is a late entry. */
+    private boolean inSoftClosed(String sheetId, java.time.LocalDate dueBy) {
+        Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND soft = TRUE "
+                + "AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, Date.valueOf(dueBy),
+                Date.valueOf(dueBy));
+        return soft != null && soft > 0;
+    }
+
+    /**
+     * The due-by a claim of the person dated on the date would be fixed with if added now: its date plus the
+     * person's own terms, else their grade's on that date, else the sheet's.
+     */
+    public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
+        return date.plusDays(termsOn(sheetId, personId, date));
+    }
+
+    /** The due-by a claim dated on the date would get for a person (not yet on the sheet) of the grade. */
+    public java.time.LocalDate dueByForGrade(String sheetId, String grade, java.time.LocalDate date) {
+        return date.plusDays(settings.termsOf(sheetId, grade, date));
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -710,12 +710,13 @@ public class ClaimStore {
         }
         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
         java.time.LocalDate dueBy = date.plusDays(termsOn(sheetId, claim.personId(), date));
-        String number = nextNumber(sheetId, date);
+        String number = nextNumber(sheetId, dueBy);
+        boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, "
-                            + "opened_by, split_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "opened_by, split_from, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, claim.personId());
@@ -727,6 +728,7 @@ public class ClaimStore {
             ps.setString(8, number);
             ps.setString(9, user);
             ps.setString(10, claim.number());
+            ps.setBoolean(11, lateEntry);
             return ps;
         }, keys);
         long newId = keys.getKey().longValue();

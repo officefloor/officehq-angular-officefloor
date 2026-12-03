@@ -36,7 +36,7 @@ public class ReassignClaim {
         }
         Claim existing = store.find(sheet, id);
         if (existing != null) {
-            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
+            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Moved moved = store.move(sheet, id, request.personId());

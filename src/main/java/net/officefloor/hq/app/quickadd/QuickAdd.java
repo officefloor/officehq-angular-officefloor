@@ -33,9 +33,11 @@ public class QuickAdd {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
         LocalDate today = settings.claimDate(sheet); // the entry date while set, else the sheet's today
-        periods.refuseIfClosed(sheet, today);
-
         Person person = people.findByName(sheet, fields.person().name());
+        // judged by the period of the due-by the claim would be fixed with
+        periods.refuseIfClosed(sheet, person != null ? claims.dueByFor(sheet, person.id(), today)
+                : fields.person().terms() != null ? today.plusDays(fields.person().terms())
+                : claims.dueByForGrade(sheet, fields.person().grade(), today));
         if (person != null) {
             people.refuseIfRetiredBefore(sheet, person.id(), today);
         }

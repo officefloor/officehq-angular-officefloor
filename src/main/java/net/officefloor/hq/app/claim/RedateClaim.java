@@ -54,8 +54,7 @@ public class RedateClaim {
         if (!ClaimStatus.open(existing.status())) {
             throw new InvalidSheetRequestException("Only an open or pending claim can be re-dated.");
         }
-        periods.refuseIfClosed(sheet, LocalDate.parse(existing.date()));
-        periods.refuseIfClosed(sheet, date);
+        periods.refuseIfClosed(sheet, LocalDate.parse(existing.dueBy()));
         people.refuseIfRetiredBefore(sheet, existing.personId(), date);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Redated redated = store.redate(sheet, id, date);

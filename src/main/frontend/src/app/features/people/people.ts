@@ -456,7 +456,7 @@ export class People {
     return { count, cents: trimmedSum(figures) };
   });
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
-  /** Each person's live due-total per period in cents: the dues (as shown now) of their claims dated in it that counted at its end. */
+  /** Each person's live due-total per period in cents: the dues (as shown now) of their claims due in it (by due-by) that counted at its end. */
   private readonly livePersonPeriodCents = computed(() => {
     const byPerson = new Map<number, Map<string, number>>();
     const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
@@ -464,7 +464,7 @@ export class People {
     const floor = this.session.floorOn();
     const late = this.session.late();
     for (const c of this.claims()) {
-      const period = periodOf(this.periods(), c.date);
+      const period = periodOf(this.periods(), c.dueBy);
       const grades = gradesOf.get(c.personId);
       if (period === null || grades === undefined) continue;
       // counted by the status the claim had at the end of the period's last day

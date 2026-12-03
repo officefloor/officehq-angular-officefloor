@@ -37,9 +37,8 @@ public class UpdateClaim {
             throw new ClaimNotDraftException();
         }
         if (existing != null) {
-            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
+            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
         }
-        periods.refuseIfClosed(sheet, dated.date());
         if (existing != null) {
             people.refuseIfRetiredBefore(sheet, existing.personId(), dated.date());
         }

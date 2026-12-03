@@ -60,7 +60,7 @@ public class BulkSettleClaims {
             Rollup.Snapshot before;
             ClaimStore.Changed change;
             try {
-                periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.date()));
+                periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.dueBy()));
                 before = rollup.snapshot(sheet);
                 change = store.changeStatus(sheet, c.id(), transition, by);
             } catch (InvalidSheetRequestException e) {

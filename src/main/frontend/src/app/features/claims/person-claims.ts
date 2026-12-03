@@ -394,7 +394,7 @@ export class PersonClaims implements OnInit {
 
   /** The name of the period containing the claim's date; blank when none. */
   protected periodNameOf(c: Claim): string {
-    return periodOf(this.periods(), c.date)?.name ?? '';
+    return periodOf(this.periods(), c.dueBy)?.name ?? '';
   }
 
   protected setRejectReason(id: number, reason: string): void {

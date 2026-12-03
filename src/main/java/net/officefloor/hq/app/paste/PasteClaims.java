@@ -46,7 +46,7 @@ public class PasteClaims {
                     throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
                 }
                 ClaimFields dated = line.claim().date() != null ? line.claim() : line.claim().dated(today);
-                periods.refuseIfClosed(sheet, dated.date());
+                periods.refuseIfClosed(sheet, claims.dueByFor(sheet, person.id(), dated.date()));
                 people.refuseIfRetiredBefore(sheet, person.id(), dated.date());
                 planned.add(new Planned(person, dated));
             } catch (InvalidSheetRequestException e) {

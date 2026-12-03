@@ -25,7 +25,8 @@ public class CreateClaim {
         long person = Ids.parse(personId, ClaimStore.NO_PERSON);
         ClaimFields dated = fields.date() != null ? fields
                 : fields.dated(settings.claimDate(sheet)); // the entry date while set, else the sheet's today
-        periods.refuseIfClosed(sheet, dated.date());
+        // judged by the period of the due-by it would be fixed with
+        periods.refuseIfClosed(sheet, store.dueByFor(sheet, person, dated.date()));
         people.refuseIfRetiredBefore(sheet, person, dated.date());
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim added = store.add(sheet, person, dated, SignedInUser.name(user));

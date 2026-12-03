@@ -24,7 +24,7 @@ public class AddClaimProof {
         String by = SignedInUser.name(user);
         Claim existing = store.find(sheet, id);
         if (existing != null) {
-            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
+            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
         }
         Claim after = store.addProof(sheet, id).after();
         audit.record("CLAIM_PROOF_ADDED sheet=" + sheet + " by=" + by + " person="

@@ -40,7 +40,7 @@ public class SplitClaim {
         BigDecimal amount = new BigDecimal(raw).setScale(2);
         Claim existing = store.find(sheet, id);
         if (existing != null) {
-            periods.refuseIfClosed(sheet, LocalDate.parse(existing.date()));
+            periods.refuseIfClosed(sheet, LocalDate.parse(existing.dueBy()));
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Split split = store.split(sheet, id, amount, by);

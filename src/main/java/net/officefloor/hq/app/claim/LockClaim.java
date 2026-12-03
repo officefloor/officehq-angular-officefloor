@@ -28,7 +28,7 @@ public class LockClaim {
         if (!ClaimStatus.DRAFT.equals(claim.status())) {
             throw new ClaimNotDraftException();
         }
-        periods.refuseIfClosed(sheet, java.time.LocalDate.parse(claim.date()));
+        periods.refuseIfClosed(sheet, java.time.LocalDate.parse(claim.dueBy()));
         String holder = locks.holder(sheet, id);
         if (holder != null && !holder.equals(by)) {
             throw new ClaimLockedException(holder);
