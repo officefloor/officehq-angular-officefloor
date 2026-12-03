@@ -1,9 +1,68 @@
-import { Component } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { Session } from '../../core/session';
 
-// The base home page (empty). A page is an Angular component like this one, plus one entry in
-// app.routes.ts.
+// The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  template: `<p data-testid="home-empty">Nothing here yet.</p>`,
+  template: `
+    @if (!session.signedIn()) {
+      <form data-testid="signin-form" (submit)="signIn($event)">
+        <label for="signin-name">Your name</label>
+        <input
+          id="signin-name"
+          data-testid="signin-name"
+          autocomplete="username"
+          [value]="name()"
+          (input)="name.set(asValue($event)); signinError.set(null)"
+        />
+        <button type="submit" data-testid="signin-submit">Sign in</button>
+        @if (signinError(); as err) {
+          <p role="alert" data-testid="signin-error">{{ err }}</p>
+        }
+      </form>
+    } @else {
+      <section aria-label="Session">
+        <p>Signed in as <strong data-testid="current-user">{{ session.user() }}</strong></p>
+        <form data-testid="sheet-form" (submit)="loadSheet($event)">
+          <label for="sheet-id-input">Sheet id</label>
+          <input
+            id="sheet-id-input"
+            data-testid="sheet-id-input"
+            [value]="sheetInput()"
+            (input)="sheetInput.set(asValue($event)); sheetError.set(null)"
+          />
+          <button type="submit" data-testid="sheet-load">Load sheet</button>
+          @if (sheetError(); as err) {
+            <p role="alert" data-testid="sheet-error">{{ err }}</p>
+          }
+        </form>
+        @if (session.sheetId(); as id) {
+          <p>Sheet: <strong data-testid="sheet-current-id">{{ id }}</strong></p>
+        } @else {
+          <p data-testid="sheet-none">No sheet loaded.</p>
+        }
+      </section>
+    }
+  `,
 })
-export class Home {}
+export class Home {
+  protected readonly session = inject(Session);
+  protected readonly name = signal('');
+  protected readonly sheetInput = signal('');
+  protected readonly signinError = signal<string | null>(null);
+  protected readonly sheetError = signal<string | null>(null);
+
+  protected asValue(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
+  protected signIn(event: Event): void {
+    event.preventDefault();
+    this.signinError.set(this.session.signIn(this.name()) ? null : 'Enter your name.');
+  }
+
+  protected loadSheet(event: Event): void {
+    event.preventDefault();
+    this.sheetError.set(this.session.loadSheet(this.sheetInput()) ? null : 'Enter a sheet id.');
+  }
+}
