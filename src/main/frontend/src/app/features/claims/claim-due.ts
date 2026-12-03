@@ -4,12 +4,14 @@ import { Rate, dueCents, rateOn } from '../rates/rates-api';
 /**
  * A claim's due in cents: the figure frozen when it was settled, otherwise the figure the person's
  * last statement bound it to, otherwise its amount at the grade's
- * rate in force on the claim's date (rounded half to even). Null when it has no figure.
+ * rate in force on the claim's date (rounded half to even), raised to the sheet's floor (`floorCents`)
+ * when below it. Null when it has no figure. A settled or stated figure is kept as it was fixed.
  */
-export function claimDueCents(c: Claim, rates: readonly Rate[], grade: string): number | null {
+export function claimDueCents(c: Claim, rates: readonly Rate[], grade: string, floorCents: number): number | null {
   if (c.due !== null) return toCents(c.due);
   if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
-  return dueCents(toCents(c.amount), rateOn(rates, grade, c.date));
+  const live = dueCents(toCents(c.amount), rateOn(rates, grade, c.date));
+  return live === null ? null : Math.max(live, floorCents);
 }
 
 /**
@@ -23,15 +25,16 @@ export function personDueCents(
   rates: readonly Rate[],
   grade: string,
   today: string | null,
+  floorCents: number,
   held = false,
 ): number | null {
   const counted = claims.filter((c) => counts(c, held));
   const rateToday = rateOn(rates, grade, today);
   if (rateToday === null && !counted.some(hasFixedFigure)) return null;
-  return counted.reduce((sum, c) => sum + (claimDueCents(c, rates, grade) ?? 0), 0);
+  return counted.reduce((sum, c) => sum + (claimDueCents(c, rates, grade, floorCents) ?? 0), 0);
 }
 
-/** Whether a claim keeps a figure that no longer follows the rates: settled, or bound by a statement. */
+/** Whether a claim keeps a figure that no longer follows the rates: settled, or bound by a statement to a figure (not n/a). */
 function hasFixedFigure(c: Claim): boolean {
-  return c.due !== null || c.stated;
+  return c.due !== null || (c.stated && c.statedDue !== null);
 }

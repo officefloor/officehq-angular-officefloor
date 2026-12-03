@@ -9,6 +9,9 @@ import { SheetApi, SheetInfo } from './sheet-api';
  * `today()` from here. Every date-dependent decision and every default date uses `today()` — the
  * sheet's today — never the browser's clock.
  */
+/** The floor a sheet starts with. */
+export const DEFAULT_FLOOR = '1.00';
+
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly api = inject(SheetApi);
@@ -16,6 +19,7 @@ export class Session {
   private readonly sheetState = signal<string | null>(null);
   private readonly todayState = signal<string | null>(null);
   private readonly loadsState = signal(0);
+  private readonly floorState = signal(DEFAULT_FLOOR);
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -25,6 +29,8 @@ export class Session {
   readonly signedIn = computed(() => this.userState() !== null);
   /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
   readonly loads = this.loadsState.asReadonly();
+  /** The active sheet's floor (two decimals): the least a claim's live due can be. */
+  readonly floor = this.floorState.asReadonly();
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -39,6 +45,7 @@ export class Session {
     if (!trimmed) return of('Enter a sheet id.');
     const seq = ++this.loadSeq;
     this.todayState.set(null);
+    this.floorState.set(DEFAULT_FLOOR);
     return this.api.load(trimmed).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) {
@@ -65,6 +72,11 @@ export class Session {
       }),
       catchError((e: unknown) => of(errorText(e))),
     );
+  }
+
+  /** The floor as read from (or just saved to) the store. */
+  setFloor(floor: string): void {
+    this.floorState.set(floor);
   }
 
   private apply(sheet: SheetInfo): void {

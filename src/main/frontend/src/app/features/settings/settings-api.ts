@@ -8,10 +8,17 @@ export interface Role {
   role: string;
 }
 
-/** A sheet's settings: assigned roles and the clerk limit (two decimals; null: no limit). */
+/** A sheet's settings: assigned roles, the clerk limit (two decimals; null: no limit) and the floor (two decimals). */
 export interface Settings {
   roles: Role[];
   clerkLimit: string | null;
+  floor: string;
+}
+
+/** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
+export interface SettingsChange {
+  clerkLimit: string | null;
+  floor: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */
@@ -27,8 +34,8 @@ export class SettingsApi {
     return this.http.get<Settings>(`${this.base(sheetId)}/settings`);
   }
 
-  save(sheetId: string, clerkLimit: string): Observable<Settings> {
-    return this.http.put<Settings>(`${this.base(sheetId)}/settings`, { clerkLimit });
+  save(sheetId: string, change: SettingsChange): Observable<Settings> {
+    return this.http.put<Settings>(`${this.base(sheetId)}/settings`, change);
   }
 
   setRole(sheetId: string, role: Role): Observable<Settings> {

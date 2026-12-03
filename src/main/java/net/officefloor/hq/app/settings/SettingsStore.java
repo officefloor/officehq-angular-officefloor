@@ -12,6 +12,9 @@ public class SettingsStore {
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
     public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String FLOOR = "floor";
+    /** The floor a sheet starts with. */
+    public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 
     private final JdbcTemplate jdbc;
 
@@ -23,7 +26,7 @@ public class SettingsStore {
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString(1), rs.getString(2)), sheetId);
         BigDecimal limit = clerkLimit(sheetId);
-        return new Settings(roles, limit == null ? null : limit.toPlainString());
+        return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString());
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -50,6 +53,25 @@ public class SettingsStore {
     public void setClerkLimit(String sheetId, BigDecimal limit) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, CLERK_LIMIT, limit == null ? null : limit.toPlainString());
+    }
+
+    /** The floor (two decimals): the least a claim's live due can be; 1.00 until it is set. */
+    public BigDecimal floor(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, FLOOR);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
+    public void setFloor(String sheetId, BigDecimal floor) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, FLOOR, floor.setScale(2).toPlainString());
+    }
+
+    /** A live due raised to the floor; null (no rate) stays null. */
+    public static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+        return due == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
     /** Remove every role and setting (test reset). */

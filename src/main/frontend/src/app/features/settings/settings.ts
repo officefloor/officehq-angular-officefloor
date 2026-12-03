@@ -1,11 +1,12 @@
 import { Component, effect, inject, signal } from '@angular/core';
-import { Session, errorText } from '../../core/session';
+import { DEFAULT_FLOOR, Session, errorText } from '../../core/session';
 import { Role, Settings as SheetSettings, SettingsApi } from './settings-api';
 
 const ROLES = ['clerk', 'steward'];
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 
-// The sheet's settings: the role of each user name (clerk unless assigned) and the clerk limit.
+// The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit and the
+// floor. The setting fields show the values in force; saving sends only the fields touched since.
 @Component({
   selector: 'app-settings',
   template: `
@@ -18,7 +19,17 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
           data-testid="setting-clerk-limit"
           inputmode="decimal"
           [value]="limit()"
-          (input)="limit.set(asValue($event)); settingsError.set(null)"
+          (focus)="limitDirty = true"
+          (input)="limit.set(asValue($event)); limitDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-floor">Floor (the least a claim's live due can be)</label>
+        <input
+          id="setting-floor"
+          data-testid="setting-floor"
+          inputmode="decimal"
+          [value]="floor()"
+          (focus)="floorDirty = true"
+          (input)="floor.set(asValue($event)); floorDirty = true; settingsError.set(null)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
@@ -26,6 +37,7 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
         }
       </form>
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ current().clerkLimit ?? '' }}</strong></p>
+      <p>Floor in force: <strong data-testid="setting-floor-current">{{ current().floor }}</strong></p>
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -74,8 +86,12 @@ export class Settings {
   private readonly api = inject(SettingsApi);
   protected readonly roles = ROLES;
 
-  protected readonly current = signal<SheetSettings>({ roles: [], clerkLimit: null });
+  protected readonly current = signal<SheetSettings>({ roles: [], clerkLimit: null, floor: DEFAULT_FLOOR });
   protected readonly limit = signal('');
+  protected readonly floor = signal(DEFAULT_FLOOR);
+  /** Whether each setting field was touched since the settings were last read or saved. */
+  protected limitDirty = false;
+  protected floorDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -89,14 +105,25 @@ export class Settings {
       this.session.loads();
       const sheet = this.session.sheetId();
       const seq = ++this.loadSeq;
-      this.current.set({ roles: [], clerkLimit: null });
+      this.showSettings({ roles: [], clerkLimit: null, floor: DEFAULT_FLOOR });
+      this.settingsError.set(null);
       if (!sheet) return;
       this.api.load(sheet).subscribe({
         next: (s) => {
-          if (seq === this.loadSeq) this.current.set(s);
+          if (seq === this.loadSeq) this.showSettings(s);
         },
       });
     });
+  }
+
+  /** Show the settings in force, in the display and in the setting fields. */
+  private showSettings(s: SheetSettings): void {
+    this.current.set(s);
+    this.limit.set(s.clerkLimit ?? '');
+    this.floor.set(s.floor);
+    this.limitDirty = false;
+    this.floorDirty = false;
+    this.session.setFloor(s.floor);
   }
 
   protected asValue(event: Event): string {
@@ -113,17 +140,25 @@ export class Settings {
       return;
     }
     const value = this.limit().trim();
-    if (value && !LIMIT.test(value)) {
+    if (this.limitDirty && value && !LIMIT.test(value)) {
       this.settingsError.set('Enter a clerk limit with up to two decimals, or leave it blank.');
       return;
     }
+    const floor = this.floor().trim();
+    if (this.floorDirty && !LIMIT.test(floor)) {
+      this.settingsError.set('Enter a floor of 0.00 or more with up to two decimals.');
+      return;
+    }
+    if (!this.limitDirty && !this.floorDirty) return;
     this.savingSettings = true;
-    this.api.save(sheet, value).subscribe({
+    this.api.save(sheet, {
+      clerkLimit: this.limitDirty ? value : null,
+      floor: this.floorDirty ? floor : null,
+    }).subscribe({
       next: (s) => {
         this.savingSettings = false;
         if (this.session.sheetId() !== sheet) return;
-        this.current.set(s);
-        this.limit.set('');
+        this.showSettings(s);
       },
       error: (e: unknown) => {
         this.savingSettings = false;

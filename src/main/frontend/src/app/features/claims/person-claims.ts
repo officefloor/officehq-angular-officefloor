@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
 import { Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { claimDueCents, personDueCents } from './claim-due';
@@ -114,7 +114,7 @@ export class PersonClaims {
 
   /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
   protected readonly dueTotal = computed(() => showDue(
-    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today(), this.held()),
+    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today(), toCents(this.session.floor()), this.held()),
   ));
 
   /**
@@ -122,7 +122,7 @@ export class PersonClaims {
    * force on the claim's date (n/a when the claim is dated before every rate that could apply).
    */
   protected dueOf(c: Claim): string {
-    return showDue(claimDueCents(c, this.rates(), this.grade()));
+    return showDue(claimDueCents(c, this.rates(), this.grade(), toCents(this.session.floor())));
   }
 
   /** The name of the period containing the claim's date; blank when none. */

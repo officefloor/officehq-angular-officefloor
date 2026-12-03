@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, counts, countedCents, formatCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, counts, countedCents, formatCents, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { Rate, RatesApi, withRate } from '../rates/rates-api';
 import { claimDueCents, personDueCents } from '../claims/claim-due';
@@ -188,8 +188,9 @@ export class People {
   /** Everyone's due-total added up, skipping those with none (n/a). */
   protected readonly dueTotal = computed(() => {
     let total = 0;
+    const floor = toCents(this.session.floor());
     for (const p of this.people()) {
-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), p.held) ?? 0;
+      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), floor, p.held) ?? 0;
     }
     return formatCents(total);
   });
@@ -198,12 +199,13 @@ export class People {
     const cents = new Map<string, number>();
     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
     const held = this.heldIds();
+    const floor = toCents(this.session.floor());
     for (const c of this.claims()) {
       if (!counts(c, held.has(c.personId))) continue;
       const period = periodOf(this.periods(), c.date);
       const grade = gradeOf.get(c.personId);
       if (period === null || grade === undefined) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grade) ?? 0));
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grade, floor) ?? 0));
     }
     return this.periods().map((period) => ({
       period,

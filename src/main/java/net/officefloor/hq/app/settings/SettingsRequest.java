@@ -1,5 +1,5 @@
 package net.officefloor.hq.app.settings;
 
-/** Body of saving the sheet's settings: the clerk limit (blank: no limit). */
-public record SettingsRequest(String clerkLimit) {
+/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals). */
+public record SettingsRequest(String clerkLimit, String floor) {
 }

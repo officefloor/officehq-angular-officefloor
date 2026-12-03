@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -11,25 +12,48 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-/** PUT /api/sheets/{sheetId}/settings: save the clerk limit (blank: no limit), audit it and answer with the settings. */
+/**
+ * PUT /api/sheets/{sheetId}/settings: save each setting the request carries (a null one is left as it
+ * is) — the clerk limit (blank: no limit) and the floor — audit each and answer with the settings. Every
+ * value is checked before anything is written, so a refusal writes nothing. A floor change moves live
+ * dues, so the roll-up lines follow its audit line.
+ */
 public class SaveSettings {
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     public void save(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
             SettingsStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
-            Audit audit, ObjectResponse<Settings> response) throws InvalidSheetRequestException {
+            Audit audit, Rollup rollup, ObjectResponse<Settings> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        String raw = request == null || request.clerkLimit() == null ? "" : request.clerkLimit().trim();
+        String by = SignedInUser.name(user);
+        String rawLimit = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
+        String rawFloor = request == null || request.floor() == null ? null : request.floor().trim();
         BigDecimal limit = null;
-        if (!raw.isEmpty()) {
-            if (!AMOUNT.matcher(raw).matches()) {
+        if (rawLimit != null && !rawLimit.isEmpty()) {
+            if (!AMOUNT.matcher(rawLimit).matches()) {
                 throw new InvalidSheetRequestException("Enter a clerk limit with up to two decimals, or leave it blank.");
             }
-            limit = new BigDecimal(raw).setScale(2);
+            limit = new BigDecimal(rawLimit).setScale(2);
         }
-        store.setClerkLimit(sheet, limit);
-        audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + SignedInUser.name(user) + " key="
-                + SettingsStore.CLERK_LIMIT + " value=" + (limit == null ? "" : limit.toPlainString()));
+        BigDecimal floor = null;
+        if (rawFloor != null) {
+            if (!AMOUNT.matcher(rawFloor).matches()) {
+                throw new InvalidSheetRequestException("Enter a floor of 0.00 or more with up to two decimals.");
+            }
+            floor = new BigDecimal(rawFloor).setScale(2);
+        }
+        if (rawLimit != null) {
+            store.setClerkLimit(sheet, limit);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CLERK_LIMIT
+                    + " value=" + (limit == null ? "" : limit.toPlainString()));
+        }
+        if (floor != null) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setFloor(sheet, floor);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.FLOOR + " value="
+                    + floor.toPlainString());
+            rollup.report(sheet, by, before);
+        }
         response.send(store.load(sheet));
     }
 }

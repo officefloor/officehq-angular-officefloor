@@ -143,7 +143,7 @@ public class ClaimStore {
                 stated ? figure : null, id, sheetId);
     }
 
-    /** A claim's due at its grade's rate in force on its date; null when no rate applies. */
+    /** A claim's due at its grade's rate in force on its date, at least the floor; null when no rate applies. */
     private java.math.BigDecimal liveDue(String sheetId, Claim claim) {
         List<java.math.BigDecimal> rate = jdbc.query("SELECT r.rate FROM person p JOIN grade_rate r "
                 + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ? "
@@ -153,8 +153,9 @@ public class ClaimStore {
         if (rate.isEmpty()) {
             return null;
         }
-        return new java.math.BigDecimal(claim.amount()).multiply(rate.get(0))
-                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        return SettingsStore.floored(new java.math.BigDecimal(claim.amount()).multiply(rate.get(0))
+                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN),
+                settings.floor(sheetId));
     }
 
     private static String due(java.math.BigDecimal due) {

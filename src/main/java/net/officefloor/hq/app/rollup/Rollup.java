@@ -14,6 +14,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateStore;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.stereotype.Service;
 
@@ -39,8 +40,11 @@ public class Rollup {
     private final RateStore rates;
     private final SheetStore sheets;
     private final Audit audit;
+    private final SettingsStore settings;
 
-    public Rollup(PersonStore people, ClaimStore claims, RateStore rates, SheetStore sheets, Audit audit) {
+    public Rollup(PersonStore people, ClaimStore claims, RateStore rates, SheetStore sheets, Audit audit,
+            SettingsStore settings) {
+        this.settings = settings;
         this.people = people;
         this.claims = claims;
         this.rates = rates;
@@ -52,6 +56,7 @@ public class Rollup {
         String today = sheets.today(sheetId).toString();
         List<Rate> rateList = rates.list(sheetId);
         List<Claim> claimList = claims.list(sheetId);
+        BigDecimal floor = settings.floor(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
@@ -64,10 +69,10 @@ public class Rollup {
                     continue;
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                if (c.due() != null || c.stated()) {
+                if (c.due() != null || (c.stated() && c.statedDue() != null)) {
                     anyFixed = true;
                 }
-                BigDecimal figure = figure(c, rateList, p.grade());
+                BigDecimal figure = figure(c, rateList, p.grade(), floor);
                 if (figure != null) {
                     due = due.add(figure);
                 }
@@ -101,8 +106,8 @@ public class Rollup {
         }
     }
 
-    /** The figure a claim shows: settled due, else stated due, else live due; null when none. */
-    private static BigDecimal figure(Claim c, List<Rate> rateList, String grade) {
+    /** The figure a claim shows: settled due, else stated due, else live due (at least the floor); null when none. */
+    private static BigDecimal figure(Claim c, List<Rate> rateList, String grade, BigDecimal floor) {
         if (c.due() != null) {
             return new BigDecimal(c.due());
         }
@@ -113,8 +118,8 @@ public class Rollup {
         if (rate == null) {
             return null;
         }
-        return new BigDecimal(c.amount()).multiply(rate).divide(BigDecimal.valueOf(100))
-                .setScale(2, RoundingMode.HALF_EVEN);
+        return SettingsStore.floored(new BigDecimal(c.amount()).multiply(rate).divide(BigDecimal.valueOf(100))
+                .setScale(2, RoundingMode.HALF_EVEN), floor);
     }
 
     /** The grade's rate in force on the date (latest from-date on or before it; none = from the start). */
