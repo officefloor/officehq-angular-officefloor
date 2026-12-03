@@ -19,6 +19,11 @@ public class ValidateSheetToday {
     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SheetTodayRequest request, Out<SheetTodayRequest> body,
             Out<LocalDate> today) throws InvalidTodayException, ViewerRefusedException {
         Viewers.refuse(viewerSettings, sheetId, request.user());
+        // the permission matrix: the roles that may change the sheet's today (anyone but a viewer unless set)
+        String user = request.user() == null ? "" : request.user().trim();
+        if (!viewerSettings.allowed(sheetId.trim(), "today", user)) {
+            throw InvalidTodayException.notAllowed(viewerSettings.roleOf(sheetId.trim(), user));
+        }
         String value = request.today() == null ? "" : request.today().trim();
         try {
             today.set(LocalDate.parse(value, ISO));

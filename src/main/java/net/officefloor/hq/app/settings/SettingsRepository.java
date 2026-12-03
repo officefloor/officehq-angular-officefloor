@@ -72,7 +72,7 @@ public class SettingsRepository {
     }
 
     /** The actions of the permission matrix, in the order they are shown and saved. */
-    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
 
     /** The roles that may take an action when its permission entry is blank (the standing rule). */
     public static String standingRoles(String action) {

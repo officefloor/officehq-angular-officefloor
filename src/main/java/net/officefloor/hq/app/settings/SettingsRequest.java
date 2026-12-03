@@ -9,7 +9,7 @@ import jakarta.validation.constraints.NotBlank;
  * yyyy-mm-dd, blank for off. From gives, by setting key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap),
  * the date (yyyy-mm-dd) a dated setting's value is recorded from; blank or left out: the sheet's today.
  * The proof threshold has two decimals, blank for none; so has the note threshold.
- * Permissions gives, by action (open, settle, void, reassign, close, reopen), the roles that may take it,
+ * Permissions gives, by action (open, settle, void, reassign, close, reopen, today), the roles that may take it,
  * comma separated (clerk, steward); blank for the standing rule.
  * The grace days are whole days, blank for off.
  * The escalation gap (escalate-after) is whole days, blank for off; it is not dated.

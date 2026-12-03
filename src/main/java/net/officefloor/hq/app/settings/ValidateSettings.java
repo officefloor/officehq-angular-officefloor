@@ -244,7 +244,7 @@ public class ValidateSettings {
                 String action = e.getKey() == null ? "" : e.getKey().trim();
                 if (!SettingsRepository.ACTIONS.contains(action)) {
                     throw new InvalidSettingException(
-                            "Permissions can be set only for open, settle, void, reassign, close and reopen.");
+                            "Permissions can be set only for open, settle, void, reassign, close, reopen and today.");
                 }
                 if (e.getValue() == null) {
                     continue;

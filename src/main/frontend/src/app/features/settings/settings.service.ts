@@ -92,8 +92,8 @@ export interface Delegation {
 }
 
 /** The actions of the permission matrix. */
-export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
-export const PERM_ACTIONS: readonly PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen' | 'today';
+export const PERM_ACTIONS: readonly PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
 
 /** The roles that may take an action when its permission entry is blank. */
 export const STANDING_PERMS: Record<PermAction, string> = {
@@ -103,6 +103,7 @@ export const STANDING_PERMS: Record<PermAction, string> = {
   reassign: 'steward',
   close: 'clerk,steward',
   reopen: 'steward',
+  today: 'clerk,steward',
 };
 
 /** A dated setting's value recorded from a date (yyyy-mm-dd); null: blank from then. */
