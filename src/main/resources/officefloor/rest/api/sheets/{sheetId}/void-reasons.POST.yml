@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.voidreason.ValidateVoidReason
+  next: add
+add:
+  class: net.officefloor.hq.app.voidreason.AddVoidReason
+  govern: [ transaction ]

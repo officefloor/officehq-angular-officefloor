@@ -10,6 +10,8 @@ import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, per
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { Holidays } from '../holidays/holidays';
+import { VoidReasonsList } from '../void-reasons/void-reasons';
+import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { Settings } from '../settings/settings';
 import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
@@ -20,7 +22,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Rates, Periods, Holidays, Settings, SheetHeader],
+  imports: [PersonClaims, Rates, Periods, Holidays, VoidReasonsList, Settings, SheetHeader],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -32,6 +34,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
     <app-holidays />
+    <app-void-reasons />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">
@@ -160,6 +163,18 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
               <tr>
                 <th scope="row">{{ s.status }}</th>
                 <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <table>
+          <caption>Voided by reason</caption>
+          <thead><tr><th scope="col">Reason</th><th scope="col">Claims</th></tr></thead>
+          <tbody>
+            @for (r of voidReasons.list(); track r.reason) {
+              <tr>
+                <th scope="row">{{ r.reason }}</th>
+                <td [attr.data-testid]="'summary-void-' + r.reason + '-count'">{{ r.count }}</td>
               </tr>
             }
           </tbody>
@@ -574,6 +589,7 @@ export class People {
     return [...cents.entries()].map(([tag, total]) => ({ tag, dueTotal: formatCents(total) }));
   });
   /** Per status: how many of the sheet's claims have it. */
+  protected readonly voidReasons = inject(VoidReasons);
   protected readonly statusSummary = computed(() =>
     CLAIM_STATUSES.map((status) => ({ status, count: this.claims().filter((c) => c.status === status).length })),
   );

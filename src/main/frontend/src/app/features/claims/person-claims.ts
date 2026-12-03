@@ -5,6 +5,7 @@ import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCe
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
+import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personSplitCents } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
@@ -127,6 +128,19 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
               Re-settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            @if (voidReasons.list().length) {
+              <label [for]="'claim-void-reason-' + c.id">Void reason</label>
+              <select
+                [id]="'claim-void-reason-' + c.id"
+                data-testid="claim-void-reason"
+                (change)="setVoidReason(c.id, asValue($event))"
+              >
+                <option value="" [selected]="!voidChoices()[c.id]">Choose a reason</option>
+                @for (r of voidReasons.list(); track r.reason) {
+                  <option [value]="r.reason" [selected]="voidChoices()[c.id] === r.reason">{{ r.reason }}</option>
+                }
+              </select>
+            }
             <button type="button" data-testid="claim-void" (click)="act(c, 'void')">
               Void<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -256,6 +270,9 @@ export class PersonClaims implements OnInit {
   private busy = false;
   /** The refusal of the last status change, shown on its claim. */
   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
+  protected readonly voidReasons = inject(VoidReasons);
+  /** The void reason chosen for each claim, by claim id. */
+  protected readonly voidChoices = signal<Record<number, string>>({});
   /** The reason typed to reject each pending claim, by claim id. */
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
@@ -547,7 +564,12 @@ export class PersonClaims implements OnInit {
       this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
       return;
     }
-    const reason = action === 'reject' ? (this.rejectReasons()[c.id] ?? '').trim() : undefined;
+    const reason = action === 'reject' ? (this.rejectReasons()[c.id] ?? '').trim()
+      : action === 'void' && this.voidReasons.list().length ? (this.voidChoices()[c.id] ?? '') : undefined;
+    if (action === 'void' && reason === '') {
+      this.actionError.set({ id: c.id, text: 'Choose a reason to void the claim.' });
+      return;
+    }
     if (action === 'reject' && !reason) {
       this.actionError.set({ id: c.id, text: 'Enter a reason to reject the claim.' });
       return;
@@ -556,6 +578,7 @@ export class PersonClaims implements OnInit {
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         if (action === 'reject') this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
+        if (action === 'void') this.voidReasons.reload();
         this.saved.emit(claim);
       },
       error: (e: unknown) => {
@@ -563,6 +586,11 @@ export class PersonClaims implements OnInit {
         this.actionError.set({ id: c.id, text: errorText(e) });
       },
     });
+  }
+
+  protected setVoidReason(id: number, reason: string): void {
+    this.voidChoices.update((r) => ({ ...r, [id]: reason }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
   }
 
   protected fieldId(field: string): string {

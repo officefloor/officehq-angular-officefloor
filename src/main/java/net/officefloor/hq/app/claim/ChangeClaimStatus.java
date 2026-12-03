@@ -23,6 +23,7 @@ public class ChangeClaimStatus {
             @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             net.officefloor.hq.app.person.WatchStore watches,
+            net.officefloor.hq.app.voidreason.VoidReasonStore voidReasons,
             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
@@ -35,6 +36,17 @@ public class ChangeClaimStatus {
         String reason = request.reason() == null ? "" : request.reason().trim();
         if (action.equals("reject") && reason.isEmpty()) {
             throw new InvalidSheetRequestException("Enter a reason to reject the claim.");
+        }
+        // while the sheet has void reasons, a void needs one chosen from them; with none, no reason is kept
+        String voidReason = null;
+        if (action.equals("void") && voidReasons.any(sheet)) {
+            if (reason.isEmpty()) {
+                throw new InvalidSheetRequestException("Choose a reason to void the claim.");
+            }
+            if (!voidReasons.has(sheet, reason)) {
+                throw new InvalidSheetRequestException("\"" + reason + "\" is not one of the sheet's void reasons.");
+            }
+            voidReason = reason;
         }
         Claim existing = store.find(sheet, id);
         if (existing != null) {
@@ -49,6 +61,10 @@ public class ChangeClaimStatus {
         if (ClaimStatus.SETTLED.equals(change.before().status()) && ClaimStatus.VOID.equals(changed.status())) {
             // a voided settlement reverses its frozen figure
             line += " reversed=" + (change.before().due() != null ? change.before().due() : "n/a");
+        }
+        if (voidReason != null && ClaimStatus.VOID.equals(changed.status())) {
+            voidReasons.voided(sheet, changed.id(), voidReason);
+            line += " reason=" + voidReason;
         }
         audit.record(line);
         if (ClaimStatus.SETTLED.equals(changed.status())) {
