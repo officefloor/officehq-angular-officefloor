@@ -1,0 +1,146 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+new file mode 100644
+index 000000000..fe4a68aa9
+--- /dev/null
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -0,0 +1,28 @@
++import { Claim, counts, toCents } from './claims-api';
++import { Rate, dueCents, rateOn } from '../rates/rates-api';
++
++/**
++ * A claim's due in cents: the figure frozen when it was settled, otherwise its amount at the grade's
++ * rate in force on the claim's date (rounded half to even). Null when it has no figure.
++ */
++export function claimDueCents(c: Claim, rates: readonly Rate[], grade: string): number | null {
++  if (c.due !== null) return toCents(c.due);
++  return dueCents(toCents(c.amount), rateOn(rates, grade, c.date));
++}
++
++/**
++ * A person's due-total in cents: the sum of the already-rounded figures of the claims that count
++ * (0 with none). Null (n/a) when the grade has no rate today, unless a counted settled claim keeps a
++ * frozen figure: then it is the sum of the figures there are.
++ */
++export function personDueCents(
++  claims: readonly Claim[],
++  rates: readonly Rate[],
++  grade: string,
++  today: string | null,
++): number | null {
++  const counted = claims.filter(counts);
++  const rateToday = rateOn(rates, grade, today);
++  if (rateToday === null && !counted.some((c) => c.due !== null)) return null;
++  return counted.reduce((sum, c) => sum + (claimDueCents(c, rates, grade) ?? 0), 0);
++}
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 98a926506..5e44828b4 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,7 +1,8 @@
+ import { Component, computed, inject, input, output, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+-import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
+-import { Rate, dueCents, rateOn } from '../rates/rates-api';
++import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, validAmount } from './claims-api';
++import { Rate } from '../rates/rates-api';
++import { claimDueCents, personDueCents } from './claim-due';
+ 
+ // One person's claims, newest first, with one form to add a claim or edit one of them.
+ @Component({
+@@ -100,9 +101,9 @@ export class PersonClaims {
+     formatCents(countedCents(this.claims())),
+   );
+ 
+-  /** The counted claims' total at the grade's rate in force on the sheet's today. */
++  /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
+   protected readonly dueTotal = computed(() => showDue(
+-    dueCents(countedCents(this.claims()), rateOn(this.rates(), this.grade(), this.session.today())),
++    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today()),
+   ));
+ 
+   /**
+@@ -110,8 +111,7 @@ export class PersonClaims {
+    * force on the claim's date (n/a when the claim is dated before every rate that could apply).
+    */
+   protected dueOf(c: Claim): string {
+-    if (c.due !== null) return c.due;
+-    return showDue(dueCents(toCents(c.amount), rateOn(this.rates(), this.grade(), c.date)));
++    return showDue(claimDueCents(c, this.rates(), this.grade()));
+   }
+ 
+   /** Open, settle or void a claim; the server refuses a change its status does not allow. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 73172c076..42fb47c18 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -4,7 +4,8 @@ import { Session, errorText } from '../../core/session';
+ import { GRADES, PeopleApi, Person } from './people-api';
+ import { Claim, ClaimsApi, countedCents, formatCents } from '../claims/claims-api';
+ import { PersonClaims } from '../claims/person-claims';
+-import { Rate, RatesApi, dueCents, rateOn, withRate } from '../rates/rates-api';
++import { Rate, RatesApi, withRate } from '../rates/rates-api';
++import { personDueCents } from '../claims/claim-due';
+ import { Rates } from '../rates/rates';
+ 
+ // The sheet's people, in the order they were added, with one form to add a person or edit one.
+@@ -101,12 +102,11 @@ export class People {
+   protected readonly claimedTotal = computed(() =>
+     formatCents(countedCents(this.claims())),
+   );
+-  /** Everyone's due-total (at their grade's rate in force today) added up, skipping those with none. */
++  /** Everyone's due-total added up, skipping those with none (n/a). */
+   protected readonly dueTotal = computed(() => {
+     let total = 0;
+     for (const p of this.people()) {
+-      const claimed = countedCents(this.claimsOf(p.id));
+-      total += dueCents(claimed, rateOn(this.rates(), p.grade, this.session.today())) ?? 0;
++      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today()) ?? 0;
+     }
+     return formatCents(total);
+   });
+diff --git a/src/main/frontend/src/app/features/rates/rates-api.ts b/src/main/frontend/src/app/features/rates/rates-api.ts
+index 3adc4a288..ddb0905e6 100644
+--- a/src/main/frontend/src/app/features/rates/rates-api.ts
++++ b/src/main/frontend/src/app/features/rates/rates-api.ts
+@@ -81,13 +81,16 @@ export function validRate(rate: string): boolean {
+ 
+ /**
+  * The due on an amount (in whole cents) at a rate (a percent with two decimals): amount times
+- * rate divided by 100, rounded half up (away from zero) to whole cents. Null when there is no rate.
++ * rate divided by 100, rounded half to even (banker's rounding) to whole cents. Null when there is no rate.
+  */
+ export function dueCents(cents: number, rate: string | null): number | null {
+   if (rate === null) return null;
+   const [whole, frac = ''] = rate.trim().split('.');
+   const hundredths = BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
+-  // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, rounded half up.
++  // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, rounded half to even.
+   const product = BigInt(cents) * hundredths;
+-  return Number((product + 5000n) / 10000n);
++  let quotient = product / 10000n;
++  const remainder = product % 10000n;
++  if (remainder > 5000n || (remainder === 5000n && quotient % 2n === 1n)) quotient += 1n;
++  return Number(quotient);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 71af8c866..d55e5a4f0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -80,7 +80,7 @@ public class ClaimStore {
+     /**
+      * A claim's due as it stands now: its amount times the rate of its person's grade in force on the
+      * claim's date (the one with the latest from-date on or before it; no from-date applies from the
+-     * start) divided by 100, rounded half up to cents; null when no rate applies.
++     * start) divided by 100, rounded half to even to cents; null when no rate applies.
+      */
+     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
+         List<java.math.BigDecimal> rate = jdbc.query("SELECT r.rate FROM person p JOIN grade_rate r "
+@@ -92,7 +92,7 @@ public class ClaimStore {
+             return null;
+         }
+         return new java.math.BigDecimal(claim.amount()).multiply(rate.get(0))
+-                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_UP);
++                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+     }
+ 
+     private static String due(java.math.BigDecimal due) {
