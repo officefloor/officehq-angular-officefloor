@@ -1,0 +1,12 @@
+# Withdraw a rate's newest version (POST /api/sheets/{sheetId}/rate-withdraw), by a steward only: the newest
+# version of the grade and from-date (none: from the start) is removed and the version before it, when there is
+# one, applies again; with none before it the rate is gone. Audited as RATE_WITHDRAWN grade=<grade>
+# [from=<date>], then the rollups it changed. Anyone else, an archived sheet, or a grade and from-date with no
+# rate is refused with 400. Answers the sheet's own rates and the older versions it keeps.
+withdraw:
+  class: net.officefloor.hq.app.rate.WithdrawRate
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithRates
+  govern: [ transaction ]

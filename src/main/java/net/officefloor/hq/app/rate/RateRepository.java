@@ -80,6 +80,30 @@ public class RateRepository {
                 to == null ? null : to.toString(), null, version, after, null);
     }
 
+    /**
+     * Withdraw the newest version of a grade's rate for a from-date (null: from the start): the version before it,
+     * when there is one, is in force again (for every claim it applied to before); with none the rate is gone.
+     * False when the grade has no rate for that from-date.
+     */
+    public boolean withdraw(String sheetId, String grade, LocalDate from) {
+        Date fromDate = from == null ? null : Date.valueOf(from);
+        String same = "sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM CAST(? AS DATE)";
+        int removed = jdbc.update("DELETE FROM rate WHERE " + same, sheetId, grade, fromDate);
+        if (removed == 0) {
+            return false;
+        }
+        List<Integer> previous = jdbc.queryForList("SELECT MAX(version) FROM rate_version WHERE " + same,
+                Integer.class, sheetId, grade, fromDate);
+        if (!previous.isEmpty() && previous.get(0) != null) {
+            int version = previous.get(0);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date, version, forward_after) "
+                    + "SELECT sheet_id, grade, rate, from_date, to_date, version, forward_after FROM rate_version "
+                    + "WHERE " + same + " AND version = ?", sheetId, grade, fromDate, version);
+            jdbc.update("DELETE FROM rate_version WHERE " + same + " AND version = ?", sheetId, grade, fromDate, version);
+        }
+        return true;
+    }
+
     /** How many levels up the parents a grade with no rate in force on a date looks for one. */
     public static final int PARENT_LEVELS = 3;
 

@@ -130,6 +130,15 @@ import { Rates } from './rates.service';
                       through <span data-testid="rate-to">{{ r.to }}</span>
                     }
                     (version <span data-testid="rate-version">{{ r.version ?? 1 }}</span>)
+                    <button
+                      type="button"
+                      data-testid="rate-withdraw"
+                      [disabled]="busy()"
+                      [attr.aria-label]="'Withdraw the newest version of grade ' + g + ' rate ' + (r.from === null ? 'from the start' : 'from ' + r.from)"
+                      (click)="withdraw(g, r.from)"
+                    >
+                      Withdraw
+                    </button>
                   </li>
                 }
               </ul>
@@ -272,6 +281,24 @@ export class RatesSection {
   protected onTo(e: Event): void {
     this.to.set((e.target as HTMLInputElement).value);
     this.error.set(null);
+  }
+
+  /** Withdraw a rate's newest version; a refusal shows on the rate form's error. */
+  protected async withdraw(grade: string, from: string | null): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    this.busy.set(true);
+    try {
+      await this.rates.withdraw(grade, from);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.error.set(refusal ?? 'The rate could not be withdrawn.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {
