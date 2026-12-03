@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.List;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -17,9 +18,11 @@ public class ClaimStore {
     static final String NO_CLAIM = "No such claim on this sheet.";
 
     private final JdbcTemplate jdbc;
+    private final SheetStore sheets;
 
-    public ClaimStore(JdbcTemplate jdbc) {
+    public ClaimStore(JdbcTemplate jdbc, SheetStore sheets) {
         this.jdbc = jdbc;
+        this.sheets = sheets;
     }
 
     public List<Claim> list(String sheetId) {
@@ -27,18 +30,22 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6));
+                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class));
     }
 
     /**
      * Move a claim on the sheet to the transition's status; refused (nothing written) when there is no
      * such claim or its status does not allow the change.
      */
-    public Claim changeStatus(String sheetId, long id, ClaimStatus.Transition transition)
+    /** A status change: the claim as it was and as it is now. */
+    public record Changed(Claim before, Claim after) {
+    }
+
+    public Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition)
             throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
@@ -49,12 +56,29 @@ public class ClaimStore {
         if (!transition.from().contains(claim.status())) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
-        int n = jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
-                transition.to(), id, sheetId, claim.status());
+        Long number = claim.number();
+        if (ClaimStatus.OPEN.equals(transition.to())) {
+            number = nextNumber(sheetId);
+        } else if (ClaimStatus.VOID.equals(transition.to())) {
+            number = null;
+        }
+        int n = jdbc.update("UPDATE claim SET status = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                transition.to(), number, id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
-        return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), transition.to());
+        return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                transition.to(), number));
+    }
+
+    /**
+     * The sheet's next claim number, taken in one atomic statement: the row lock on the sheet makes
+     * claims opened at the same moment wait for each other, so numbers have no gaps and no repeats.
+     */
+    private long nextNumber(String sheetId) {
+        sheets.today(sheetId); // the sheet row exists from its first load; make sure of it
+        return jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
+                + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
     }
 
     public Claim add(String sheetId, long personId, ClaimFields fields) throws InvalidSheetRequestException {
@@ -75,7 +99,7 @@ public class ClaimStore {
             ps.setString(5, fields.note());
             return ps;
         }, keys);
-        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT);
+        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null);
     }
 
     /** Change a claim on the sheet; null when the sheet has no such claim. */
@@ -87,7 +111,7 @@ public class ClaimStore {
         }
         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
-        return claim(id, owner.get(0).personId(), fields, owner.get(0).status());
+        return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number());
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -96,9 +120,9 @@ public class ClaimStore {
                 personId, sheetId);
     }
 
-    private static Claim claim(long id, long personId, ClaimFields fields, String status) {
+    private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status);
+                fields.note(), status, number);
     }
 
     /** Remove every claim (test reset). */

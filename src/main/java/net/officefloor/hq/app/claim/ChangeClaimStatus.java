@@ -27,10 +27,13 @@ public class ChangeClaimStatus {
         if (transition == null) {
             throw new InvalidSheetRequestException("Choose open, settle or void.");
         }
-        Claim changed = store.changeStatus(sheet, id, transition);
+        ClaimStore.Changed change = store.changeStatus(sheet, id, transition);
+        Claim changed = change.after();
+        // a voided claim's line carries the number it had
+        Long number = changed.number() != null ? changed.number() : change.before().number();
         audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
-                + changed.date());
+                + changed.date() + (number != null ? " number=" + number : ""));
         response.send(changed);
     }
 }

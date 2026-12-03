@@ -26,7 +26,8 @@ public class UpdateClaim {
             throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
         }
         audit.record("CLAIM_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
-                + store.personName(sheet, updated.personId()) + " amount=" + updated.amount() + " date=" + updated.date());
+                + store.personName(sheet, updated.personId()) + " amount=" + updated.amount() + " date=" + updated.date()
+                + (updated.number() != null ? " number=" + updated.number() : ""));
         response.send(updated);
     }
 }

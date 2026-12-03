@@ -49,6 +49,7 @@ import { dueCents } from '../rates/rates-api';
             <span data-testid="claim-note">{{ c.note }}</span>
             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
+            <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
