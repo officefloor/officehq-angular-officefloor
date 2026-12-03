@@ -115,7 +115,7 @@ export class Rates {
 
   /** Each grade's rate in force on the sheet's today; a grade with none in force is absent. */
   readonly current = computed(() => {
-    const today = this.session.sheet()?.today ?? '';
+    const today = this.session.figureToday() ?? '';
     const out = new Map<string, string>();
     const grades = new Set<string>(this.byGrade().keys());
     for (const r of this.inherited()) grades.add(r.grade);
@@ -128,7 +128,7 @@ export class Rates {
 
   /** The months (yyyy-mm) of the calendar year of the sheet's today, January first. */
   readonly calendarMonths = computed(() => {
-    const year = (this.session.sheet()?.today ?? '').slice(0, 4);
+    const year = (this.session.figureToday() ?? '').slice(0, 4);
     if (!/^\d{4}$/.test(year)) return [];
     return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   });

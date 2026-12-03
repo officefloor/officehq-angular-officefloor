@@ -242,7 +242,7 @@ export class Claims {
   /** Whether a person is active: they have an open (OPEN or PENDING) claim that counts toward the live totals,
    *  dated within the 30 days up to and including the sheet's today. */
   isActive(personId: number): boolean {
-    const today = this.session.sheet()?.today;
+    const today = this.session.figureToday();
     if (!today) return false;
     const from = addDays(today, -29);
     return (this.byPerson().get(personId) ?? []).some(
@@ -455,7 +455,7 @@ export class Claims {
    * A bound claim's due is the one its statement bound, late charge included.
    */
   private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
-    const today = this.session.sheet()?.today;
+    const today = this.session.figureToday();
     if (!today || c.corrects !== null) return 0; // a correction carries no late charge
     if (c.waived) return 0; // a waived claim bears no late charge
     const dueBy = this.graceDueBy(c, grades);
@@ -484,7 +484,7 @@ export class Claims {
     }
     const mode = this.settings.roundingOn(date);
     if (mode !== null) return mode === 'half-up';
-    const policy = this.settings.policyDate() || this.session.sheet()?.today;
+    const policy = this.settings.policyDate() || this.session.figureToday();
     if (!policy) return false;
     return date < policy;
   }
@@ -530,7 +530,7 @@ export class Claims {
   /** The sum of a person's figures before the cap; null (n/a) as for the due-total. */
   private personSumCents(personId: number, grades: GradeHistory): number | null {
     const mine = (this.byPerson().get(personId) ?? []).filter((c) => this.live(c));
-    const today = this.session.sheet()?.today ?? '';
+    const today = this.session.figureToday() ?? '';
     const grade = gradeOn(grades, today);
     const rescued = mine.some(
       (c) =>
@@ -641,7 +641,7 @@ export class Claims {
   /** Whether a claim is review-late: it is in REVIEW and its review day plus the sheet's review SLA is before the sheet's today. */
   reviewLate(c: Claim): boolean {
     const sla = this.settings.reviewSla();
-    const today = this.session.sheet()?.today;
+    const today = this.session.figureToday();
     if (sla === null || !today || (c.status as string) !== 'REVIEW') return false;
     const day = this.reviewDay(c);
     return day !== null && addDays(day, Number(sla)) < today;
@@ -649,7 +649,7 @@ export class Claims {
 
   /** Whether a claim is overdue: it is open, not deferred, and its due-by plus its grace is before the sheet's today. */
   overdue(c: Claim, grades: GradeHistory): boolean {
-    const today = this.session.sheet()?.today;
+    const today = this.session.figureToday();
     return isOpen(c) && !this.deferred(c) && !!today && this.graceDueBy(c, grades) < today;
   }
 
@@ -659,7 +659,7 @@ export class Claims {
    * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
    */
   deferred(c: Claim): boolean {
-    const today = this.session.sheet()?.today;
+    const today = this.session.figureToday();
     return (c.status === 'OPEN' || c.status === 'VOID') && !!c.deferUntil && !!today && c.deferUntil > today;
   }
 
@@ -691,7 +691,7 @@ export class Claims {
 
   /** A person's open due by age bucket, in cents (see {@link aged}). */
   private agedCents(personId: number, grades: GradeHistory): number[] {
-    const today = this.session.sheet()?.today;
+    const today = this.session.figureToday();
     const cents = [0, 0, 0];
     for (const c of this.byPerson().get(personId) ?? []) {
       if (!isOpen(c) || !this.live(c)) continue;
@@ -740,7 +740,7 @@ export class Claims {
    * 0.00 with none.
    */
   backing(patrons: readonly { person: { id: number }; share: number }[]): string {
-    const today = this.session.sheet()?.today;
+    const today = this.session.figureToday();
     if (!today) return formatCents(0);
     const from = addDays(today, -89);
     let total = 0n; // ten-thousandths of a cent

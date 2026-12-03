@@ -85,7 +85,7 @@ export class CrewRow {
   protected leadName(c: Crew): string {
     const lead = c.leadId === null ? undefined : this.byId().get(c.leadId);
     if (!lead) return c.lead;
-    return `${lead.name} (${gradeOn(lead.grades, this.session.sheet()?.today ?? '') ?? lead.grade})`;
+    return `${lead.name} (${gradeOn(lead.grades, this.session.figureToday() ?? '') ?? lead.grade})`;
   }
 
   protected nameOf(id: number | null, fallback: string): string {

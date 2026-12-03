@@ -48,7 +48,7 @@ export class PoolHistory {
   constructor() {
     effect(() => {
       this.session.loads();
-      this.session.sheet()?.today;
+      this.session.figureToday();
       untracked(() => void this.session.track(this.reload()));
     });
   }

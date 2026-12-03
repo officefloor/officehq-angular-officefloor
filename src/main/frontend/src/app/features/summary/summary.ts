@@ -209,7 +209,7 @@ export class SummarySection {
   }
 
   protected readonly byGrade = computed(() => {
-    const today = this.session.sheet()?.today ?? '';
+    const today = this.session.figureToday() ?? '';
     const current = this.people.list().filter((p) => p.retiredFrom === null);
     return GRADES.map((grade) => {
       const mine = current.filter((p) => (gradeOn(p.grades, today) ?? p.grade) === grade);

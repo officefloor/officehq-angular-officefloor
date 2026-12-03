@@ -49,12 +49,18 @@ public class PoolHistory {
     }
 
     public List<PoolHistoryResponse.PeriodPools> history(String sheetId, String asOf) {
+        return history(sheetId, asOf, null);
+    }
+
+    /** As {@link #history(String, String)}, the periods ended by the preview date (if any) standing for those ended by today. */
+    public List<PoolHistoryResponse.PeriodPools> history(String sheetId, String asOf, String preview) {
+        LocalDate previewDate = AsOfView.date(preview);
         LocalDate asOfDate = AsOfView.date(asOf);
         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
         if (found.isEmpty()) {
             return List.of();
         }
-        LocalDate today = asOfDate != null ? asOfDate : found.get(0).toLocalDate();
+        LocalDate today = previewDate != null ? previewDate : asOfDate != null ? asOfDate : found.get(0).toLocalDate();
         if (asOfDate == null) {
             Map<String, String> frozen = periods.frozenPoolCuts(sheetId);
             // only start the (rolled back) read when some period not closed has ended by today

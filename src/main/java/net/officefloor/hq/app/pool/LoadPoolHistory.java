@@ -7,7 +7,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 public class LoadPoolHistory {
     public void load(@PathVariable("sheetId") String sheetId, PoolHistory history,
-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, Out<PoolHistoryResponse> out) {
-        out.set(new PoolHistoryResponse(history.history(sheetId.trim(), asOf)));
+            @RequestParam(name = AsOfView.PARAM, required = false) String asOf,
+            @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, Out<PoolHistoryResponse> out) {
+        out.set(new PoolHistoryResponse(history.history(sheetId.trim(), asOf, preview)));
     }
 }

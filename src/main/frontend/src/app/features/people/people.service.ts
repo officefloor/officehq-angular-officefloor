@@ -185,7 +185,7 @@ export class People {
     // the sheet's today reaches a person's retirement date, their unbound open claims leave the live totals,
     // as a hold over every date would.
     effect(() => {
-      const today = this.session.sheet()?.today ?? null;
+      const today = this.session.figureToday() ?? null;
       this.claims.holds.set(
         new Map(
           this.list().map((p) => {

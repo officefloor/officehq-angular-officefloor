@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class LoadDescendants {
     public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
             PersonRepository personRepository, ClaimRepository claimRepository,
-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
+            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
             Out<DescendantsResponse> out) {
         String id = sheetId.trim();
         // the tree as it stands: the sheet's descendants, nearest first
@@ -43,7 +43,7 @@ public class LoadDescendants {
                 }
             }
         }
-        out.set(view.read(id, descendants, asOf, () -> {
+        out.set(view.read(id, descendants, asOf, preview, () -> {
             int people = 0;
             int overdueCount = 0;
             BigDecimal due = BigDecimal.ZERO.setScale(2);

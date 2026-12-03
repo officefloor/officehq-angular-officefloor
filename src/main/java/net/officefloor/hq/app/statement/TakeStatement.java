@@ -76,8 +76,13 @@ public class TakeStatement {
             // a retired person's open, unbound claims are left out: they count in no live figure (a hold does not)
             List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.liveHolds(today.toString())))
                     .toList();
-            BigDecimal total = Dues.capped(dues.dueTotal(live, person.grades(), today.toString()),
-                    settings.cap(id).orElse(null));
+            BigDecimal sum = dues.dueTotal(live, person.grades(), today.toString());
+            // the parts of shared claims, as the person's due-total counts them: a holder's added, the owner's taken off
+            BigDecimal part = Dues.shareParts(claims.list(id), people.list(id), dues, today.toString()).get(pid);
+            if (part != null) {
+                sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
+            }
+            BigDecimal total = Dues.capped(sum, settings.cap(id).orElse(null));
             dueTotal = total == null ? "n/a" : total.toPlainString();
             for (ClaimResponse c : live) {
                 bound.put(c.id(), dues.due(c, person.grades()));

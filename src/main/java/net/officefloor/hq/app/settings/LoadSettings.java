@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 public class LoadSettings {
     public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings,
-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
+            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
             Out<SettingsResponse> out) {
         String id = sheetId.trim();
-        out.set(view.read(id, asOf, () -> settings.settings(id)));
+        out.set(view.read(id, asOf, preview, () -> settings.settings(id)));
     }
 }

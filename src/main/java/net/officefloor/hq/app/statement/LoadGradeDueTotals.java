@@ -17,12 +17,19 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class LoadGradeDueTotals {
     public void load(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
-            Rollup rollup, Out<GradeDueTotalsResponse> out) {
+            Rollup rollup,
+            @org.springframework.web.bind.annotation.RequestParam(name = net.officefloor.hq.app.asof.AsOfView.PREVIEW, required = false) String preview,
+            net.officefloor.hq.app.asof.AsOfView view, Out<GradeDueTotalsResponse> out) {
         String id = sheetId.trim();
         if (sheets.today(id).isEmpty()) {
             out.set(new GradeDueTotalsResponse(false, Map.of()));
             return;
         }
+        out.set(view.read(id, (String) null, preview, () -> totals(id, sheets, people, rollup)));
+    }
+
+    private static GradeDueTotalsResponse totals(String id, SheetRepository sheets, PersonRepository people,
+            Rollup rollup) {
         String today = sheets.today(id).map(Object::toString).orElse(null);
         Map<Long, Rollup.Figures> figures = rollup.take(id).people();
         Map<String, BigDecimal> sums = new LinkedHashMap<>();
@@ -40,6 +47,6 @@ public class LoadGradeDueTotals {
         }
         Map<String, String> totals = new LinkedHashMap<>();
         sums.forEach((g, v) -> totals.put(g, v.setScale(2).toPlainString()));
-        out.set(new GradeDueTotalsResponse(true, totals));
+        return new GradeDueTotalsResponse(true, totals);
     }
 }

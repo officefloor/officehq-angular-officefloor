@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 public class LoadNotes {
     public void load(@PathVariable("sheetId") String sheetId, NoteRepository notes,
-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
+            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
             Out<NotesResponse> out) {
         String id = sheetId.trim();
-        out.set(view.read(id, asOf, () -> new NotesResponse(notes.list(id, AsOfView.date(asOf)))));
+        out.set(view.read(id, asOf, preview, () -> new NotesResponse(notes.list(id, AsOfView.date(asOf)))));
     }
 }

@@ -120,7 +120,7 @@ export class PoolCuts {
    * share, each shows 0.00).
    */
   readonly byPool = computed(() =>
-    cutsOf(this.pools.list(), this.people.list(), this.settings.pot(), this.session.sheet()?.today ?? null),
+    cutsOf(this.pools.list(), this.people.list(), this.settings.pot(), this.session.figureToday() ?? null),
   );
 
   /** Each person's cut total in hundredths, by person id: their cuts across every pool, a pool with no cuts adding nothing. */

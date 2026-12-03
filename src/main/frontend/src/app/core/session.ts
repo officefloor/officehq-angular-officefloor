@@ -1,5 +1,5 @@
 import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 export interface Sheet {
@@ -25,6 +25,12 @@ export class Session {
    *  set, every read is of the sheet as it stood at the end of that date (it stands in for the sheet's
    *  today), and the store refuses every change. It belongs to this screen only. */
   readonly asOf = signal<string | null>(null);
+  /** The preview date this screen shows the figures on (yyyy-mm-dd), or null. While set, every figure is worked
+   *  out as if the sheet's today were that date, over the sheet's current records; every change still uses the
+   *  sheet's real today. It belongs to this screen only. */
+  readonly preview = signal<string | null>(null);
+  /** The day the screen's figures are worked out on: the preview date while one is set, else the sheet's today. */
+  readonly figureToday = computed(() => this.preview() ?? this.sheet()?.today ?? null);
   /** How many sheet loads and re-reads of the sheet's data are in flight. */
   private reading = 0;
 
@@ -80,6 +86,21 @@ export class Session {
     if (current) await this.loadSheet(current.id);
   }
 
+  /** Show the figures as if the sheet's today were the date (yyyy-mm-dd), re-read from the store. */
+  async setPreview(date: string): Promise<void> {
+    const current = this.sheet();
+    if (!current) throw new Error('Load a sheet first.');
+    this.preview.set(date);
+    await this.loadSheet(current.id);
+  }
+
+  /** Show the figures on the sheet's real today again, re-read from the store. */
+  async clearPreview(): Promise<void> {
+    this.preview.set(null);
+    const current = this.sheet();
+    if (current) await this.loadSheet(current.id);
+  }
+
   /** Change the active sheet's today. Rejects when the store refuses the date. */
   async setToday(today: string): Promise<void> {
     const user = this.user();
@@ -120,7 +141,13 @@ export class Session {
 /** Every request to the store from a screen showing an as-of date carries that date: reads are of the sheet
  *  as it stood then, and every change is refused. */
 export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
-  const asOf = inject(Session).asOf();
-  if (asOf === null || !req.url.startsWith('/api/')) return next(req);
-  return next(req.clone({ setParams: { asOf } }));
+  const session = inject(Session);
+  const asOf = session.asOf();
+  const preview = session.preview();
+  if (!req.url.startsWith('/api/')) return next(req);
+  let params = req.params;
+  if (asOf !== null) params = params.set('asOf', asOf);
+  // a preview date only shapes what is read: a change is sent without it and uses the sheet's real today
+  if (preview !== null && req.method === 'GET') params = params.set('preview', preview);
+  return params === req.params ? next(req) : next(req.clone({ params }));
 };

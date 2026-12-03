@@ -1060,7 +1060,7 @@ export class PeopleSection {
 
   /** The grade in force on the sheet's today, as the row shows it. */
   protected gradeNow(p: Person): Grade {
-    return (gradeOn(p.grades, this.session.sheet()?.today ?? '') ?? p.grade) as Grade;
+    return (gradeOn(p.grades, this.session.figureToday() ?? '') ?? p.grade) as Grade;
   }
 
   /** The name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */

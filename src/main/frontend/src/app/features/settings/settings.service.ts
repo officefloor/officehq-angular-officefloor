@@ -232,7 +232,7 @@ export class Settings {
   /** The sheet's claim templates, by name. */
   readonly templates = signal<ClaimTemplate[]>([]);
 
-  private readonly today = computed(() => this.session.sheet()?.today ?? null);
+  private readonly today = computed(() => this.session.figureToday() ?? null);
 
   /** The clerk limit in force on the sheet's today; null when there is none. */
   readonly clerkLimit = computed(() => this.valueOn('clerk-limit', this.today()));

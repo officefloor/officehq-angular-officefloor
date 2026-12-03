@@ -19,6 +19,14 @@ public class AsOfView {
     /** The query parameter every request of a screen showing an as-of date carries (yyyy-mm-dd). */
     public static final String PARAM = "asOf";
 
+    /**
+     * The query parameter every read of a screen showing a preview date carries (yyyy-mm-dd): the figures are read
+     * as if that date were the sheet's today, over the sheet's records as they stand (or as of the as-of date), in a
+     * transaction that is always rolled back — so nothing a change of today does (snapshots, scores, auto-closing)
+     * happens, and nothing is written.
+     */
+    public static final String PREVIEW = "preview";
+
     private final SheetSnapshots snapshots;
     private final TransactionTemplate rolledBack;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
@@ -55,9 +63,31 @@ public class AsOfView {
      * stood at the end of the as-of date, with that date as each sheet's today.
      */
     public <T> T read(String sheetId, java.util.Collection<String> others, String asOf, Supplier<T> read) {
+        return read(sheetId, others, asOf, null, read);
+    }
+
+    /** As {@link #read(String, String, Supplier)}, with the preview date (if any) standing in for the sheet's today. */
+    public <T> T read(String sheetId, String asOf, String preview, Supplier<T> read) {
+        return read(sheetId, java.util.List.of(), asOf, preview, read);
+    }
+
+    /**
+     * As {@link #read(String, java.util.Collection, String, Supplier)}, and while a preview date is given, with
+     * that date standing in for the today of the sheet and of each of the other sheets given.
+     */
+    public <T> T read(String sheetId, java.util.Collection<String> others, String asOf, String preview,
+            Supplier<T> read) {
         LocalDate date = date(asOf);
-        if (date == null) {
+        LocalDate previewDate = date(preview);
+        if (date == null && previewDate == null) {
             return read.get();
+        }
+        if (date == null) {
+            return rolledBack.execute(status -> {
+                status.setRollbackOnly();
+                previewOn(sheetId, others, previewDate);
+                return read.get();
+            });
         }
         return rolledBack.execute(status -> {
             status.setRollbackOnly();
@@ -79,7 +109,19 @@ public class AsOfView {
                     snapshots.putBack(current, date);
                 }
             }
+            if (previewDate != null) {
+                previewOn(sheetId, others, previewDate);
+            }
             return read.get();
         });
+    }
+
+    /** Only inside a rolled-back transaction: the date stands in for the today of the sheet and the others. */
+    private void previewOn(String sheetId, java.util.Collection<String> others, LocalDate date) {
+        java.sql.Date day = java.sql.Date.valueOf(date);
+        jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", day, sheetId);
+        for (String other : others) {
+            jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", day, other);
+        }
     }
 }

@@ -106,7 +106,7 @@ export class PoolRow {
   protected readonly from = signal('');
   protected readonly to = signal('');
   private readonly session = inject(Session);
-  protected readonly today = computed(() => this.session.sheet()?.today ?? null);
+  protected readonly today = computed(() => this.session.figureToday() ?? null);
   protected readonly inForce = inForce;
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);

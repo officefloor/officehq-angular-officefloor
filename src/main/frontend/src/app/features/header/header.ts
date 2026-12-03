@@ -106,7 +106,7 @@ export class HeaderCounters {
     const d = this.people.descendants();
     if (!d) return null;
     const list = this.people.list();
-    const today = this.session.sheet()?.today ?? '';
+    const today = this.session.figureToday() ?? '';
     const others = d.people ?? [];
     const everyone = [
       ...list.map((p) => ({

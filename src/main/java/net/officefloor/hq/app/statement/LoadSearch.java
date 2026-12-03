@@ -19,7 +19,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class LoadSearch {
     public void load(@PathVariable("sheetId") String sheetId,
             @RequestParam(name = "name", required = false) String name, ClaimRepository claims,
-            PersonRepository people, Rollup rollup, Out<SearchResponse> out) {
+            PersonRepository people, Rollup rollup,
+            @RequestParam(name = net.officefloor.hq.app.asof.AsOfView.PREVIEW, required = false) String preview,
+            net.officefloor.hq.app.asof.AsOfView view, Out<SearchResponse> out) {
         String id = sheetId.trim();
         String text = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
         List<String> sheets = new ArrayList<>();
@@ -29,6 +31,10 @@ public class LoadSearch {
                 sheets.add(other);
             }
         }
+        out.set(view.read(id, sheets, null, preview, () -> new SearchResponse(lines(sheets, text, people, rollup))));
+    }
+
+    private static List<String> lines(List<String> sheets, String text, PersonRepository people, Rollup rollup) {
         List<String> lines = new ArrayList<>();
         for (String sheet : sheets) {
             Map<Long, Rollup.Figures> figures = rollup.take(sheet).people();
@@ -39,7 +45,7 @@ public class LoadSearch {
                 }
             }
         }
-        out.set(new SearchResponse(lines));
+        return lines;
     }
 
     private static boolean matches(PersonResponse p, String text) {

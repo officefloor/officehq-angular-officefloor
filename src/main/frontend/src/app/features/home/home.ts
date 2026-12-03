@@ -102,6 +102,24 @@ function errorText(err: unknown, fallback: string): string {
               <p role="alert" data-testid="asof-error">{{ err }}</p>
             }
           </form>
+          <form (submit)="setPreview($event)" aria-label="Preview date">
+            <p>Preview <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
+            <label for="preview-date">Preview the figures as if today were</label>
+            <input
+              id="preview-date"
+              type="date"
+              data-testid="preview-date"
+              [value]="previewInput()"
+              (input)="onPreviewInput($event)"
+            />
+            <button type="submit" data-testid="preview-set" [disabled]="loading()">Set preview</button>
+            <button type="button" data-testid="preview-clear" [disabled]="loading()" (click)="clearPreview()">
+              Clear preview
+            </button>
+            @if (previewError(); as err) {
+              <p role="alert" data-testid="preview-error">{{ err }}</p>
+            }
+          </form>
           <app-settings />
           <app-delegation />
           <app-void-reasons />
@@ -151,6 +169,8 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal<string | null>(null);
 
   protected readonly cloneInput = signal('');
   protected readonly clonedTo = signal<string | null>(null);
@@ -212,6 +232,43 @@ export class Home {
       await this.session.clearAsOf();
     } catch {
       this.asOfError.set('The sheet could not be shown as it stands.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected onPreviewInput(e: Event): void {
+    this.previewInput.set((e.target as HTMLInputElement).value);
+    this.previewError.set(null);
+  }
+
+  protected async setPreview(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.loading()) return;
+    this.previewError.set(null);
+    const date = this.previewInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.previewError.set('Pick a date (yyyy-mm-dd) to preview the figures on.');
+      return;
+    }
+    this.loading.set(true);
+    try {
+      await this.session.setPreview(date);
+    } catch {
+      this.previewError.set('The figures could not be previewed on that date.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async clearPreview(): Promise<void> {
+    if (this.loading()) return;
+    this.previewError.set(null);
+    this.loading.set(true);
+    try {
+      await this.session.clearPreview();
+    } catch {
+      this.previewError.set('The figures could not be shown on the sheet\'s today.');
     } finally {
       this.loading.set(false);
     }

@@ -41,7 +41,7 @@ export class Plans {
     effect(() => {
       this.session.loads();
       // The next dates depend on the sheet's today, so re-read when it changes.
-      this.session.sheet()?.today;
+      this.session.figureToday();
       untracked(() => this.reload().catch(() => this.list.set([])));
     });
   }
