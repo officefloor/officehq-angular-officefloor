@@ -1,4 +1,4 @@
-import { Claim, counts, toCents } from './claims-api';
+import { Claim, counts, isCorrection, toCents } from './claims-api';
 import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
 
 /** What a late charge follows: the sheet's today, its terms (whole days) and its late percent (two decimals). */
@@ -35,7 +35,8 @@ function figureCents(c: Claim, rates: readonly Rate[], grades: readonly GradeFro
   const grade = gradeOn(grades, c.date);
   if (grade === null) return null;
   const live = dueCents(toCents(c.amount), rateOn(rates, grade, c.date));
-  return live === null ? null : Math.max(live, floorCents);
+  if (live === null) return null;
+  return isCorrection(c) ? live : Math.max(live, floorCents); // a correction's due has no floor
 }
 
 /**
@@ -43,7 +44,7 @@ function figureCents(c: Claim, rates: readonly Rate[], grades: readonly GradeFro
  * 30 days it is overdue (the days from its due-by date to the sheet's today), rounded like a due.
  */
 export function lateChargeCents(c: Claim, figure: number, late: LateTerms): number {
-  if (c.status !== 'OPEN' || late.today === null) return 0;
+  if (c.status !== 'OPEN' || late.today === null || isCorrection(c)) return 0;
   const [y, m, d] = c.date.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const days = toDayNumber(ty, tm, td) - (toDayNumber(y, m, d) + late.terms);

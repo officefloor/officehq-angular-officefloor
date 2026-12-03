@@ -13,7 +13,8 @@ public final class ClaimRules {
     private ClaimRules() {
     }
 
-    private static final Pattern AMOUNT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+    private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,12}(\\.\\d{1,2})?");
+    private static final Pattern CORRECTS = Pattern.compile("\\d{1,18}");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
@@ -24,7 +25,7 @@ public final class ClaimRules {
             throw new InvalidSheetRequestException("Enter an amount.");
         }
         if (!AMOUNT.matcher(amount).matches()) {
-            throw new InvalidSheetRequestException("Enter an amount of 0.00 or more with up to two decimals.");
+            throw new InvalidSheetRequestException("Enter an amount with up to two decimals (negative for a correction).");
         }
         String rawDate = request.date() == null ? "" : request.date().trim();
         LocalDate date = null;
@@ -39,6 +40,22 @@ public final class ClaimRules {
         if (note.length() > 2000) {
             throw new InvalidSheetRequestException("Enter a note of at most 2000 characters.");
         }
-        return new ClaimFields(new BigDecimal(amount).setScale(2), date, note);
+        BigDecimal value = new BigDecimal(amount).setScale(2);
+        String rawCorrects = request.corrects() == null ? "" : request.corrects().trim();
+        Long corrects = null;
+        if (!rawCorrects.isEmpty()) {
+            if (!CORRECTS.matcher(rawCorrects).matches()) {
+                throw new InvalidSheetRequestException("Enter the number of the claim it corrects.");
+            }
+            corrects = Long.valueOf(rawCorrects);
+        }
+        if (value.signum() < 0 && corrects == null) {
+            throw new InvalidSheetRequestException(
+                    "A negative amount is a correction: enter the number of the settled claim it corrects.");
+        }
+        if (value.signum() >= 0 && corrects != null) {
+            throw new InvalidSheetRequestException("Only a negative amount can correct a claim.");
+        }
+        return new ClaimFields(value, date, note, corrects);
     }
 }

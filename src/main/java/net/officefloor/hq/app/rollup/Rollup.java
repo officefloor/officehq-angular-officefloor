@@ -75,7 +75,7 @@ public class Rollup {
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
                 BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), floor);
-                if (c.due() == null) {
+                if (c.due() == null && !c.correction()) {
                     figure = LateCharge.withCharge(figure, c.status(), c.date(), terms, todayDate, latePct);
                 }
                 if (figure != null) {
@@ -125,8 +125,9 @@ public class Rollup {
         if (rate == null) {
             return null;
         }
-        return SettingsStore.floored(new BigDecimal(c.amount()).multiply(rate).divide(BigDecimal.valueOf(100))
-                .setScale(2, RoundingMode.HALF_EVEN), floor);
+        BigDecimal due = new BigDecimal(c.amount()).multiply(rate).divide(BigDecimal.valueOf(100))
+                .setScale(2, RoundingMode.HALF_EVEN);
+        return c.correction() ? due : SettingsStore.floored(due, floor); // a correction has no floor
     }
 
     /** The grade's rate in force on the date (latest from-date on or before it; none = from the start). */

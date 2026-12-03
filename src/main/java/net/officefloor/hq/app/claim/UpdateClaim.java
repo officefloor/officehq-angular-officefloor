@@ -23,7 +23,7 @@ public class UpdateClaim {
         String sheet = SheetIds.check(sheetId);
         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
         ClaimFields dated = fields.date() != null ? fields
-                : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
+                : fields.dated(sheets.today(sheet));
         Claim existing = store.find(sheet, id);
         if (existing != null && !ClaimStatus.DRAFT.equals(existing.status())) {
             throw new ClaimNotDraftException();

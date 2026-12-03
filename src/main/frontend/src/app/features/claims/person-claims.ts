@@ -38,6 +38,14 @@ import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from '
         [value]="note()"
         (input)="note.set(asValue($event)); clearErrors()"
       />
+      <label [for]="fieldId('corrects')">Corrects claim no. (for a negative amount)</label>
+      <input
+        [id]="fieldId('corrects')"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        [value]="corrects()"
+        (input)="corrects.set(asValue($event)); clearErrors()"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}<span class="visually-hidden"> for {{ personName() }}</span>
       </button>
@@ -55,6 +63,7 @@ import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from '
             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
             <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
+            <span>Corrects: <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>
             <span>Opened by: <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
             <span>Stated: <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
             <span>Period: <span data-testid="claim-period">{{ periodNameOf(c) }}</span></span>
@@ -106,6 +115,7 @@ export class PersonClaims {
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
@@ -189,6 +199,7 @@ export class PersonClaims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
     this.error.set(null);
   }
 
@@ -209,6 +220,7 @@ export class PersonClaims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set(null);
   }
 
@@ -221,13 +233,26 @@ export class PersonClaims {
       this.error.set('Load a sheet first.');
       return;
     }
-    const input = { amount: this.amount().trim(), date: this.date().trim(), note: this.note() };
+    const input = {
+      amount: this.amount().trim(),
+      date: this.date().trim(),
+      note: this.note(),
+      corrects: this.corrects().trim(),
+    };
     if (!input.amount) {
       this.error.set('Enter an amount.');
       return;
     }
     if (!validAmount(input.amount)) {
-      this.error.set('Enter an amount of 0.00 or more with up to two decimals.');
+      this.error.set('Enter an amount with up to two decimals (negative for a correction).');
+      return;
+    }
+    if (input.corrects && !/^\d{1,18}$/.test(input.corrects)) {
+      this.error.set('Enter the number of the claim it corrects.');
+      return;
+    }
+    if (input.amount.startsWith('-') && !input.corrects) {
+      this.error.set('A negative amount is a correction: enter the number of the settled claim it corrects.');
       return;
     }
     const editing = this.editingId();

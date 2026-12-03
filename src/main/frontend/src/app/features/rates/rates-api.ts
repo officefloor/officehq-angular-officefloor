@@ -108,9 +108,12 @@ export function dueCents(cents: number, rate: string | null): number | null {
   const [whole, frac = ''] = rate.trim().split('.');
   const hundredths = BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
   // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, rounded half to even.
-  const product = BigInt(cents) * hundredths;
+  // A negative amount (a correction) rounds symmetrically: round its size, then restore the sign.
+  const signed = BigInt(cents) * hundredths;
+  const negative = signed < 0n;
+  const product = negative ? -signed : signed;
   let quotient = product / 10000n;
   const remainder = product % 10000n;
   if (remainder > 5000n || (remainder === 5000n && quotient % 2n === 1n)) quotient += 1n;
-  return Number(quotient);
+  return Number(negative ? -quotient : quotient);
 }

@@ -33,13 +33,13 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class),
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                due(rs.getBigDecimal(11)));
+                due(rs.getBigDecimal(11)), rs.getObject(12, Long.class));
     }
 
     /**
@@ -90,7 +90,7 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
-                transition.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue()));
+                transition.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects()));
     }
 
     /**
@@ -128,6 +128,9 @@ public class ClaimStore {
     }
 
     private java.math.BigDecimal withLateCharge(String sheetId, Claim claim, java.math.BigDecimal figure) {
+        if (claim.correction()) {
+            return figure; // a correction carries no late charge
+        }
         return LateCharge.withCharge(figure, claim.status(), claim.date(), settings.terms(sheetId),
                 sheets.today(sheetId), settings.latePct(sheetId));
     }
@@ -182,9 +185,10 @@ public class ClaimStore {
         if (rate == null) {
             return null;
         }
-        return SettingsStore.floored(new java.math.BigDecimal(claim.amount()).multiply(rate)
-                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN),
-                settings.floor(sheetId));
+        java.math.BigDecimal due = new java.math.BigDecimal(claim.amount()).multiply(rate)
+                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        // a correction's due has no floor
+        return claim.correction() ? due : SettingsStore.floored(due, settings.floor(sheetId));
     }
 
     private static String due(java.math.BigDecimal due) {
@@ -207,16 +211,18 @@ public class ClaimStore {
         if (n == null || n == 0) {
             throw new InvalidSheetRequestException(NO_PERSON);
         }
+        refuseBadCorrection(sheetId, personId, fields);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, fields.amount());
             ps.setDate(4, Date.valueOf(fields.date()));
             ps.setString(5, fields.note());
+            ps.setObject(6, fields.corrects(), java.sql.Types.BIGINT);
             return ps;
         }, keys);
         return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null, false, null);
@@ -226,7 +232,8 @@ public class ClaimStore {
      * Change a draft claim on the sheet; null when the sheet has no such claim. Refused (nothing
      * written) when the claim is no longer a draft.
      */
-    public Claim update(String sheetId, long id, ClaimFields fields) throws ClaimNotDraftException {
+    public Claim update(String sheetId, long id, ClaimFields fields)
+            throws ClaimNotDraftException, InvalidSheetRequestException {
         List<Claim> owner = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
         if (owner.isEmpty()) {
@@ -235,9 +242,11 @@ public class ClaimStore {
         if (!ClaimStatus.DRAFT.equals(owner.get(0).status())) {
             throw new ClaimNotDraftException();
         }
-        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? "
+        refuseBadCorrection(sheetId, owner.get(0).personId(), fields);
+        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
-                fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId, ClaimStatus.DRAFT);
+                fields.amount(), Date.valueOf(fields.date()), fields.note(), fields.corrects(), id, sheetId,
+                ClaimStatus.DRAFT);
         if (n != 1) {
             throw new ClaimNotDraftException();
         }
@@ -254,7 +263,26 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number,
             String due, String openedBy, boolean stated, String statedDue) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue);
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects());
+    }
+
+    /**
+     * A correction (negative amount) is refused unless the number it corrects is that of a SETTLED claim of
+     * the same person on the sheet.
+     */
+    private void refuseBadCorrection(String sheetId, long personId, ClaimFields fields)
+            throws InvalidSheetRequestException {
+        if (!fields.correction()) {
+            return;
+        }
+        Integer n = fields.corrects() == null ? Integer.valueOf(0)
+                : jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                        + "AND number = ? AND status = ?", Integer.class, sheetId, personId, fields.corrects(),
+                        ClaimStatus.SETTLED);
+        if (n == null || n == 0) {
+            throw new InvalidSheetRequestException(
+                    "A correction must name the number of a settled claim of the same person.");
+        }
     }
 
     /** Remove every claim (test reset). */

@@ -23,7 +23,7 @@ public class CreateClaim {
         String sheet = SheetIds.check(sheetId);
         long person = Ids.parse(personId, ClaimStore.NO_PERSON);
         ClaimFields dated = fields.date() != null ? fields
-                : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
+                : fields.dated(sheets.today(sheet));
         periods.refuseIfClosed(sheet, dated.date());
         people.refuseIfRetiredBefore(sheet, person, dated.date());
         Rollup.Snapshot before = rollup.snapshot(sheet);

@@ -23,6 +23,13 @@ export interface Claim {
   stated: boolean;
   /** The figure the last statement bound it to (two decimals); null when it had none. */
   statedDue: string | null;
+  /** The number of the settled claim this correction (a negative amount) corrects; null for any other claim. */
+  corrects: number | null;
+}
+
+/** Whether a claim is a correction: a negative amount, due with no floor and no late charge. */
+export function isCorrection(c: Pick<Claim, 'amount'>): boolean {
+  return c.amount.trim().startsWith('-');
 }
 
 /** A claim starts DRAFT, is opened (OPEN) then settled (SETTLED); a DRAFT or OPEN claim can be voided (VOID). */
@@ -49,6 +56,8 @@ export interface ClaimInput {
   amount: string;
   date: string;
   note: string;
+  /** The number of the settled claim a correction corrects; blank for none. */
+  corrects: string;
 }
 
 /** The claims endpoints of a sheet. */
@@ -78,22 +87,27 @@ export class ClaimsApi {
   }
 }
 
-const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
+const AMOUNT = /^-?\d{1,12}(\.\d{1,2})?$/;
 
-/** Whether an entered amount is 0.00 or more with up to two decimals. */
+/** Whether an entered amount has up to two decimals (negative for a correction). */
 export function validAmount(amount: string): boolean {
   return AMOUNT.test(amount.trim());
 }
 
 /** An amount ("12.5", "3.40") in whole cents, so sums stay exact. */
 export function toCents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const text = amount.trim();
+  const negative = text.startsWith('-');
+  const [whole, frac = ''] = (negative ? text.slice(1) : text).split('.');
+  const cents = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -cents : cents;
 }
 
 /** Whole cents shown with two decimals. */
 export function formatCents(cents: number): string {
-  const whole = Math.floor(cents / 100);
-  const frac = String(cents % 100).padStart(2, '0');
-  return `${whole}.${frac}`;
+  const sign = cents < 0 ? '-' : '';
+  const abs = Math.abs(cents);
+  const whole = Math.floor(abs / 100);
+  const frac = String(abs % 100).padStart(2, '0');
+  return `${sign}${whole}.${frac}`;
 }

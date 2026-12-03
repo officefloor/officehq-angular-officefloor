@@ -6,9 +6,15 @@ package net.officefloor.hq.app.claim;
  * due: the figure fixed when it was settled (two decimals), null while its due is live (not settled, or
  * settled while its grade had no rate), and openedBy: the user who opened it (null if never opened);
  * stated: whether the person's last statement bound it, statedDue the figure it was bound to (two
- * decimals; null when it had none).
+ * decimals; null when it had none); corrects: the number of the settled claim a correction (negative
+ * amount) corrects, null for any other claim.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         Long number, String due, String openedBy,
-        boolean stated, String statedDue) {
+        boolean stated, String statedDue, Long corrects) {
+
+    /** Whether this claim is a correction: a negative amount, due with no floor and no late charge. */
+    public boolean correction() {
+        return amount.startsWith("-");
+    }
 }

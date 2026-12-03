@@ -48,7 +48,7 @@ public class QuickAdd {
 
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim added = claims.add(sheet, person.id(),
-                new ClaimFields(fields.claim().amount(), today, fields.claim().note()));
+                fields.claim().dated(today));
         audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + by + " person=" + person.name() + " amount="
                 + added.amount() + " date=" + added.date());
         rollup.report(sheet, by, before);
