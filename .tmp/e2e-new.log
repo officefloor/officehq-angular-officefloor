@@ -1,0 +1,12 @@
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/202611221-ao/tmp
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › acceptance.spec.ts:6:7 › deferred bound counts › deferred bound counts (8.1s)
+  ✓  2 [chromium] › acceptance.spec.ts:122:7 › deferred bound counts › deferred bound counts scenario 1 (1.1m)
+  ✓  3 [chromium] › acceptance.spec.ts:777:7 › deferred bound counts › deferred bound counts scenario 2 (27.7s)
+  ✓  4 [chromium] › acceptance.spec.ts:1410:7 › deferred bound counts › deferred bound counts scenario 3 (41.2s)
+
+  Slow test file: [chromium] › acceptance.spec.ts (2.4m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (2.4m)

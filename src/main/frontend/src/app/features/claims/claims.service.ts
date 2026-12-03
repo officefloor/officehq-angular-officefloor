@@ -673,13 +673,14 @@ export class Claims {
   }
 
   /**
-   * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral) with a
-   * deferred-until date after the sheet's today. Until then it
+   * Whether a claim is deferred now: OPEN (or voided, or settled while bound, which keep its deferral) with a
+   * deferred-until date after the sheet's today, and not bound by a statement (the deferral of a bound claim
+   * takes effect only once the binding ends). Until then it
    * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
    */
   deferred(c: Claim): boolean {
     const today = this.session.figureToday();
-    return (c.status === 'OPEN' || c.status === 'VOID') && !!c.deferUntil && !!today && c.deferUntil > today;
+    return (c.status === 'OPEN' || c.status === 'VOID' || c.status === 'SETTLED') && !c.stated && !!c.deferUntil && !!today && c.deferUntil > today;
   }
 
   /** The date a claim was last deferred until (kept once the deferral has passed); blank when never deferred. */

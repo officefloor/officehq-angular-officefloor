@@ -9,7 +9,7 @@ package net.officefloor.hq.app.claim;
  * claims are listed by, newest (highest) first, and dueBy the due-by fixed when it was created (yyyy-mm-dd), and log its
  * status log, oldest first: "<STATUS> by <user> on <date> due=<due>", and deferUntil the date an OPEN claim was
  * deferred until (null when never deferred), and deferred whether it is deferred now: OPEN with that date after the
- * sheet's today (a deferred claim counts in no total, is not overdue, cannot be settled and is left unbound by a
+ * sheet's today and the claim unbound (a deferred claim counts in no total, is not overdue, cannot be settled and is left unbound by a
  * statement), and proofs the number of proofs added to it, and splitFrom the number of the claim it was split from (null for
  * a claim that was not split off another), and lockedBy the user whose open editor locks it for everyone else
  * (null when no editor holds it), and lateEntry whether it was added while its period was soft-closed, and reminded the last day (yyyy-mm-dd) a reminder was

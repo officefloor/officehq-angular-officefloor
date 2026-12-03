@@ -34,11 +34,12 @@ public class ClaimRepository {
             (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of(), rs.getString("review_assigned"));
 
     /**
-     * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
-     * deferred-until date after its sheet's today. Worked in
+     * Whether a claim is deferred now: OPEN (or voided, or settled while bound, which keep its deferral), with a
+     * deferred-until date after its sheet's today, and not bound by a statement (a bound claim's deferral takes
+     * effect only once the binding ends). Worked in
      * the query so every figure taken in the same transaction sees the sheet's today as it now stands.
      */
-    private static final String DEFERRED = "(status IN ('OPEN', 'VOID') AND defer_until IS NOT NULL AND defer_until > "
+    private static final String DEFERRED = "(status IN ('OPEN', 'VOID', 'SETTLED') AND NOT stated AND defer_until IS NOT NULL AND defer_until > "
             + "(SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)) AS deferred";
 
     private final JdbcTemplate jdbc;

@@ -156,9 +156,9 @@ public class TakeStatement {
         statement.set(new StatementResponse(people.find(id, pid).orElseThrow(), claims.listOf(id, pid)));
     }
 
-    /** A claim taken as it stood on a date: deferred when OPEN with its defer-until date after it. */
+    /** A claim taken as it stood on a date: deferred when OPEN (or settled while bound), unbound, with its defer-until date after it. */
     private static ClaimResponse deferredOn(ClaimResponse c, String date) {
-        boolean deferred = "OPEN".equals(c.status()) && c.deferUntil() != null && c.deferUntil().compareTo(date) > 0;
+        boolean deferred = ("OPEN".equals(c.status()) || "SETTLED".equals(c.status())) && !c.stated() && c.deferUntil() != null && c.deferUntil().compareTo(date) > 0;
         return new ClaimResponse(c.id(), c.personId(), c.amount(), c.date(), c.note(), c.status(), c.number(),
                 c.settledDue(), c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.listed(), c.dueBy(), c.log(),
                 c.deferUntil(), deferred, c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.reminded(), c.ref(), c.tags(), c.voidReason(), c.comments(), c.batch(), c.lines(), c.added(), c.waived(), c.photoProofs(), c.held(), c.shares(), c.reviewAssigned());
