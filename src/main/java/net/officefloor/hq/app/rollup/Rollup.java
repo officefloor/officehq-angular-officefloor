@@ -58,25 +58,104 @@ public class Rollup {
         this.audit = audit;
     }
 
-    public Snapshot snapshot(String sheetId) {
-        String today = sheets.today(sheetId).toString();
-        List<Rate> rateList = rates.list(sheetId);
-        List<Claim> claimList = claims.list(sheetId);
-        // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
-        SettingsStore.History floors = settings.history(sheetId, SettingsStore.FLOOR);
-        SettingsStore.History latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
-        BigDecimal cap = settings.cap(sheetId);
-        // a grade's grace in force on a claim's date shifts when it is overdue (its due-by stays as it is)
-        Map<String, SettingsStore.History> graces = new java.util.HashMap<>();
-        for (String g : SettingsStore.GRADES) {
-            graces.put(g, settings.history(sheetId, SettingsStore.graceKey(g)));
+    /** What a claim's due depends on, read once per sheet. */
+    private final class Context {
+        final String today;
+        final java.time.LocalDate todayDate;
+        final List<Rate> rateList;
+        final List<Claim> claimList;
+        final SettingsStore.History floors;
+        final SettingsStore.History latePcts;
+        final java.util.function.BiFunction<String, java.time.LocalDate, Integer> graceOn;
+        final java.time.LocalDate policy;
+
+        Context(String sheetId) {
+            today = sheets.today(sheetId).toString();
+            todayDate = java.time.LocalDate.parse(today);
+            rateList = rates.list(sheetId);
+            claimList = claims.list(sheetId);
+            // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
+            floors = settings.history(sheetId, SettingsStore.FLOOR);
+            latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
+            // a grade's grace in force on a claim's date shifts when it is overdue (its due-by stays as it is)
+            Map<String, SettingsStore.History> graces = new java.util.HashMap<>();
+            for (String g : SettingsStore.GRADES) {
+                graces.put(g, settings.history(sheetId, SettingsStore.graceKey(g)));
+            }
+            graceOn = (g, d) -> {
+                SettingsStore.History h = graces.get(g);
+                return h == null ? null : h.daysOn(d, null);
+            };
+            policy = claims.policyDate(sheetId);
         }
-        java.util.function.BiFunction<String, java.time.LocalDate, Integer> graceOn = (g, d) -> {
-            SettingsStore.History h = graces.get(g);
-            return h == null ? null : h.daysOn(d, null);
-        };
-        java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
-        java.time.LocalDate policy = claims.policyDate(sheetId);
+
+        String overdueFrom(Claim c, String grade) {
+            return SettingsStore.overdueFrom(c.dueBy(), c.date(), grade, graceOn);
+        }
+
+        /** A claim's due under the given rates: its figure, late charge and floor; null when none. */
+        BigDecimal due(Claim c, String grade, List<Rate> under) {
+            RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
+            BigDecimal figure = figure(c, under, grade, rounding);
+            if (c.due() == null && !c.correction()) {
+                // the late charge on the rate (or stated) figure, then the floor in force on its date last
+                figure = LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
+                        d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
+                figure = SettingsStore.floored(figure,
+                        floors.decimalOn(java.time.LocalDate.parse(c.date()), SettingsStore.DEFAULT_FLOOR));
+            }
+            return figure;
+        }
+    }
+
+    /** A rate preview: how many claims' dues would change and the sum of the changes. */
+    public record Preview(int count, String diff) {
+    }
+
+    /**
+     * How many OPEN and PENDING claims of people on the grade (in force on the claim's date) would show a
+     * different due were the rate to apply to the grade on every date, and the sum of the differences
+     * (new minus current). Nothing is written.
+     */
+    public Preview preview(String sheetId, String grade, BigDecimal rate) {
+        Context ctx = new Context(sheetId);
+        List<Rate> candidate = new java.util.ArrayList<>();
+        for (Rate r : ctx.rateList) {
+            if (!r.grade().equals(grade)) {
+                candidate.add(r);
+            }
+        }
+        candidate.add(new Rate(grade, rate.setScale(2).toPlainString(), null, null));
+        Map<Long, Person> byId = new java.util.HashMap<>();
+        for (Person p : people.list(sheetId)) {
+            byId.put(p.id(), p);
+        }
+        int count = 0;
+        BigDecimal diff = BigDecimal.ZERO.setScale(2);
+        for (Claim c : ctx.claimList) {
+            Person p = byId.get(c.personId());
+            if (p == null || !ClaimStatus.open(c.status()) || !grade.equals(GradeFrom.on(p.grades(), c.date()))) {
+                continue;
+            }
+            BigDecimal now = ctx.due(c, grade, ctx.rateList);
+            BigDecimal then = ctx.due(c, grade, candidate);
+            BigDecimal a = now == null ? BigDecimal.ZERO : now;
+            BigDecimal b = then == null ? BigDecimal.ZERO : then;
+            if (!Objects.equals(now == null ? null : now.setScale(2, RoundingMode.HALF_EVEN),
+                    then == null ? null : then.setScale(2, RoundingMode.HALF_EVEN))) {
+                count++;
+                diff = diff.add(b.subtract(a));
+            }
+        }
+        return new Preview(count, text(diff));
+    }
+
+    public Snapshot snapshot(String sheetId) {
+        Context ctx = new Context(sheetId);
+        String today = ctx.today;
+        List<Rate> rateList = ctx.rateList;
+        List<Claim> claimList = ctx.claimList;
+        BigDecimal cap = settings.cap(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dueFigures = new java.util.ArrayList<>();
@@ -91,17 +170,9 @@ public class Rollup {
                     continue;
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
-                java.time.LocalDate claimDate = java.time.LocalDate.parse(c.date());
                 String grade = GradeFrom.on(p.grades(), c.date());
-                BigDecimal figure = figure(c, rateList, grade, rounding);
-                String overdueFrom = SettingsStore.overdueFrom(c.dueBy(), c.date(), grade, graceOn);
-                if (c.due() == null && !c.correction()) {
-                    // the late charge on the rate (or stated) figure, then the floor in force on its date last
-                    figure = LateCharge.withCharge(figure, c.status(), overdueFrom, todayDate,
-                            d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
-                    figure = SettingsStore.floored(figure, floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR));
-                }
+                BigDecimal figure = ctx.due(c, grade, rateList);
+                String overdueFrom = ctx.overdueFrom(c, grade);
                 if (figure != null) {
                     due = due.add(figure);
                     anyFigure = true;

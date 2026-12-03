@@ -1,7 +1,7 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { GRADES } from '../people/people-api';
-import { Rate, RatesApi, rateOn, validFrom, validRate } from './rates-api';
+import { Rate, RatePreview, RatesApi, rateOn, validFrom, validRate } from './rates-api';
 
 // The sheet's rates (per grade, each from a date or from the start, and
 // optionally through a to-date), the rate in force on the
@@ -50,6 +50,37 @@ import { Rate, RatesApi, rateOn, validFrom, validRate } from './rates-api';
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
+        }
+      </form>
+      <form data-testid="rate-preview-form" (submit)="runPreview($event)">
+        <label for="rate-preview-grade">Preview grade</label>
+        <select
+          id="rate-preview-grade"
+          data-testid="rate-preview-grade"
+          [value]="previewGrade()"
+          (change)="previewGrade.set(asValue($event)); previewError.set(null); preview.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          data-testid="rate-preview-pct"
+          inputmode="decimal"
+          [value]="previewPct()"
+          (input)="previewPct.set(asValue($event)); previewError.set(null); preview.set(null)"
+        />
+        <button type="submit" data-testid="rate-preview">Preview</button>
+        @if (previewError(); as err) {
+          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
+        }
+        @if (preview(); as p) {
+          <p aria-live="polite">
+            Claims that would change: <span data-testid="rate-preview-count">{{ p.count }}</span>;
+            difference: <span data-testid="rate-preview-diff">{{ p.diff }}</span>
+          </p>
         }
       </form>
       <table data-testid="rate-current-list">
@@ -110,6 +141,21 @@ export class Rates {
     return m;
   });
   protected readonly error = signal<string | null>(null);
+  protected readonly previewGrade = signal<string>('A');
+  protected readonly previewPct = signal('');
+  protected readonly preview = signal<RatePreview | null>(null);
+  protected readonly previewError = signal<string | null>(null);
+  private previewBusy = false;
+
+  constructor() {
+    // a preview is of the rates and claims as they were: reloaded or changed rates clear it
+    effect(() => {
+      this.rates();
+      this.session.sheetId();
+      this.preview.set(null);
+    });
+  }
+
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
   private busy = false;
 
@@ -164,6 +210,35 @@ export class Rates {
       error: (e: unknown) => {
         this.busy = false;
         this.error.set(errorText(e));
+      },
+    });
+  }
+
+  protected runPreview(event: Event): void {
+    event.preventDefault();
+    if (this.previewBusy) return;
+    this.previewError.set(null);
+    this.preview.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.previewError.set('Load a sheet first.');
+      return;
+    }
+    const rate = this.previewPct().trim();
+    if (!validRate(rate)) {
+      this.previewError.set('Enter a rate from 0.00 to 100.00 with up to two decimals.');
+      return;
+    }
+    this.previewBusy = true;
+    this.api.preview(sheet, this.previewGrade(), rate).subscribe({
+      next: (p) => {
+        this.previewBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.preview.set(p);
+      },
+      error: (e: unknown) => {
+        this.previewBusy = false;
+        this.previewError.set(errorText(e));
       },
     });
   }

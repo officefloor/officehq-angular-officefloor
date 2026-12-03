@@ -1,0 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRate
+  next: preview
+preview:
+  class: net.officefloor.hq.app.rate.PreviewRate
+  govern: [ readonly-transaction ]

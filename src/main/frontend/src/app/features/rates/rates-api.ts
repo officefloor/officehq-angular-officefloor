@@ -22,6 +22,12 @@ export interface RateInput {
   to: string;
 }
 
+/** A rate preview: the claims whose due would change and the sum of the changes (two decimals). */
+export interface RatePreview {
+  count: number;
+  diff: string;
+}
+
 /** The rates endpoints of a sheet. */
 @Injectable({ providedIn: 'root' })
 export class RatesApi {
@@ -37,6 +43,11 @@ export class RatesApi {
 
   set(sheetId: string, rate: RateInput): Observable<Rate> {
     return this.http.put<Rate>(this.base(sheetId), rate);
+  }
+
+  /** How many open or pending claims of a grade would change due under a candidate rate; nothing is saved. */
+  preview(sheetId: string, grade: string, rate: string): Observable<RatePreview> {
+    return this.http.post<RatePreview>(`${this.base(sheetId)}/preview`, { grade, rate, from: '', to: '' });
   }
 }
 
