@@ -1,0 +1,165 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 6ab014467..e52b3dbaf 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -148,6 +148,11 @@ export class ClaimsApi {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/person`, { personId });
+   }
+ 
++  /** Re-settle a SETTLED claim at the figure it would have today as an open, unbound claim (a steward only). */
++  resettle(sheetId: string, id: number): Observable<Claim> {
++    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/resettle`, {});
++  }
++
+   /** Change a claim's status; a reject carries its reason. */
+   changeStatus(sheetId: string, id: number, action: ClaimAction, reason?: string): Observable<Claim> {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action, reason: reason ?? null });
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 7fb8f4e71..f566eb031 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -92,6 +92,9 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
+             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
+               Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
++            <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
++              Re-settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
+             <button type="button" data-testid="claim-void" (click)="act(c, 'void')">
+               Void<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
+@@ -251,6 +254,26 @@ export class PersonClaims {
+     });
+   }
+ 
++  /** Re-settle a SETTLED claim at today's figure (a steward only; the server refuses anything else). */
++  protected resettle(c: Claim): void {
++    this.actionError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
++      return;
++    }
++    this.api.resettle(sheet, c.id).subscribe({
++      next: (claim) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.saved.emit(claim);
++      },
++      error: (e: unknown) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.actionError.set({ id: c.id, text: errorText(e) });
++      },
++    });
++  }
++
+   /**
+    * Open, settle, void, approve or reject a claim (a reject carries its reason); the server refuses a
+    * change its status or the user's role does not allow.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index d30f42ae8..231405f77 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -136,6 +136,42 @@ public class ClaimStore {
+         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
+     }
+ 
++    /** A re-settle: the claim as it was and as it is now. */
++    public record Resettled(Claim before, Claim after) {
++    }
++
++    /**
++     * Re-settle a SETTLED claim on the sheet: freeze it again at the figure it would have today as an OPEN
++     * claim bound by no statement (today's rates, grades, floor and late charge), and log a SETTLED line.
++     * Refused (nothing written) when there is no such claim or it is not SETTLED.
++     */
++    public Resettled resettle(String sheetId, long id, String user) throws InvalidSheetRequestException {
++        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
++                ClaimStore::row, id, sheetId);
++        if (found.isEmpty()) {
++            throw new InvalidSheetRequestException(NO_CLAIM);
++        }
++        Claim claim = found.get(0);
++        String refusal = "Only a settled claim can be re-settled.";
++        if (!ClaimStatus.SETTLED.equals(claim.status())) {
++            throw new InvalidSheetRequestException(refusal);
++        }
++        Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
++                ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
++                claim.listed(), claim.dueBy(), List.of());
++        java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
++        int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
++                settledDue, id, sheetId, ClaimStatus.SETTLED);
++        if (n != 1) {
++            throw new InvalidSheetRequestException(refusal);
++        }
++        Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
++                claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
++                claim.corrects(), claim.listed(), claim.dueBy(), List.of());
++        log(sheetId, after, user);
++        return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
++    }
++
+     /**
+      * A claim's due as it stands now: its amount times the rate of the grade its person held on the
+      * claim's date, in force on that date (the one with the latest from-date on or before it; no from-date applies from the
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java b/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java
+new file mode 100644
+index 000000000..596031279
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ResettleClaim.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * PUT /api/sheets/{sheetId}/claims/{claimId}/resettle: a steward re-settles a SETTLED claim, freezing it again
++ * at the figure it would have today as an open claim bound by no statement, audits it (CLAIM_RESETTLED with
++ * old= and new= figures, then the roll-up) and answers with it. Refused, writing nothing, for anyone but a
++ * steward, a claim of any other status, or a claim dated in a closed period.
++ */
++public class ResettleClaim {
++    public void resettle(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            ClaimStore store, PeriodStore periods, SettingsStore settings,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
++            ObjectResponse<Claim> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
++        String by = SignedInUser.name(user);
++        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
++            throw new InvalidSheetRequestException("Only a steward can re-settle a claim.");
++        }
++        Claim existing = store.find(sheet, id);
++        if (existing != null) {
++            periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
++        }
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        ClaimStore.Resettled resettled = store.resettle(sheet, id, by);
++        Claim after = resettled.after();
++        String old = resettled.before().due();
++        audit.record("CLAIM_RESETTLED sheet=" + sheet + " by=" + by + " person="
++                + store.personName(sheet, after.personId()) + " amount=" + after.amount() + " date=" + after.date()
++                + (after.number() != null ? " number=" + after.number() : "")
++                + " old=" + (old != null ? old : "n/a") + " new=" + (after.due() != null ? after.due() : "n/a"));
++        rollup.report(sheet, by, before);
++        response.send(after);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml
+new file mode 100644
+index 000000000..623839d1c
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml
+@@ -0,0 +1,3 @@
++resettle:
++  class: net.officefloor.hq.app.claim.ResettleClaim
++  govern: [ transaction ]
