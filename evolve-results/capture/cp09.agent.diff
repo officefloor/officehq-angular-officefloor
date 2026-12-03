@@ -1,0 +1,200 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 4cee5fe11..0cc0c45f9 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -10,6 +10,8 @@ export interface Claim {
+   date: string;
+   note: string;
+   status: ClaimStatus;
++  /** The claim's number on the sheet, given when it is opened; null for a draft or a voided claim. */
++  number: number | null;
+ }
+ 
+ /** A claim starts DRAFT, is opened (OPEN) then settled (SETTLED); a DRAFT or OPEN claim can be voided (VOID). */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index ca4aeb8e2..fad479fcf 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -49,6 +49,7 @@ import { dueCents } from '../rates/rates-api';
+             <span data-testid="claim-note">{{ c.note }}</span>
+             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
+             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
++            <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
+             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
+               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index d52fefbc1..d45c47664 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -27,10 +27,13 @@ public class ChangeClaimStatus {
+         if (transition == null) {
+             throw new InvalidSheetRequestException("Choose open, settle or void.");
+         }
+-        Claim changed = store.changeStatus(sheet, id, transition);
++        ClaimStore.Changed change = store.changeStatus(sheet, id, transition);
++        Claim changed = change.after();
++        // a voided claim's line carries the number it had
++        Long number = changed.number() != null ? changed.number() : change.before().number();
+         audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
+                 + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
+-                + changed.date());
++                + changed.date() + (number != null ? " number=" + number : ""));
+         response.send(changed);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index a5a8f55c6..d7e75e48b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -2,7 +2,8 @@ package net.officefloor.hq.app.claim;
+ 
+ /**
+  * A claim as the screen sees it: its amount with two decimals, its date (yyyy-mm-dd), note and status
+- * (DRAFT, OPEN, SETTLED or VOID).
++ * (DRAFT, OPEN, SETTLED or VOID) and number (given when opened; null for a draft or a voided claim).
+  */
+-public record Claim(long id, long personId, String amount, String date, String note, String status) {
++public record Claim(long id, long personId, String amount, String date, String note, String status,
++        Long number) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 2d7b93d4b..80fc660c7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
+ import java.sql.Statement;
+ import java.util.List;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetStore;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.jdbc.support.GeneratedKeyHolder;
+ import org.springframework.stereotype.Service;
+@@ -17,9 +18,11 @@ public class ClaimStore {
+     static final String NO_CLAIM = "No such claim on this sheet.";
+ 
+     private final JdbcTemplate jdbc;
++    private final SheetStore sheets;
+ 
+-    public ClaimStore(JdbcTemplate jdbc) {
++    public ClaimStore(JdbcTemplate jdbc, SheetStore sheets) {
+         this.jdbc = jdbc;
++        this.sheets = sheets;
+     }
+ 
+     public List<Claim> list(String sheetId) {
+@@ -27,18 +30,22 @@ public class ClaimStore {
+                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
+     }
+ 
+-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status";
++    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number";
+ 
+     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6));
++                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class));
+     }
+ 
+     /**
+      * Move a claim on the sheet to the transition's status; refused (nothing written) when there is no
+      * such claim or its status does not allow the change.
+      */
+-    public Claim changeStatus(String sheetId, long id, ClaimStatus.Transition transition)
++    /** A status change: the claim as it was and as it is now. */
++    public record Changed(Claim before, Claim after) {
++    }
++
++    public Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition)
+             throws InvalidSheetRequestException {
+         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                 ClaimStore::row, id, sheetId);
+@@ -49,12 +56,29 @@ public class ClaimStore {
+         if (!transition.from().contains(claim.status())) {
+             throw new InvalidSheetRequestException(transition.refusal());
+         }
+-        int n = jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+-                transition.to(), id, sheetId, claim.status());
++        Long number = claim.number();
++        if (ClaimStatus.OPEN.equals(transition.to())) {
++            number = nextNumber(sheetId);
++        } else if (ClaimStatus.VOID.equals(transition.to())) {
++            number = null;
++        }
++        int n = jdbc.update("UPDATE claim SET status = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?",
++                transition.to(), number, id, sheetId, claim.status());
+         if (n != 1) {
+             throw new InvalidSheetRequestException(transition.refusal());
+         }
+-        return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), transition.to());
++        return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
++                transition.to(), number));
++    }
++
++    /**
++     * The sheet's next claim number, taken in one atomic statement: the row lock on the sheet makes
++     * claims opened at the same moment wait for each other, so numbers have no gaps and no repeats.
++     */
++    private long nextNumber(String sheetId) {
++        sheets.today(sheetId); // the sheet row exists from its first load; make sure of it
++        return jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
++                + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
+     }
+ 
+     public Claim add(String sheetId, long personId, ClaimFields fields) throws InvalidSheetRequestException {
+@@ -75,7 +99,7 @@ public class ClaimStore {
+             ps.setString(5, fields.note());
+             return ps;
+         }, keys);
+-        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT);
++        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null);
+     }
+ 
+     /** Change a claim on the sheet; null when the sheet has no such claim. */
+@@ -87,7 +111,7 @@ public class ClaimStore {
+         }
+         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+                 fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
+-        return claim(id, owner.get(0).personId(), fields, owner.get(0).status());
++        return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number());
+     }
+ 
+     /** The name of a person on the sheet (as it is now). */
+@@ -96,9 +120,9 @@ public class ClaimStore {
+                 personId, sheetId);
+     }
+ 
+-    private static Claim claim(long id, long personId, ClaimFields fields, String status) {
++    private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number) {
+         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
+-                fields.note(), status);
++                fields.note(), status, number);
+     }
+ 
+     /** Remove every claim (test reset). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+index 9b7529c44..76d9c6d2b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+@@ -26,7 +26,8 @@ public class UpdateClaim {
+             throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
+         }
+         audit.record("CLAIM_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
+-                + store.personName(sheet, updated.personId()) + " amount=" + updated.amount() + " date=" + updated.date());
++                + store.personName(sheet, updated.personId()) + " amount=" + updated.amount() + " date=" + updated.date()
++                + (updated.number() != null ? " number=" + updated.number() : ""));
+         response.send(updated);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V7__claim_number.sql b/src/main/resources/db/migration/V7__claim_number.sql
+new file mode 100644
+index 000000000..ed8cabd9c
+--- /dev/null
++++ b/src/main/resources/db/migration/V7__claim_number.sql
+@@ -0,0 +1,6 @@
++-- A claim's number: given when it is opened, the sheet's next number (1, 2, ...), no gaps and never
++-- reused. A draft has none; voiding a claim clears it (the number is not handed out again).
++-- sheet.last_claim_number is the last number handed out on the sheet.
++ALTER TABLE sheet ADD COLUMN last_claim_number BIGINT DEFAULT 0 NOT NULL;
++ALTER TABLE claim ADD COLUMN number BIGINT;
++CREATE UNIQUE INDEX claim_sheet_number ON claim (sheet_id, number);
