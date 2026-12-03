@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, statusAt, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
@@ -375,7 +375,7 @@ export class People {
     return { count, cents };
   });
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
-  /** Each person's live due-total per period in cents: the dues of their counted claims dated in it. */
+  /** Each person's live due-total per period in cents: the dues (as shown now) of their claims dated in it that counted at its end. */
   private readonly livePersonPeriodCents = computed(() => {
     const byPerson = new Map<number, Map<string, number>>();
     const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
@@ -383,10 +383,12 @@ export class People {
     const floor = this.session.floorOn();
     const late = this.session.late();
     for (const c of this.claims()) {
-      if (!counts(c, this.heldClaim(c, holds))) continue;
       const period = periodOf(this.periods(), c.date);
       const grades = gradesOf.get(c.personId);
       if (period === null || grades === undefined) continue;
+      // counted by the status the claim had at the end of the period's last day
+      const status = statusAt(c, period.to);
+      if (status === null || !counts({ ...c, status }, this.heldClaim(c, holds))) continue;
       const cents = byPerson.get(c.personId) ?? new Map<string, number>();
       cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
       byPerson.set(c.personId, cents);

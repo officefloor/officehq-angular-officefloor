@@ -95,6 +95,23 @@ export function counts(c: Claim, held = false): boolean {
   return c.status === 'SETTLED' || (isOpen(c) && !held);
 }
 
+const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
+
+/**
+ * The status a claim had at the end of a day (yyyy-mm-dd) as its status log records it: that of its last
+ * line dated on or before it; null when it had none then (added after it). A claim with no log is taken
+ * at its status now.
+ */
+export function statusAt(c: Pick<Claim, 'status' | 'log'>, date: string): ClaimStatus | null {
+  if (!c.log?.length) return c.status;
+  let status: ClaimStatus | null = null;
+  for (const line of c.log) {
+    const m = LOG_LINE.exec(line);
+    if (m && m[2] <= date) status = m[1] as ClaimStatus;
+  }
+  return status;
+}
+
 /** The whole cents of the claims that count toward the totals (`held`: whether the claim is held). */
 export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
   return claims.reduce((sum, c) => (counts(c, held(c)) ? sum + toCents(c.amount) : sum), 0);

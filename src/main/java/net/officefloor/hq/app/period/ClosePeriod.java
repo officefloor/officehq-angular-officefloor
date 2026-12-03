@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * POST /api/sheets/{sheetId}/periods/{periodName}/close: close a period, fixing its due-total (the
- * figures of the counted claims dated in it) as it is now; audit it and answer with it.
+ * figures of the claims dated in it counted by their status at its end) as it is now; audit it and answer with it.
  */
 public class ClosePeriod {
     public void close(@PathVariable("sheetId") String sheetId, @PathVariable("periodName") String periodName,
@@ -39,7 +39,7 @@ public class ClosePeriod {
         for (Claim c : claims.list(sheet)) {
             LocalDate date = LocalDate.parse(c.date());
             Person person = onSheet.get(c.personId());
-            if (person == null || !ClaimStatus.counts(c, person, today) || date.isBefore(from) || date.isAfter(to)) {
+            if (person == null || !ClaimStatus.countsAtEnd(c, person, today, period.to()) || date.isBefore(from) || date.isAfter(to)) {
                 continue;
             }
             BigDecimal figure = claims.shown(sheet, c);

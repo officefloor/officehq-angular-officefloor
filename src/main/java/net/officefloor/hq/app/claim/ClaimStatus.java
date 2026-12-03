@@ -52,6 +52,37 @@ public final class ClaimStatus {
         return !c.deferredOn(today) && counts(c.status(), p.heldOn(c.date()) && !bound(c));
     }
 
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=\\S*$");
+
+    /**
+     * The status a claim had at the end of the given day (yyyy-mm-dd) as its status log records it: the
+     * status of its last line dated on or before it; null when it had none then (added after it). A claim
+     * with no log at all is taken at its status now.
+     */
+    public static String statusAt(Claim c, String date) {
+        if (c.log() == null || c.log().isEmpty()) {
+            return c.status();
+        }
+        String status = null;
+        for (String line : c.log()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(line);
+            if (m.matches() && m.group(2).compareTo(date) <= 0) {
+                status = m.group(1);
+            }
+        }
+        return status;
+    }
+
+    /**
+     * Whether a person's claim counts in a period ending on the given day: by the status it had at the end
+     * of that day, left out when deferred (on the sheet's today) or held as the live rules say.
+     */
+    public static boolean countsAtEnd(Claim c, net.officefloor.hq.app.person.Person p, String today, String end) {
+        String status = statusAt(c, end);
+        return status != null && !c.deferredOn(today) && counts(status, p.heldOn(c.date()) && !bound(c));
+    }
+
     /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
     public static boolean bound(Claim c) {
         return c.stated() && !PENDING.equals(c.status());
