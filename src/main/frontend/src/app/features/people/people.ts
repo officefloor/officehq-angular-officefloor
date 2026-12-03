@@ -583,6 +583,9 @@ import { Grades } from '../grades/grades.service';
             @if (rowError()?.id === p.id) {
               <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
             }
+            <button type="button" data-testid="person-export" (click)="exportPerson(p, $event)">
+              Export<span class="visually-hidden"> {{ p.name }} as CSV</span>
+            </button>
             <app-person-plans [personId]="p.id" [personName]="p.name" />
             <app-person-claims [personId]="p.id" [personName]="p.name" [personGrades]="p.grades" />
           </li>
@@ -772,6 +775,42 @@ export class PeopleSection {
   /** How many people the last bulk hold held; null while one runs or before any. */
   protected readonly bulkHeld = signal<number | null>(null);
   protected readonly bulkHoldError = signal<string | null>(null);
+
+  /** Download the person's row as CSV: one line per cell, with the value as the row shows it. */
+  protected exportPerson(p: Person, event: Event): void {
+    if (this.rowError()?.id === p.id) this.rowError.set(null);
+    const row = (event.currentTarget as HTMLElement).closest('li');
+    if (!row) return;
+    const lines = ['cell,value'];
+    for (const cell of PeopleSection.exportCells) {
+      const value = row.querySelector(`[data-testid="${cell}"]`)?.textContent?.trim() ?? '';
+      lines.push(`${cell},${PeopleSection.csvField(value)}`);
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `person-${p.id}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url));
+  }
+
+  private static readonly exportCells = [
+    'person-name',
+    'person-grade',
+    'person-claimed',
+    'person-due-total',
+    'person-statement-count',
+    'person-overdue-total',
+    'person-hold',
+    'person-retired',
+    'person-aliases',
+    'person-score',
+  ];
+
+  private static csvField(value: string): string {
+    return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  }
 
   constructor() {
     // Re-read the people each time a sheet is loaded (or re-loaded).
