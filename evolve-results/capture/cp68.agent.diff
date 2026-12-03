@@ -1,0 +1,36 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 41d7e7b05..6f528d5c1 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -693,11 +693,28 @@ export class People {
+       .join(', ');
+   }
+ 
+-  /** A person's backing: their patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
++  /**
++   * A person's backing: their patrons' settled figures over their SETTLED claims dated within the 90
++   * days up to and including the sheet's today, each at its frozen figure (0.00 with none).
++   */
+   protected backingOf(p: Person): string {
+-    const due = this.dueCentsById();
++    const today = this.session.today();
++    if (today === null) return formatCents(0);
++    const since = addDays(today, -89);
++    const floor = this.session.floorOn();
++    const late = this.session.late();
++    const byId = new Map(this.people().map((x) => [x.id, x]));
+     let total = 0;
+-    for (const id of p.patronIds ?? []) total += due.get(id) ?? 0;
++    for (const id of p.patronIds ?? []) {
++      const patron = byId.get(id);
++      const claims = this.claimsOf(id);
++      for (const c of claims) {
++        if (c.status !== 'SETTLED' || c.date < since || c.date > today) continue;
++        total += c.due !== null
++          ? toCents(c.due)
++          : (claimDueCents(c, this.rates(), patron?.grades ?? [], floor, late, claims) ?? 0);
++      }
++    }
+     return formatCents(total);
+   }
+ 
