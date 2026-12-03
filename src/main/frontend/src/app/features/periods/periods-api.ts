@@ -15,6 +15,12 @@ export interface Period {
   personTotals?: Readonly<Record<string, string>>;
 }
 
+/** A generate done: how many periods were made, and those periods, by month. */
+export interface GenerateResult {
+  made: number;
+  periods: Period[];
+}
+
 /** The periods endpoints of a sheet. */
 @Injectable({ providedIn: 'root' })
 export class PeriodsApi {
@@ -31,6 +37,11 @@ export class PeriodsApi {
 
   add(sheetId: string, period: Period): Observable<Period> {
     return this.http.post<Period>(this.base(sheetId), period);
+  }
+
+  /** Make one period per calendar month from the from-date's month to the to-date's month. */
+  generate(sheetId: string, from: string, to: string): Observable<GenerateResult> {
+    return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate`, { from, to });
   }
 
   /** Close a period, fixing its due-total as it is now. */

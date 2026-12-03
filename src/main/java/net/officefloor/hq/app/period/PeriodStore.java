@@ -106,19 +106,38 @@ public class PeriodStore {
 
     /** Add a period; refused (nothing written) when its name is taken or its dates overlap another's. */
     public Period add(String sheetId, PeriodFields fields) throws InvalidSheetRequestException {
-        sheets.today(sheetId); // the sheet row exists; lock it so periods added at once wait for each other
+        lockSheet(sheetId);
+        String clash = clashes(sheetId, fields);
+        if (clash != null) {
+            throw new InvalidSheetRequestException(clash);
+        }
+        return insert(sheetId, fields);
+    }
+
+    /** Lock the sheet's row (creating it if new) so periods added at once wait for each other. */
+    public void lockSheet(String sheetId) {
+        sheets.today(sheetId);
         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), sheetId);
+    }
+
+    /** Why the period cannot be added (its name is taken or its dates overlap another's); null when it can. */
+    public String clashes(String sheetId, PeriodFields fields) {
         Integer named = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND name = ?",
                 Integer.class, sheetId, fields.name());
         if (named != null && named > 0) {
-            throw new InvalidSheetRequestException("A period named " + fields.name() + " already exists.");
+            return "A period named " + fields.name() + " already exists.";
         }
         List<String> overlaps = jdbc.query("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? "
                 + "AND to_date >= ? ORDER BY from_date", (rs, i) -> rs.getString(1), sheetId,
                 Date.valueOf(fields.to()), Date.valueOf(fields.from()));
         if (!overlaps.isEmpty()) {
-            throw new InvalidSheetRequestException("The dates overlap period " + overlaps.get(0) + ".");
+            return "The dates overlap period " + overlaps.get(0) + ".";
         }
+        return null;
+    }
+
+    /** Write a period already checked against the others. */
+    public Period insert(String sheetId, PeriodFields fields) {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()));
         return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of());

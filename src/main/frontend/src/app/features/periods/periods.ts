@@ -1,4 +1,4 @@
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { validFrom } from '../rates/rates-api';
 import { Period, PeriodsApi } from './periods-api';
@@ -42,6 +42,31 @@ export interface PeriodTotal {
         <button type="submit" data-testid="period-form-submit">Add period</button>
         @if (error(); as err) {
           <p role="alert" data-testid="period-form-error">{{ err }}</p>
+        }
+      </form>
+      <form data-testid="period-generate-form" aria-label="Generate monthly periods" (submit)="generate($event)">
+        <label for="period-generate-from">Generate from (yyyy-mm-dd)</label>
+        <input
+          id="period-generate-from"
+          data-testid="period-generate-from"
+          placeholder="yyyy-mm-dd"
+          [value]="genFrom()"
+          (input)="genFrom.set(asValue($event)); genError.set(null)"
+        />
+        <label for="period-generate-to">Generate to (yyyy-mm-dd)</label>
+        <input
+          id="period-generate-to"
+          data-testid="period-generate-to"
+          placeholder="yyyy-mm-dd"
+          [value]="genTo()"
+          (input)="genTo.set(asValue($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate">Generate monthly periods</button>
+        @if (generated() !== null) {
+          <span role="status">Made: <strong data-testid="period-generated">{{ generated() }}</strong></span>
+        }
+        @if (genError(); as err) {
+          <p role="alert" data-testid="period-generate-error">{{ err }}</p>
         }
       </form>
       <table data-testid="period-list">
@@ -99,6 +124,63 @@ export class Periods {
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
   private busy = false;
+
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  /** How many periods the last generate made; gone while the next one runs. */
+  protected readonly generated = signal<number | null>(null);
+  protected readonly genError = signal<string | null>(null);
+  private genBusy = false;
+
+  constructor() {
+    // A sheet loaded afresh starts with no generate result or refusal showing.
+    effect(() => {
+      this.session.sheetId();
+      this.generated.set(null);
+      this.genError.set(null);
+    });
+  }
+
+  /** Generate one period per calendar month between the two dates; months that clash are left out. */
+  protected generate(event: Event): void {
+    event.preventDefault();
+    if (this.genBusy) return;
+    this.generated.set(null);
+    this.genError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.genError.set('Load a sheet first.');
+      return;
+    }
+    const from = this.genFrom().trim() || (this.session.today() ?? '');
+    const to = this.genTo().trim();
+    if (!from || !validFrom(from)) {
+      this.genError.set('Enter a from-date as yyyy-mm-dd.');
+      return;
+    }
+    if (!to || !validFrom(to)) {
+      this.genError.set('Enter a to-date as yyyy-mm-dd.');
+      return;
+    }
+    if (to < from) {
+      this.genError.set('The to-date must be on or after the from-date.');
+      return;
+    }
+    this.genBusy = true;
+    this.api.generate(sheet, from, to).subscribe({
+      next: (r) => {
+        this.genBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const p of r.periods) this.added.emit(p);
+        this.generated.set(r.made);
+      },
+      error: (e: unknown) => {
+        this.genBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.genError.set(errorText(e));
+      },
+    });
+  }
 
   protected close(period: Period): void {
     this.act(period, 'close');
