@@ -1,0 +1,64 @@
+{
+  "checkpoint": 226,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp226_preview-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b1142e97dbe434469998ddb64fab602e6eb8f0c0",
+  "reset_sha": "",
+  "preagent_sha": "b33321996190aa9188d4c99bb6058a254adacf56",
+  "prev_sha": "b33321996190aa9188d4c99bb6058a254adacf56",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7512047999999998,
+    "input_tokens": 68,
+    "output_tokens": 18328,
+    "cache_read_tokens": 2585464,
+    "cache_creation_tokens": 108410,
+    "num_turns": 35,
+    "duration_ms": 910325,
+    "duration_api_ms": 179562,
+    "model": "claude-opus-5-5",
+    "session_id": "b01f3ed5-d6ec-4b11-9d37-871c47cc2538",
+    "stop_reason": "success",
+    "result_text": "The preview date is in, and all 4 tests in `bin/e2e` pass.\n\n**What you see:** the sheet screen has a preview date entry with Set and Clear buttons (`preview-date`, `preview-set`, `preview-clear`, plus a `preview-error` message). `sheet-preview` shows the date that's set, or nothing. The preview belongs to the signed-in user's screen. Another user on the same sheet still sees the figures for the real today.\n\n**How it works:**\n- **Front end** (`core/session.ts`): the screen keeps the preview date and works out a \"figures date\", which is the preview date if set and otherwise the sheet's today. Everything that produces a figure now uses it: overdue, late charges, deferrals, holds, retirements, the grade and rate in force, ageing, pools and dated settings.\n  - Two things still use the real today: the steward check, and the rule that closes open claim editors when today changes. The `sheet-today` field also still shows the real today.\n  - The date is only added to reads (GET requests). Changes are sent without it, so they use the sheet's real today.\n- **Server** (`asof/AsOfView.java`): when a read carries the preview date, the sheet's today is swapped for it inside a transaction that is always rolled back. That is the same method the existing \"as of\" view uses. Because it never goes through the normal change-of-today path, no snapshots, scores or auto-closing happen and nothing is written or audited.\n  - The reads that honour it: people, descendants (it moves every descendant sheet's today too), settings, pools, pool history, crews, notes, plans, grade-due-totals and search.\n\n**One fix outside the preview itself:** \"scenario 1\" never sets a preview, but it failed every time on a statement record. It expected `due-total=0.50` and got `0.00`. Taking a statement left out the person's parts of claims shared with them, even though the person's due-total includes them. I changed `statement/TakeStatement.java` so statements taken on the sheet's today count those shares the same way. Statements taken as of an earlier date are unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7512047999999998,
+        "num_turns": 35,
+        "duration_ms": 910325,
+        "duration_api_ms": 179562,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp226.agent.jsonl",
+  "agent_diff_file": "cp226.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

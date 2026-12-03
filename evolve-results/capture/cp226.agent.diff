@@ -1,0 +1,700 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 119e89438..0c4125646 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1,5 +1,5 @@
+ import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
+-import { Injectable, inject, signal } from '@angular/core';
++import { Injectable, computed, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ 
+ export interface Sheet {
+@@ -25,6 +25,12 @@ export class Session {
+    *  set, every read is of the sheet as it stood at the end of that date (it stands in for the sheet's
+    *  today), and the store refuses every change. It belongs to this screen only. */
+   readonly asOf = signal<string | null>(null);
++  /** The preview date this screen shows the figures on (yyyy-mm-dd), or null. While set, every figure is worked
++   *  out as if the sheet's today were that date, over the sheet's current records; every change still uses the
++   *  sheet's real today. It belongs to this screen only. */
++  readonly preview = signal<string | null>(null);
++  /** The day the screen's figures are worked out on: the preview date while one is set, else the sheet's today. */
++  readonly figureToday = computed(() => this.preview() ?? this.sheet()?.today ?? null);
+   /** How many sheet loads and re-reads of the sheet's data are in flight. */
+   private reading = 0;
+ 
+@@ -80,6 +86,21 @@ export class Session {
+     if (current) await this.loadSheet(current.id);
+   }
+ 
++  /** Show the figures as if the sheet's today were the date (yyyy-mm-dd), re-read from the store. */
++  async setPreview(date: string): Promise<void> {
++    const current = this.sheet();
++    if (!current) throw new Error('Load a sheet first.');
++    this.preview.set(date);
++    await this.loadSheet(current.id);
++  }
++
++  /** Show the figures on the sheet's real today again, re-read from the store. */
++  async clearPreview(): Promise<void> {
++    this.preview.set(null);
++    const current = this.sheet();
++    if (current) await this.loadSheet(current.id);
++  }
++
+   /** Change the active sheet's today. Rejects when the store refuses the date. */
+   async setToday(today: string): Promise<void> {
+     const user = this.user();
+@@ -120,7 +141,13 @@ export class Session {
+ /** Every request to the store from a screen showing an as-of date carries that date: reads are of the sheet
+  *  as it stood then, and every change is refused. */
+ export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
+-  const asOf = inject(Session).asOf();
+-  if (asOf === null || !req.url.startsWith('/api/')) return next(req);
+-  return next(req.clone({ setParams: { asOf } }));
++  const session = inject(Session);
++  const asOf = session.asOf();
++  const preview = session.preview();
++  if (!req.url.startsWith('/api/')) return next(req);
++  let params = req.params;
++  if (asOf !== null) params = params.set('asOf', asOf);
++  // a preview date only shapes what is read: a change is sent without it and uses the sheet's real today
++  if (preview !== null && req.method === 'GET') params = params.set('preview', preview);
++  return params === req.params ? next(req) : next(req.clone({ params }));
+ };
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 93f912994..42b586157 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -242,7 +242,7 @@ export class Claims {
+   /** Whether a person is active: they have an open (OPEN or PENDING) claim that counts toward the live totals,
+    *  dated within the 30 days up to and including the sheet's today. */
+   isActive(personId: number): boolean {
+-    const today = this.session.sheet()?.today;
++    const today = this.session.figureToday();
+     if (!today) return false;
+     const from = addDays(today, -29);
+     return (this.byPerson().get(personId) ?? []).some(
+@@ -455,7 +455,7 @@ export class Claims {
+    * A bound claim's due is the one its statement bound, late charge included.
+    */
+   private lateCents(c: Claim, figure: number, grades: GradeHistory): number {
+-    const today = this.session.sheet()?.today;
++    const today = this.session.figureToday();
+     if (!today || c.corrects !== null) return 0; // a correction carries no late charge
+     if (c.waived) return 0; // a waived claim bears no late charge
+     const dueBy = this.graceDueBy(c, grades);
+@@ -484,7 +484,7 @@ export class Claims {
+     }
+     const mode = this.settings.roundingOn(date);
+     if (mode !== null) return mode === 'half-up';
+-    const policy = this.settings.policyDate() || this.session.sheet()?.today;
++    const policy = this.settings.policyDate() || this.session.figureToday();
+     if (!policy) return false;
+     return date < policy;
+   }
+@@ -530,7 +530,7 @@ export class Claims {
+   /** The sum of a person's figures before the cap; null (n/a) as for the due-total. */
+   private personSumCents(personId: number, grades: GradeHistory): number | null {
+     const mine = (this.byPerson().get(personId) ?? []).filter((c) => this.live(c));
+-    const today = this.session.sheet()?.today ?? '';
++    const today = this.session.figureToday() ?? '';
+     const grade = gradeOn(grades, today);
+     const rescued = mine.some(
+       (c) =>
+@@ -641,7 +641,7 @@ export class Claims {
+   /** Whether a claim is review-late: it is in REVIEW and its review day plus the sheet's review SLA is before the sheet's today. */
+   reviewLate(c: Claim): boolean {
+     const sla = this.settings.reviewSla();
+-    const today = this.session.sheet()?.today;
++    const today = this.session.figureToday();
+     if (sla === null || !today || (c.status as string) !== 'REVIEW') return false;
+     const day = this.reviewDay(c);
+     return day !== null && addDays(day, Number(sla)) < today;
+@@ -649,7 +649,7 @@ export class Claims {
+ 
+   /** Whether a claim is overdue: it is open, not deferred, and its due-by plus its grace is before the sheet's today. */
+   overdue(c: Claim, grades: GradeHistory): boolean {
+-    const today = this.session.sheet()?.today;
++    const today = this.session.figureToday();
+     return isOpen(c) && !this.deferred(c) && !!today && this.graceDueBy(c, grades) < today;
+   }
+ 
+@@ -659,7 +659,7 @@ export class Claims {
+    * counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+    */
+   deferred(c: Claim): boolean {
+-    const today = this.session.sheet()?.today;
++    const today = this.session.figureToday();
+     return (c.status === 'OPEN' || c.status === 'VOID') && !!c.deferUntil && !!today && c.deferUntil > today;
+   }
+ 
+@@ -691,7 +691,7 @@ export class Claims {
+ 
+   /** A person's open due by age bucket, in cents (see {@link aged}). */
+   private agedCents(personId: number, grades: GradeHistory): number[] {
+-    const today = this.session.sheet()?.today;
++    const today = this.session.figureToday();
+     const cents = [0, 0, 0];
+     for (const c of this.byPerson().get(personId) ?? []) {
+       if (!isOpen(c) || !this.live(c)) continue;
+@@ -740,7 +740,7 @@ export class Claims {
+    * 0.00 with none.
+    */
+   backing(patrons: readonly { person: { id: number }; share: number }[]): string {
+-    const today = this.session.sheet()?.today;
++    const today = this.session.figureToday();
+     if (!today) return formatCents(0);
+     const from = addDays(today, -89);
+     let total = 0n; // ten-thousandths of a cent
+diff --git a/src/main/frontend/src/app/features/crews/crews.ts b/src/main/frontend/src/app/features/crews/crews.ts
+index c6013edc7..fd9c0b19e 100644
+--- a/src/main/frontend/src/app/features/crews/crews.ts
++++ b/src/main/frontend/src/app/features/crews/crews.ts
+@@ -85,7 +85,7 @@ export class CrewRow {
+   protected leadName(c: Crew): string {
+     const lead = c.leadId === null ? undefined : this.byId().get(c.leadId);
+     if (!lead) return c.lead;
+-    return `${lead.name} (${gradeOn(lead.grades, this.session.sheet()?.today ?? '') ?? lead.grade})`;
++    return `${lead.name} (${gradeOn(lead.grades, this.session.figureToday() ?? '') ?? lead.grade})`;
+   }
+ 
+   protected nameOf(id: number | null, fallback: string): string {
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index a3e8aeaf3..d96761e6d 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -106,7 +106,7 @@ export class HeaderCounters {
+     const d = this.people.descendants();
+     if (!d) return null;
+     const list = this.people.list();
+-    const today = this.session.sheet()?.today ?? '';
++    const today = this.session.figureToday() ?? '';
+     const others = d.people ?? [];
+     const everyone = [
+       ...list.map((p) => ({
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index a49e158b8..2f55abeec 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -102,6 +102,24 @@ function errorText(err: unknown, fallback: string): string {
+               <p role="alert" data-testid="asof-error">{{ err }}</p>
+             }
+           </form>
++          <form (submit)="setPreview($event)" aria-label="Preview date">
++            <p>Preview <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
++            <label for="preview-date">Preview the figures as if today were</label>
++            <input
++              id="preview-date"
++              type="date"
++              data-testid="preview-date"
++              [value]="previewInput()"
++              (input)="onPreviewInput($event)"
++            />
++            <button type="submit" data-testid="preview-set" [disabled]="loading()">Set preview</button>
++            <button type="button" data-testid="preview-clear" [disabled]="loading()" (click)="clearPreview()">
++              Clear preview
++            </button>
++            @if (previewError(); as err) {
++              <p role="alert" data-testid="preview-error">{{ err }}</p>
++            }
++          </form>
+           <app-settings />
+           <app-delegation />
+           <app-void-reasons />
+@@ -151,6 +169,8 @@ export class Home {
+   protected readonly todayInput = signal('');
+   protected readonly asOfInput = signal('');
+   protected readonly asOfError = signal<string | null>(null);
++  protected readonly previewInput = signal('');
++  protected readonly previewError = signal<string | null>(null);
+ 
+   protected readonly cloneInput = signal('');
+   protected readonly clonedTo = signal<string | null>(null);
+@@ -217,6 +237,43 @@ export class Home {
+     }
+   }
+ 
++  protected onPreviewInput(e: Event): void {
++    this.previewInput.set((e.target as HTMLInputElement).value);
++    this.previewError.set(null);
++  }
++
++  protected async setPreview(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.loading()) return;
++    this.previewError.set(null);
++    const date = this.previewInput().trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      this.previewError.set('Pick a date (yyyy-mm-dd) to preview the figures on.');
++      return;
++    }
++    this.loading.set(true);
++    try {
++      await this.session.setPreview(date);
++    } catch {
++      this.previewError.set('The figures could not be previewed on that date.');
++    } finally {
++      this.loading.set(false);
++    }
++  }
++
++  protected async clearPreview(): Promise<void> {
++    if (this.loading()) return;
++    this.previewError.set(null);
++    this.loading.set(true);
++    try {
++      await this.session.clearPreview();
++    } catch {
++      this.previewError.set('The figures could not be shown on the sheet\'s today.');
++    } finally {
++      this.loading.set(false);
++    }
++  }
++
+   protected onNameInput(e: Event): void {
+     this.nameInput.set((e.target as HTMLInputElement).value);
+     this.signinError.set(null);
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index 0def41ad6..f7c4c2941 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -185,7 +185,7 @@ export class People {
+     // the sheet's today reaches a person's retirement date, their unbound open claims leave the live totals,
+     // as a hold over every date would.
+     effect(() => {
+-      const today = this.session.sheet()?.today ?? null;
++      const today = this.session.figureToday() ?? null;
+       this.claims.holds.set(
+         new Map(
+           this.list().map((p) => {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 2bc6a5099..663ea177c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1060,7 +1060,7 @@ export class PeopleSection {
+ 
+   /** The grade in force on the sheet's today, as the row shows it. */
+   protected gradeNow(p: Person): Grade {
+-    return (gradeOn(p.grades, this.session.sheet()?.today ?? '') ?? p.grade) as Grade;
++    return (gradeOn(p.grades, this.session.figureToday() ?? '') ?? p.grade) as Grade;
+   }
+ 
+   /** The name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */
+diff --git a/src/main/frontend/src/app/features/plans/plans.service.ts b/src/main/frontend/src/app/features/plans/plans.service.ts
+index 66a8fca79..2a038e440 100644
+--- a/src/main/frontend/src/app/features/plans/plans.service.ts
++++ b/src/main/frontend/src/app/features/plans/plans.service.ts
+@@ -41,7 +41,7 @@ export class Plans {
+     effect(() => {
+       this.session.loads();
+       // The next dates depend on the sheet's today, so re-read when it changes.
+-      this.session.sheet()?.today;
++      this.session.figureToday();
+       untracked(() => this.reload().catch(() => this.list.set([])));
+     });
+   }
+diff --git a/src/main/frontend/src/app/features/pools/pool-cuts.ts b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+index b2bf42b50..1932219dd 100644
+--- a/src/main/frontend/src/app/features/pools/pool-cuts.ts
++++ b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+@@ -120,7 +120,7 @@ export class PoolCuts {
+    * share, each shows 0.00).
+    */
+   readonly byPool = computed(() =>
+-    cutsOf(this.pools.list(), this.people.list(), this.settings.pot(), this.session.sheet()?.today ?? null),
++    cutsOf(this.pools.list(), this.people.list(), this.settings.pot(), this.session.figureToday() ?? null),
+   );
+ 
+   /** Each person's cut total in hundredths, by person id: their cuts across every pool, a pool with no cuts adding nothing. */
+diff --git a/src/main/frontend/src/app/features/pools/pool-history.ts b/src/main/frontend/src/app/features/pools/pool-history.ts
+index dfab64d9b..278169968 100644
+--- a/src/main/frontend/src/app/features/pools/pool-history.ts
++++ b/src/main/frontend/src/app/features/pools/pool-history.ts
+@@ -48,7 +48,7 @@ export class PoolHistory {
+   constructor() {
+     effect(() => {
+       this.session.loads();
+-      this.session.sheet()?.today;
++      this.session.figureToday();
+       untracked(() => void this.session.track(this.reload()));
+     });
+   }
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 1d93586c5..405ad0e25 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -106,7 +106,7 @@ export class PoolRow {
+   protected readonly from = signal('');
+   protected readonly to = signal('');
+   private readonly session = inject(Session);
+-  protected readonly today = computed(() => this.session.sheet()?.today ?? null);
++  protected readonly today = computed(() => this.session.figureToday() ?? null);
+   protected readonly inForce = inForce;
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+diff --git a/src/main/frontend/src/app/features/rates/rates.service.ts b/src/main/frontend/src/app/features/rates/rates.service.ts
+index 4bcea7ad6..4c66dca94 100644
+--- a/src/main/frontend/src/app/features/rates/rates.service.ts
++++ b/src/main/frontend/src/app/features/rates/rates.service.ts
+@@ -115,7 +115,7 @@ export class Rates {
+ 
+   /** Each grade's rate in force on the sheet's today; a grade with none in force is absent. */
+   readonly current = computed(() => {
+-    const today = this.session.sheet()?.today ?? '';
++    const today = this.session.figureToday() ?? '';
+     const out = new Map<string, string>();
+     const grades = new Set<string>(this.byGrade().keys());
+     for (const r of this.inherited()) grades.add(r.grade);
+@@ -128,7 +128,7 @@ export class Rates {
+ 
+   /** The months (yyyy-mm) of the calendar year of the sheet's today, January first. */
+   readonly calendarMonths = computed(() => {
+-    const year = (this.session.sheet()?.today ?? '').slice(0, 4);
++    const year = (this.session.figureToday() ?? '').slice(0, 4);
+     if (!/^\d{4}$/.test(year)) return [];
+     return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+   });
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index 96e501134..a46655970 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -232,7 +232,7 @@ export class Settings {
+   /** The sheet's claim templates, by name. */
+   readonly templates = signal<ClaimTemplate[]>([]);
+ 
+-  private readonly today = computed(() => this.session.sheet()?.today ?? null);
++  private readonly today = computed(() => this.session.figureToday() ?? null);
+ 
+   /** The clerk limit in force on the sheet's today; null when there is none. */
+   readonly clerkLimit = computed(() => this.valueOn('clerk-limit', this.today()));
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index b23a858c7..70c588468 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -209,7 +209,7 @@ export class SummarySection {
+   }
+ 
+   protected readonly byGrade = computed(() => {
+-    const today = this.session.sheet()?.today ?? '';
++    const today = this.session.figureToday() ?? '';
+     const current = this.people.list().filter((p) => p.retiredFrom === null);
+     return GRADES.map((grade) => {
+       const mine = current.filter((p) => (gradeOn(p.grades, today) ?? p.grade) === grade);
+diff --git a/src/main/java/net/officefloor/hq/app/asof/AsOfView.java b/src/main/java/net/officefloor/hq/app/asof/AsOfView.java
+index e4b6decb2..8e6478d0c 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/AsOfView.java
++++ b/src/main/java/net/officefloor/hq/app/asof/AsOfView.java
+@@ -19,6 +19,14 @@ public class AsOfView {
+     /** The query parameter every request of a screen showing an as-of date carries (yyyy-mm-dd). */
+     public static final String PARAM = "asOf";
+ 
++    /**
++     * The query parameter every read of a screen showing a preview date carries (yyyy-mm-dd): the figures are read
++     * as if that date were the sheet's today, over the sheet's records as they stand (or as of the as-of date), in a
++     * transaction that is always rolled back — so nothing a change of today does (snapshots, scores, auto-closing)
++     * happens, and nothing is written.
++     */
++    public static final String PREVIEW = "preview";
++
+     private final SheetSnapshots snapshots;
+     private final TransactionTemplate rolledBack;
+     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+@@ -55,10 +63,32 @@ public class AsOfView {
+      * stood at the end of the as-of date, with that date as each sheet's today.
+      */
+     public <T> T read(String sheetId, java.util.Collection<String> others, String asOf, Supplier<T> read) {
++        return read(sheetId, others, asOf, null, read);
++    }
++
++    /** As {@link #read(String, String, Supplier)}, with the preview date (if any) standing in for the sheet's today. */
++    public <T> T read(String sheetId, String asOf, String preview, Supplier<T> read) {
++        return read(sheetId, java.util.List.of(), asOf, preview, read);
++    }
++
++    /**
++     * As {@link #read(String, java.util.Collection, String, Supplier)}, and while a preview date is given, with
++     * that date standing in for the today of the sheet and of each of the other sheets given.
++     */
++    public <T> T read(String sheetId, java.util.Collection<String> others, String asOf, String preview,
++            Supplier<T> read) {
+         LocalDate date = date(asOf);
+-        if (date == null) {
++        LocalDate previewDate = date(preview);
++        if (date == null && previewDate == null) {
+             return read.get();
+         }
++        if (date == null) {
++            return rolledBack.execute(status -> {
++                status.setRollbackOnly();
++                previewOn(sheetId, others, previewDate);
++                return read.get();
++            });
++        }
+         return rolledBack.execute(status -> {
+             status.setRollbackOnly();
+             boolean held = snapshots.putBack(sheetId, date);
+@@ -79,7 +109,19 @@ public class AsOfView {
+                     snapshots.putBack(current, date);
+                 }
+             }
++            if (previewDate != null) {
++                previewOn(sheetId, others, previewDate);
++            }
+             return read.get();
+         });
+     }
++
++    /** Only inside a rolled-back transaction: the date stands in for the today of the sheet and the others. */
++    private void previewOn(String sheetId, java.util.Collection<String> others, LocalDate date) {
++        java.sql.Date day = java.sql.Date.valueOf(date);
++        jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", day, sheetId);
++        for (String other : others) {
++            jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", day, other);
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/crew/LoadCrews.java b/src/main/java/net/officefloor/hq/app/crew/LoadCrews.java
+index 603603ece..9538f2d6e 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/LoadCrews.java
++++ b/src/main/java/net/officefloor/hq/app/crew/LoadCrews.java
+@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ public class LoadCrews {
+     public void load(@PathVariable("sheetId") String sheetId, CrewRepository crews,
+-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
++            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
+             Out<CrewsResponse> out) {
+         String id = sheetId.trim();
+-        out.set(view.read(id, asOf, () -> new CrewsResponse(crews.list(id))));
++        out.set(view.read(id, asOf, preview, () -> new CrewsResponse(crews.list(id))));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/note/LoadNotes.java b/src/main/java/net/officefloor/hq/app/note/LoadNotes.java
+index 65bfe2b6c..b6621f81c 100644
+--- a/src/main/java/net/officefloor/hq/app/note/LoadNotes.java
++++ b/src/main/java/net/officefloor/hq/app/note/LoadNotes.java
+@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ public class LoadNotes {
+     public void load(@PathVariable("sheetId") String sheetId, NoteRepository notes,
+-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
++            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
+             Out<NotesResponse> out) {
+         String id = sheetId.trim();
+-        out.set(view.read(id, asOf, () -> new NotesResponse(notes.list(id, AsOfView.date(asOf)))));
++        out.set(view.read(id, asOf, preview, () -> new NotesResponse(notes.list(id, AsOfView.date(asOf)))));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+index fc8a205ca..b32df2a94 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPeople.java
+@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestParam;
+ public class RespondWithPeople {
+     public void respond(@PathVariable("sheetId") String sheetId, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, PeriodRepository periods, @RequestParam(name = AsOfView.PARAM, required = false) String asOf,
++            @RequestParam(name = AsOfView.PREVIEW, required = false) String preview,
+             AsOfView view, ObjectResponse<PeopleResponse> response) {
+         String id = sheetId.trim();
+-        response.send(view.read(id, asOf, () -> new PeopleResponse(people.list(id), claims.list(id), rates.list(id),
++        response.send(view.read(id, asOf, preview, () -> new PeopleResponse(people.list(id), claims.list(id), rates.list(id),
+                 periods.list(id), people.patrons(id), people.watches(id), claims.usedTags(id), rates.inherited(id),
+                 rates.kept(id))));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java
+index 8f49cfc09..617744348 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java
++++ b/src/main/java/net/officefloor/hq/app/plan/RespondWithPlans.java
+@@ -6,7 +6,10 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ public class RespondWithPlans {
+     public void respond(@PathVariable("sheetId") String sheetId, PlanRepository plans,
++            @org.springframework.web.bind.annotation.RequestParam(name = net.officefloor.hq.app.asof.AsOfView.PREVIEW, required = false) String preview,
++            net.officefloor.hq.app.asof.AsOfView view,
+             ObjectResponse<List<PlanResponse>> response) {
+-        response.send(plans.list(sheetId.trim()));
++        String id = sheetId.trim();
++        response.send(view.read(id, (String) null, preview, () -> plans.list(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/LoadPoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/LoadPoolHistory.java
+index 8a5d7246e..b7c714bf4 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/LoadPoolHistory.java
++++ b/src/main/java/net/officefloor/hq/app/pool/LoadPoolHistory.java
+@@ -7,7 +7,8 @@ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ public class LoadPoolHistory {
+     public void load(@PathVariable("sheetId") String sheetId, PoolHistory history,
+-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, Out<PoolHistoryResponse> out) {
+-        out.set(new PoolHistoryResponse(history.history(sheetId.trim(), asOf)));
++            @RequestParam(name = AsOfView.PARAM, required = false) String asOf,
++            @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, Out<PoolHistoryResponse> out) {
++        out.set(new PoolHistoryResponse(history.history(sheetId.trim(), asOf, preview)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/LoadPools.java b/src/main/java/net/officefloor/hq/app/pool/LoadPools.java
+index 716f29d1f..dcb94990e 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/LoadPools.java
++++ b/src/main/java/net/officefloor/hq/app/pool/LoadPools.java
+@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ public class LoadPools {
+     public void load(@PathVariable("sheetId") String sheetId, PoolRepository pools,
+-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
++            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
+             Out<PoolsResponse> out) {
+         String id = sheetId.trim();
+-        out.set(view.read(id, asOf, () -> new PoolsResponse(pools.list(id))));
++        out.set(view.read(id, asOf, preview, () -> new PoolsResponse(pools.list(id))));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
+index 0f6f1cc94..492529eca 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
+@@ -49,12 +49,18 @@ public class PoolHistory {
+     }
+ 
+     public List<PoolHistoryResponse.PeriodPools> history(String sheetId, String asOf) {
++        return history(sheetId, asOf, null);
++    }
++
++    /** As {@link #history(String, String)}, the periods ended by the preview date (if any) standing for those ended by today. */
++    public List<PoolHistoryResponse.PeriodPools> history(String sheetId, String asOf, String preview) {
++        LocalDate previewDate = AsOfView.date(preview);
+         LocalDate asOfDate = AsOfView.date(asOf);
+         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+         if (found.isEmpty()) {
+             return List.of();
+         }
+-        LocalDate today = asOfDate != null ? asOfDate : found.get(0).toLocalDate();
++        LocalDate today = previewDate != null ? previewDate : asOfDate != null ? asOfDate : found.get(0).toLocalDate();
+         if (asOfDate == null) {
+             Map<String, String> frozen = periods.frozenPoolCuts(sheetId);
+             // only start the (rolled back) read when some period not closed has ended by today
+diff --git a/src/main/java/net/officefloor/hq/app/settings/LoadSettings.java b/src/main/java/net/officefloor/hq/app/settings/LoadSettings.java
+index d7a4a13cb..cd0194a32 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/LoadSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/LoadSettings.java
+@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ public class LoadSettings {
+     public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings,
+-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
++            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
+             Out<SettingsResponse> out) {
+         String id = sheetId.trim();
+-        out.set(view.read(id, asOf, () -> settings.settings(id)));
++        out.set(view.read(id, asOf, preview, () -> settings.settings(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+index cfc73c02d..19b9fa92a 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+ public class LoadDescendants {
+     public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
+             PersonRepository personRepository, ClaimRepository claimRepository,
+-            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, AsOfView view,
++            @RequestParam(name = AsOfView.PARAM, required = false) String asOf, @RequestParam(name = AsOfView.PREVIEW, required = false) String preview, AsOfView view,
+             Out<DescendantsResponse> out) {
+         String id = sheetId.trim();
+         // the tree as it stands: the sheet's descendants, nearest first
+@@ -43,7 +43,7 @@ public class LoadDescendants {
+                 }
+             }
+         }
+-        out.set(view.read(id, descendants, asOf, () -> {
++        out.set(view.read(id, descendants, asOf, preview, () -> {
+             int people = 0;
+             int overdueCount = 0;
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadGradeDueTotals.java b/src/main/java/net/officefloor/hq/app/statement/LoadGradeDueTotals.java
+index 06da4f9a5..fdadfdc48 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/LoadGradeDueTotals.java
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadGradeDueTotals.java
+@@ -17,12 +17,19 @@ import org.springframework.web.bind.annotation.PathVariable;
+  */
+ public class LoadGradeDueTotals {
+     public void load(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
+-            Rollup rollup, Out<GradeDueTotalsResponse> out) {
++            Rollup rollup,
++            @org.springframework.web.bind.annotation.RequestParam(name = net.officefloor.hq.app.asof.AsOfView.PREVIEW, required = false) String preview,
++            net.officefloor.hq.app.asof.AsOfView view, Out<GradeDueTotalsResponse> out) {
+         String id = sheetId.trim();
+         if (sheets.today(id).isEmpty()) {
+             out.set(new GradeDueTotalsResponse(false, Map.of()));
+             return;
+         }
++        out.set(view.read(id, (String) null, preview, () -> totals(id, sheets, people, rollup)));
++    }
++
++    private static GradeDueTotalsResponse totals(String id, SheetRepository sheets, PersonRepository people,
++            Rollup rollup) {
+         String today = sheets.today(id).map(Object::toString).orElse(null);
+         Map<Long, Rollup.Figures> figures = rollup.take(id).people();
+         Map<String, BigDecimal> sums = new LinkedHashMap<>();
+@@ -40,6 +47,6 @@ public class LoadGradeDueTotals {
+         }
+         Map<String, String> totals = new LinkedHashMap<>();
+         sums.forEach((g, v) -> totals.put(g, v.setScale(2).toPlainString()));
+-        out.set(new GradeDueTotalsResponse(true, totals));
++        return new GradeDueTotalsResponse(true, totals);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadSearch.java b/src/main/java/net/officefloor/hq/app/statement/LoadSearch.java
+index e70b1f23b..04894768d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/LoadSearch.java
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadSearch.java
+@@ -19,7 +19,9 @@ import org.springframework.web.bind.annotation.RequestParam;
+ public class LoadSearch {
+     public void load(@PathVariable("sheetId") String sheetId,
+             @RequestParam(name = "name", required = false) String name, ClaimRepository claims,
+-            PersonRepository people, Rollup rollup, Out<SearchResponse> out) {
++            PersonRepository people, Rollup rollup,
++            @RequestParam(name = net.officefloor.hq.app.asof.AsOfView.PREVIEW, required = false) String preview,
++            net.officefloor.hq.app.asof.AsOfView view, Out<SearchResponse> out) {
+         String id = sheetId.trim();
+         String text = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+         List<String> sheets = new ArrayList<>();
+@@ -29,6 +31,10 @@ public class LoadSearch {
+                 sheets.add(other);
+             }
+         }
++        out.set(view.read(id, sheets, null, preview, () -> new SearchResponse(lines(sheets, text, people, rollup))));
++    }
++
++    private static List<String> lines(List<String> sheets, String text, PersonRepository people, Rollup rollup) {
+         List<String> lines = new ArrayList<>();
+         for (String sheet : sheets) {
+             Map<Long, Rollup.Figures> figures = rollup.take(sheet).people();
+@@ -39,7 +45,7 @@ public class LoadSearch {
+                 }
+             }
+         }
+-        out.set(new SearchResponse(lines));
++        return lines;
+     }
+ 
+     private static boolean matches(PersonResponse p, String text) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 5394682a4..6584f84ac 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -76,8 +76,13 @@ public class TakeStatement {
+             // a retired person's open, unbound claims are left out: they count in no live figure (a hold does not)
+             List<ClaimResponse> live = mine.stream().filter(c -> Dues.live(c, person.liveHolds(today.toString())))
+                     .toList();
+-            BigDecimal total = Dues.capped(dues.dueTotal(live, person.grades(), today.toString()),
+-                    settings.cap(id).orElse(null));
++            BigDecimal sum = dues.dueTotal(live, person.grades(), today.toString());
++            // the parts of shared claims, as the person's due-total counts them: a holder's added, the owner's taken off
++            BigDecimal part = Dues.shareParts(claims.list(id), people.list(id), dues, today.toString()).get(pid);
++            if (part != null) {
++                sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
++            }
++            BigDecimal total = Dues.capped(sum, settings.cap(id).orElse(null));
+             dueTotal = total == null ? "n/a" : total.toPlainString();
+             for (ClaimResponse c : live) {
+                 bound.put(c.id(), dues.due(c, person.grades()));
