@@ -1,0 +1,101 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index ea8ae376d..4d7800150 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -92,8 +92,8 @@ export interface Delegation {
+ }
+ 
+ /** The actions of the permission matrix. */
+-export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+-export const PERM_ACTIONS: readonly PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
++export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen' | 'today';
++export const PERM_ACTIONS: readonly PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
+ 
+ /** The roles that may take an action when its permission entry is blank. */
+ export const STANDING_PERMS: Record<PermAction, string> = {
+@@ -103,6 +103,7 @@ export const STANDING_PERMS: Record<PermAction, string> = {
+   reassign: 'steward',
+   close: 'clerk,steward',
+   reopen: 'steward',
++  today: 'clerk,steward',
+ };
+ 
+ /** A dated setting's value recorded from a date (yyyy-mm-dd); null: blank from then. */
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index 3d72de2ba..dacc260cd 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -72,7 +72,7 @@ public class SettingsRepository {
+     }
+ 
+     /** The actions of the permission matrix, in the order they are shown and saved. */
+-    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+ 
+     /** The roles that may take an action when its permission entry is blank (the standing rule). */
+     public static String standingRoles(String action) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index 9342f2341..0da6949af 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -9,7 +9,7 @@ import jakarta.validation.constraints.NotBlank;
+  * yyyy-mm-dd, blank for off. From gives, by setting key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap),
+  * the date (yyyy-mm-dd) a dated setting's value is recorded from; blank or left out: the sheet's today.
+  * The proof threshold has two decimals, blank for none; so has the note threshold.
+- * Permissions gives, by action (open, settle, void, reassign, close, reopen), the roles that may take it,
++ * Permissions gives, by action (open, settle, void, reassign, close, reopen, today), the roles that may take it,
+  * comma separated (clerk, steward); blank for the standing rule.
+  * The grace days are whole days, blank for off.
+  * The escalation gap (escalate-after) is whole days, blank for off; it is not dated.
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+index 04d2d18e2..9247abc2e 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ValidateSettings.java
+@@ -244,7 +244,7 @@ public class ValidateSettings {
+                 String action = e.getKey() == null ? "" : e.getKey().trim();
+                 if (!SettingsRepository.ACTIONS.contains(action)) {
+                     throw new InvalidSettingException(
+-                            "Permissions can be set only for open, settle, void, reassign, close and reopen.");
++                            "Permissions can be set only for open, settle, void, reassign, close, reopen and today.");
+                 }
+                 if (e.getValue() == null) {
+                     continue;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/InvalidTodayException.java b/src/main/java/net/officefloor/hq/app/sheet/InvalidTodayException.java
+index e5d27c751..59283e689 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/InvalidTodayException.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/InvalidTodayException.java
+@@ -1,8 +1,17 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The date given for a sheet's today is not a real yyyy-mm-dd date. */
++/** The date given for a sheet's today is not a real yyyy-mm-dd date, or the user may not change it. */
+ public class InvalidTodayException extends Exception {
+     public InvalidTodayException(String value) {
+         super("'" + value + "' is not a date (yyyy-mm-dd).");
+     }
++
++    private InvalidTodayException(String message, boolean whole) {
++        super(message);
++    }
++
++    /** The user's role may not change the sheet's today, by the permission matrix. */
++    public static InvalidTodayException notAllowed(String role) {
++        return new InvalidTodayException("Your role (" + role + ") may not change the sheet's today.", true);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+index 113846cb2..cf3d65135 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+@@ -19,6 +19,11 @@ public class ValidateSheetToday {
+     public void validate(@PathVariable("sheetId") String sheetId, SettingsRepository viewerSettings, @RequestBody @Valid SheetTodayRequest request, Out<SheetTodayRequest> body,
+             Out<LocalDate> today) throws InvalidTodayException, ViewerRefusedException {
+         Viewers.refuse(viewerSettings, sheetId, request.user());
++        // the permission matrix: the roles that may change the sheet's today (anyone but a viewer unless set)
++        String user = request.user() == null ? "" : request.user().trim();
++        if (!viewerSettings.allowed(sheetId.trim(), "today", user)) {
++            throw InvalidTodayException.notAllowed(viewerSettings.roleOf(sheetId.trim(), user));
++        }
+         String value = request.today() == null ? "" : request.today().trim();
+         try {
+             today.set(LocalDate.parse(value, ISO));
