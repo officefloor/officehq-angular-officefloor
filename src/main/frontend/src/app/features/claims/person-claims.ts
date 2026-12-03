@@ -96,6 +96,8 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
+  /** A submit is waiting for its answer: a second submit is ignored until it comes. */
+  private busy = false;
   /** The refusal of the last status change, shown on its claim. */
   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
   protected readonly claimed = computed(() =>
@@ -162,6 +164,7 @@ export class PersonClaims {
 
   protected submit(event: Event): void {
     event.preventDefault();
+    if (this.busy) return;
     this.error.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
@@ -180,13 +183,18 @@ export class PersonClaims {
     const editing = this.editingId();
     const call =
       editing === null ? this.api.add(sheet, this.personId(), input) : this.api.update(sheet, editing, input);
+    this.busy = true;
     call.subscribe({
       next: (claim) => {
+        this.busy = false;
         if (this.session.sheetId() !== sheet) return;
         this.saved.emit(claim);
         this.reset();
       },
-      error: (e: unknown) => this.error.set(errorText(e)),
+      error: (e: unknown) => {
+        this.busy = false;
+        this.error.set(errorText(e));
+      },
     });
   }
 }

@@ -15,7 +15,7 @@ public class UpdatePerson {
             @Val PersonFields fields, PersonStore store,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
             ObjectResponse<Person> response)
-            throws InvalidSheetRequestException {
+            throws InvalidSheetRequestException, PersonConflictException {
         String sheet = SheetIds.check(sheetId);
         long id;
         try {

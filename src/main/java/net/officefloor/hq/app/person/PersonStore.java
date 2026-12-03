@@ -24,8 +24,15 @@ public class PersonStore {
     }
 
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
-                (rs, i) -> new Person(rs.getLong(1), rs.getString(2), rs.getString(3)), sheetId);
+        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
+                (rs, i) -> new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4)), sheetId);
+    }
+
+    /** One person on the sheet as stored now; null when there is no such person. */
+    public Person find(String sheetId, long id) {
+        List<Person> found = jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?",
+                (rs, i) -> new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4)), sheetId, id);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     static final String NAME_TAKEN = "That name is already in use on this sheet.";
@@ -64,21 +71,41 @@ public class PersonStore {
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
-        return new Person(keys.getKey().longValue(), fields.name(), fields.grade());
+        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1);
     }
 
-    /** Change a person on the sheet; null when the sheet has no such person. */
-    public Person update(String sheetId, long id, PersonFields fields) throws InvalidSheetRequestException {
+    /**
+     * Change a person on the sheet; null when the sheet has no such person. When the fields carry a
+     * version, the change is made only if the person is still at that version; otherwise nothing is
+     * written and the person as stored now is reported.
+     */
+    public Person update(String sheetId, long id, PersonFields fields)
+            throws InvalidSheetRequestException, PersonConflictException {
         String key = nameKey(fields.name());
+        Person current = find(sheetId, id);
+        if (current == null) {
+            return null;
+        }
+        if (fields.version() != null && fields.version() != current.version()) {
+            throw new PersonConflictException(current);
+        }
         checkNameFree(sheetId, key, id);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, grade = ? WHERE id = ? AND sheet_id = ?",
-                    fields.name(), key, fields.grade(), id, sheetId);
+            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, grade = ?, version = version + 1"
+                    + " WHERE id = ? AND sheet_id = ? AND version = ?",
+                    fields.name(), key, fields.grade(), id, sheetId, current.version());
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
-        return n == 0 ? null : new Person(id, fields.name(), fields.grade());
+        if (n == 0) {
+            Person now = find(sheetId, id);
+            if (now == null) {
+                return null;
+            }
+            throw new PersonConflictException(now);
+        }
+        return new Person(id, fields.name(), fields.grade(), current.version() + 1);
     }
 
     /** Remove every person (test reset). */

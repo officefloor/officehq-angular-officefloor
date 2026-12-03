@@ -22,6 +22,6 @@ public class ValidatePerson {
         if (!GRADES.contains(grade)) {
             throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
         }
-        fields.set(new PersonFields(name, grade));
+        fields.set(new PersonFields(name, grade, request.version()));
     }
 }

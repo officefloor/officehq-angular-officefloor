@@ -70,6 +70,8 @@ export class Home {
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   protected readonly todayInput = signal('');
+  /** A today change is waiting for its answer: a second submit is ignored until it comes. */
+  private savingToday = false;
 
   protected asValue(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -88,7 +90,12 @@ export class Home {
 
   protected saveToday(event: Event): void {
     event.preventDefault();
+    if (this.savingToday) return;
+    this.savingToday = true;
     this.sheetError.set(null);
-    this.session.setToday(this.todayInput()).subscribe((err) => this.sheetError.set(err));
+    this.session.setToday(this.todayInput()).subscribe({
+      next: (err) => this.sheetError.set(err),
+      complete: () => (this.savingToday = false),
+    });
   }
 }

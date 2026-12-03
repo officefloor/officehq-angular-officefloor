@@ -99,6 +99,8 @@ export class Rates {
     return m;
   });
   protected readonly error = signal<string | null>(null);
+  /** A submit is waiting for its answer: a second submit is ignored until it comes. */
+  private busy = false;
 
   protected asValue(event: Event): string {
     return (event.target as HTMLInputElement | HTMLSelectElement).value;
@@ -110,6 +112,7 @@ export class Rates {
 
   protected submit(event: Event): void {
     event.preventDefault();
+    if (this.busy) return;
     this.error.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
@@ -129,14 +132,19 @@ export class Rates {
       this.error.set('Enter a from-date as yyyy-mm-dd.');
       return;
     }
+    this.busy = true;
     this.api.set(sheet, input).subscribe({
       next: (rate) => {
+        this.busy = false;
         if (this.session.sheetId() !== sheet) return;
         this.saved.emit(rate);
         this.pct.set('');
         this.from.set('');
       },
-      error: (e: unknown) => this.error.set(errorText(e)),
+      error: (e: unknown) => {
+        this.busy = false;
+        this.error.set(errorText(e));
+      },
     });
   }
 }

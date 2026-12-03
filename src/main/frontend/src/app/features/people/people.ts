@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
-import { GRADES, PeopleApi, Person } from './people-api';
+import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, countedCents, formatCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { Rate, RatesApi, withRate } from '../rates/rates-api';
@@ -113,7 +113,11 @@ export class People {
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
+  /** The version of the person the editor loaded. */
+  private editingVersion: number | null = null;
   protected readonly error = signal<string | null>(null);
+  /** A submit is waiting for its answer: a second submit is ignored until it comes. */
+  private busy = false;
   private listSeq = 0;
 
   constructor() {
@@ -155,6 +159,7 @@ export class People {
 
   protected edit(p: Person): void {
     this.editingId.set(p.id);
+    this.editingVersion = p.version;
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.error.set(null);
@@ -162,6 +167,7 @@ export class People {
 
   protected reset(): void {
     this.editingId.set(null);
+    this.editingVersion = null;
     this.name.set('');
     this.grade.set('A');
     this.error.set(null);
@@ -169,6 +175,7 @@ export class People {
 
   protected submit(event: Event): void {
     event.preventDefault();
+    if (this.busy) return;
     this.error.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
@@ -181,16 +188,35 @@ export class People {
       return;
     }
     const editing = this.editingId();
-    const call = editing === null ? this.api.add(sheet, input) : this.api.update(sheet, editing, input);
+    const call =
+      editing === null
+        ? this.api.add(sheet, input)
+        : this.api.update(sheet, editing, { ...input, version: this.editingVersion ?? undefined });
+    this.busy = true;
     call.subscribe({
       next: (saved) => {
+        this.busy = false;
         if (this.session.sheetId() !== sheet) return;
         this.people.update((list) =>
           editing === null ? [...list, saved] : list.map((p) => (p.id === saved.id ? saved : p)),
         );
         this.reset();
       },
-      error: (e: unknown) => this.error.set(errorText(e)),
+      error: (e: unknown) => {
+        this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
+        const current = conflictCurrent(e);
+        if (current) {
+          // Someone else saved this person first: show what is stored now.
+          this.people.update((list) => list.map((p) => (p.id === current.id ? current : p)));
+          if (this.editingId() === current.id) {
+            this.editingVersion = current.version;
+            this.name.set(current.name);
+            this.grade.set(current.grade);
+          }
+        }
+        this.error.set(errorText(e));
+      },
     });
   }
 
