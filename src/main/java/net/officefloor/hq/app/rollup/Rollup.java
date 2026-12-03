@@ -60,7 +60,6 @@ public class Rollup {
         List<Rate> rateList = rates.list(sheetId);
         List<Claim> claimList = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
-        int terms = settings.terms(sheetId);
         BigDecimal latePct = settings.latePct(sheetId);
         java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
         java.time.LocalDate policy = claims.policyDate(sheetId);
@@ -79,7 +78,7 @@ public class Rollup {
                 RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
                 BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), floor, rounding);
                 if (c.due() == null && !c.correction()) {
-                    figure = LateCharge.withCharge(figure, c.status(), c.date(), terms, todayDate, latePct, rounding);
+                    figure = LateCharge.withCharge(figure, c.status(), c.dueBy(), todayDate, latePct, rounding);
                 }
                 if (figure != null) {
                     due = due.add(figure);

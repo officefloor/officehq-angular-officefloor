@@ -7,10 +7,12 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null };
+const GRADE_TERMS = ['A', 'B', 'C'] as const;
+type Grade = (typeof GRADE_TERMS)[number];
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
-// floor, the terms and the late percent. The setting fields show the values in force; saving sends only the fields touched since.
+// floor, the terms (the sheet's, and each grade's own) and the late percent. The setting fields show the values in force; saving sends only the fields touched since.
 @Component({
   selector: 'app-settings',
   template: `
@@ -44,6 +46,17 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
           (focus)="termsDirty = true"
           (input)="terms.set(asValue($event)); termsDirty = true; settingsError.set(null)"
         />
+        @for (g of gradeTerms; track g) {
+          <label [for]="'setting-terms-' + g">Grade {{ g }} terms (days; blank: the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTermsValue()[g]"
+            (focus)="gradeTermsDirty[g] = true"
+            (input)="setGradeTerms(g, asValue($event)); settingsError.set(null)"
+          />
+        }
         <label for="setting-late-pct">Late percent (charged per full 30 days a claim is overdue)</label>
         <input
           id="setting-late-pct"
@@ -77,6 +90,9 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ current().clerkLimit ?? '' }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ current().floor }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ current().terms }}</strong></p>
+      @for (g of gradeTerms; track g) {
+        <p>Grade {{ g }} terms: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTermsOf(current(), g) ?? '' }}</strong></p>
+      }
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ current().latePct }}</strong></p>
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
@@ -127,12 +143,15 @@ export class Settings {
   private readonly session = inject(Session);
   private readonly api = inject(SettingsApi);
   protected readonly roles = ROLES;
+  protected readonly gradeTerms = GRADE_TERMS;
 
   protected readonly current = signal<SheetSettings>(EMPTY);
   protected readonly limit = signal('');
   protected readonly floor = signal(DEFAULT_FLOOR);
   protected readonly terms = signal(DEFAULT_TERMS);
   protected readonly latePct = signal(DEFAULT_LATE_PCT);
+  /** Each grade's own terms as typed (blank: none set). */
+  protected readonly gradeTermsValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
@@ -140,6 +159,7 @@ export class Settings {
   protected floorDirty = false;
   protected termsDirty = false;
   protected latePctDirty = false;
+  protected gradeTermsDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
   protected policyDateDirty = false;
   protected periodNumberingFromDirty = false;
   protected readonly user = signal('');
@@ -183,8 +203,18 @@ export class Settings {
     this.periodNumberingFromDirty = false;
     this.session.setPolicyDate(s.policyDate);
     this.session.setFloor(s.floor);
-    this.session.setTerms(s.terms);
+    this.gradeTermsValue.set({ A: s.termsA ?? '', B: s.termsB ?? '', C: s.termsC ?? '' });
+    this.gradeTermsDirty = { A: false, B: false, C: false };
     this.session.setLatePct(s.latePct);
+  }
+
+  protected gradeTermsOf(s: SheetSettings, g: Grade): string | null {
+    return g === 'A' ? s.termsA : g === 'B' ? s.termsB : s.termsC;
+  }
+
+  protected setGradeTerms(g: Grade, value: string): void {
+    this.gradeTermsValue.update((v) => ({ ...v, [g]: value }));
+    this.gradeTermsDirty[g] = true;
   }
 
   protected asValue(event: Event): string {
@@ -215,6 +245,20 @@ export class Settings {
       this.settingsError.set('Enter terms as a whole number of days (0 or more).');
       return;
     }
+    const gradeTerms = this.gradeTermsValue();
+    // a grade's own terms left blank are left as they are
+    const gradeChange = (g: Grade): string | null => {
+      const v = gradeTerms[g].trim();
+      return this.gradeTermsDirty[g] && v ? v : null;
+    };
+    for (const g of GRADE_TERMS) {
+      const v = gradeChange(g);
+      if (v !== null && !DAYS.test(v)) {
+        this.settingsError.set(`Enter grade ${g} terms as a whole number of days (0 or more).`);
+        return;
+      }
+    }
+    const gradeTouched = GRADE_TERMS.some((g) => gradeChange(g) !== null);
     const latePct = this.latePct().trim();
     if (this.latePctDirty && !PCT.test(latePct)) {
       this.settingsError.set('Enter a late percent of 0.00 or more with up to two decimals.');
@@ -231,7 +275,7 @@ export class Settings {
       return;
     }
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty) return;
+      && !this.periodNumberingFromDirty && !gradeTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -240,6 +284,9 @@ export class Settings {
       latePct: this.latePctDirty ? latePct : null,
       policyDate: this.policyDateDirty ? policyDate : null,
       periodNumberingFrom: this.periodNumberingFromDirty ? numberingFrom : null,
+      termsA: gradeChange('A'),
+      termsB: gradeChange('B'),
+      termsC: gradeChange('C'),
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

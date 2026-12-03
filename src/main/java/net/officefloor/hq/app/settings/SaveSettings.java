@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * PUT /api/sheets/{sheetId}/settings: save each setting the request carries (a null one is left as it
- * is) — the clerk limit (blank: no limit), the floor and the terms — audit each and answer with the settings. Every
- * value is checked before anything is written, so a refusal writes nothing. A floor, terms or late
+ * is) — the clerk limit (blank: no limit), the floor, the terms and each grade's own terms — audit each and answer with the settings. Every
+ * value is checked before anything is written, so a refusal writes nothing. A floor or late
  * percent change moves dues, so the roll-up lines follow its audit line.
  */
 public class SaveSettings {
@@ -52,6 +52,21 @@ public class SaveSettings {
                 throw new InvalidSheetRequestException("Enter terms as a whole number of days (0 or more).");
             }
             terms = Integer.parseInt(rawTerms);
+        }
+        java.util.Map<String, Integer> gradeTerms = new java.util.LinkedHashMap<>();
+        String[] rawGradeTerms = request == null ? new String[3]
+                : new String[] { request.termsA(), request.termsB(), request.termsC() };
+        for (int g = 0; g < SettingsStore.GRADES.size(); g++) {
+            String raw = rawGradeTerms[g] == null ? null : rawGradeTerms[g].trim();
+            if (raw == null) {
+                continue;
+            }
+            String grade = SettingsStore.GRADES.get(g);
+            if (!DAYS.matcher(raw).matches()) {
+                throw new InvalidSheetRequestException(
+                        "Enter grade " + grade + " terms as a whole number of days (0 or more).");
+            }
+            gradeTerms.put(grade, Integer.parseInt(raw));
         }
         BigDecimal latePct = null;
         if (rawLate != null) {
@@ -92,12 +107,16 @@ public class SaveSettings {
                     + floor.toPlainString());
             rollup.report(sheet, by, before);
         }
+        // a claim's due-by is fixed when it is created, so changing terms moves no due: no roll-up lines follow
         if (terms != null) {
-            Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setTerms(sheet, terms);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.TERMS + " value="
                     + terms);
-            rollup.report(sheet, by, before);
+        }
+        for (java.util.Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
+            store.setGradeTerms(sheet, e.getKey(), e.getValue());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.termsKey(e.getKey())
+                    + " value=" + e.getValue());
         }
         if (latePct != null) {
             Rollup.Snapshot before = rollup.snapshot(sheet);

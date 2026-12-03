@@ -18,6 +18,8 @@ public class SettingsStore {
     public static final String TERMS = "terms";
     /** The terms (days) a sheet starts with. */
     public static final int DEFAULT_TERMS = 14;
+    /** The grades that can have their own terms (key terms-<grade>). */
+    public static final List<String> GRADES = List.of("A", "B", "C");
     public static final String LATE_PCT = "late-pct";
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
@@ -39,7 +41,8 @@ public class SettingsStore {
         return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString(),
                 String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString(),
                 policyDate(sheetId) == null ? null : policyDate(sheetId).toString(),
-                periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString());
+                periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString(),
+                gradeTermsText(sheetId, "A"), gradeTermsText(sheetId, "B"), gradeTermsText(sheetId, "C"));
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -94,6 +97,36 @@ public class SettingsStore {
     public void setTerms(String sheetId, int terms) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, TERMS, String.valueOf(terms));
+    }
+
+    /** The key of a grade's own terms. */
+    public static String termsKey(String grade) {
+        return TERMS + "-" + grade;
+    }
+
+    /** A grade's own terms (whole days); null when the grade has none (it uses the sheet's terms). */
+    public Integer gradeTerms(String sheetId, String grade) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, termsKey(grade));
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    private String gradeTermsText(String sheetId, String grade) {
+        Integer t = gradeTerms(sheetId, grade);
+        return t == null ? null : String.valueOf(t);
+    }
+
+    public void setGradeTerms(String sheetId, String grade, int terms) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, termsKey(grade), String.valueOf(terms));
+    }
+
+    /** The terms in force for a grade: its own, else the sheet's (a null grade takes the sheet's). */
+    public int termsOf(String sheetId, String grade) {
+        Integer own = grade == null ? null : gradeTerms(sheetId, grade);
+        return own != null ? own : terms(sheetId);
     }
 
     /** The late percent (two decimals) charged per full 30 days a claim is overdue; 0.00 until it is set. */

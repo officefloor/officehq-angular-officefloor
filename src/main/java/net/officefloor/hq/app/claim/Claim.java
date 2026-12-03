@@ -8,11 +8,12 @@ package net.officefloor.hq.app.claim;
  * stated: whether the person's last statement bound it, statedDue the figure it was bound to (two
  * decimals; null when it had none); corrects: the number of the settled claim a correction (negative
  * amount) corrects, null for any other claim; listed: its place in its person's list (higher is listed first:
- * newest first, and a claim moved to a person is listed first under them).
+ * newest first, and a claim moved to a person is listed first under them); dueBy: the date (yyyy-mm-dd) it is due by,
+ * fixed when it was created from the terms of its person's grade on its date.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
-        boolean stated, String statedDue, String corrects, long listed) {
+        boolean stated, String statedDue, String corrects, long listed, String dueBy) {
 
     /** Whether this claim is a correction: a negative amount, due with no floor and no late charge. */
     public boolean correction() {

@@ -27,6 +27,8 @@ export interface Claim {
   corrects: string | null;
   /** The claim's place in its person's list: higher is listed first (newest first; a moved claim goes first). */
   listed: number;
+  /** The date (yyyy-mm-dd) the claim is due by: fixed when it was created, from the terms of its person's grade on its date. */
+  dueBy: string;
 }
 
 /** Claims in list order: newest first, a claim moved to its person first. */

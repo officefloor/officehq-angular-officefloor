@@ -25,7 +25,6 @@ export class Session {
   private readonly todayState = signal<string | null>(null);
   private readonly loadsState = signal(0);
   private readonly floorState = signal(DEFAULT_FLOOR);
-  private readonly termsState = signal(DEFAULT_TERMS);
   private readonly latePctState = signal(DEFAULT_LATE_PCT);
   private readonly policyDateState = signal<string | null>(null);
   private loadSeq = 0;
@@ -39,14 +38,11 @@ export class Session {
   readonly loads = this.loadsState.asReadonly();
   /** The active sheet's floor (two decimals): the least a claim's live due can be. */
   readonly floor = this.floorState.asReadonly();
-  /** The active sheet's terms (whole days): a claim is due by its date plus these. */
-  readonly terms = this.termsState.asReadonly();
   /** The active sheet's late percent (two decimals), charged per full 30 days a claim is overdue. */
   readonly latePct = this.latePctState.asReadonly();
-  /** What a late charge follows: the sheet's today, terms and late percent. */
+  /** What a late charge follows: the sheet's today and late percent. */
   readonly late = computed<LateTerms>(() => ({
     today: this.todayState(),
-    terms: Number(this.termsState()),
     pct: this.latePctState(),
     policyDate: this.policyDateState(),
   }));
@@ -65,7 +61,6 @@ export class Session {
     const seq = ++this.loadSeq;
     this.todayState.set(null);
     this.floorState.set(DEFAULT_FLOOR);
-    this.termsState.set(DEFAULT_TERMS);
     this.latePctState.set(DEFAULT_LATE_PCT);
     this.policyDateState.set(null);
     return this.api.load(trimmed).pipe(
@@ -99,11 +94,6 @@ export class Session {
   /** The floor as read from (or just saved to) the store. */
   setFloor(floor: string): void {
     this.floorState.set(floor);
-  }
-
-  /** The terms as read from (or just saved to) the store. */
-  setTerms(terms: string): void {
-    this.termsState.set(terms);
   }
 
   /** The late percent as read from (or just saved to) the store. */

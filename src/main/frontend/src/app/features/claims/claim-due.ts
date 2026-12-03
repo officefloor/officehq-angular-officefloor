@@ -1,10 +1,9 @@
 import { Claim, counts, isCorrection, isOpen, toCents } from './claims-api';
 import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
 
-/** What a late charge follows: the sheet's today, its terms (whole days) and its late percent (two decimals). */
+/** What a late charge follows: the sheet's today and its late percent (two decimals); a claim's due-by is its own. */
 export interface LateTerms {
   today: string | null;
-  terms: number;
   pct: string;
   /** The sheet's policy date (yyyy-mm-dd); null: the sheet's today. */
   policyDate: string | null;
@@ -71,9 +70,9 @@ function figureCents(
  */
 export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean): number {
   if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
-  const [y, m, d] = c.date.split('-').map(Number);
+  const [y, m, d] = c.dueBy.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
-  const days = toDayNumber(ty, tm, td) - (toDayNumber(y, m, d) + late.terms);
+  const days = toDayNumber(ty, tm, td) - toDayNumber(y, m, d);
   const periods = days > 0 ? Math.floor(days / LATE_PERIOD_DAYS) : 0;
   return periods === 0 ? 0 : (dueCents(figure * periods, late.pct, halfUp) ?? 0);
 }
@@ -101,14 +100,9 @@ export function personDueCents(
   return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0);
 }
 
-/** The date (yyyy-mm-dd) a claim is due by: its date plus the terms (whole days). */
-export function dueBy(c: Claim, terms: number): string {
-  return addDays(c.date, terms);
-}
-
 /** Whether a claim is overdue: OPEN or PENDING and due by a date before the sheet's today. */
-export function isOverdue(c: Claim, terms: number, today: string | null): boolean {
-  return isOpen(c) && today !== null && dueBy(c, terms) < today;
+export function isOverdue(c: Claim, today: string | null): boolean {
+  return isOpen(c) && today !== null && c.dueBy < today;
 }
 
 /**
@@ -126,17 +120,11 @@ export function personOverdue(
   let count = 0;
   let cents = 0;
   for (const c of claims) {
-    if (!counts(c, held) || !isOverdue(c, late.terms, late.today)) continue;
+    if (!counts(c, held) || !isOverdue(c, late.today)) continue;
     count++;
     cents += claimDueCents(c, rates, grades, floorCents, late, claims) ?? 0;
   }
   return { count, cents };
-}
-
-/** A yyyy-mm-dd date moved on by whole days, in plain calendar arithmetic. */
-function addDays(date: string, days: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return fromDayNumber(toDayNumber(y, m, d) + days);
 }
 
 /** Days since 1970-01-01 of a civil date. */
@@ -147,18 +135,4 @@ function toDayNumber(y: number, m: number, d: number): number {
   const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
   const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
   return era * 146097 + doe - 719468;
-}
-
-/** The civil date (yyyy-mm-dd) of days since 1970-01-01. */
-function fromDayNumber(n: number): string {
-  const z = n + 719468;
-  const era = Math.floor(z / 146097);
-  const doe = z - era * 146097;
-  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
-  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
-  const mp = Math.floor((5 * doy + 2) / 153);
-  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
-  const m = mp < 10 ? mp + 3 : mp - 9;
-  const y = yoe + era * 400 + (m <= 2 ? 1 : 0);
-  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }

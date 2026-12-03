@@ -5,7 +5,7 @@ import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, vali
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
-import { claimDueCents, dueBy, isOverdue, personDueCents, personOverdue } from './claim-due';
+import { claimDueCents, isOverdue, personDueCents, personOverdue } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -183,11 +183,11 @@ export class PersonClaims {
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
 
   protected dueByOf(c: Claim): string {
-    return dueBy(c, Number(this.session.terms()));
+    return c.dueBy;
   }
 
   protected overdueOf(c: Claim): boolean {
-    return isOverdue(c, Number(this.session.terms()), this.session.today());
+    return isOverdue(c, this.session.today());
   }
 
   /**

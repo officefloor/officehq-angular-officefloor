@@ -21,6 +21,12 @@ export interface Settings {
   policyDate: string | null;
   /** The date (yyyy-mm-dd) from which claims opened are numbered within their period; null: off. */
   periodNumberingFrom: string | null;
+  /** Grade A's own terms (whole days); null: it uses the sheet's terms. */
+  termsA: string | null;
+  /** Grade B's own terms (whole days); null: it uses the sheet's terms. */
+  termsB: string | null;
+  /** Grade C's own terms (whole days); null: it uses the sheet's terms. */
+  termsC: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -33,6 +39,9 @@ export interface SettingsChange {
   policyDate: string | null;
   /** A blank period numbering from-date turns period numbering off. */
   periodNumberingFrom: string | null;
+  termsA: string | null;
+  termsB: string | null;
+  termsC: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

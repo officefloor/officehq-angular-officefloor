@@ -32,13 +32,14 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId);
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13));
+                due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
+                rs.getDate(14).toLocalDate().toString());
     }
 
     /**
@@ -102,7 +103,8 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
-                made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed()),
+                made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
+                claim.dueBy()),
                 made);
     }
 
@@ -145,7 +147,7 @@ public class ClaimStore {
         if (claim.correction()) {
             return figure; // a correction carries no late charge
         }
-        return LateCharge.withCharge(figure, claim.status(), claim.date(), settings.terms(sheetId),
+        return LateCharge.withCharge(figure, claim.status(), claim.dueBy(),
                 sheets.today(sheetId), settings.latePct(sheetId), rounding(sheetId, claim));
     }
 
@@ -258,10 +260,13 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(NO_PERSON);
         }
         refuseBadCorrection(sheetId, personId, fields);
+        // the due-by is fixed now, from the terms of the person's grade on the claim's date
+        java.time.LocalDate dueBy = fields.date().plusDays(settings.termsOf(sheetId, gradeOn(sheetId, personId, fields.date())));
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -269,10 +274,12 @@ public class ClaimStore {
             ps.setDate(4, Date.valueOf(fields.date()));
             ps.setString(5, fields.note());
             ps.setString(6, fields.corrects());
+            ps.setDate(7, Date.valueOf(dueBy));
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        return claim(id, personId, fields, ClaimStatus.DRAFT, null, null, null, false, null, listedOf(sheetId, id));
+        return claim(id, personId, fields, ClaimStatus.DRAFT, null, null, null, false, null, listedOf(sheetId, id),
+                dueBy.toString());
     }
 
     /**
@@ -298,7 +305,8 @@ public class ClaimStore {
             throw new ClaimNotDraftException();
         }
         return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
-                owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue(), owner.get(0).listed());
+                owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue(), owner.get(0).listed(),
+                owner.get(0).dueBy());
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -308,9 +316,9 @@ public class ClaimStore {
     }
 
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
-            String due, String openedBy, boolean stated, String statedDue, long listed) {
+            String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed);
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy);
     }
 
     /**

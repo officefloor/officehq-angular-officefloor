@@ -18,12 +18,12 @@ public final class LateCharge {
     public static final int PERIOD_DAYS = 30;
 
     /** The charge on a figure (null: none) for a claim; zero unless it is OPEN or PENDING and overdue. */
-    public static BigDecimal of(BigDecimal figure, String status, String claimDate, int terms, LocalDate today,
+    public static BigDecimal of(BigDecimal figure, String status, String dueByDate, LocalDate today,
             BigDecimal latePct, RoundingMode rounding) {
         if (figure == null || !ClaimStatus.open(status) || latePct.signum() == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
-        LocalDate dueBy = LocalDate.parse(claimDate).plusDays(terms);
+        LocalDate dueBy = LocalDate.parse(dueByDate);
         long days = ChronoUnit.DAYS.between(dueBy, today);
         long periods = days > 0 ? days / PERIOD_DAYS : 0;
         if (periods == 0) {
@@ -34,8 +34,8 @@ public final class LateCharge {
     }
 
     /** A figure with the charge added on top; null stays null. */
-    public static BigDecimal withCharge(BigDecimal figure, String status, String claimDate, int terms,
+    public static BigDecimal withCharge(BigDecimal figure, String status, String dueBy,
             LocalDate today, BigDecimal latePct, RoundingMode rounding) {
-        return figure == null ? null : figure.add(of(figure, status, claimDate, terms, today, latePct, rounding));
+        return figure == null ? null : figure.add(of(figure, status, dueBy, today, latePct, rounding));
     }
 }
