@@ -302,6 +302,31 @@ import { Grades } from '../grades/grades.service';
           <span role="alert" data-testid="person-error">{{ err }}</span>
         }
       </form>
+      <form (submit)="bulkHold($event)" aria-label="Hold the selected people">
+        <label for="bulk-hold-from">Hold selected people from</label>
+        <input
+          id="bulk-hold-from"
+          type="date"
+          data-testid="bulk-hold-from"
+          [value]="bulkHoldFrom()"
+          (input)="onBulkHoldDate('from', $event)"
+        />
+        <label for="bulk-hold-to">To</label>
+        <input
+          id="bulk-hold-to"
+          type="date"
+          data-testid="bulk-hold-to"
+          [value]="bulkHoldTo()"
+          (input)="onBulkHoldDate('to', $event)"
+        />
+        <button type="submit" data-testid="bulk-hold" [disabled]="bulkHoldBusy()">Hold selected people</button>
+        @if (bulkHeld() !== null) {
+          <span role="status">Held <strong data-testid="bulk-held">{{ bulkHeld() }}</strong></span>
+        }
+        @if (bulkHoldError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       <ul aria-label="People on the sheet">
         @for (p of sorted(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -728,6 +753,13 @@ export class PeopleSection {
   /** How many people the last bulk retire retired; null while one runs or before any. */
   protected readonly bulkRetired = signal<number | null>(null);
   protected readonly bulkRetireError = signal<string | null>(null);
+  /** The dates the bulk hold runs from (blank: the sheet's today) and to (blank: without end). */
+  protected readonly bulkHoldFrom = signal('');
+  protected readonly bulkHoldTo = signal('');
+  protected readonly bulkHoldBusy = signal(false);
+  /** How many people the last bulk hold held; null while one runs or before any. */
+  protected readonly bulkHeld = signal<number | null>(null);
+  protected readonly bulkHoldError = signal<string | null>(null);
 
   constructor() {
     // Re-read the people each time a sheet is loaded (or re-loaded).
@@ -745,6 +777,8 @@ export class PeopleSection {
         this.bulkGradeError.set(null);
         this.bulkRetired.set(null);
         this.bulkRetireError.set(null);
+        this.bulkHeld.set(null);
+        this.bulkHoldError.set(null);
         this.quickError.set(null);
         this.quickAddedIds.set(new Set());
         this.pasteError.set(null);
@@ -868,6 +902,41 @@ export class PeopleSection {
     });
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
+  }
+
+  protected onBulkHoldDate(which: 'from' | 'to', e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    (which === 'from' ? this.bulkHoldFrom : this.bulkHoldTo).set(value);
+    this.bulkHoldError.set(null);
+  }
+
+  /** Hold the ticked people (those shown), in list order, as each row's hold would; shows how many were held. */
+  protected async bulkHold(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.bulkHoldBusy()) return;
+    this.bulkHoldBusy.set(true);
+    this.bulkHeld.set(null);
+    this.bulkHoldError.set(null);
+    this.rowError.set(null); // the bulk hold is the next action on the selected rows
+    try {
+      const picked = this.selected();
+      const ids = this.people.visible().filter((p) => picked.has(p.id)).map((p) => p.id);
+      if (ids.length === 0) {
+        this.bulkHoldError.set('Select at least one person to hold.');
+        return;
+      }
+      this.bulkHeld.set(await this.people.bulkHold(ids, this.bulkHoldFrom(), this.bulkHoldTo()));
+      this.selected.set(new Set());
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.bulkHoldError.set(refusal ?? 'The selected people could not be held.');
+    } finally {
+      this.bulkHoldBusy.set(false);
+    }
   }
 
   protected onBulkRetireFrom(e: Event): void {

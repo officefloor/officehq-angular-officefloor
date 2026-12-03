@@ -406,6 +406,24 @@ export class People {
     return res.retired;
   }
 
+  /**
+   * Hold each of these people, in list order, from a date (blank: the sheet's today) to an optional to-date
+   * (blank: without end) as the row's hold would; the whole action is refused when any of it is. Returns how many were held.
+   */
+  async bulkHold(ids: number[], from: string, to: string): Promise<number> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ held: number; people: Person[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/bulk-hold`, {
+        user,
+        from: from.trim() || null,
+        to: to.trim() || null,
+        personIds: ids,
+      }),
+    );
+    for (const person of res.people) this.replace(sheetId, person);
+    return res.held;
+  }
+
   /** Take a statement of the person: binds their counting claims to their figures now, or as of a date
    *  (yyyy-mm-dd) on or before the sheet's today; a blank date takes it now. */
   async statement(id: number, asOf = ''): Promise<void> {

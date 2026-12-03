@@ -1,0 +1,15 @@
+# Bulk hold (POST /api/sheets/{sheetId}/bulk-hold): add a hold from a date (blank: the sheet's today) to an
+# optional to-date on each selected person, in list order, exactly as the row's hold would, each audited as
+# PERSON_HELD followed by its rollup lines. Refused with 400 (nothing written) on a bad date or no one
+# selected, and 404 when a selected person is not on the sheet. A viewer's bulk hold holds no one (0).
+# Answers how many were held.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkHold
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyBulkHold
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkHeld
+  govern: [ transaction ]
