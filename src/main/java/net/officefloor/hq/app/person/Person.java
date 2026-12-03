@@ -20,4 +20,17 @@ public record Person(long id, String name, String grade, long version, long stat
     public boolean heldOn(String date) {
         return HoldSpan.anyCovers(holds, date);
     }
+
+    /** Whether their retirement date is reached on the sheet's today (yyyy-mm-dd): retired from it or before. */
+    public boolean retiredOn(String today) {
+        return retiredFrom != null && today != null && retiredFrom.compareTo(today) <= 0;
+    }
+
+    /**
+     * Whether their OPEN or PENDING claim dated on the date is kept out of the live totals on the sheet's
+     * today: dated within a hold, or their retirement date is reached (a bound claim is never kept out).
+     */
+    public boolean heldOn(String date, String today) {
+        return heldOn(date) || retiredOn(today);
+    }
 }

@@ -220,7 +220,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
                   [grades]="p.grades"
-                  [holds]="p.holds"
+                  [holds]="liveHolds(p)"
                   [rates]="rates()"
                   [periods]="periods()"
                   [people]="people()"
@@ -365,7 +365,17 @@ export class People {
     return by;
   });
   /** Each person's holds, by person id: their OPEN claims dated within one (and not bound) count in no live total. */
-  private readonly holdsById = computed(() => new Map(this.people().map((p) => [p.id, p.holds] as const)));
+  private readonly holdsById = computed(() => {
+    const today = this.session.today();
+    return new Map(this.people().map((p) => [p.id, liveHoldsOf(p, today)] as const));
+  });
+  /**
+   * A person's holds as the live totals apply them: from the day their retirement date is reached (the
+   * sheet's today on or after it) every OPEN or PENDING claim of theirs not bound by a statement is held.
+   */
+  protected liveHolds(p: Person): readonly HoldSpan[] {
+    return this.holdsById().get(p.id) ?? p.holds;
+  }
   /** Whether a claim is kept out of the live totals: held by one of its person's holds, or deferred. */
   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
     return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
@@ -381,7 +391,7 @@ export class People {
     const late = this.session.late();
     const cap = this.session.capCents();
     for (const p of this.people()) {
-      const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap);
+      const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), cap);
       if (due !== null) figures.push(due);
     }
     return formatCents(trimmedSum(figures));
@@ -393,7 +403,7 @@ export class People {
     const floor = this.session.floorOn();
     const late = this.session.late();
     for (const p of this.people()) {
-      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.holds);
+      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, this.liveHolds(p));
       count += o.count;
       figures.push(o.cents);
     }
@@ -676,7 +686,7 @@ export class People {
     const today = this.session.today();
     const by = new Map<number, number | null>();
     for (const p of this.people()) {
-      by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.holds), cap));
+      by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, this.liveHolds(p)), cap));
     }
     return by;
   });
@@ -1044,4 +1054,10 @@ function csvField(v: string): string {
 function trimmedSum(figures: readonly number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);
   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+}
+
+/** A person's holds plus, once their retirement date is reached on the sheet's today, one over every date. */
+function liveHoldsOf(p: Person, today: string | null): readonly HoldSpan[] {
+  const retired = p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
+  return retired ? [...p.holds, { from: null, to: null }] : p.holds;
 }
