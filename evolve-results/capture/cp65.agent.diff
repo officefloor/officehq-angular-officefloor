@@ -1,0 +1,110 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index baaf6d7cb..9937dd67b 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -111,6 +111,8 @@ export function statusAt(c: Pick<Claim, 'status' | 'log'>, date: string): ClaimS
+     const m = LOG_LINE.exec(line);
+     if (m && m[2] <= date) status = m[1] as ClaimStatus;
+   }
++  // a voided settlement is reversed: its frozen figure leaves every total, whatever the day
++  if (status !== null && c.status === 'VOID' && c.log.some((l) => l.startsWith('SETTLED '))) return 'VOID';
+   return status;
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 27fb543e1..92f053069 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -45,7 +45,12 @@ public class ChangeClaimStatus {
+         Claim changed = change.after();
+         String event = change.made().event();
+         String person = store.personName(sheet, changed.personId());
+-        audit.record(ClaimAudit.statusLine(event, sheet, SignedInUser.name(user), person, changed, reason));
++        String line = ClaimAudit.statusLine(event, sheet, SignedInUser.name(user), person, changed, reason);
++        if (ClaimStatus.SETTLED.equals(change.before().status()) && ClaimStatus.VOID.equals(changed.status())) {
++            // a voided settlement reverses its frozen figure
++            line += " reversed=" + (change.before().due() != null ? change.before().due() : "n/a");
++        }
++        audit.record(line);
+         if (ClaimStatus.SETTLED.equals(changed.status())) {
+             Notify.watchers(audit, watches, sheet, SignedInUser.name(user), person, changed);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 289bd19c2..7d0accd22 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -23,8 +23,11 @@ public final class ClaimStatus {
+     /** A clerk's settle of a claim whose due is above the clerk limit ends here instead of SETTLED. */
+     static final Transition PEND_IT = new Transition(List.of(OPEN), PENDING, "CLAIM_PENDING",
+             "Only an open claim can be settled.");
+-    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING), VOID, "CLAIM_VOIDED",
+-            "Only a draft, open or pending claim can be voided.");
++    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING, SETTLED), VOID, "CLAIM_VOIDED",
++            "Only a draft, open, pending or settled claim can be voided.");
++
++    /** Days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
++    static final int VOID_SETTLED_DAYS = 7;
+     private static final Transition APPROVE_IT = new Transition(List.of(PENDING), SETTLED, "CLAIM_APPROVED",
+             "Only a pending claim can be approved.");
+     private static final Transition REJECT_IT = new Transition(List.of(PENDING), OPEN, "CLAIM_REJECTED",
+@@ -71,6 +74,10 @@ public final class ClaimStatus {
+                 status = m.group(1);
+             }
+         }
++        // a voided settlement is reversed: its frozen figure leaves every total, whatever the day
++        if (status != null && VOID.equals(c.status()) && c.log().stream().anyMatch(l -> l.startsWith(SETTLED + " "))) {
++            return VOID;
++        }
+         return status;
+     }
+ 
+@@ -90,6 +97,18 @@ public final class ClaimStatus {
+         return c.stated() && !PENDING.equals(c.status());
+     }
+ 
++    /** The day (yyyy-mm-dd) a claim was last settled as its status log records it; null when never. */
++    public static String settledOn(Claim c) {
++        String date = null;
++        for (String line : c.log() == null ? List.<String>of() : c.log()) {
++            java.util.regex.Matcher m = LOG_LINE.matcher(line);
++            if (m.matches() && SETTLED.equals(m.group(1))) {
++                date = m.group(2);
++            }
++        }
++        return date;
++    }
++
+     private ClaimStatus() {
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index af2d05fa1..b830fc893 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -114,10 +114,25 @@ public class ClaimStore {
+         if (ClaimStatus.SETTLED.equals(transition.to()) && !approving && user.equals(claim.openedBy())) {
+             throw new InvalidSheetRequestException("The user who opened a claim cannot settle it.");
+         }
++        boolean reversing = ClaimStatus.SETTLED.equals(claim.status()) && ClaimStatus.VOID.equals(transition.to());
++        if (reversing) {
++            // only a steward reverses a settlement, and only within days of it (by the sheet's today)
++            if (!SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
++                throw new InvalidSheetRequestException("Only a steward can void a settled claim.");
++            }
++            String settledOn = ClaimStatus.settledOn(withLog(sheetId, claim));
++            java.time.LocalDate today = sheets.today(sheetId);
++            if (settledOn == null || today.isAfter(java.time.LocalDate.parse(settledOn)
++                    .plusDays(ClaimStatus.VOID_SETTLED_DAYS))) {
++                throw new InvalidSheetRequestException("A settled claim can be voided only within "
++                        + ClaimStatus.VOID_SETTLED_DAYS + " days of its settlement.");
++            }
++        }
+         ClaimStatus.Transition made = transition;
+         String number = claim.number();
+         String openedBy = claim.openedBy();
+-        java.math.BigDecimal settledDue = null;
++        // a voided settlement keeps its frozen figure on the claim; it counts in no total once VOID
++        java.math.BigDecimal settledDue = reversing && claim.due() != null ? new java.math.BigDecimal(claim.due()) : null;
+         if (ClaimStatus.SETTLED.equals(transition.to())) {
+             // settling (or approving) freezes the late charge in with the figure under it; a pending
+             // claim's figure is live
