@@ -13,10 +13,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a steward moves a DRAFT, OPEN or PENDING claim to
+ * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a user the permission matrix allows (stewards by default) moves a DRAFT, OPEN or PENDING claim to
  * another person on the sheet, audits it (CLAIM_REASSIGNED, then the roll-up) and answers with it. The claim
  * keeps its number and date, loses any figure a statement bound it to and is listed first under its new
- * person. Refused, writing nothing, for anyone but a steward, a settled or voided claim, or a claim dated
+ * person. Refused, writing nothing, for a role the permission matrix does not allow, a settled or voided claim, or a claim dated
  * in a closed period.
  */
 public class ReassignClaim {
@@ -30,8 +30,9 @@ public class ReassignClaim {
         if (request == null || request.personId() == null) {
             throw new InvalidSheetRequestException("Choose the person to move the claim to.");
         }
-        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
-            throw new InvalidSheetRequestException("Only a steward can move a claim to another person.");
+        if (!settings.allowed(sheet, by, "reassign")) {
+            throw new InvalidSheetRequestException("Your role (" + settings.role(sheet, by)
+                    + ") may not move a claim to another person.");
         }
         Claim existing = store.find(sheet, id);
         if (existing != null) {

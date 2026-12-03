@@ -80,7 +80,9 @@ public final class ClaimStatus {
      */
     public static boolean countsAtEnd(Claim c, net.officefloor.hq.app.person.Person p, String today, String end) {
         String status = statusAt(c, end);
-        return status != null && !c.deferredOn(today) && counts(status, p.heldOn(c.date()) && !bound(c));
+        // a hold keeps out only claims open now: one settled or voided since is not held
+        return status != null && !c.deferredOn(today)
+                && counts(status, open(c.status()) && p.heldOn(c.date()) && !bound(c));
     }
 
     /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */

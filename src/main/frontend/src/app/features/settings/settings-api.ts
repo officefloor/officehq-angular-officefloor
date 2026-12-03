@@ -47,6 +47,8 @@ export interface Settings {
   proofThreshold: string | null;
   /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold), every value recorded, oldest from-date first. */
   dated: Record<string, DatedValue[]>;
+  /** The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles that may do it, comma separated; blank: the standing rule. */
+  permissions: Record<string, string>;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -76,6 +78,8 @@ export interface SettingsChange {
   termsCFrom: string | null;
   capFrom: string | null;
   proofThresholdFrom: string | null;
+  /** Each permission entry to change, by action (a blank one keeps the standing rule); an action left out is left as it is. */
+  permissions: Record<string, string>;
 }
 
 /** The roles and settings endpoints of a sheet. */

@@ -7,7 +7,11 @@ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {} };
+/** The actions whose roles the permission matrix sets (setting key perm-<action>). */
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
+const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {}, permissions: NO_PERMS };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -155,6 +159,19 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="fromValue()['proof-threshold']"
           (input)="setFrom('proof-threshold', asValue($event))"
         />
+        <fieldset>
+          <legend>Permissions (roles that may do each, comma separated: clerk, steward; blank: the standing rule)</legend>
+          @for (a of permActions; track a) {
+            <label [for]="'setting-perm-' + a">Who may {{ a }}</label>
+            <input
+              [id]="'setting-perm-' + a"
+              [attr.data-testid]="'setting-perm-' + a"
+              [value]="permValue()[a]"
+              (focus)="permDirty[a] = true"
+              (input)="setPerm(a, asValue($event))"
+            />
+          }
+        </fieldset>
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -171,6 +188,9 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
       <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{{ inForce().proofThreshold ?? '' }}</strong></p>
+      @for (a of permActions; track a) {
+        <p>Who may {{ a }}: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ current().permissions[a] ?? '' }}</strong></p>
+      }
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -219,6 +239,10 @@ export class Settings {
   private readonly api = inject(SettingsApi);
   protected readonly roles = ROLES;
   protected readonly gradeTerms = GRADE_TERMS;
+  protected readonly permActions = PERM_ACTIONS;
+  /** Each permission entry as typed. */
+  protected readonly permValue = signal<Record<string, string>>(NO_PERMS);
+  protected permDirty: Record<string, boolean> = {};
 
   protected readonly current = signal<SheetSettings>(EMPTY);
   /** Each dated setting's from-date as typed (blank: the sheet's today). */
@@ -314,6 +338,14 @@ export class Settings {
     this.proofThresholdDirty = false;
     this.session.setDated(s.dated ?? {});
     this.fromValue.set(NO_FROM);
+    this.permValue.set({ ...NO_PERMS, ...(s.permissions ?? {}) });
+    this.permDirty = {};
+  }
+
+  protected setPerm(action: string, value: string): void {
+    this.permValue.update((v) => ({ ...v, [action]: value }));
+    this.permDirty[action] = true;
+    this.settingsError.set(null);
   }
 
   protected gradeKey(g: Grade): DatedKey {
@@ -413,10 +445,21 @@ export class Settings {
         return;
       }
     }
+    const permissions: Record<string, string> = {};
+    for (const a of PERM_ACTIONS) {
+      if (!this.permDirty[a]) continue;
+      const v = this.permValue()[a].trim();
+      if (v && !PERM_ROLES.test(v)) {
+        this.settingsError.set(`Enter who may ${a} as a comma separated list of clerk and steward, or leave it blank.`);
+        return;
+      }
+      permissions[a] = v;
+    }
+    const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
       && !this.periodNumberingFromDirty && !gradeTouched && !this.capDirty
-      && !this.proofThresholdDirty) return;
+      && !this.proofThresholdDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -439,6 +482,7 @@ export class Settings {
       capFrom: from('cap', this.capDirty),
       proofThreshold: this.proofThresholdDirty ? threshold : null,
       proofThresholdFrom: from('proof-threshold', this.proofThresholdDirty),
+      permissions,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

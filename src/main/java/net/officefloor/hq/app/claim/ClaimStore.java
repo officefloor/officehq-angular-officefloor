@@ -91,6 +91,15 @@ public class ClaimStore {
         }
         boolean approving = ClaimStatus.PENDING.equals(claim.status()) && ClaimStatus.SETTLED.equals(transition.to());
         boolean rejecting = ClaimStatus.PENDING.equals(claim.status()) && ClaimStatus.OPEN.equals(transition.to());
+        // open, settle and void follow the permission matrix; approving and rejecting stay with stewards
+        String permitted = approving || rejecting ? null
+                : ClaimStatus.OPEN.equals(transition.to()) ? "open"
+                : ClaimStatus.SETTLED.equals(transition.to()) ? "settle"
+                : ClaimStatus.VOID.equals(transition.to()) ? "void" : null;
+        if (permitted != null && !settings.allowed(sheetId, user, permitted)) {
+            throw new InvalidSheetRequestException("Your role (" + settings.role(sheetId, user) + ") may not "
+                    + permitted + " a claim.");
+        }
         if ((approving || rejecting) && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
             throw new InvalidSheetRequestException(
                     "Only a steward can " + (approving ? "approve" : "reject") + " a pending claim.");

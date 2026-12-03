@@ -9,6 +9,7 @@ import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -21,10 +22,14 @@ import org.springframework.web.bind.annotation.RequestHeader;
  */
 public class ClosePeriod {
     public void close(@PathVariable("sheetId") String sheetId, @PathVariable("periodName") String periodName,
-            PeriodStore store, ClaimStore claims, PersonStore people,
+            PeriodStore store, ClaimStore claims, PersonStore people, SettingsStore settings,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
             ObjectResponse<Period> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
+        String by = SignedInUser.name(user);
+        if (!settings.allowed(sheet, by, "close")) {
+            throw new InvalidSheetRequestException("Your role (" + settings.role(sheet, by) + ") may not close a period.");
+        }
         Period period = store.lockForClose(sheet, periodName == null ? "" : periodName.trim());
         LocalDate from = LocalDate.parse(period.from());
         LocalDate to = LocalDate.parse(period.to());

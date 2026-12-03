@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, statusAt, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
@@ -388,7 +388,9 @@ export class People {
       if (period === null || grades === undefined) continue;
       // counted by the status the claim had at the end of the period's last day
       const status = statusAt(c, period.to);
-      if (status === null || !counts({ ...c, status }, this.heldClaim(c, holds))) continue;
+      // a hold keeps out only claims open now: one settled or voided since is not held
+      const held = (isOpen(c) && heldBy(c, holds.get(c.personId) ?? [])) || isDeferred(c, this.session.today());
+      if (status === null || !counts({ ...c, status }, held)) continue;
       const cents = byPerson.get(c.personId) ?? new Map<string, number>();
       cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
       byPerson.set(c.personId, cents);

@@ -36,6 +36,18 @@ public class SettingsStore {
     /** The due above which a claim needs a proof to be settled or approved (two decimals); blank: none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
 
+    /** The actions whose roles the permission matrix sets (key perm-<action>; not dated). */
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    /** The standing rule of each action: the roles that may do it while its entry is blank. */
+    private static final Map<String, List<String>> PERM_DEFAULTS = Map.of("open", List.of(CLERK, STEWARD), "settle",
+            List.of(CLERK, STEWARD), "void", List.of(CLERK, STEWARD), "close", List.of(CLERK, STEWARD), "reassign",
+            List.of(STEWARD), "reopen", List.of(STEWARD));
+
+    /** The settings key of an action's permission entry. */
+    public static String permKey(String action) {
+        return "perm-" + action;
+    }
+
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
             termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD);
@@ -66,7 +78,36 @@ public class SettingsStore {
                 periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString(),
                 gradeTermsText(sheetId, "A", today), gradeTermsText(sheetId, "B", today),
                 gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(),
-                proofThreshold == null ? null : proofThreshold.toPlainString(), dated);
+                proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId));
+    }
+
+    /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
+    public Map<String, String> permissions(String sheetId) {
+        Map<String, String> found = new LinkedHashMap<>();
+        for (String action : PERM_ACTIONS) {
+            found.put(action, "");
+        }
+        jdbc.query("SELECT setting_key, setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key LIKE 'perm-%'",
+                (java.sql.ResultSet rs) -> {
+                    String action = rs.getString(1).substring("perm-".length());
+                    if (found.containsKey(action)) {
+                        found.put(action, rs.getString(2) == null ? "" : rs.getString(2));
+                    }
+                }, sheetId);
+        return found;
+    }
+
+    /** Record an action's permission entry (blank: the standing rule). */
+    public void setPermission(String sheetId, String action, String roles) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, permKey(action), roles == null || roles.isEmpty() ? null : roles);
+    }
+
+    /** Whether the user's role on the sheet may do the action: the roles its entry lists, else the standing rule. */
+    public boolean allowed(String sheetId, String user, String action) {
+        String entry = permissions(sheetId).getOrDefault(action, "");
+        List<String> roles = entry.isEmpty() ? PERM_DEFAULTS.get(action) : List.of(entry.split(","));
+        return roles.contains(role(sheetId, user));
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */

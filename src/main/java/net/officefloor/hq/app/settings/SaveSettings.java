@@ -127,6 +127,36 @@ public class SaveSettings {
             String grade = SettingsStore.GRADES.get(g);
             gradeFrom.put(grade, from(rawGradeFrom[g], "grade " + grade + " terms"));
         }
+        // each permission entry: a comma separated list of roles (clerk, steward); blank keeps the standing rule
+        java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+        java.util.Map<String, String> rawPerms = request == null || request.permissions() == null ? java.util.Map.of()
+                : request.permissions();
+        for (String key : rawPerms.keySet()) {
+            if (!SettingsStore.PERM_ACTIONS.contains(key)) {
+                throw new InvalidSheetRequestException("Choose a permission of open, settle, void, reassign, close or reopen.");
+            }
+        }
+        for (String action : SettingsStore.PERM_ACTIONS) {
+            String raw = rawPerms.get(action);
+            if (raw == null) {
+                continue;
+            }
+            java.util.List<String> roles = new java.util.ArrayList<>();
+            for (String part : raw.split(",", -1)) {
+                String role = part.trim().toLowerCase(java.util.Locale.ROOT);
+                if (raw.trim().isEmpty()) {
+                    break;
+                }
+                if (!SettingsStore.CLERK.equals(role) && !SettingsStore.STEWARD.equals(role)) {
+                    throw new InvalidSheetRequestException("Enter who may " + action
+                            + " as a comma separated list of clerk and steward, or leave it blank.");
+                }
+                if (!roles.contains(role)) {
+                    roles.add(role);
+                }
+            }
+            perms.put(action, String.join(",", roles));
+        }
         java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
             store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
@@ -188,6 +218,12 @@ public class SaveSettings {
                     threshold == null ? null : threshold.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PROOF_THRESHOLD
                     + " value=" + (threshold == null ? "" : threshold.toPlainString()) + fromText(thresholdFrom));
+        }
+        // a permission decides only who may act: it moves no figure, so no roll-up lines follow
+        for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
+            store.setPermission(sheet, e.getKey(), e.getValue());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.permKey(e.getKey())
+                    + " value=" + e.getValue());
         }
         response.send(store.load(sheet));
     }

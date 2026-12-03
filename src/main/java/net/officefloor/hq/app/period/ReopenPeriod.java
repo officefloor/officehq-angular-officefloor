@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * POST /api/sheets/{sheetId}/periods/{periodName}/reopen: reopen a closed period (stewards only), making its
+ * POST /api/sheets/{sheetId}/periods/{periodName}/reopen: reopen a closed period (the roles the permission matrix allows; stewards by default), making its
  * due-total live again; audit it and answer with it.
  */
 public class ReopenPeriod {
@@ -20,8 +20,8 @@ public class ReopenPeriod {
             ObjectResponse<Period> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
-        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
-            throw new InvalidSheetRequestException("Only a steward can reopen a period.");
+        if (!settings.allowed(sheet, by, "reopen")) {
+            throw new InvalidSheetRequestException("Your role (" + settings.role(sheet, by) + ") may not reopen a period.");
         }
         Period period = store.lockForReopen(sheet, periodName == null ? "" : periodName.trim());
         Period reopened = store.reopen(sheet, period);
