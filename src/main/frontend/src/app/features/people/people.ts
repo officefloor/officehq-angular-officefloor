@@ -226,6 +226,29 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select
+          id="bulk-reassign-to"
+          data-testid="bulk-reassign-to"
+          (change)="bulkReassignTo.set(asValue($event)); bulkReassignError.set(null)"
+        >
+          <option value="" [selected]="bulkReassignTo() === ''">Choose a person</option>
+          @for (o of people(); track o.id) {
+            <option [value]="o.id" [selected]="bulkReassignTo() === '' + o.id">{{ o.name }}</option>
+          }
+        </select>
+        <button type="button" data-testid="bulk-reassign" (click)="bulkReassign()">Move selected claims</button>
+        @if (bulkReassignResult(); as r) {
+          <span role="status">
+            Moved: <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>
+            Refused: <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkReassignError(); as err) {
+          <span role="alert" data-testid="bulk-reassign-error">{{ err }}</span>
+        }
+      </p>
       <fieldset>
         <legend>Grade selected people</legend>
         <label for="bulk-grade">Grade</label>
@@ -678,6 +701,45 @@ export class People {
       },
     });
   }
+  /** The person chosen to move the selected claims to (their id; blank: none chosen). */
+  protected readonly bulkReassignTo = signal('');
+  /** The counts of the last bulk reassign; gone while the next one runs. */
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  protected readonly bulkReassignError = signal<string | null>(null);
+  private bulkReassignBusy = false;
+
+  /** Move every selected claim that can be moved to the chosen person, in list order; the rest are left as they are. */
+  protected bulkReassign(): void {
+    if (this.bulkReassignBusy) return;
+    this.bulkReassignResult.set(null);
+    this.bulkReassignError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.bulkReassignError.set('Load a sheet first.');
+      return;
+    }
+    const to = this.bulkReassignTo();
+    if (!to) {
+      this.bulkReassignError.set('Choose the person to move the claims to.');
+      return;
+    }
+    const ids = [...this.selection.ids()];
+    this.bulkReassignBusy = true;
+    this.claimsApi.bulkReassign(sheet, ids, Number(to)).subscribe({
+      next: (r) => {
+        this.bulkReassignBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const c of r.claims) this.claimSaved(c);
+        this.selection.clear();
+        this.bulkReassignResult.set({ reassigned: r.reassigned, refused: r.refused });
+      },
+      error: (e: unknown) => {
+        this.bulkReassignBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.bulkReassignError.set(errorText(e));
+      },
+    });
+  }
   /** The people selected (by their checkbox) for a bulk grade. */
   protected readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
   protected readonly bulkGradeValue = signal<string>('A');
@@ -775,6 +837,9 @@ export class People {
       this.bulkOpenError.set(null);
       this.bulkSettleResult.set(null);
       this.bulkSettleError.set(null);
+      this.bulkReassignTo.set('');
+      this.bulkReassignResult.set(null);
+      this.bulkReassignError.set(null);
       this.reset();
       if (id) this.reload(id);
     });

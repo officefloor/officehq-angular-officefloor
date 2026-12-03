@@ -745,6 +745,14 @@ public class ClaimStore {
      * does not allow it.
      */
     public Moved move(String sheetId, long id, long toPersonId) throws InvalidSheetRequestException {
+        return move(sheetId, id, toPersonId, false);
+    }
+
+    /**
+     * As {@link #move(String, long, long)}; with samePerson, a claim already on the person is moved onto
+     * them again (listed first, unbound from any statement) rather than refused.
+     */
+    public Moved move(String sheetId, long id, long toPersonId, boolean samePerson) throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
         if (found.isEmpty()) {
@@ -759,7 +767,7 @@ public class ClaimStore {
         if (n == null || n == 0) {
             throw new InvalidSheetRequestException(NO_PERSON);
         }
-        if (toPersonId == claim.personId()) {
+        if (!samePerson && toPersonId == claim.personId()) {
             throw new InvalidSheetRequestException("Choose another person to move the claim to.");
         }
         int updated = jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "

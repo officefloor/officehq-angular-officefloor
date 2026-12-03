@@ -17,11 +17,12 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * another person on the sheet, audits it (CLAIM_REASSIGNED, then the roll-up) and answers with it. The claim
  * keeps its number and date, loses any figure a statement bound it to and is listed first under its new
  * person. Refused, writing nothing, for a role the permission matrix does not allow, a settled or voided claim, or a claim dated
- * in a closed period.
+ * in a closed period, or a claim dated after the date the person it goes to is retired from.
  */
 public class ReassignClaim {
     public void reassign(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ReassignRequest request, ClaimStore store, PeriodStore periods, SettingsStore settings,
+            net.officefloor.hq.app.person.PersonStore people,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
@@ -34,12 +35,25 @@ public class ReassignClaim {
             throw new InvalidSheetRequestException("Your role (" + settings.role(sheet, by)
                     + ") may not move a claim to another person.");
         }
+        Claim after = moveOne(sheet, by, id, request.personId(), false, store, periods, people, audit, rollup);
+        response.send(after);
+    }
+
+    /**
+     * Move one claim by the rules of moving a claim (the caller has checked the user may): refused, writing
+     * nothing, for a claim dated in a closed period, one not DRAFT, OPEN or PENDING, or one dated after the
+     * person it goes to is retired from. Audits CLAIM_REASSIGNED and the roll-up; answers with the claim.
+     */
+    static Claim moveOne(String sheet, String by, long id, long toPersonId, boolean samePerson, ClaimStore store,
+            PeriodStore periods, net.officefloor.hq.app.person.PersonStore people, Audit audit, Rollup rollup)
+            throws InvalidSheetRequestException {
         Claim existing = store.find(sheet, id);
         if (existing != null) {
             periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
+            people.refuseIfRetiredBefore(sheet, toPersonId, java.time.LocalDate.parse(existing.date()));
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);
-        ClaimStore.Moved moved = store.move(sheet, id, request.personId());
+        ClaimStore.Moved moved = store.move(sheet, id, toPersonId, samePerson);
         Claim after = moved.after();
         String from = store.personName(sheet, moved.before().personId());
         String to = store.personName(sheet, after.personId());
@@ -47,6 +61,6 @@ public class ReassignClaim {
                 + " date=" + after.date() + (after.number() != null ? " number=" + after.number() : "") + " from="
                 + from + " to=" + to);
         rollup.report(sheet, by, before);
-        response.send(after);
+        return after;
     }
 }

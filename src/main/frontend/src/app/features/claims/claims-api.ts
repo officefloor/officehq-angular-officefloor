@@ -150,6 +150,13 @@ export interface BulkSettleResult {
   claims: Claim[];
 }
 
+/** The answer to a bulk reassign: how many were moved and refused, and the claims moved. */
+export interface BulkReassignResult {
+  reassigned: number;
+  refused: number;
+  claims: Claim[];
+}
+
 /** The answer to a split: the claim split (with the rest of its amount) and the new claim split off it. */
 export interface SplitResult {
   claim: Claim;
@@ -219,6 +226,11 @@ export class ClaimsApi {
   /** Settle the selected claims in list order by the rules of settling one; the rest are refused. */
   bulkSettle(sheetId: string, ids: readonly number[]): Observable<BulkSettleResult> {
     return this.http.post<BulkSettleResult>(`${this.sheet(sheetId)}/claims/bulk-settle`, { ids });
+  }
+
+  /** Move the selected claims to a person in list order by the rules of moving one; the rest are refused. */
+  bulkReassign(sheetId: string, ids: readonly number[], personId: number): Observable<BulkReassignResult> {
+    return this.http.post<BulkReassignResult>(`${this.sheet(sheetId)}/claims/bulk-reassign`, { ids, personId });
   }
 
   /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only). */
