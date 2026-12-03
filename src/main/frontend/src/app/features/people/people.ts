@@ -137,6 +137,9 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
         />
         <label for="show-retired">Show retired</label>
       </p>
+      <p>
+        <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
+      </p>
       <table data-testid="people-list">
         <thead>
           <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
@@ -433,6 +436,24 @@ export class People {
     return by;
   });
 
+  /** Download everyone (retired included), in list order, as CSV: name, grade today, retired-from, due-total. */
+  protected exportPeople(): void {
+    const due = this.dueCentsById();
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of this.people()) {
+      const cents = due.get(p.id) ?? null;
+      lines.push([p.name, this.gradeShown(p), p.retiredFrom ?? '', cents === null ? 'n/a' : formatCents(cents)]
+        .map(csvField).join(','));
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'people.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   /** A person's patrons' names, sorted, comma and space separated. */
   protected patronNamesOf(p: Person): string {
     const names = new Map(this.people().map((x) => [x.id, x.name]));
@@ -677,4 +698,9 @@ export class People {
       },
     });
   }
+}
+
+/** A CSV value: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
+function csvField(v: string): string {
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }
