@@ -119,6 +119,17 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             <button type="button" data-testid="claim-defer" (click)="defer(c)">
               Defer<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-date-new-' + c.id">New date (yyyy-mm-dd)</label>
+            <input
+              [id]="'claim-date-new-' + c.id"
+              data-testid="claim-date-new"
+              placeholder="yyyy-mm-dd"
+              [value]="redates()[c.id] ?? ''"
+              (input)="setRedate(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-redate" (click)="redate(c)">
+              Re-date<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
             <input
               [id]="'claim-split-amount-' + c.id"
@@ -205,6 +216,8 @@ export class PersonClaims {
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** The new date typed to re-date each claim to, by claim id. */
+  protected readonly redates = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
   /** The person each claim is to be moved to (a person id), by claim id. */
@@ -265,6 +278,37 @@ export class PersonClaims {
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.deferDates.update((d) => ({ ...d, [c.id]: '' }));
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  protected setRedate(id: number, date: string): void {
+    this.redates.update((d) => ({ ...d, [id]: date }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Re-date an OPEN or PENDING claim; the server refuses anyone but a steward, a date after retirement or a closed period. */
+  protected redate(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const date = (this.redates()[c.id] ?? '').trim();
+    if (!date) {
+      this.actionError.set({ id: c.id, text: "Enter the claim's new date." });
+      return;
+    }
+    this.api.redate(sheet, c.id, date).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.redates.update((d) => ({ ...d, [c.id]: '' }));
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

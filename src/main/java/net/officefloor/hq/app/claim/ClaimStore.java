@@ -210,6 +210,53 @@ public class ClaimStore {
         return new Deferred(withLog(sheetId, claim), find(sheetId, id));
     }
 
+    /** A re-dating: the claim as it was and as it is now. */
+    public record Redated(Claim before, Claim after) {
+    }
+
+    /**
+     * Re-date an OPEN or PENDING claim on the sheet. Its due-by and any figure a statement bound it to stay
+     * as they were; while period numbering is on and its period changes with the date, it takes the next
+     * number of its new period's sequence (its old number is never used again). Refused (nothing written)
+     * when there is no such claim or its status is not OPEN or PENDING.
+     */
+    public Redated redate(String sheetId, long id, java.time.LocalDate date) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        String refusal = "Only an open or pending claim can be re-dated.";
+        if (!ClaimStatus.open(claim.status())) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        String number = claim.number();
+        if (numberingByPeriod(sheetId)
+                && !periodKey(sheetId, java.time.LocalDate.parse(claim.date())).equals(periodKey(sheetId, date))) {
+            number = nextNumber(sheetId, date);
+        }
+        int n = jdbc.update("UPDATE claim SET claim_date = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                Date.valueOf(date), number, id, sheetId, claim.status());
+        if (n != 1) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        return new Redated(withLog(sheetId, claim), find(sheetId, id));
+    }
+
+    /** Whether claims are numbered within their period on the sheet now. */
+    private boolean numberingByPeriod(String sheetId) {
+        java.time.LocalDate from = settings.periodNumberingFrom(sheetId);
+        return from != null && !sheets.today(sheetId).isBefore(from);
+    }
+
+    /** The numbering sequence of the period a date falls in ({@link #NO_PERIOD} when in none). */
+    private String periodKey(String sheetId, java.time.LocalDate date) {
+        List<String> period = jdbc.query("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?",
+                (rs, i) -> rs.getString(1), sheetId, Date.valueOf(date), Date.valueOf(date));
+        return period.isEmpty() ? NO_PERIOD : period.get(0);
+    }
+
     /** A proof added: the claim as it was and as it is now. */
     public record Proved(Claim before, Claim after) {
     }

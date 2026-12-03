@@ -192,6 +192,11 @@ export class ClaimsApi {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/resettle`, {});
   }
 
+  /** Re-date an OPEN or PENDING claim (stewards only). */
+  redate(sheetId: string, id: number, date: string): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/date`, { date });
+  }
+
   /** Defer an OPEN claim to a date after the sheet's today. */
   defer(sheetId: string, id: number, until: string): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/defer`, { until });
