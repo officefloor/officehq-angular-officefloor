@@ -354,8 +354,8 @@ public final class Dues {
 
     /**
      * The holders' parts of the shared claims that count toward the live due figures, by person: each holder's part is
-     * the claim's due times their share divided by 100, rounded half to even (two decimals); a holder gains their
-     * parts and the claim's own person loses them. A claim whose due is n/a gives no parts.
+     * {@link #holderPart} (a settled claim keeps its parts frozen: its fixed due times their share divided by 100,
+     * rounded half to even); a holder gains their parts and the claim's own person loses them.
      */
     public static Map<Long, BigDecimal> shareParts(List<ClaimResponse> claims,
             List<net.officefloor.hq.app.person.PersonResponse> people, Dues dues, String today) {
@@ -372,20 +372,38 @@ public final class Dues {
             if (owner == null || !live(c, owner.liveHolds(today))) {
                 continue;
             }
-            BigDecimal due = dues.due(c, owner.grades());
-            if (due == null) {
-                continue;
-            }
+            boolean frozen = ("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.settledDue() != null;
+            BigDecimal due = frozen ? new BigDecimal(c.settledDue()) : null;
             for (net.officefloor.hq.app.claim.ClaimShare s : c.shares()) {
-                if (!byId.containsKey(s.personId())) {
+                net.officefloor.hq.app.person.PersonResponse holder = byId.get(s.personId());
+                if (holder == null) {
                     continue;
                 }
-                BigDecimal part = part(due, new BigDecimal(s.share()));
+                // a settled claim keeps its parts frozen (of its fixed due); else the holder's own grade's rate
+                BigDecimal part = frozen ? part(due, new BigDecimal(s.share()))
+                        : dues.holderPart(c, holder.grades(), new BigDecimal(s.share()));
+                if (part == null) {
+                    continue; // no rate for the holder's grade: a part of 0.00, leaving an n/a due-total n/a
+                }
                 out.merge(s.personId(), part, BigDecimal::add);
                 out.merge(c.personId(), part.negate(), BigDecimal::add);
             }
         }
         return out;
+    }
+
+    /**
+     * A holder's part of a live shared claim: its amount times the share divided by 100, times the rate of the grade
+     * the holder held on the claim's date in force on that date divided by 100, rounded like the claim; null (a
+     * part of 0.00) when that grade has no rate.
+     */
+    public BigDecimal holderPart(ClaimResponse c, List<GradeFrom> holderGrades, BigDecimal share) {
+        BigDecimal rate = rateOn(GradeFrom.on(holderGrades, c.date()), c.date(), c.added());
+        if (rate == null) {
+            return null;
+        }
+        return new BigDecimal(c.amount()).multiply(share).multiply(rate).movePointLeft(4)
+                .setScale(2, rounding(roundingDate(c), late));
     }
 
     /** A holder's part of a due: the due times the share divided by 100, rounded half to even to two decimals. */

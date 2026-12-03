@@ -5,7 +5,7 @@ import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
 import { Settings } from '../settings/settings.service';
 import { GradeHistory, HoldFrom, gradeOn, heldOn } from '../people/grades';
-import { dueCents, formatCents, toCents } from './money';
+import { dueCents, formatCents, partCents, toCents } from './money';
 import { PoolCuts } from '../pools/pool-cuts';
 
 export interface Claim {
@@ -201,8 +201,10 @@ export class Claims {
 
   /**
    * The parts of the shared claims that count toward the live totals, by person: each holder's part is the claim's
-   * due times their share divided by 100, rounded half to even; a holder gains their parts and the claim's own
-   * person loses them. Split as the claim counts: settled (SETTLED) or open (OPEN or PENDING). An n/a due gives none.
+   * amount times their share divided by 100, times the rate of the holder's own grade in force on the claim's date
+   * divided by 100, rounded like the claim (0.00 with no rate); a settled claim keeps its parts frozen (its fixed
+   * due times the share divided by 100, rounded half to even). A holder gains their parts and the claim's own person
+   * loses them. Split as the claim counts: settled (SETTLED) or open (OPEN or PENDING).
    */
   readonly parts = computed(() => {
     const out = new Map<number, Parts>();
@@ -219,12 +221,15 @@ export class Claims {
       if (!c.shares || c.shares.length === 0) continue;
       const own = grades.get(c.personId);
       if (!own || !this.live(c)) continue;
+      const frozen = Claims.frozen(c);
       const d = this.due(c, own);
-      if (d === 'n/a') continue;
-      const cents = toCents(d);
+      if (frozen && d === 'n/a') continue;
       for (const s of c.shares) {
-        if (!grades.has(s.personId)) continue;
-        const part = dueCents(cents, s.share);
+        const holder = grades.get(s.personId);
+        if (!holder) continue;
+        // a settled claim keeps its parts frozen: of its fixed due; else of its amount at the holder's own grade's rate
+        const part = frozen ? dueCents(toCents(d), s.share) : this.holderPartCents(c, holder, s.share);
+        if (part === null) continue; // no rate for the holder's grade: a part of 0.00, leaving an n/a due-total n/a
         const settled = c.status === 'SETTLED';
         add(s.personId, part, settled, isOpen(c));
         add(c.personId, -part, settled, isOpen(c));
@@ -232,6 +237,16 @@ export class Claims {
     }
     return out;
   });
+
+  /**
+   * A holder's part of a shared claim: its amount times their share divided by 100, times the rate of the grade the
+   * holder held on the claim's date in force on that date, divided by 100, rounded like the claim; null (a part of 0.00) when no rate.
+   */
+  private holderPartCents(c: Claim, holder: GradeHistory, share: string): number | null {
+    const grade = gradeOn(holder, c.date);
+    const rate = grade === undefined ? undefined : this.rates.rateOn(grade, c.date, c.added ?? 0);
+    return rate === undefined ? null : partCents(toCents(c.amount), share, rate, this.halfUp(c));
+  }
 
   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
    *  statement, dated within a hold of its person. */

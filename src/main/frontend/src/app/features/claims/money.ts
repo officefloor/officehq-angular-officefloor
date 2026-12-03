@@ -41,3 +41,17 @@ export function dueCents(cents: number, rate: string, halfUp = false): number {
 
 /** A grade's rate the store accepts: a percent from 0.00 to 99999.99 with up to two decimals (it may be above 100). */
 export const GRADE_RATE_PATTERN = /^\d{1,5}(\.\d{1,2})?$/;
+
+/**
+ * A holder's part of a shared claim, in cents: the amount (cents) times the share percent divided by 100, times
+ * the rate percent divided by 100, rounded once to the cent (half up, or half to even).
+ */
+export function partCents(cents: number, share: string, rate: string, halfUp = false): number {
+  const n = BigInt(cents) * BigInt(toCents(share)) * BigInt(toCents(rate));
+  const neg = n < 0n;
+  const abs = neg ? -n : n;
+  let q = abs / 100000000n;
+  const r = abs % 100000000n;
+  if (r > 50000000n || (r === 50000000n && (halfUp || q % 2n === 1n))) q += 1n;
+  return Number(neg ? -q : q);
+}
