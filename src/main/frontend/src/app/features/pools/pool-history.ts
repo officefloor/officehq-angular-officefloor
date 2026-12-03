@@ -5,16 +5,20 @@ import { Session } from '../../core/session';
 import { CutPerson, cutsOf } from './pool-cuts';
 import { Pool } from './pools.service';
 
-/** The pools, people and pot as they stood at the end of a period (its to-date the sheet's today then). */
+/**
+ * The pools, people and pot for a period: as they stood at its end (its to-date the sheet's today then), or — once
+ * it is closed or soft-closed — as they stood the moment it was, fixed from then on.
+ */
 interface PeriodPools {
   period: string;
   today: string;
+  to: string;
   pot: string | null;
   pools: Pool[];
   people: CutPerson[];
 }
 
-/** A period ended by the sheet's today, with each pool's members' cuts as they stood at its end. */
+/** A period with each pool's members' cuts for it: fixed at its close, or as they stood at its end. */
 export interface PeriodCuts {
   period: string;
   /** By pool name then member key; a member with no cut then is absent. */
@@ -22,7 +26,8 @@ export interface PeriodCuts {
 }
 
 /**
- * The cut history: for every period whose to-date is on or before the sheet's today, each pool member's cut as
+ * The cut history: for every closed or soft-closed period, each pool member's cut fixed as it stood the moment it
+ * was closed; for every other period whose to-date is on or before the sheet's today, each pool member's cut as
  * it stood at the end of that period (the pool, its members, the pot and the holds as they were then).
  */
 @Injectable({ providedIn: 'root' })
@@ -33,10 +38,10 @@ export class PoolHistory {
 
   private readonly raw = signal<PeriodPools[]>([]);
 
-  /** The periods ended by the sheet's today, by to-date (earliest first), with their cuts. */
+  /** The closed periods and those ended by the sheet's today, by to-date (earliest first), with their cuts. */
   readonly periods = computed<PeriodCuts[]>(() =>
     [...this.raw()]
-      .sort((a, b) => (a.today < b.today ? -1 : a.today > b.today ? 1 : 0))
+      .sort((a, b) => (a.to < b.to ? -1 : a.to > b.to ? 1 : 0))
       .map((p) => ({ period: p.period, cuts: cutsOf(p.pools, p.people, p.pot, p.today) })),
   );
 

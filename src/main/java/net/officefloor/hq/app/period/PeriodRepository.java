@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
+import net.officefloor.hq.app.pool.PoolCutFreezer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -24,9 +26,21 @@ public class PeriodRepository {
             rs.getBoolean("locked"));
 
     private final JdbcTemplate jdbc;
+    private final ObjectProvider<PoolCutFreezer> freezer;
 
-    public PeriodRepository(JdbcTemplate jdbc) {
+    public PeriodRepository(JdbcTemplate jdbc, ObjectProvider<PoolCutFreezer> freezer) {
         this.jdbc = jdbc;
+        this.freezer = freezer;
+    }
+
+    /** The pools as they stood when each closed or soft-closed period of the sheet was, by period name (JSON). */
+    public Map<String, String> frozenPoolCuts(String sheetId) {
+        Map<String, String> out = new LinkedHashMap<>();
+        jdbc.query("SELECT name, pool_cuts FROM period WHERE sheet_id = ? AND pool_cuts IS NOT NULL "
+                + "AND (closed OR soft_closed) ORDER BY from_date, id", rs -> {
+                    out.put(rs.getString("name"), rs.getString("pool_cuts"));
+                }, sheetId);
+        return out;
     }
 
     /** The sheet's periods, by from-date. */
@@ -149,8 +163,12 @@ public class PeriodRepository {
     public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals,
             Map<Long, BigDecimal> personCarried, boolean soft) {
         String key = name.toLowerCase(Locale.ROOT);
-        jdbc.update("UPDATE period SET closed = ?, soft_closed = ?, closed_total = ? WHERE sheet_id = ? AND name_key = ?",
-                !soft, soft, total, sheetId, key);
+        // each pool member's cut for the period is fixed as it stands at this moment
+        String to = jdbc.queryForList("SELECT to_date FROM period WHERE sheet_id = ? AND name_key = ?", Date.class,
+                sheetId, key).stream().findFirst().map(d -> d.toLocalDate().toString()).orElse(null);
+        String poolCuts = freezer.getObject().freeze(sheetId, name, to);
+        jdbc.update("UPDATE period SET closed = ?, soft_closed = ?, closed_total = ?, pool_cuts = ? WHERE sheet_id = ? AND name_key = ?",
+                !soft, soft, total, poolCuts, sheetId, key);
         jdbc.update("DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)",
                 sheetId, key);
         for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet()) {
@@ -164,7 +182,7 @@ public class PeriodRepository {
     public void reopen(String sheetId, String name) {
         jdbc.update("DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)",
                 sheetId, name.toLowerCase(Locale.ROOT));
-        jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name_key = ?",
+        jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL, pool_cuts = NULL WHERE sheet_id = ? AND name_key = ?",
                 sheetId, name.toLowerCase(Locale.ROOT));
     }
 
