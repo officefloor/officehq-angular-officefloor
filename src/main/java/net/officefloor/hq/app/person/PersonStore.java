@@ -45,6 +45,13 @@ public class PersonStore {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The person on the sheet with this name (compared trimmed, without regard to case); null when none. */
+    public Person findByName(String sheetId, String name) {
+        List<Person> found = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = ?",
+                PersonStore::row, sheetId, nameKey(name));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     static final String NAME_TAKEN = "That name is already in use on this sheet.";
 
     /** The form a name is compared in: trimmed and lower-cased. */

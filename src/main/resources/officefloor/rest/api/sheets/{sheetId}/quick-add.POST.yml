@@ -1,0 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.quickadd.ValidateQuickAdd
+  next: add
+add:
+  class: net.officefloor.hq.app.quickadd.QuickAdd
+  govern: [ transaction ]

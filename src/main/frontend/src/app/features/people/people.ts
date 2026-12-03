@@ -48,6 +48,27 @@ import { Rates } from '../rates/rates';
           <p role="alert" data-testid="person-form-error">{{ err }}</p>
         }
       </form>
+      <form data-testid="quick-form" aria-label="Quick add a claim" (submit)="quickSubmit($event)">
+        <label for="quick-name">Quick add: name</label>
+        <input
+          id="quick-name"
+          data-testid="quick-name"
+          [value]="quickName()"
+          (input)="quickName.set(asValue($event)); quickError.set(null)"
+        />
+        <label for="quick-amount">Amount</label>
+        <input
+          id="quick-amount"
+          data-testid="quick-amount"
+          inputmode="decimal"
+          [value]="quickAmount()"
+          (input)="quickAmount.set(asValue($event)); quickError.set(null)"
+        />
+        <button type="submit" data-testid="quick-submit">Quick add claim</button>
+        @if (quickError(); as err) {
+          <p role="alert" data-testid="quick-error">{{ err }}</p>
+        }
+      </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <table data-testid="people-list">
@@ -150,6 +171,11 @@ export class People {
   /** The version of the person the editor loaded. */
   private editingVersion: number | null = null;
   protected readonly error = signal<string | null>(null);
+  protected readonly quickName = signal('');
+  protected readonly quickAmount = signal('');
+  protected readonly quickError = signal<string | null>(null);
+  /** A quick-add is waiting for its answer: a second submit is ignored until it comes. */
+  private quickBusy = false;
   /** The refusal of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; text: string } | null>(null);
   /** People whose statement is waiting for its answer: a second press is ignored until it comes. */
@@ -168,6 +194,9 @@ export class People {
       this.rates.set([]);
       this.periods.set([]);
       this.rowError.set(null);
+      this.quickName.set('');
+      this.quickAmount.set('');
+      this.quickError.set(null);
       this.reset();
       if (id) this.reload(id);
     });
@@ -294,6 +323,38 @@ export class People {
           }
         }
         this.error.set(errorText(e));
+      },
+    });
+  }
+
+  /** Quick-add: one change on the server (the person, if new, and their claim) or nothing at all. */
+  protected quickSubmit(event: Event): void {
+    event.preventDefault();
+    if (this.quickBusy) return;
+    this.quickError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.quickError.set('Load a sheet first.');
+      return;
+    }
+    this.quickBusy = true;
+    this.api.quickAdd(sheet, { name: this.quickName(), amount: this.quickAmount() }).subscribe({
+      next: ({ person, claim }) => {
+        this.quickBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) =>
+          list.some((p) => p.id === person.id)
+            ? list.map((p) => (p.id === person.id ? person : p))
+            : [...list, person],
+        );
+        this.claimSaved(claim);
+        this.quickName.set('');
+        this.quickAmount.set('');
+      },
+      error: (e: unknown) => {
+        this.quickBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.quickError.set(errorText(e));
       },
     });
   }

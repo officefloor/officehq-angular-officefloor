@@ -1,0 +1,54 @@
+package net.officefloor.hq.app.quickadd;
+
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimFields;
+import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.period.PeriodStore;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.plugin.variable.Val;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/**
+ * POST /api/sheets/{sheetId}/quick-add: a DRAFT claim of the amount, dated the sheet's today with an
+ * empty note, for the named person, adding them (grade A) first when the name is not on the sheet.
+ * It is one change: every refusal is decided before anything is written or audited, and the whole
+ * runs in one transaction.
+ */
+public class QuickAdd {
+    public void add(@PathVariable("sheetId") String sheetId, @Val QuickAddFields fields, PersonStore people,
+            ClaimStore claims, PeriodStore periods, SheetStore sheets,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+            ObjectResponse<QuickAddResult> response) throws InvalidSheetRequestException {
+        String sheet = SheetIds.check(sheetId);
+        String by = SignedInUser.name(user);
+        LocalDate today = sheets.today(sheet);
+        periods.refuseIfClosed(sheet, today);
+
+        Person person = people.findByName(sheet, fields.person().name());
+        if (person == null) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            person = people.add(sheet, fields.person());
+            audit.record("PERSON_ADDED sheet=" + sheet + " by=" + by + " name=" + person.name() + " grade="
+                    + person.grade());
+            rollup.report(sheet, by, before);
+        }
+
+        Rollup.Snapshot before = rollup.snapshot(sheet);
+        Claim added = claims.add(sheet, person.id(),
+                new ClaimFields(fields.claim().amount(), today, fields.claim().note()));
+        audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + by + " person=" + person.name() + " amount="
+                + added.amount() + " date=" + added.date());
+        rollup.report(sheet, by, before);
+        response.send(new QuickAddResult(person, added));
+    }
+}
