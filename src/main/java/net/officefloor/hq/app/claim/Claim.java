@@ -9,11 +9,20 @@ package net.officefloor.hq.app.claim;
  * decimals; null when it had none); corrects: the number of the settled claim a correction (negative
  * amount) corrects, null for any other claim; listed: its place in its person's list (higher is listed first:
  * newest first, and a claim moved to a person is listed first under them); dueBy: the date (yyyy-mm-dd) it is due by,
- * fixed when it was created from the terms of its person's grade on its date.
+ * fixed when it was created from the terms of its person's grade on its date; log: its status log, one line per
+ * status it has had, oldest first, as {@code <STATUS> by <user> on <date> due=<due>}.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
-        boolean stated, String statedDue, String corrects, long listed, String dueBy) {
+        boolean stated, String statedDue, String corrects, long listed, String dueBy,
+        java.util.List<String> log) {
+
+    /** This claim with the given status log. */
+    public Claim withLog(java.util.List<String> lines) {
+        return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                listed, dueBy, lines);
+    }
+
 
     /** Whether this claim is a correction: a negative amount, due with no floor and no late charge. */
     public boolean correction() {

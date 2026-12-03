@@ -27,7 +27,7 @@ public class CreateClaim {
         periods.refuseIfClosed(sheet, dated.date());
         people.refuseIfRetiredBefore(sheet, person, dated.date());
         Rollup.Snapshot before = rollup.snapshot(sheet);
-        Claim added = store.add(sheet, person, dated);
+        Claim added = store.add(sheet, person, dated, SignedInUser.name(user));
         audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, added.personId()) + " amount=" + added.amount() + " date=" + added.date());
         rollup.report(sheet, SignedInUser.name(user), before);

@@ -28,8 +28,8 @@ public class ClaimStore {
     }
 
     public List<Claim> list(String sheetId) {
-        return jdbc.query(
-                "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId);
+        return withLogs(sheetId, jdbc.query(
+                "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
     private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by";
@@ -39,7 +39,34 @@ public class ClaimStore {
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
-                rs.getDate(14).toLocalDate().toString());
+                rs.getDate(14).toLocalDate().toString(), List.of());
+    }
+
+    /** The claims with their status logs attached (read in one query for the sheet). */
+    private List<Claim> withLogs(String sheetId, List<Claim> claims) {
+        if (claims.isEmpty()) {
+            return claims;
+        }
+        java.util.Map<Long, List<String>> logs = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    logs.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(rs.getString(2) + " by " + rs.getString(3) + " on "
+                                    + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
+                }, sheetId);
+        return claims.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))).toList();
+    }
+
+    private Claim withLog(String sheetId, Claim claim) {
+        return withLogs(sheetId, List.of(claim)).get(0);
+    }
+
+    /** Write a line of the claim's status log: its status now, by whom, on the sheet's today, at its due now. */
+    private void log(String sheetId, Claim claim, String user) {
+        java.math.BigDecimal due = shown(sheetId, claim);
+        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, claim.id(), claim.status(), user, Date.valueOf(sheets.today(sheetId)),
+                due == null ? "n/a" : due.setScale(2).toPlainString());
     }
 
     /**
@@ -102,10 +129,11 @@ public class ClaimStore {
         if (n != 1) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
-        return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+        Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy()),
-                made);
+                claim.dueBy(), List.of());
+        log(sheetId, after, user);
+        return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
 
     /**
@@ -180,13 +208,13 @@ public class ClaimStore {
     public Claim find(String sheetId, long id) {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?",
                 ClaimStore::row, id, sheetId);
-        return found.isEmpty() ? null : found.get(0);
+        return found.isEmpty() ? null : withLog(sheetId, found.get(0));
     }
 
     /** A person's claims on the sheet, newest first. */
     public List<Claim> listOfPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC, id DESC",
-                ClaimStore::row, sheetId, personId);
+        return withLogs(sheetId, jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC, id DESC",
+                ClaimStore::row, sheetId, personId));
     }
 
     /** Bind a claim to a figure (stated), or unbind it (live again) when not stated. */
@@ -253,7 +281,7 @@ public class ClaimStore {
     /** The sequence a claim in no period is numbered in while period numbering is on. */
     static final String NO_PERIOD = "X";
 
-    public Claim add(String sheetId, long personId, ClaimFields fields) throws InvalidSheetRequestException {
+    public Claim add(String sheetId, long personId, ClaimFields fields, String user) throws InvalidSheetRequestException {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",
                 Integer.class, personId, sheetId);
         if (n == null || n == 0) {
@@ -278,8 +306,10 @@ public class ClaimStore {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        return claim(id, personId, fields, ClaimStatus.DRAFT, null, null, null, false, null, listedOf(sheetId, id),
+        Claim added = claim(id, personId, fields, ClaimStatus.DRAFT, null, null, null, false, null, listedOf(sheetId, id),
                 dueBy.toString());
+        log(sheetId, added, user);
+        return withLog(sheetId, added);
     }
 
     /**
@@ -304,9 +334,9 @@ public class ClaimStore {
         if (n != 1) {
             throw new ClaimNotDraftException();
         }
-        return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
+        return withLog(sheetId, claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
                 owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue(), owner.get(0).listed(),
-                owner.get(0).dueBy());
+                owner.get(0).dueBy()));
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -318,7 +348,7 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy);
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, List.of());
     }
 
     /**
@@ -382,11 +412,12 @@ public class ClaimStore {
         if (updated != 1) {
             throw new InvalidSheetRequestException("Only a draft, open or pending claim can be moved to another person.");
         }
-        return new Moved(claim, find(sheetId, id));
+        return new Moved(withLog(sheetId, claim), find(sheetId, id));
     }
 
     /** Remove every claim (test reset). */
     public void clear() {
+        jdbc.update("DELETE FROM claim_log");
         jdbc.update("DELETE FROM claim");
         jdbc.update("DELETE FROM claim_number_seq");
     }

@@ -78,6 +78,13 @@ import { claimDueCents, isOverdue, personDueCents, personOverdue } from './claim
             <span>Period: <span data-testid="claim-period">{{ periodNameOf(c) }}</span></span>
             <span>Due by: <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
             <span>Overdue: <span data-testid="claim-overdue">{{ overdueOf(c) ? 'yes' : 'no' }}</span></span>
+            @if (c.log?.length) {
+              <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+                @for (line of c.log; track $index) {
+                  <li data-testid="claim-log-line">{{ line }}</li>
+                }
+              </ol>
+            }
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>

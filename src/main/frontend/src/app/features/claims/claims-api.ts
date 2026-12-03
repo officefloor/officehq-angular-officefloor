@@ -29,6 +29,8 @@ export interface Claim {
   listed: number;
   /** The date (yyyy-mm-dd) the claim is due by: fixed when it was created, from the terms of its person's grade on its date. */
   dueBy: string;
+  /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
+  log: string[];
 }
 
 /** Claims in list order: newest first, a claim moved to its person first. */
