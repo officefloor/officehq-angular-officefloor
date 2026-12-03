@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
  * Roll a fiscal year over, by a steward only: the next fiscal year's twelve months are generated as the fiscal
  * year generator does, and each person's open figure at the end of the old year's last period is added to their
  * opening balance for the new year's first period (OPENING_SET); then ROLLOVER fy=FY<old> periods=<made>.
+ * Then every period of the old fiscal year still open is soft-closed, in start-date order (PERIOD_SOFT_CLOSED).
  * A repeat rollover of the fiscal year last rolled over (not undone) adds no openings again. A year with no periods
  * on the sheet is refused.
  */
@@ -120,6 +121,14 @@ public class RollOverYear {
             }
         }
         audit.change("ROLLOVER", id, user, "fy=FY" + request.year(), "periods=" + made);
+        // every period of the old fiscal year still open is soft-closed, in start-date order, as a soft close would
+        for (PeriodResponse p : oldPeriods.stream().sorted(Comparator.comparing(PeriodResponse::from)).toList()) {
+            PeriodResponse current = periods.lockByName(id, p.name()).orElse(null);
+            if (current == null || current.fixed()) {
+                continue;
+            }
+            PeriodClosing.fix(id, current, user, false, true, sheets, periods, people, claims, rates, settings, audit);
+        }
         result.set(new PeriodsGenerated(made, periods.list(id)));
     }
 }
