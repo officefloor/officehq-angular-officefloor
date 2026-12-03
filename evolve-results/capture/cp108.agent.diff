@@ -1,0 +1,135 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 9676d45f2..dc13e4740 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -28,7 +28,7 @@ export interface Person {
+   held: boolean;
+   /** Their holds, oldest first: their OPEN and PENDING claims dated within one (unless bound by a statement) count in no live total. */
+   holds: HoldSpan[];
+-  /** The ids of the other people on the sheet named as their patrons. */
++  /** The ids of the other people on the sheet named as their patrons, in the order named (shares are split in this order). */
+   patronIds: number[];
+   /** Their own terms (whole days a claim is due by after its date); null when they have none. */
+   terms: number | null;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 376d60fd1..6a34f1126 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1023,19 +1023,33 @@ export class People {
+     setTimeout(() => URL.revokeObjectURL(url), 0);
+   }
+ 
+-  /** A person's patrons' names, sorted, comma and space separated. */
++  /**
++   * A person's patrons' shares in hundredths, in the order named: 100.00 split equally, each share
++   * rounded half to even, the remainder to the first-named patron.
++   */
++  private patronShares(p: Person): { id: number; share: number }[] {
++    const ids = p.patronIds ?? [];
++    if (ids.length === 0) return [];
++    const each = divHalfEven(10000, ids.length);
++    const first = 10000 - each * (ids.length - 1);
++    return ids.map((id, i) => ({ id, share: i === 0 ? first : each }));
++  }
++
++  /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+   protected patronNamesOf(p: Person): string {
+     const names = new Map(this.people().map((x) => [x.id, x.name]));
+-    return (p.patronIds ?? [])
+-      .map((id) => names.get(id))
+-      .filter((n): n is string => n !== undefined)
+-      .sort((a, b) => a.localeCompare(b))
++    return this.patronShares(p)
++      .map(({ id, share }) => ({ name: names.get(id), share }))
++      .filter((x): x is { name: string; share: number } => x.name !== undefined)
++      .sort((a, b) => a.name.localeCompare(b.name))
++      .map((x) => `${x.name} ${formatCents(x.share)}`)
+       .join(', ');
+   }
+ 
+   /**
+-   * A person's backing: their patrons' settled figures over their SETTLED claims dated within the 90
+-   * days up to and including the sheet's today, each at its frozen figure (0.00 with none).
++   * A person's backing: over their patrons, each patron's settled figures (their SETTLED claims dated
++   * within the 90 days up to and including the sheet's today, each at its frozen figure) times their
++   * share divided by 100, the sum rounded half to even (0.00 with none).
+    */
+   protected backingOf(p: Person): string {
+     const today = this.session.today();
+@@ -1044,17 +1058,21 @@ export class People {
+     const floor = this.session.floorOn();
+     const late = this.session.late();
+     const byId = new Map(this.people().map((x) => [x.id, x]));
+-    let total = 0;
+-    for (const id of p.patronIds ?? []) {
++    // cents times hundredths of a share: ten-thousandths of a cent
++    let weighted = 0;
++    for (const { id, share } of this.patronShares(p)) {
+       const patron = byId.get(id);
+       const claims = this.claimsOf(id);
++      let figure = 0;
+       for (const c of claims) {
+         if (c.status !== 'SETTLED' || c.date < since || c.date > today) continue;
+-        total += c.due !== null
++        figure += c.due !== null
+           ? toCents(c.due)
+           : (claimDueCents(c, this.rates(), patron?.grades ?? [], floor, late, claims) ?? 0);
+       }
++      weighted += figure * share;
+     }
++    const total = divHalfEven(weighted, 10000);
+     return formatCents(total);
+   }
+ 
+@@ -1458,3 +1476,11 @@ function liveHoldsOf(p: Person, today: string | null): readonly HoldSpan[] {
+   const retired = p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
+   return retired ? [...p.holds, { from: null, to: null }] : p.holds;
+ }
++
++/** a / b (b > 0, both whole) rounded half to even. */
++function divHalfEven(a: number, b: number): number {
++  const q = Math.floor(a / b);
++  const r = a - q * b;
++  if (r * 2 > b || (r * 2 === b && q % 2 !== 0)) return q + 1;
++  return q;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 249f08be7..ff0fa15c3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -43,7 +43,7 @@ public class PersonStore {
+         List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id",
+                 PersonStore::row, sheetId);
+         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
+-        jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id",
++        jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named",
+                 (java.sql.ResultSet rs) -> {
+                     patrons.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getLong(2));
+                 }, sheetId);
+@@ -131,7 +131,7 @@ public class PersonStore {
+     private Person withPatrons(String sheetId, Person p) {
+         return p == null ? null
+                 : complete(p, jdbc.queryForList(
+-                        "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
++                        "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named",
+                         Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
+                         aliasesOf(sheetId, p.id()), sheets.today(sheetId).toString());
+     }
+@@ -413,7 +413,7 @@ public class PersonStore {
+                 from.name(), nameKey(from.name()));
+         // patrons: the merged person's are added to the other's; whoever named them names the other
+         List<Long> theirPatrons = jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ?"
+-                + " AND person_id = ? ORDER BY patron_id", Long.class, sheetId, f);
++                + " AND person_id = ? ORDER BY named", Long.class, sheetId, f);
+         List<Long> namingThem = jdbc.queryForList("SELECT person_id FROM person_patron WHERE sheet_id = ?"
+                 + " AND patron_id = ? ORDER BY person_id", Long.class, sheetId, f);
+         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, f, f);
+diff --git a/src/main/resources/db/migration/V55__person_patron_named.sql b/src/main/resources/db/migration/V55__person_patron_named.sql
+new file mode 100644
+index 000000000..7c7b721d4
+--- /dev/null
++++ b/src/main/resources/db/migration/V55__person_patron_named.sql
+@@ -0,0 +1,3 @@
++-- The order a person's patrons were named in: patron shares are split in this order.
++CREATE SEQUENCE person_patron_named_seq START WITH 1;
++ALTER TABLE person_patron ADD COLUMN named BIGINT DEFAULT NEXT VALUE FOR person_patron_named_seq NOT NULL;
