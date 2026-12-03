@@ -1,14 +1,15 @@
 import { Component, effect, inject, signal } from '@angular/core';
-import { DEFAULT_FLOOR, DEFAULT_TERMS, Session, errorText } from '../../core/session';
+import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
 import { Role, Settings as SheetSettings, SettingsApi } from './settings-api';
 
 const ROLES = ['clerk', 'steward'];
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS };
+const PCT = /^\d{1,10}(\.\d{1,2})?$/;
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
-// floor and the terms. The setting fields show the values in force; saving sends only the fields touched since.
+// floor, the terms and the late percent. The setting fields show the values in force; saving sends only the fields touched since.
 @Component({
   selector: 'app-settings',
   template: `
@@ -42,6 +43,15 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
           (focus)="termsDirty = true"
           (input)="terms.set(asValue($event)); termsDirty = true; settingsError.set(null)"
         />
+        <label for="setting-late-pct">Late percent (charged per full 30 days a claim is overdue)</label>
+        <input
+          id="setting-late-pct"
+          data-testid="setting-late-pct"
+          inputmode="decimal"
+          [value]="latePct()"
+          (focus)="latePctDirty = true"
+          (input)="latePct.set(asValue($event)); latePctDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -50,6 +60,7 @@ const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ current().clerkLimit ?? '' }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ current().floor }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ current().terms }}</strong></p>
+      <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ current().latePct }}</strong></p>
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -102,10 +113,12 @@ export class Settings {
   protected readonly limit = signal('');
   protected readonly floor = signal(DEFAULT_FLOOR);
   protected readonly terms = signal(DEFAULT_TERMS);
+  protected readonly latePct = signal(DEFAULT_LATE_PCT);
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
   protected floorDirty = false;
   protected termsDirty = false;
+  protected latePctDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -139,8 +152,11 @@ export class Settings {
     this.terms.set(s.terms);
     this.floorDirty = false;
     this.termsDirty = false;
+    this.latePct.set(s.latePct);
+    this.latePctDirty = false;
     this.session.setFloor(s.floor);
     this.session.setTerms(s.terms);
+    this.session.setLatePct(s.latePct);
   }
 
   protected asValue(event: Event): string {
@@ -171,12 +187,18 @@ export class Settings {
       this.settingsError.set('Enter terms as a whole number of days (0 or more).');
       return;
     }
-    if (!this.limitDirty && !this.floorDirty && !this.termsDirty) return;
+    const latePct = this.latePct().trim();
+    if (this.latePctDirty && !PCT.test(latePct)) {
+      this.settingsError.set('Enter a late percent of 0.00 or more with up to two decimals.');
+      return;
+    }
+    if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
       floor: this.floorDirty ? floor : null,
       terms: this.termsDirty ? terms : null,
+      latePct: this.latePctDirty ? latePct : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

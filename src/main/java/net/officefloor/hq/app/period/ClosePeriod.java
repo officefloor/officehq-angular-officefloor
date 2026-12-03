@@ -45,7 +45,7 @@ public class ClosePeriod {
                     || date.isBefore(from) || date.isAfter(to)) {
                 continue;
             }
-            BigDecimal figure = claims.figure(sheet, c);
+            BigDecimal figure = claims.shown(sheet, c);
             if (figure != null) {
                 total = total.add(figure);
             }

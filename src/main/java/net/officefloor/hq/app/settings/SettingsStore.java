@@ -18,6 +18,9 @@ public class SettingsStore {
     public static final String TERMS = "terms";
     /** The terms (days) a sheet starts with. */
     public static final int DEFAULT_TERMS = 14;
+    public static final String LATE_PCT = "late-pct";
+    /** The late percent a sheet starts with. */
+    public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
     private final JdbcTemplate jdbc;
 
@@ -30,7 +33,7 @@ public class SettingsStore {
                 (rs, i) -> new Role(rs.getString(1), rs.getString(2)), sheetId);
         BigDecimal limit = clerkLimit(sheetId);
         return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString(),
-                String.valueOf(terms(sheetId)));
+                String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString());
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -85,6 +88,20 @@ public class SettingsStore {
     public void setTerms(String sheetId, int terms) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, TERMS, String.valueOf(terms));
+    }
+
+    /** The late percent (two decimals) charged per full 30 days a claim is overdue; 0.00 until it is set. */
+    public BigDecimal latePct(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, LATE_PCT);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
+    }
+
+    public void setLatePct(String sheetId, BigDecimal pct) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, LATE_PCT, pct.setScale(2).toPlainString());
     }
 
     /** A live due raised to the floor; null (no rate) stays null. */

@@ -1,17 +1,52 @@
 import { Claim, counts, toCents } from './claims-api';
 import { Rate, dueCents, rateOn } from '../rates/rates-api';
 
+/** What a late charge follows: the sheet's today, its terms (whole days) and its late percent (two decimals). */
+export interface LateTerms {
+  today: string | null;
+  terms: number;
+  pct: string;
+}
+
+/** Days in one late period. */
+const LATE_PERIOD_DAYS = 30;
+
 /**
- * A claim's due in cents: the figure frozen when it was settled, otherwise the figure the person's
- * last statement bound it to, otherwise its amount at the grade's
- * rate in force on the claim's date (rounded half to even), raised to the sheet's floor (`floorCents`)
- * when below it. Null when it has no figure. A settled or stated figure is kept as it was fixed.
+ * A claim's due in cents: the figure frozen when it was settled (late charge included), otherwise
+ * the figure under it — the one the person's last statement bound it to, otherwise its amount at the
+ * grade's rate in force on the claim's date (rounded half to even), raised to the sheet's floor
+ * (`floorCents`) when below it — with the late charge on top. Null when it has no figure.
  */
-export function claimDueCents(c: Claim, rates: readonly Rate[], grade: string, floorCents: number): number | null {
+export function claimDueCents(
+  c: Claim,
+  rates: readonly Rate[],
+  grade: string,
+  floorCents: number,
+  late: LateTerms,
+): number | null {
   if (c.due !== null) return toCents(c.due);
+  const figure = figureCents(c, rates, grade, floorCents);
+  return figure === null ? null : figure + lateChargeCents(c, figure, late);
+}
+
+/** The figure under a claim's late charge: bound by a statement, else live (at least the floor). */
+function figureCents(c: Claim, rates: readonly Rate[], grade: string, floorCents: number): number | null {
   if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
   const live = dueCents(toCents(c.amount), rateOn(rates, grade, c.date));
   return live === null ? null : Math.max(live, floorCents);
+}
+
+/**
+ * The late charge in cents on an OPEN, overdue claim's figure: the late percent of it for every full
+ * 30 days it is overdue (the days from its due-by date to the sheet's today), rounded like a due.
+ */
+export function lateChargeCents(c: Claim, figure: number, late: LateTerms): number {
+  if (c.status !== 'OPEN' || late.today === null) return 0;
+  const [y, m, d] = c.date.split('-').map(Number);
+  const [ty, tm, td] = late.today.split('-').map(Number);
+  const days = toDayNumber(ty, tm, td) - (toDayNumber(y, m, d) + late.terms);
+  const periods = days > 0 ? Math.floor(days / LATE_PERIOD_DAYS) : 0;
+  return periods === 0 ? 0 : (dueCents(figure * periods, late.pct) ?? 0);
 }
 
 /**
@@ -26,12 +61,13 @@ export function personDueCents(
   grade: string,
   today: string | null,
   floorCents: number,
+  late: LateTerms,
   held = false,
 ): number | null {
   const counted = claims.filter((c) => counts(c, held));
   const rateToday = rateOn(rates, grade, today);
   if (rateToday === null && !counted.some(hasFixedFigure)) return null;
-  return counted.reduce((sum, c) => sum + (claimDueCents(c, rates, grade, floorCents) ?? 0), 0);
+  return counted.reduce((sum, c) => sum + (claimDueCents(c, rates, grade, floorCents, late) ?? 0), 0);
 }
 
 /** Whether a claim keeps a figure that no longer follows the rates: settled, or bound by a statement to a figure (not n/a). */
@@ -51,23 +87,22 @@ export function isOverdue(c: Claim, terms: number, today: string | null): boolea
 
 /**
  * A person's overdue claims that count (none while on hold): how many, and the sum of their dues
- * in cents (a claim with no figure adds nothing).
+ * in cents, late charges included (a claim with no figure adds nothing).
  */
 export function personOverdue(
   claims: readonly Claim[],
   rates: readonly Rate[],
   grade: string,
-  today: string | null,
   floorCents: number,
-  terms: number,
+  late: LateTerms,
   held = false,
 ): { count: number; cents: number } {
   let count = 0;
   let cents = 0;
   for (const c of claims) {
-    if (!counts(c, held) || !isOverdue(c, terms, today)) continue;
+    if (!counts(c, held) || !isOverdue(c, late.terms, late.today)) continue;
     count++;
-    cents += claimDueCents(c, rates, grade, floorCents) ?? 0;
+    cents += claimDueCents(c, rates, grade, floorCents, late) ?? 0;
   }
   return { count, cents };
 }

@@ -10,6 +10,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.claim.LateCharge;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.Rate;
@@ -57,6 +58,9 @@ public class Rollup {
         List<Rate> rateList = rates.list(sheetId);
         List<Claim> claimList = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
+        int terms = settings.terms(sheetId);
+        BigDecimal latePct = settings.latePct(sheetId);
+        java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
@@ -73,6 +77,9 @@ public class Rollup {
                     anyFixed = true;
                 }
                 BigDecimal figure = figure(c, rateList, p.grade(), floor);
+                if (c.due() == null) {
+                    figure = LateCharge.withCharge(figure, c.status(), c.date(), terms, todayDate, latePct);
+                }
                 if (figure != null) {
                     due = due.add(figure);
                 }
@@ -106,7 +113,7 @@ public class Rollup {
         }
     }
 
-    /** The figure a claim shows: settled due, else stated due, else live due (at least the floor); null when none. */
+    /** The figure under a claim's late charge: settled due, else stated due, else live due (at least the floor); null when none. */
     private static BigDecimal figure(Claim c, List<Rate> rateList, String grade, BigDecimal floor) {
         if (c.due() != null) {
             return new BigDecimal(c.due());

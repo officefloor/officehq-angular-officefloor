@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, map, of, catchError } from 'rxjs';
 import { SheetApi, SheetInfo } from './sheet-api';
+import type { LateTerms } from '../features/claims/claim-due';
 
 /**
  * Who is signed in (a typed name, no password), which sheet is active and that sheet's today.
@@ -13,6 +14,8 @@ import { SheetApi, SheetInfo } from './sheet-api';
 export const DEFAULT_FLOOR = '1.00';
 /** The terms (days) a sheet starts with. */
 export const DEFAULT_TERMS = '14';
+/** The late percent a sheet starts with. */
+export const DEFAULT_LATE_PCT = '0.00';
 
 @Injectable({ providedIn: 'root' })
 export class Session {
@@ -23,6 +26,7 @@ export class Session {
   private readonly loadsState = signal(0);
   private readonly floorState = signal(DEFAULT_FLOOR);
   private readonly termsState = signal(DEFAULT_TERMS);
+  private readonly latePctState = signal(DEFAULT_LATE_PCT);
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -36,6 +40,14 @@ export class Session {
   readonly floor = this.floorState.asReadonly();
   /** The active sheet's terms (whole days): a claim is due by its date plus these. */
   readonly terms = this.termsState.asReadonly();
+  /** The active sheet's late percent (two decimals), charged per full 30 days a claim is overdue. */
+  readonly latePct = this.latePctState.asReadonly();
+  /** What a late charge follows: the sheet's today, terms and late percent. */
+  readonly late = computed<LateTerms>(() => ({
+    today: this.todayState(),
+    terms: Number(this.termsState()),
+    pct: this.latePctState(),
+  }));
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -52,6 +64,7 @@ export class Session {
     this.todayState.set(null);
     this.floorState.set(DEFAULT_FLOOR);
     this.termsState.set(DEFAULT_TERMS);
+    this.latePctState.set(DEFAULT_LATE_PCT);
     return this.api.load(trimmed).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) {
@@ -88,6 +101,11 @@ export class Session {
   /** The terms as read from (or just saved to) the store. */
   setTerms(terms: string): void {
     this.termsState.set(terms);
+  }
+
+  /** The late percent as read from (or just saved to) the store. */
+  setLatePct(pct: string): void {
+    this.latePctState.set(pct);
   }
 
   private apply(sheet: SheetInfo): void {

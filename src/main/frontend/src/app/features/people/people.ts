@@ -191,8 +191,9 @@ export class People {
   protected readonly dueTotal = computed(() => {
     let total = 0;
     const floor = toCents(this.session.floor());
+    const late = this.session.late();
     for (const p of this.people()) {
-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), floor, p.held) ?? 0;
+      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), floor, late, p.held) ?? 0;
     }
     return formatCents(total);
   });
@@ -201,9 +202,9 @@ export class People {
     let count = 0;
     let cents = 0;
     const floor = toCents(this.session.floor());
-    const terms = Number(this.session.terms());
+    const late = this.session.late();
     for (const p of this.people()) {
-      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), floor, terms, p.held);
+      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grade, floor, late, p.held);
       count += o.count;
       cents += o.cents;
     }
@@ -216,12 +217,13 @@ export class People {
     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
     const held = this.heldIds();
     const floor = toCents(this.session.floor());
+    const late = this.session.late();
     for (const c of this.claims()) {
       if (!counts(c, held.has(c.personId))) continue;
       const period = periodOf(this.periods(), c.date);
       const grade = gradeOf.get(c.personId);
       if (period === null || grade === undefined) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grade, floor) ?? 0));
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grade, floor, late) ?? 0));
     }
     return this.periods().map((period) => ({
       period,

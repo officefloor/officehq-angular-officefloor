@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * PUT /api/sheets/{sheetId}/settings: save each setting the request carries (a null one is left as it
  * is) — the clerk limit (blank: no limit), the floor and the terms — audit each and answer with the settings. Every
- * value is checked before anything is written, so a refusal writes nothing. A floor change moves live
- * dues, so the roll-up lines follow its audit line.
+ * value is checked before anything is written, so a refusal writes nothing. A floor, terms or late
+ * percent change moves dues, so the roll-up lines follow its audit line.
  */
 public class SaveSettings {
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
@@ -30,6 +30,7 @@ public class SaveSettings {
         String rawLimit = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
         String rawFloor = request == null || request.floor() == null ? null : request.floor().trim();
         String rawTerms = request == null || request.terms() == null ? null : request.terms().trim();
+        String rawLate = request == null || request.latePct() == null ? null : request.latePct().trim();
         BigDecimal limit = null;
         if (rawLimit != null && !rawLimit.isEmpty()) {
             if (!AMOUNT.matcher(rawLimit).matches()) {
@@ -51,6 +52,13 @@ public class SaveSettings {
             }
             terms = Integer.parseInt(rawTerms);
         }
+        BigDecimal latePct = null;
+        if (rawLate != null) {
+            if (!AMOUNT.matcher(rawLate).matches()) {
+                throw new InvalidSheetRequestException("Enter a late percent of 0.00 or more with up to two decimals.");
+            }
+            latePct = new BigDecimal(rawLate).setScale(2);
+        }
         if (rawLimit != null) {
             store.setClerkLimit(sheet, limit);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CLERK_LIMIT
@@ -64,9 +72,18 @@ public class SaveSettings {
             rollup.report(sheet, by, before);
         }
         if (terms != null) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setTerms(sheet, terms);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.TERMS + " value="
                     + terms);
+            rollup.report(sheet, by, before);
+        }
+        if (latePct != null) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setLatePct(sheet, latePct);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.LATE_PCT
+                    + " value=" + latePct.toPlainString());
+            rollup.report(sheet, by, before);
         }
         response.send(store.load(sheet));
     }

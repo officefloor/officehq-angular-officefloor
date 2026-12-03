@@ -45,10 +45,12 @@ public class StatementStore {
         boolean anyFixed = false;
         int counted = 0;
         for (Claim c : claims.listOfPerson(sheetId, personId)) {
-            if (ClaimStatus.COUNTED.contains(c.status())) {
+            if (ClaimStatus.counts(c.status(), person.held())) {
+                // the statement binds the figure under the late charge; its total shows the charge too
                 BigDecimal figure = claims.figure(sheetId, c);
-                if (figure != null) {
-                    total = total.add(figure);
+                BigDecimal shown = claims.shown(sheetId, c);
+                if (shown != null) {
+                    total = total.add(shown);
                     if (c.due() != null || c.stated()) {
                         anyFixed = true;
                     }

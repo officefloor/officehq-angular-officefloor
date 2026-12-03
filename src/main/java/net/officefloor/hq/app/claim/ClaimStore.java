@@ -68,7 +68,8 @@ public class ClaimStore {
         String openedBy = claim.openedBy();
         java.math.BigDecimal settledDue = null;
         if (ClaimStatus.SETTLED.equals(transition.to())) {
-            settledDue = currentDue(sheetId, claim);
+            // settling freezes the late charge in with the figure under it
+            settledDue = withLateCharge(sheetId, claim, currentDue(sheetId, claim));
             // a clerk settles only a claim whose due is within the clerk limit; an n/a due is within any
             java.math.BigDecimal limit = settings.clerkLimit(sheetId);
             if (limit != null && settledDue != null && settledDue.compareTo(limit) > 0
@@ -113,6 +114,22 @@ public class ClaimStore {
             return new java.math.BigDecimal(claim.due());
         }
         return currentDue(sheetId, claim);
+    }
+
+    /**
+     * The due a claim shows now: its {@link #figure} with the late charge on top while it is OPEN and
+     * overdue (the charge follows the sheet's today; a statement never binds it). Null when it has none.
+     */
+    public java.math.BigDecimal shown(String sheetId, Claim claim) {
+        if (claim.due() != null) {
+            return new java.math.BigDecimal(claim.due());
+        }
+        return withLateCharge(sheetId, claim, currentDue(sheetId, claim));
+    }
+
+    private java.math.BigDecimal withLateCharge(String sheetId, Claim claim, java.math.BigDecimal figure) {
+        return LateCharge.withCharge(figure, claim.status(), claim.date(), settings.terms(sheetId),
+                sheets.today(sheetId), settings.latePct(sheetId));
     }
 
     /** Whether the person's grade has a rate in force on the date. */
