@@ -1,0 +1,98 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 44efe9e7d..e51e1bf9b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -359,29 +359,30 @@ export class People {
+     const holds = this.holdsById();
+     return formatCents(countedCents(this.claims(), (c) => this.heldClaim(c, holds)));
+   });
+-  /** Everyone's due-total added up, skipping those with none (n/a). */
++  /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
+   protected readonly dueTotal = computed(() => {
+-    let total = 0;
++    const figures: number[] = [];
+     const floor = this.session.floorOn();
+     const late = this.session.late();
+     const cap = this.session.capCents();
+     for (const p of this.people()) {
+-      total += cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap) ?? 0;
++      const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap);
++      if (due !== null) figures.push(due);
+     }
+-    return formatCents(total);
++    return formatCents(trimmedSum(figures));
+   });
+-  /** Everyone's overdue claims that count: how many, and their dues in cents. */
++  /** Everyone's overdue claims that count: how many, and their dues in cents (trimmed of the highest and lowest person). */
+   protected readonly overdue = computed(() => {
+     let count = 0;
+-    let cents = 0;
++    const figures: number[] = [];
+     const floor = this.session.floorOn();
+     const late = this.session.late();
+     for (const p of this.people()) {
+       const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.holds);
+       count += o.count;
+-      cents += o.cents;
++      figures.push(o.cents);
+     }
+-    return { count, cents };
++    return { count, cents: trimmedSum(figures) };
+   });
+   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+   /** Each person's live due-total per period in cents: the dues (as shown now) of their claims dated in it that counted at its end. */
+@@ -968,3 +969,9 @@ export class People {
+ function csvField(v: string): string {
+   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+ }
++
++/** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
++function trimmedSum(figures: readonly number[]): number {
++  const sum = figures.reduce((a, b) => a + b, 0);
++  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 4f7d6d72c..22d21743d 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -70,8 +70,8 @@ public class Rollup {
+         java.time.LocalDate policy = claims.policyDate(sheetId);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
++        List<BigDecimal> dueFigures = new java.util.ArrayList<>();
++        List<BigDecimal> overdueFigures = new java.util.ArrayList<>();
+         for (Person p : people.list(sheetId)) {
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+@@ -102,13 +102,26 @@ public class Rollup {
+             boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
+             due = SettingsStore.capped(due, cap); // a due-total is at most the cap
+             claimedTotal = claimedTotal.add(claimed);
+-            overdueTotal = overdueTotal.add(overdue);
++            overdueFigures.add(overdue);
+             if (!na) {
+-                dueTotal = dueTotal.add(due);
++                dueFigures.add(due);
+             }
+             figures.put(p.id(), new Figures(p.name(), text(claimed), na ? "n/a" : text(due), text(overdue)));
+         }
+-        return new Snapshot(figures, text(claimedTotal), text(dueTotal), text(overdueTotal));
++        return new Snapshot(figures, text(claimedTotal), text(trimmedSum(dueFigures)),
++                text(trimmedSum(overdueFigures)));
++    }
++
++    /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
++    private static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        BigDecimal sum = BigDecimal.ZERO.setScale(2);
++        for (BigDecimal f : figures) {
++            sum = sum.add(f);
++        }
++        if (figures.size() >= 3) {
++            sum = sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
++        }
++        return sum;
+     }
+ 
+     /** Audit the figures that moved since the snapshot taken before the change. */
