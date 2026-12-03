@@ -84,11 +84,12 @@ public class Rollup {
                 claimed = claimed.add(new BigDecimal(c.amount()));
                 RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
                 java.time.LocalDate claimDate = java.time.LocalDate.parse(c.date());
-                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()),
-                        floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR), rounding);
+                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), rounding);
                 if (c.due() == null && !c.correction()) {
+                    // the late charge on the rate (or stated) figure, then the floor in force on its date last
                     figure = LateCharge.withCharge(figure, c.status(), c.dueBy(), todayDate,
                             d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
+                    figure = SettingsStore.floored(figure, floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR));
                 }
                 if (figure != null) {
                     due = due.add(figure);
@@ -150,9 +151,8 @@ public class Rollup {
         return ClaimStatus.open(c.status()) && !c.deferredOn(today) && c.dueBy() != null && c.dueBy().compareTo(today) < 0;
     }
 
-    /** The figure under a claim's late charge: settled due, else stated due, else live due (at least the floor); null when none. */
-    private static BigDecimal figure(Claim c, List<Rate> rateList, String grade, BigDecimal floor,
-            RoundingMode rounding) {
+    /** The figure under a claim's late charge: settled due, else stated due, else its rate figure (no floor); null when none. */
+    private static BigDecimal figure(Claim c, List<Rate> rateList, String grade, RoundingMode rounding) {
         if (c.due() != null) {
             return new BigDecimal(c.due());
         }
@@ -163,9 +163,8 @@ public class Rollup {
         if (rate == null) {
             return null;
         }
-        BigDecimal due = new BigDecimal(c.amount()).multiply(rate).divide(BigDecimal.valueOf(100))
+        return new BigDecimal(c.amount()).multiply(rate).divide(BigDecimal.valueOf(100))
                 .setScale(2, rounding);
-        return c.correction() ? due : SettingsStore.floored(due, floor); // a correction has no floor
     }
 
     /** The grade's rate in force on the date (latest from-date on or before it; none = from the start),

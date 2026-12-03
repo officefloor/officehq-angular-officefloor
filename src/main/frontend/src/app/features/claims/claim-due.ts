@@ -33,9 +33,10 @@ const LATE_PERIOD_DAYS = 30;
 
 /**
  * A claim's due in cents: the figure frozen when it was settled (late charge included), otherwise
- * the figure under it — the one the person's last statement bound it to, otherwise its amount at the
- * rate of the grade the person held on the claim's date (`grades`), in force on that date (rounded half to even), raised to the floor
- * in force on that date (`floorOn`) when below it — with the late charge on top. Null when it has no figure.
+ * the greater of the floor in force on the claim's date (`floorOn`) and the figure under it plus its late
+ * charge — that figure being the one the person's last statement bound it to, otherwise its amount at the
+ * rate of the grade the person held on the claim's date (`grades`), in force on that date (rounded half to
+ * even). A correction has no floor and no charge. Null when it has no figure.
  */
 export function claimDueCents(
   c: Claim,
@@ -47,24 +48,23 @@ export function claimDueCents(
 ): number | null {
   if (c.due !== null) return toCents(c.due);
   const halfUp = roundsHalfUp(c, late, siblings);
-  const figure = figureCents(c, rates, grades, floorOn, halfUp);
-  return figure === null ? null : figure + lateChargeCents(c, figure, late, halfUp);
+  const figure = figureCents(c, rates, grades, halfUp);
+  if (figure === null) return null;
+  if (isCorrection(c)) return figure; // a correction has no floor and no charge
+  return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp)); // the floor last
 }
 
-/** The figure under a claim's late charge: bound by a statement (not while PENDING), else live (at least the floor). */
+/** The figure under a claim's late charge: bound by a statement (not while PENDING), else its rate figure (no floor). */
 function figureCents(
   c: Claim,
   rates: readonly Rate[],
   grades: readonly GradeFrom[],
-  floorOn: FloorOn,
   halfUp: boolean,
 ): number | null {
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : toCents(c.statedDue);
   const grade = gradeOn(grades, c.date);
   if (grade === null) return null;
-  const live = dueCents(toCents(c.amount), rateOn(rates, grade, c.date), halfUp);
-  if (live === null) return null;
-  return isCorrection(c) ? live : Math.max(live, floorOn(c.date)); // a correction's due has no floor
+  return dueCents(toCents(c.amount), rateOn(rates, grade, c.date), halfUp);
 }
 
 /**

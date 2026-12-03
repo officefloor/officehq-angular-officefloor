@@ -293,12 +293,18 @@ public class ClaimStore {
         return withLateCharge(sheetId, claim, currentDue(sheetId, claim));
     }
 
+    /**
+     * A claim's due from the figure under it (its rate figure, or the one a statement bound): the greater of
+     * the floor in force on its date and the figure plus its late charge. A correction has neither.
+     */
     private java.math.BigDecimal withLateCharge(String sheetId, Claim claim, java.math.BigDecimal figure) {
         if (claim.correction()) {
-            return figure; // a correction carries no late charge
+            return figure; // a correction carries no late charge and no floor
         }
-        return LateCharge.withCharge(figure, claim.status(), claim.dueBy(),
+        java.math.BigDecimal charged = LateCharge.withCharge(figure, claim.status(), claim.dueBy(),
                 sheets.today(sheetId), d -> settings.latePct(sheetId, d), rounding(sheetId, claim));
+        // the floor is applied last
+        return SettingsStore.floored(charged, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
     }
 
     /** Whether the person's grade in force on the date has a rate in force on that date. */
@@ -363,16 +369,15 @@ public class ClaimStore {
                 stated ? figure : null, id, sheetId);
     }
 
-    /** A claim's due at its grade's rate in force on its date, at least the floor; null when no rate applies. */
+    /** A claim's rate figure: its amount at its grade's rate in force on its date (no floor); null when no rate applies. */
     private java.math.BigDecimal liveDue(String sheetId, Claim claim) {
         java.math.BigDecimal rate = rateOn(sheetId, claim.personId(), java.time.LocalDate.parse(claim.date()));
         if (rate == null) {
             return null;
         }
-        java.math.BigDecimal due = new java.math.BigDecimal(claim.amount()).multiply(rate)
+        // the floor is applied after the late charge (see withLateCharge)
+        return new java.math.BigDecimal(claim.amount()).multiply(rate)
                 .divide(java.math.BigDecimal.valueOf(100)).setScale(2, rounding(sheetId, claim));
-        // a correction's due has no floor
-        return claim.correction() ? due : SettingsStore.floored(due, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
     }
 
     /** The policy date in force on the sheet: the one set, else the sheet's today. */
