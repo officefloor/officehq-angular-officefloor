@@ -1,0 +1,64 @@
+{
+  "checkpoint": 86,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp86_inline-amount",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "91cbde5810d651927f12504dad38d22460d2efd5",
+  "reset_sha": "",
+  "preagent_sha": "79c30b230da8ddc0eabe566c136f22a1877091e1",
+  "prev_sha": "79c30b230da8ddc0eabe566c136f22a1877091e1",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4820676,
+    "input_tokens": 22,
+    "output_tokens": 4624,
+    "cache_read_tokens": 338298,
+    "cache_creation_tokens": 40230,
+    "num_turns": 12,
+    "duration_ms": 200139,
+    "duration_api_ms": 45717,
+    "model": "claude-opus-5-5",
+    "session_id": "e649dc82-2c1c-4d61-9606-b9768e2ac627",
+    "stop_reason": "success",
+    "result_text": "Each claim row now has its own amount box and save button next to the Edit button, so a draft's amount can be changed without opening the claim form. All 4 acceptance tests pass under `bin/e2e`.\n\n**How it works:** The row's save sends the change through the same server call the claim form uses when it saves an edit. It sends the new amount and keeps the claim's date, note and corrected-claim number as they are. Because it's the same call, the server applies exactly the same checks: the viewer is refused, a claim that isn't a draft is refused, a claim another user has open in the editor is refused, and a closed period is refused. A successful save writes `CLAIM_EDITED` in the same format as the form does. I made no changes to the server, the database or the audit records.\n\n**Front end:** All the changes are in `src/main/frontend/src/app/features/claims/person-claims.ts`.\n- The two new elements are `claim-inline-amount` and `claim-inline-save`. The box starts with the claim's current amount.\n- Before calling the server, the screen checks the same things the claim form checks: the claim must be a draft, and the amount must be present and have no more than two decimals. It also refuses a negative amount, because a draft with no corrected-claim number can't take one.\n- Every refusal, from the screen or the server, appears in the claim's `claim-error`. The error clears when you type in the box or save again.\n- If you have that same claim open in the form when the row save succeeds, the form closes.\n\nThe amount box and save button appear on every claim row, not just on drafts. The test types into them on an OPEN claim and as the viewer and expects to see the error, so they have to be there to show it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4820676,
+        "num_turns": 12,
+        "duration_ms": 200139,
+        "duration_api_ms": 45717,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp86.agent.jsonl",
+  "agent_diff_file": "cp86.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
