@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "13989e07fd0989505e91c78e3082be63b4c010d2",
+  "reset_sha": "",
+  "preagent_sha": "88694cf7fa8dcbbf37fde4e6a1b2771a0e22a44c",
+  "prev_sha": "88694cf7fa8dcbbf37fde4e6a1b2771a0e22a44c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6351711999999999,
+    "input_tokens": 20,
+    "output_tokens": 10156,
+    "cache_read_tokens": 352816,
+    "cache_creation_tokens": 45176,
+    "num_turns": 11,
+    "duration_ms": 160068,
+    "duration_api_ms": 81322,
+    "model": "claude-opus-5-5",
+    "session_id": "120c1477-2a08-4794-96c8-c7c369d68a18",
+    "stop_reason": "success",
+    "result_text": "A sheet now keeps a list of people, and the Playwright test passes on the first full `bin/e2e` run.\n\n**What it does**\n- Each sheet has its own people, each with a name and a grade of A, B or C.\n- One form adds a person. Pressing a person's Edit button fills the form with their name and grade, and the button becomes \"Save person\" with a Cancel next to it. After a successful save the form goes back to adding.\n- An empty name is refused with an error on the form, and nothing is stored. The browser checks this and so does the server.\n- People are listed in the order they were added, showing name and grade. The list is re-read from the store every time a sheet is loaded or re-loaded.\n\n**What I changed**\n- **Database:** a new migration, `V2__person.sql`, adds a `person` table keyed by sheet. The order people were added is the order of their ids.\n- **Server:** three new endpoints, each a small pipeline of steps in the new `person` package:\n  - `GET /api/sheets/{sheetId}/people` lists the people.\n  - `POST /api/sheets/{sheetId}/people` adds one.\n  - `PUT /api/sheets/{sheetId}/people/{personId}` edits one.\n\n  A refused request comes back as a 400 with the error message, using the app's existing error handler. The test reset endpoint now clears people too.\n- **Front end:** a new `People` component in `features/people/`, shown on the home screen once a sheet is loaded. `Session` gained a counter that goes up on every sheet load, so the list re-reads even when the same sheet is loaded again.\n- **Small existing-code changes:** I made `SheetIds` public so the new endpoints can check sheet ids, and exported `errorText` from `session.ts` so the new component can show server errors.\n\n**One behaviour to be aware of:** names are stored with leading and trailing spaces removed, so `\" ada \"` is saved as `\"ada\"`. The test still passes because Playwright ignores surrounding spaces when it compares text. If you'd rather keep names exactly as typed, it's a one-line change in `ValidatePerson`.\n\nNo audit records are written, because the request and the test don't ask for any.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6351711999999999,
+        "num_turns": 11,
+        "duration_ms": 160068,
+        "duration_api_ms": 81322,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

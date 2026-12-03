@@ -1,0 +1,566 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 66fe4a1ba..aa7c36c9f 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -15,6 +15,7 @@ export class Session {
+   private readonly userState = signal<string | null>(null);
+   private readonly sheetState = signal<string | null>(null);
+   private readonly todayState = signal<string | null>(null);
++  private readonly loadsState = signal(0);
+   private loadSeq = 0;
+ 
+   readonly user = this.userState.asReadonly();
+@@ -22,6 +23,8 @@ export class Session {
+   /** The active sheet's today (yyyy-mm-dd), null until it has been read from the store. */
+   readonly today = this.todayState.asReadonly();
+   readonly signedIn = computed(() => this.userState() !== null);
++  /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
++  readonly loads = this.loadsState.asReadonly();
+ 
+   signIn(name: string): boolean {
+     const trimmed = name.trim();
+@@ -38,7 +41,10 @@ export class Session {
+     this.todayState.set(null);
+     return this.api.load(trimmed).pipe(
+       map((sheet) => {
+-        if (seq === this.loadSeq) this.apply(sheet);
++        if (seq === this.loadSeq) {
++          this.apply(sheet);
++          this.loadsState.update((n) => n + 1);
++        }
+         return null;
+       }),
+       catchError((e: unknown) => of(seq === this.loadSeq ? errorText(e) : null)),
+@@ -67,7 +73,7 @@ export class Session {
+   }
+ }
+ 
+-function errorText(e: unknown): string {
++export function errorText(e: unknown): string {
+   if (e instanceof HttpErrorResponse) {
+     const body = e.error as { error?: unknown } | null;
+     if (body && typeof body.error === 'string') return body.error;
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 061944b0c..b23dd00c1 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,9 +1,11 @@
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
++import { People } from '../people/people';
+ 
+ // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
+ @Component({
+   selector: 'app-home',
++  imports: [People],
+   template: `
+     @if (!session.signedIn()) {
+       <form data-testid="signin-form" (submit)="signIn($event)">
+@@ -50,6 +52,7 @@ import { Session } from '../../core/session';
+             />
+             <button type="submit" data-testid="sheet-today-save">Set today</button>
+           </form>
++          <app-people />
+         } @else {
+           <p data-testid="sheet-none">No sheet loaded.</p>
+         }
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+new file mode 100644
+index 000000000..3ab0cefbf
+--- /dev/null
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -0,0 +1,39 @@
++import { Injectable, inject } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { Observable } from 'rxjs';
++
++export const GRADES = ['A', 'B', 'C'] as const;
++
++/** A person on a sheet as the server returns it. */
++export interface Person {
++  id: number;
++  name: string;
++  grade: string;
++}
++
++export interface PersonInput {
++  name: string;
++  grade: string;
++}
++
++/** The people endpoints of a sheet. */
++@Injectable({ providedIn: 'root' })
++export class PeopleApi {
++  private readonly http = inject(HttpClient);
++
++  private base(sheetId: string): string {
++    return `/api/sheets/${encodeURIComponent(sheetId)}/people`;
++  }
++
++  list(sheetId: string): Observable<Person[]> {
++    return this.http.get<Person[]>(this.base(sheetId));
++  }
++
++  add(sheetId: string, person: PersonInput): Observable<Person> {
++    return this.http.post<Person>(this.base(sheetId), person);
++  }
++
++  update(sheetId: string, id: number, person: PersonInput): Observable<Person> {
++    return this.http.put<Person>(`${this.base(sheetId)}/${id}`, person);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+new file mode 100644
+index 000000000..9119d8fdc
+--- /dev/null
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -0,0 +1,139 @@
++import { Component, effect, inject, signal } from '@angular/core';
++import { Session, errorText } from '../../core/session';
++import { GRADES, PeopleApi, Person } from './people-api';
++
++// The sheet's people, in the order they were added, with one form to add a person or edit one.
++@Component({
++  selector: 'app-people',
++  template: `
++    <section aria-labelledby="people-heading">
++      <h2 id="people-heading">People</h2>
++      <form data-testid="person-form" (submit)="submit($event)">
++        <label for="person-form-name">Name</label>
++        <input
++          id="person-form-name"
++          data-testid="person-form-name"
++          [value]="name()"
++          (input)="name.set(asValue($event)); error.set(null)"
++        />
++        <label for="person-form-grade">Grade</label>
++        <select
++          id="person-form-grade"
++          data-testid="person-form-grade"
++          [value]="grade()"
++          (change)="grade.set(asValue($event)); error.set(null)"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === grade()">{{ g }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="person-form-submit">
++          {{ editingId() === null ? 'Add person' : 'Save person' }}
++        </button>
++        @if (editingId() !== null) {
++          <button type="button" data-testid="person-form-cancel" (click)="reset()">Cancel</button>
++        }
++        @if (error(); as err) {
++          <p role="alert" data-testid="person-form-error">{{ err }}</p>
++        }
++      </form>
++      <table data-testid="people-list">
++        <thead>
++          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
++        </thead>
++        <tbody>
++          @for (p of people(); track p.id) {
++            <tr [attr.data-testid]="'person-row-' + p.id">
++              <td data-testid="person-name">{{ p.name }}</td>
++              <td data-testid="person-grade">{{ p.grade }}</td>
++              <td>
++                <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
++                  Edit<span class="visually-hidden"> {{ p.name }}</span>
++                </button>
++              </td>
++            </tr>
++          }
++        </tbody>
++      </table>
++    </section>
++  `,
++})
++export class People {
++  private readonly session = inject(Session);
++  private readonly api = inject(PeopleApi);
++  protected readonly grades = GRADES;
++  protected readonly people = signal<Person[]>([]);
++  protected readonly name = signal('');
++  protected readonly grade = signal<string>('A');
++  protected readonly editingId = signal<number | null>(null);
++  protected readonly error = signal<string | null>(null);
++  private listSeq = 0;
++
++  constructor() {
++    // Re-read the people every time a sheet is (re-)loaded.
++    effect(() => {
++      this.session.loads();
++      const id = this.session.sheetId();
++      this.people.set([]);
++      this.reset();
++      if (id) this.reload(id);
++    });
++  }
++
++  protected asValue(event: Event): string {
++    return (event.target as HTMLInputElement | HTMLSelectElement).value;
++  }
++
++  protected edit(p: Person): void {
++    this.editingId.set(p.id);
++    this.name.set(p.name);
++    this.grade.set(p.grade);
++    this.error.set(null);
++  }
++
++  protected reset(): void {
++    this.editingId.set(null);
++    this.name.set('');
++    this.grade.set('A');
++    this.error.set(null);
++  }
++
++  protected submit(event: Event): void {
++    event.preventDefault();
++    this.error.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const input = { name: this.name(), grade: this.grade() };
++    if (!input.name.trim()) {
++      this.error.set('Enter a name.');
++      return;
++    }
++    const editing = this.editingId();
++    const call = editing === null ? this.api.add(sheet, input) : this.api.update(sheet, editing, input);
++    call.subscribe({
++      next: (saved) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.people.update((list) =>
++          editing === null ? [...list, saved] : list.map((p) => (p.id === saved.id ? saved : p)),
++        );
++        this.reset();
++      },
++      error: (e: unknown) => this.error.set(errorText(e)),
++    });
++  }
++
++  private reload(sheet: string): void {
++    const seq = ++this.listSeq;
++    this.api.list(sheet).subscribe({
++      next: (list) => {
++        if (seq === this.listSeq) this.people.set(list);
++      },
++      error: (e: unknown) => {
++        if (seq === this.listSeq) this.error.set(errorText(e));
++      },
++    });
++  }
++}
+diff --git a/src/main/frontend/src/styles.css b/src/main/frontend/src/styles.css
+index e69de29bb..cff1c38fe 100644
+--- a/src/main/frontend/src/styles.css
++++ b/src/main/frontend/src/styles.css
+@@ -0,0 +1,11 @@
++.visually-hidden {
++  position: absolute;
++  width: 1px;
++  height: 1px;
++  padding: 0;
++  margin: -1px;
++  overflow: hidden;
++  clip: rect(0, 0, 0, 0);
++  white-space: nowrap;
++  border: 0;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/TestSupportController.java b/src/main/java/net/officefloor/hq/app/TestSupportController.java
+index e4c9ec786..4b35bcbf7 100644
+--- a/src/main/java/net/officefloor/hq/app/TestSupportController.java
++++ b/src/main/java/net/officefloor/hq/app/TestSupportController.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app;
+ 
+ import java.util.Map;
++import net.officefloor.hq.app.person.PersonStore;
+ import net.officefloor.hq.app.sheet.SheetStore;
+ import org.springframework.context.annotation.Profile;
+ import org.springframework.web.bind.annotation.GetMapping;
+@@ -21,16 +22,19 @@ public class TestSupportController {
+ 
+     private final Audit audit;
+     private final SheetStore sheets;
++    private final PersonStore people;
+ 
+-    public TestSupportController(Audit audit, SheetStore sheets) {
++    public TestSupportController(Audit audit, SheetStore sheets, PersonStore people) {
+         this.audit = audit;
+         this.sheets = sheets;
++        this.people = people;
+     }
+ 
+     /** Truncate all domain tables and clear the audit file so each spec starts clean. */
+     @PostMapping("/reset")
+     public void reset() {
+         audit.clear();
++        people.clear();
+         sheets.clear();
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/CreatePerson.java b/src/main/java/net/officefloor/hq/app/person/CreatePerson.java
+new file mode 100644
+index 000000000..1fb0c0a65
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/CreatePerson.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** POST /api/sheets/{sheetId}/people: add a person and answer with them. */
++public class CreatePerson {
++    public void create(@PathVariable("sheetId") String sheetId, @Val PersonFields fields, PersonStore store,
++            ObjectResponse<Person> response) throws InvalidSheetRequestException {
++        response.send(store.add(SheetIds.check(sheetId), fields));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+new file mode 100644
+index 000000000..390eab10d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** GET /api/sheets/{sheetId}/people: the sheet's people in the order they were added. */
++public class ListPeople {
++    public void list(@PathVariable("sheetId") String sheetId, PersonStore store,
++            ObjectResponse<List<Person>> response) throws InvalidSheetRequestException {
++        response.send(store.list(SheetIds.check(sheetId)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+new file mode 100644
+index 000000000..1024951d4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** A person on a sheet as the screen sees it. */
++public record Person(long id, String name, String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonFields.java b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+new file mode 100644
+index 000000000..641026961
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** A person's fields once validated: a non-blank name and a grade of A, B or C. */
++public record PersonFields(String name, String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+new file mode 100644
+index 000000000..a1cfec6ee
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Body of an add or edit of a person: a name and a grade (A, B or C). */
++public record PersonRequest(String name, String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+new file mode 100644
+index 000000000..483edc574
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.person;
++
++import java.sql.PreparedStatement;
++import java.sql.Statement;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.support.GeneratedKeyHolder;
++import org.springframework.stereotype.Service;
++
++/** The stored people, kept per sheet and listed in the order they were added. */
++@Service
++public class PersonStore {
++
++    private final JdbcTemplate jdbc;
++
++    public PersonStore(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    public List<Person> list(String sheetId) {
++        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
++                (rs, i) -> new Person(rs.getLong(1), rs.getString(2), rs.getString(3)), sheetId);
++    }
++
++    public Person add(String sheetId, PersonFields fields) {
++        GeneratedKeyHolder keys = new GeneratedKeyHolder();
++        jdbc.update(con -> {
++            PreparedStatement ps = con.prepareStatement(
++                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
++            ps.setString(1, sheetId);
++            ps.setString(2, fields.name());
++            ps.setString(3, fields.grade());
++            return ps;
++        }, keys);
++        return new Person(keys.getKey().longValue(), fields.name(), fields.grade());
++    }
++
++    /** Change a person on the sheet; null when the sheet has no such person. */
++    public Person update(String sheetId, long id, PersonFields fields) {
++        int n = jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
++                fields.name(), fields.grade(), id, sheetId);
++        return n == 0 ? null : new Person(id, fields.name(), fields.grade());
++    }
++
++    /** Remove every person (test reset). */
++    public void clear() {
++        jdbc.update("DELETE FROM person");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java b/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
+new file mode 100644
+index 000000000..8ee654dec
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** PUT /api/sheets/{sheetId}/people/{personId}: change a person and answer with them. */
++public class UpdatePerson {
++    public void update(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @Val PersonFields fields, PersonStore store, ObjectResponse<Person> response)
++            throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id;
++        try {
++            id = Long.parseLong(personId);
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetRequestException("No such person on this sheet.");
++        }
++        Person updated = store.update(sheet, id, fields);
++        if (updated == null) {
++            throw new InvalidSheetRequestException("No such person on this sheet.");
++        }
++        response.send(updated);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+new file mode 100644
+index 000000000..785fda2bd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.person;
++
++import java.util.Set;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validate a person's fields before anything is written. */
++public class ValidatePerson {
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++
++    public void validate(@RequestBody PersonRequest request, Out<PersonFields> fields)
++            throws InvalidSheetRequestException {
++        String name = request == null || request.name() == null ? "" : request.name().trim();
++        if (name.isEmpty()) {
++            throw new InvalidSheetRequestException("Enter a name.");
++        }
++        if (name.length() > 200) {
++            throw new InvalidSheetRequestException("Enter a name of at most 200 characters.");
++        }
++        String grade = request.grade() == null ? "" : request.grade().trim().toUpperCase();
++        if (!GRADES.contains(grade)) {
++            throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
++        }
++        fields.set(new PersonFields(name, grade));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetIds.java b/src/main/java/net/officefloor/hq/app/sheet/SheetIds.java
+index 2cdc0c6c2..b0c5541b7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetIds.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetIds.java
+@@ -1,11 +1,11 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ /** Checks a sheet id taken from the path. */
+-final class SheetIds {
++public final class SheetIds {
+     private SheetIds() {
+     }
+ 
+-    static String check(String sheetId) throws InvalidSheetRequestException {
++    public static String check(String sheetId) throws InvalidSheetRequestException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || id.length() > 200) {
+             throw new InvalidSheetRequestException("Enter a sheet id.");
+diff --git a/src/main/resources/db/migration/V2__person.sql b/src/main/resources/db/migration/V2__person.sql
+new file mode 100644
+index 000000000..d4efe05a6
+--- /dev/null
++++ b/src/main/resources/db/migration/V2__person.sql
+@@ -0,0 +1,8 @@
++-- The people on a sheet, listed in the order they were added (id ascending).
++CREATE TABLE person (
++    id       BIGINT       GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL,
++    name     VARCHAR(200) NOT NULL,
++    grade    CHAR(1)      NOT NULL
++);
++CREATE INDEX person_sheet ON person (sheet_id, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.GET.yml
+new file mode 100644
+index 000000000..36ed1e34f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.person.ListPeople
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+new file mode 100644
+index 000000000..499fdb77a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -0,0 +1,6 @@
++validate:
++  class: net.officefloor.hq.app.person.ValidatePerson
++  next: create
++create:
++  class: net.officefloor.hq.app.person.CreatePerson
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+new file mode 100644
+index 000000000..213c769ae
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -0,0 +1,6 @@
++validate:
++  class: net.officefloor.hq.app.person.ValidatePerson
++  next: update
++update:
++  class: net.officefloor.hq.app.person.UpdatePerson
++  govern: [ transaction ]
