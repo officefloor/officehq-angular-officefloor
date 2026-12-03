@@ -20,8 +20,16 @@ public class PeriodStore {
     }
 
     public List<Period> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date",
+        List<Period> periods = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date",
                 PeriodStore::row, sheetId);
+        java.util.Map<String, java.util.Map<Long, String>> fixed = new java.util.HashMap<>();
+        jdbc.query("SELECT period_name, person_id, total FROM period_person_total WHERE sheet_id = ?", rs -> {
+            fixed.computeIfAbsent(rs.getString(1), k -> new java.util.TreeMap<>()).put(rs.getLong(2),
+                    rs.getBigDecimal(3).setScale(2).toPlainString());
+        }, sheetId);
+        return periods.stream().map(p -> p.closed() && fixed.containsKey(p.name())
+                ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()))
+                : p).toList();
     }
 
     private static final String COLUMNS = "name, from_date, to_date, closed, closed_total";
@@ -30,7 +38,7 @@ public class PeriodStore {
         java.math.BigDecimal total = rs.getBigDecimal(5);
         return new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                total == null ? null : total.setScale(2).toPlainString());
+                total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of());
     }
 
     /** The period, locked for closing; refused when there is no such period or it is already closed. */
@@ -46,11 +54,19 @@ public class PeriodStore {
         return found.get(0);
     }
 
-    /** Mark a period closed with its due-total fixed. */
-    public Period close(String sheetId, Period period, java.math.BigDecimal total) {
+    /** Mark a period closed with its due-total and each person's due-total for it fixed. */
+    public Period close(String sheetId, Period period, java.math.BigDecimal total,
+            java.util.Map<Long, java.math.BigDecimal> personTotals) {
         jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?", total,
                 sheetId, period.name());
-        return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString());
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
+        java.util.Map<Long, String> shown = new java.util.TreeMap<>();
+        for (java.util.Map.Entry<Long, java.math.BigDecimal> e : personTotals.entrySet()) {
+            jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
+                    sheetId, period.name(), e.getKey(), e.getValue());
+            shown.put(e.getKey(), e.getValue().setScale(2).toPlainString());
+        }
+        return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown);
     }
 
     /** The period, locked for reopening; refused when there is no such period or it is not closed. */
@@ -70,7 +86,8 @@ public class PeriodStore {
     public Period reopen(String sheetId, Period period) {
         jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
                 period.name());
-        return new Period(period.name(), period.from(), period.to(), false, null);
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
+        return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of());
     }
 
     /**
@@ -104,11 +121,12 @@ public class PeriodStore {
         }
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()));
-        return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null);
+        return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of());
     }
 
     /** Remove every period (test reset). */
     public void clear() {
+        jdbc.update("DELETE FROM period_person_total");
         jdbc.update("DELETE FROM period");
     }
 }

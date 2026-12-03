@@ -29,8 +29,10 @@ public class ClosePeriod {
         LocalDate from = LocalDate.parse(period.from());
         LocalDate to = LocalDate.parse(period.to());
         java.util.Map<Long, Person> onSheet = new java.util.HashMap<>();
+        java.util.Map<Long, BigDecimal> personTotals = new java.util.TreeMap<>();
         for (Person p : people.list(sheet)) {
             onSheet.put(p.id(), p);
+            personTotals.put(p.id(), BigDecimal.ZERO.setScale(2));
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(sheet)) {
@@ -42,9 +44,10 @@ public class ClosePeriod {
             BigDecimal figure = claims.shown(sheet, c);
             if (figure != null) {
                 total = total.add(figure);
+                personTotals.merge(c.personId(), figure, BigDecimal::add);
             }
         }
-        Period closed = store.close(sheet, period, total);
+        Period closed = store.close(sheet, period, total, personTotals);
         audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + SignedInUser.name(user) + " period=" + closed.name()
                 + " total=" + closed.closedTotal());
         response.send(closed);

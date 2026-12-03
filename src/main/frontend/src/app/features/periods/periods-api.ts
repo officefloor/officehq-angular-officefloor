@@ -11,6 +11,8 @@ export interface Period {
   closed?: boolean;
   /** The due-total fixed when the period was closed (two decimals); null while it is open. */
   closedTotal?: string | null;
+  /** Each person's due-total for it fixed when it was closed, by person id (empty while open; absent: 0.00). */
+  personTotals?: Readonly<Record<string, string>>;
 }
 
 /** The periods endpoints of a sheet. */
