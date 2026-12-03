@@ -28,37 +28,46 @@ public class PeriodStore {
                     rs.getBigDecimal(3).setScale(2).toPlainString());
         }, sheetId);
         return periods.stream().map(p -> p.closed() && fixed.containsKey(p.name())
-                ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()))
+                ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()), p.soft())
                 : p).toList();
     }
 
-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total";
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft";
 
     private static Period row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(5);
         return new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of());
+                total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of(), rs.getBoolean(6));
     }
 
     /** The period, locked for closing; refused when there is no such period or it is already closed. */
     public Period lockForClose(String sheetId, String name) throws InvalidSheetRequestException {
+        return lockForClose(sheetId, name, false);
+    }
+
+    /**
+     * The period, locked for closing (soft: soft-closing); refused when there is no such period, or it is
+     * already closed — except that a soft-closed period may be closed outright.
+     */
+    public Period lockForClose(String sheetId, String name, boolean soft) throws InvalidSheetRequestException {
         List<Period> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND name = ? FOR UPDATE",
                 PeriodStore::row, sheetId, name);
         if (found.isEmpty()) {
             throw new InvalidSheetRequestException("No such period on this sheet.");
         }
-        if (found.get(0).closed()) {
-            throw new InvalidSheetRequestException("Period " + name + " is already closed.");
+        Period p = found.get(0);
+        if (p.closed() && (soft || !p.soft())) {
+            throw new InvalidSheetRequestException("Period " + name + " is already " + (p.soft() ? "soft-closed." : "closed."));
         }
         return found.get(0);
     }
 
     /** Mark a period closed with its due-total and each person's due-total for it fixed. */
     public Period close(String sheetId, Period period, java.math.BigDecimal total,
-            java.util.Map<Long, java.math.BigDecimal> personTotals) {
-        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?", total,
-                sheetId, period.name());
+            java.util.Map<Long, java.math.BigDecimal> personTotals, boolean soft) {
+        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE sheet_id = ? AND name = ?",
+                soft, total, sheetId, period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
         java.util.Map<Long, String> shown = new java.util.TreeMap<>();
         for (java.util.Map.Entry<Long, java.math.BigDecimal> e : personTotals.entrySet()) {
@@ -66,7 +75,7 @@ public class PeriodStore {
                     sheetId, period.name(), e.getKey(), e.getValue());
             shown.put(e.getKey(), e.getValue().setScale(2).toPlainString());
         }
-        return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown);
+        return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown, soft);
     }
 
     /** The period, locked for reopening; refused when there is no such period or it is not closed. */
@@ -84,21 +93,22 @@ public class PeriodStore {
 
     /** Mark a period open again: its due-total is live once more. */
     public Period reopen(String sheetId, Period period) {
-        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
+        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
                 period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
-        return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of());
+        return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false);
     }
 
     /**
-     * Refuse a change to a claim dated on the given date when that date lies inside a closed period
+     * Refuse a change to a claim dated on the given date when that date lies inside a closed period (a
+     * soft-closed one allows it)
      * (the period row is locked so a close at the same moment waits for the change, or the change for it).
      */
     public void refuseIfClosed(String sheetId, java.time.LocalDate date) throws InvalidSheetRequestException {
         List<Period> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND from_date <= ? "
                 + "AND to_date >= ? FOR UPDATE", PeriodStore::row, sheetId, Date.valueOf(date), Date.valueOf(date));
         for (Period p : found) {
-            if (p.closed()) {
+            if (p.closed() && !p.soft()) {
                 throw new InvalidSheetRequestException("Period " + p.name() + " is closed: claims dated in it cannot change.");
             }
         }
@@ -140,7 +150,7 @@ public class PeriodStore {
     public Period insert(String sheetId, PeriodFields fields) {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()));
-        return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of());
+        return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of(), false);
     }
 
     /** Remove every period (test reset). */

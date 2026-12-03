@@ -83,6 +83,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
             <span>Split from: <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
+            <span>Late entry: <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
             @if (c.log?.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {

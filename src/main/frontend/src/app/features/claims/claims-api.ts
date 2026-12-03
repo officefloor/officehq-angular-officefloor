@@ -35,6 +35,8 @@ export interface Claim {
   proofs: number;
   /** The number of the claim this one was split off; null for any other claim (the claim split from shows nothing). */
   splitFrom: string | null;
+  /** Whether the claim was added while the period its date lies in was soft-closed. */
+  lateEntry?: boolean;
   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
 }

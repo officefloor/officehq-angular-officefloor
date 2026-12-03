@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: softClose
+softClose:
+  class: net.officefloor.hq.app.period.SoftClosePeriod
+  govern: [ transaction ]

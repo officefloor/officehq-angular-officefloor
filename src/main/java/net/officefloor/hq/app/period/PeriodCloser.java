@@ -29,6 +29,11 @@ public class PeriodCloser {
 
     /** Close the period (already locked for closing) and answer with it closed. */
     public Period close(String sheet, Period period) {
+        return close(sheet, period, false);
+    }
+
+    /** Close (soft: soft-close) the period, already locked for closing, and answer with it. */
+    public Period close(String sheet, Period period, boolean soft) {
         LocalDate from = LocalDate.parse(period.from());
         LocalDate to = LocalDate.parse(period.to());
         java.util.Map<Long, Person> onSheet = new java.util.HashMap<>();
@@ -51,6 +56,6 @@ public class PeriodCloser {
                 personTotals.merge(c.personId(), figure, BigDecimal::add);
             }
         }
-        return store.close(sheet, period, total, personTotals);
+        return store.close(sheet, period, total, personTotals, soft);
     }
 }

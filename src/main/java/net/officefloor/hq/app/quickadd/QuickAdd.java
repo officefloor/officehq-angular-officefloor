@@ -51,6 +51,10 @@ public class QuickAdd {
                 fields.claim().dated(today), by);
         audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + by + " person=" + person.name() + " amount="
                 + added.amount() + " date=" + added.date());
+        if (added.lateEntry()) {
+            audit.record("LATE_ENTRY sheet=" + sheet + " by=" + by + " person=" + person.name()
+                    + " amount=" + added.amount() + " date=" + added.date());
+        }
         rollup.report(sheet, by, before);
         response.send(new QuickAddResult(person, added));
     }

@@ -59,6 +59,10 @@ public class PasteClaims {
             Claim claim = claims.add(sheet, p.person().id(), p.fields(), by);
             audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + by + " person=" + p.person().name() + " amount="
                     + claim.amount() + " date=" + claim.date());
+            if (claim.lateEntry()) {
+                audit.record("LATE_ENTRY sheet=" + sheet + " by=" + by + " person=" + p.person().name()
+                        + " amount=" + claim.amount() + " date=" + claim.date());
+            }
             rollup.report(sheet, by, before);
             added.add(claim);
         }

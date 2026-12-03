@@ -80,13 +80,16 @@ export interface PeriodTotal {
               <td data-testid="period-from">{{ t.period.from }}</td>
               <td data-testid="period-to">{{ t.period.to }}</td>
               <td data-testid="period-due-total">{{ t.dueTotal }}</td>
-              <td data-testid="period-closed">{{ t.period.closed ? 'yes' : 'no' }}</td>
+              <td data-testid="period-closed">{{ t.period.soft ? 'soft' : t.period.closed ? 'yes' : 'no' }}</td>
               <td>
-                @if (!t.period.closed) {
+                @if (!t.period.closed || t.period.soft) {
                   <button type="button" data-testid="period-close" (click)="close(t.period)">
                     Close<span class="visually-hidden"> period {{ t.period.name }}</span>
                   </button>
                 }
+                <button type="button" data-testid="period-soft-close" (click)="softClose(t.period)">
+                  Soft close<span class="visually-hidden"> period {{ t.period.name }}</span>
+                </button>
                 <button type="button" data-testid="period-reopen" (click)="reopen(t.period)">
                   Reopen<span class="visually-hidden"> period {{ t.period.name }}</span>
                 </button>
@@ -186,11 +189,15 @@ export class Periods {
     this.act(period, 'close');
   }
 
+  protected softClose(period: Period): void {
+    this.act(period, 'soft-close');
+  }
+
   protected reopen(period: Period): void {
     this.act(period, 'reopen');
   }
 
-  private act(period: Period, action: 'close' | 'reopen'): void {
+  private act(period: Period, action: 'close' | 'soft-close' | 'reopen'): void {
     this.rowError.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
@@ -199,12 +206,17 @@ export class Periods {
     }
     if (this.closing.has(period.name)) return;
     this.closing.add(period.name);
-    const call = action === 'close' ? this.api.close(sheet, period.name) : this.api.reopen(sheet, period.name);
+    const call =
+      action === 'close'
+        ? this.api.close(sheet, period.name)
+        : action === 'soft-close'
+          ? this.api.softClose(sheet, period.name)
+          : this.api.reopen(sheet, period.name);
     call.subscribe({
       next: (changed) => {
         this.closing.delete(period.name);
         if (this.session.sheetId() !== sheet) return;
-        (action === 'close' ? this.closed : this.reopened).emit(changed);
+        (action === 'reopen' ? this.reopened : this.closed).emit(changed);
       },
       error: (e: unknown) => {
         this.closing.delete(period.name);

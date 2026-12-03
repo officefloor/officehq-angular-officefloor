@@ -30,6 +30,10 @@ public class CreateClaim {
         Claim added = store.add(sheet, person, dated, SignedInUser.name(user));
         audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, added.personId()) + " amount=" + added.amount() + " date=" + added.date());
+        if (added.lateEntry()) {
+            audit.record("LATE_ENTRY sheet=" + sheet + " by=" + SignedInUser.name(user) + " person=" + store.personName(sheet, added.personId())
+                    + " amount=" + added.amount() + " date=" + added.date());
+        }
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(added);
     }

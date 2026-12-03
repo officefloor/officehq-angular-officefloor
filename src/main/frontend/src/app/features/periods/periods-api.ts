@@ -7,8 +7,10 @@ export interface Period {
   name: string;
   from: string;
   to: string;
-  /** Whether the period is closed: no claim dated in it can then change. */
+  /** Whether the period is closed (its figures fixed): unless soft, no claim dated in it can then change. */
   closed?: boolean;
+  /** Whether the period is soft-closed: its figures are fixed but claims dated in it can still change. */
+  soft?: boolean;
   /** The due-total fixed when the period was closed (two decimals); null while it is open. */
   closedTotal?: string | null;
   /** Each person's due-total for it fixed when it was closed, by person id (empty while open; absent: 0.00). */
@@ -47,6 +49,11 @@ export class PeriodsApi {
   /** Close a period, fixing its due-total as it is now. */
   close(sheetId: string, name: string): Observable<Period> {
     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});
+  }
+
+  /** Soft-close a period, fixing its due-total as it is now while its claims can still change. */
+  softClose(sheetId: string, name: string): Observable<Period> {
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/soft-close`, {});
   }
 
   /** Reopen a closed period (stewards only), making its due-total live again. */
