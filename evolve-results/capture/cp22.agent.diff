@@ -1,0 +1,389 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 9ad1c57b2..b1a385bba 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -16,14 +16,16 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], grade: string):
+  * A person's due-total in cents: the sum of the already-rounded figures of the claims that count
+  * (0 with none). Null (n/a) when the grade has no rate today, unless a counted claim keeps a
+  * figure fixed by settling or by a statement: then it is the sum of the figures there are.
++ * While the person is on hold (`held`), their OPEN claims do not count.
+  */
+ export function personDueCents(
+   claims: readonly Claim[],
+   rates: readonly Rate[],
+   grade: string,
+   today: string | null,
++  held = false,
+ ): number | null {
+-  const counted = claims.filter(counts);
++  const counted = claims.filter((c) => counts(c, held));
+   const rateToday = rateOn(rates, grade, today);
+   if (rateToday === null && !counted.some(hasFixedFigure)) return null;
+   return counted.reduce((sum, c) => sum + (claimDueCents(c, rates, grade) ?? 0), 0);
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 28658a6fc..07efa7992 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -31,14 +31,17 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ /** A change of a claim's status. */
+ export type ClaimAction = 'open' | 'settle' | 'void';
+ 
+-/** Whether a claim counts toward claimed, due and every total: only OPEN and SETTLED ones do. */
+-export function counts(c: Claim): boolean {
+-  return c.status === 'OPEN' || c.status === 'SETTLED';
++/**
++ * Whether a claim counts toward claimed, due and every total: only OPEN and SETTLED ones do, and an
++ * OPEN one only while its person is not on hold.
++ */
++export function counts(c: Claim, held = false): boolean {
++  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held);
+ }
+ 
+-/** The whole cents of the claims that count toward the totals. */
+-export function countedCents(claims: readonly Claim[]): number {
+-  return claims.reduce((sum, c) => (counts(c) ? sum + toCents(c.amount) : sum), 0);
++/** The whole cents of the claims that count toward the totals (`held`: whose person is on hold). */
++export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
++  return claims.reduce((sum, c) => (counts(c, held(c)) ? sum + toCents(c.amount) : sum), 0);
+ }
+ 
+ /** A claim as entered: a blank date takes the sheet's today. */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 499e092b6..88ec41e3a 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -94,6 +94,8 @@ export class PersonClaims {
+   readonly rates = input.required<readonly Rate[]>();
+   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
+   readonly periods = input.required<readonly Period[]>();
++  /** Whether the person is on hold: their OPEN claims then count in neither claimed nor due. */
++  readonly held = input(false);
+   /** A claim the form added or changed. */
+   readonly saved = output<Claim>();
+ 
+@@ -107,12 +109,12 @@ export class PersonClaims {
+   /** The refusal of the last status change, shown on its claim. */
+   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
+   protected readonly claimed = computed(() =>
+-    formatCents(countedCents(this.claims())),
++    formatCents(countedCents(this.claims(), () => this.held())),
+   );
+ 
+   /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
+   protected readonly dueTotal = computed(() => showDue(
+-    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today()),
++    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today(), this.held()),
+   ));
+ 
+   /**
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 0d66191c8..bd5d3ae44 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -20,6 +20,8 @@ export interface Person {
+   statementDate: string | null;
+   /** The date they are retired from; null when not retired. Set at all, they count as retired. */
+   retiredFrom: string | null;
++  /** Whether they are on hold: their OPEN claims then count in no live total; SETTLED ones still do. */
++  held: boolean;
+ }
+ 
+ /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
+@@ -77,6 +79,11 @@ export class PeopleApi {
+     return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });
+   }
+ 
++  /** Put a person on hold, or take them off hold again. */
++  hold(sheetId: string, id: number): Observable<Person> {
++    return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, {});
++  }
++
+   /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */
+   quickAdd(sheetId: string, input: { name: string; amount: string }): Observable<QuickAddResult> {
+     return this.http.post<QuickAddResult>(`/api/sheets/${encodeURIComponent(sheetId)}/quick-add`, input);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3f697f56e..ebb28a9a0 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -83,7 +83,7 @@ import { Rates } from '../rates/rates';
+       </p>
+       <table data-testid="people-list">
+         <thead>
+-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
++          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (p of shownPeople(); track p.id) {
+@@ -96,6 +96,7 @@ import { Rates } from '../rates/rates';
+                   [personName]="p.name"
+                   [claims]="claimsOf(p.id)"
+                   [grade]="p.grade"
++                  [held]="p.held"
+                   [rates]="rates()"
+                   [periods]="periods()"
+                   (saved)="claimSaved($event)"
+@@ -128,6 +129,12 @@ import { Rates } from '../rates/rates';
+                   Retire<span class="visually-hidden"> {{ p.name }}</span>
+                 </button>
+               </td>
++              <td>
++                <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
++                <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)">
++                  {{ p.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> {{ p.name }}</span>
++                </button>
++              </td>
+               <td>
+                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
+                   Edit<span class="visually-hidden"> {{ p.name }}</span>
+@@ -170,14 +177,17 @@ export class People {
+     }
+     return by;
+   });
+-  protected readonly claimedTotal = computed(() =>
+-    formatCents(countedCents(this.claims())),
+-  );
++  /** The ids of the people on hold: their OPEN claims count in no live total. */
++  private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
++  protected readonly claimedTotal = computed(() => {
++    const held = this.heldIds();
++    return formatCents(countedCents(this.claims(), (c) => held.has(c.personId)));
++  });
+   /** Everyone's due-total added up, skipping those with none (n/a). */
+   protected readonly dueTotal = computed(() => {
+     let total = 0;
+     for (const p of this.people()) {
+-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today()) ?? 0;
++      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), p.held) ?? 0;
+     }
+     return formatCents(total);
+   });
+@@ -185,8 +195,9 @@ export class People {
+   protected readonly periodTotals = computed<PeriodTotal[]>(() => {
+     const cents = new Map<string, number>();
+     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
++    const held = this.heldIds();
+     for (const c of this.claims()) {
+-      if (!counts(c)) continue;
++      if (!counts(c, held.has(c.personId))) continue;
+       const period = periodOf(this.periods(), c.date);
+       const grade = gradeOf.get(c.personId);
+       if (period === null || grade === undefined) continue;
+@@ -315,6 +326,34 @@ export class People {
+     });
+   }
+ 
++  /** People whose hold change is waiting for its answer: a second press is ignored until it comes. */
++  private readonly holding = new Set<number>();
++
++  /** Put a person on hold, or take them off hold again. */
++  protected toggleHold(p: Person): void {
++    this.rowError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
++      return;
++    }
++    if (this.holding.has(p.id)) return;
++    this.holding.add(p.id);
++    this.api.hold(sheet, p.id).subscribe({
++      next: (person) => {
++        this.holding.delete(p.id);
++        if (this.session.sheetId() !== sheet) return;
++        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
++        if (this.editingId() === person.id) this.editingVersion = person.version;
++      },
++      error: (e: unknown) => {
++        this.holding.delete(p.id);
++        if (this.session.sheetId() !== sheet) return;
++        this.rowError.set({ id: p.id, text: errorText(e) });
++      },
++    });
++  }
++
+   protected asChecked(event: Event): boolean {
+     return (event.target as HTMLInputElement).checked;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 318d29dcf..d0256594a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -24,6 +24,11 @@ public final class ClaimStatus {
+     /** Statuses that count toward claimed and due totals. */
+     public static final Set<String> COUNTED = Set.of(OPEN, SETTLED);
+ 
++    /** Whether a claim of this status counts in the live totals: a held person's OPEN claims do not. */
++    public static boolean counts(String status, boolean held) {
++        return SETTLED.equals(status) || (OPEN.equals(status) && !held);
++    }
++
+     private ClaimStatus() {
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index c358c9927..65d5d6886 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -31,13 +31,17 @@ public class ClosePeriod {
+         LocalDate from = LocalDate.parse(period.from());
+         LocalDate to = LocalDate.parse(period.to());
+         Set<Long> onSheet = new HashSet<>();
++        Set<Long> held = new HashSet<>();
+         for (Person p : people.list(sheet)) {
+             onSheet.add(p.id());
++            if (p.held()) {
++                held.add(p.id());
++            }
+         }
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         for (Claim c : claims.list(sheet)) {
+             LocalDate date = LocalDate.parse(c.date());
+-            if (!ClaimStatus.COUNTED.contains(c.status()) || !onSheet.contains(c.personId())
++            if (!ClaimStatus.counts(c.status(), held.contains(c.personId())) || !onSheet.contains(c.personId())
+                     || date.isBefore(from) || date.isAfter(to)) {
+                 continue;
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/person/HoldPerson.java b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+new file mode 100644
+index 000000000..563f2a5cf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * POST /api/sheets/{sheetId}/people/{personId}/hold: put a person on hold, or take them off it again;
++ * audit it, report the figures that moved and answer with them.
++ */
++public class HoldPerson {
++    public void hold(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            PersonStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
++            Audit audit, Rollup rollup, ObjectResponse<Person> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
++        }
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        Person changed = store.toggleHold(sheet, id);
++        if (changed == null) {
++            throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
++        }
++        String by = SignedInUser.name(user);
++        audit.record((changed.held() ? "PERSON_HELD" : "PERSON_RELEASED") + " sheet=" + sheet + " by=" + by
++                + " name=" + changed.name());
++        rollup.report(sheet, by, before);
++        response.send(changed);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 2ff2a264b..2a7d375ef 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -6,7 +6,8 @@ package net.officefloor.hq.app.person;
+  * due-total (two decimals; null when none was taken or it was n/a) and statementDate its date
+  * (yyyy-mm-dd, the sheet's today when it was taken; null when none was taken). retiredFrom is the
+  * date they are retired from (yyyy-mm-dd); null when not retired — set at all, they count as retired.
++ * held is whether they are on hold: their OPEN claims then count in no live total.
+  */
+ public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
+-        String statementDate, String retiredFrom) {
++        String statementDate, String retiredFrom, boolean held) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index fdc573463..0404944a5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -23,7 +23,7 @@ public class PersonStore {
+         this.jdbc = jdbc;
+     }
+ 
+-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
++    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held";
+ 
+     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+         java.math.BigDecimal total = rs.getBigDecimal(6);
+@@ -32,7 +32,7 @@ public class PersonStore {
+         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
+                 total == null ? null : total.setScale(2).toPlainString(),
+                 date == null ? null : date.toLocalDate().toString(),
+-                retired == null ? null : retired.toLocalDate().toString());
++                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
+     }
+ 
+     public List<Person> list(String sheetId) {
+@@ -68,6 +68,16 @@ public class PersonStore {
+         return n == 0 ? null : find(sheetId, id);
+     }
+ 
++    /**
++     * Put a person on hold, or take them off hold (the opposite of what is stored now); null when
++     * there is no such person.
++     */
++    public Person toggleHold(String sheetId, long id) {
++        int n = jdbc.update("UPDATE person SET held = NOT held, version = version + 1 WHERE id = ? AND sheet_id = ?",
++                id, sheetId);
++        return n == 0 ? null : find(sheetId, id);
++    }
++
+     /** Refuse a claim for the person dated after the date they are retired from. */
+     public void refuseIfRetiredBefore(String sheetId, long personId, java.time.LocalDate date)
+             throws InvalidSheetRequestException {
+@@ -118,7 +128,7 @@ public class PersonStore {
+         } catch (DuplicateKeyException e) {
+             throw new InvalidSheetRequestException(NAME_TAKEN);
+         }
+-        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null);
++        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null, false);
+     }
+ 
+     /**
+@@ -153,7 +163,7 @@ public class PersonStore {
+             throw new PersonConflictException(now);
+         }
+         return new Person(id, fields.name(), fields.grade(), current.version() + 1, current.statementCount(),
+-                current.statedTotal(), current.statementDate(), current.retiredFrom());
++                current.statedTotal(), current.statementDate(), current.retiredFrom(), current.held());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 73b41707a..05422a1d1 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -60,7 +60,7 @@ public class Rollup {
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+             boolean anyFixed = false;
+             for (Claim c : claimList) {
+-                if (c.personId() != p.id() || !ClaimStatus.COUNTED.contains(c.status())) {
++                if (c.personId() != p.id() || !ClaimStatus.counts(c.status(), p.held())) {
+                     continue;
+                 }
+                 claimed = claimed.add(new BigDecimal(c.amount()));
+diff --git a/src/main/resources/db/migration/V16__person_held.sql b/src/main/resources/db/migration/V16__person_held.sql
+new file mode 100644
+index 000000000..e1af2d6d9
+--- /dev/null
++++ b/src/main/resources/db/migration/V16__person_held.sql
+@@ -0,0 +1,2 @@
++-- A person on hold: their OPEN claims count in no live total; their SETTLED claims still do.
++ALTER TABLE person ADD COLUMN held BOOLEAN NOT NULL DEFAULT FALSE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
+new file mode 100644
+index 000000000..84101c73b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
+@@ -0,0 +1,3 @@
++hold:
++  class: net.officefloor.hq.app.person.HoldPerson
++  govern: [ transaction ]
