@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * order (people in the order they were added, newest claim first within a person), by exactly the rules of
  * settling one claim. A claim that goes to PENDING counts as settled; one that cannot be settled is left as
  * it is and counted as refused. Each settled claim is audited as a single settle is.
- * A bulk settle that settles at least one claim is a batch: each claim it settled carries the batch's number.
+ * All or nothing: when any selected claim would be refused, none is settled and every one counts as refused.
+ * A bulk settle that settles at least one claim is a batch (audited BATCH_SETTLED after the claims' lines): each claim it settled carries the batch's number.
  */
 public class BulkSettleClaims {
     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
@@ -56,7 +57,23 @@ public class BulkSettleClaims {
         found.sort(Comparator.comparingLong(Claim::personId)
                 .thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
         ClaimStatus.Transition transition = ClaimStatus.transition("settle");
+        // all or nothing: when any selected claim would be refused, none is settled and every one is refused
+        boolean anyRefused = refused > 0;
+        for (Claim c : found) {
+            if (anyRefused) break;
+            try {
+                periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.dueBy()));
+                store.checkStatus(sheet, c.id(), transition, by);
+            } catch (InvalidSheetRequestException e) {
+                anyRefused = true;
+            }
+        }
+        if (anyRefused) {
+            response.send(new BulkSettleResult(0, ids.size(), List.of(), null));
+            return;
+        }
         List<Claim> settled = new ArrayList<>();
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO.setScale(2);
         for (Claim c : found) {
             Rollup.Snapshot before;
             ClaimStore.Changed change;
@@ -76,12 +93,17 @@ public class BulkSettleClaims {
             }
             rollup.report(sheet, by, before);
             settled.add(changed);
+            if (ClaimStatus.SETTLED.equals(changed.status()) && changed.due() != null) {
+                total = total.add(new java.math.BigDecimal(changed.due()));
+            }
         }
         Integer batch = null;
         if (!settled.isEmpty()) {
             // a bulk settle that settles at least one claim is the sheet's next batch
             batch = sheets.nextBatch(sheet);
             settled = store.assignBatch(sheet, settled, batch);
+            audit.record("BATCH_SETTLED sheet=" + sheet + " by=" + by + " batch=" + batch + " count="
+                    + settled.size() + " total=" + total.setScale(2).toPlainString());
         }
         response.send(new BulkSettleResult(settled.size(), refused, settled, batch));
     }

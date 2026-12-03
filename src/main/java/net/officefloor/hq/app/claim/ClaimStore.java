@@ -92,6 +92,20 @@ public class ClaimStore {
 
     public Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user)
             throws InvalidSheetRequestException {
+        return changeStatus(sheetId, id, transition, user, false);
+    }
+
+    /**
+     * Refuse (throwing exactly as {@link #changeStatus} would) when the claim cannot be moved by the
+     * transition; writes nothing. Returns the change that would be made (PENDING for a clerk above the limit).
+     */
+    public ClaimStatus.Transition checkStatus(String sheetId, long id, ClaimStatus.Transition transition, String user)
+            throws InvalidSheetRequestException {
+        return changeStatus(sheetId, id, transition, user, true).made();
+    }
+
+    private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
+            boolean checkOnly) throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
         if (found.isEmpty()) {
@@ -191,6 +205,9 @@ public class ClaimStore {
         // settling one at a time (or a rejection back to OPEN) leaves the claim in no batch; a bulk settle
         // sets the batch afterwards (assignBatch); approving keeps the batch that sent it to PENDING
         Integer batch = (!approving && ClaimStatus.SETTLED.equals(transition.to())) || rejecting ? null : claim.batch();
+        if (checkOnly) {
+            return new Changed(claim, claim, made);
+        }
         int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ?, settle_batch = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
                 made.to(), number, settledDue, openedBy, batch, id, sheetId, claim.status());
