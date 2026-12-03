@@ -1,0 +1,251 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index f7dd6280e..a4cb081f4 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -37,6 +37,8 @@ export interface Claim {
+   splitFrom: string | null;
+   /** Whether the claim was added while the period its date lies in was soft-closed. */
+   lateEntry?: boolean;
++  /** The sheet's today (yyyy-mm-dd) a reminder was last written for the claim; null when never reminded. */
++  remindedOn?: string | null;
+   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
+   log: string[];
+ }
+@@ -214,6 +216,11 @@ export class ClaimsApi {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/date`, { date });
+   }
+ 
++  /** Remind an OPEN or PENDING claim, once per sheet's today. */
++  remind(sheetId: string, id: number): Observable<Claim> {
++    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/remind`, {});
++  }
++
+   /** Defer an OPEN claim to a date after the sheet's today. */
+   defer(sheetId: string, id: number, until: string): Observable<Claim> {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/defer`, { until });
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 519b862cd..45f7acba1 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -89,6 +89,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
+             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
+             <span>Split from: <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
+             <span>Late entry: <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
++            <span>Reminded: <span data-testid="claim-reminded">{{ c.remindedOn ?? '' }}</span></span>
+             @if (c.log?.length) {
+               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+                 @for (line of c.log; track $index) {
+@@ -114,6 +115,9 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
+             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')">
+               Approve<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
++            <button type="button" data-testid="claim-remind" (click)="remind(c)">
++              Remind<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
+             <label [for]="'claim-defer-date-' + c.id">Defer until (yyyy-mm-dd)</label>
+             <input
+               [id]="'claim-defer-date-' + c.id"
+@@ -453,6 +457,26 @@ export class PersonClaims implements OnInit {
+     });
+   }
+ 
++  /** Remind an OPEN or PENDING claim (once per sheet's today; the server refuses anything else). */
++  protected remind(c: Claim): void {
++    this.actionError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
++      return;
++    }
++    this.api.remind(sheet, c.id).subscribe({
++      next: (claim) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.saved.emit(claim);
++      },
++      error: (e: unknown) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.actionError.set({ id: c.id, text: errorText(e) });
++      },
++    });
++  }
++
+   /** Re-settle a SETTLED claim at today's figure (a steward only; the server refuses anything else). */
+   protected resettle(c: Claim): void {
+     this.actionError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 639d1190d..f4270341e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -13,18 +13,19 @@ package net.officefloor.hq.app.claim;
+  * status it has had, oldest first, as {@code <STATUS> by <user> on <date> due=<due>}; deferredUntil: the date
+  * (yyyy-mm-dd) an OPEN claim was last deferred to, null when never deferred (see {@link #deferredOn}); proofs: how
+  * many proofs have been added to it (0 at first); splitFrom: the number of the claim it was split off, null for
+- * any other claim; lateEntry: whether it was added while the period its date lies in was soft-closed.
++ * any other claim; lateEntry: whether it was added while the period its date lies in was soft-closed;
++ * remindedOn: the sheet's today (yyyy-mm-dd) a reminder was last written for it, null when never reminded.
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+         String number, String due, String openedBy,
+         boolean stated, String statedDue, String corrects, long listed, String dueBy,
+         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
+-        boolean lateEntry) {
++        boolean lateEntry, String remindedOn) {
+ 
+     /** This claim with the given status log. */
+     public Claim withLog(java.util.List<String> lines) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry);
++                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry, remindedOn);
+     }
+ 
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index e589947d5..393ce79df 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -32,7 +32,7 @@ public class ClaimStore {
+                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
+     }
+ 
+-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry";
++    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on";
+ 
+     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+@@ -40,7 +40,8 @@ public class ClaimStore {
+                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
+                 rs.getDate(14).toLocalDate().toString(),
+-                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18));
++                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
++                rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString());
+     }
+ 
+     /** The claims with their status logs attached (read in one query for the sheet). */
+@@ -177,7 +178,7 @@ public class ClaimStore {
+         }
+         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
+-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry());
++                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn());
+         log(sheetId, after, user);
+         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
+     }
+@@ -219,6 +220,34 @@ public class ClaimStore {
+         return new Deferred(withLog(sheetId, claim), find(sheetId, id));
+     }
+ 
++    /**
++     * Remind an OPEN or PENDING claim on the sheet: its reminded date becomes the sheet's today. Refused
++     * (nothing written) when there is no such claim, it is in another status, or it was already reminded
++     * on the sheet's today. Answers the claim as it is now.
++     */
++    public Claim remind(String sheetId, long id) throws InvalidSheetRequestException {
++        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
++                ClaimStore::row, id, sheetId);
++        if (found.isEmpty()) {
++            throw new InvalidSheetRequestException(NO_CLAIM);
++        }
++        Claim claim = found.get(0);
++        String refusal = "Only an open or pending claim can be reminded.";
++        if (!ClaimStatus.OPEN.equals(claim.status()) && !ClaimStatus.PENDING.equals(claim.status())) {
++            throw new InvalidSheetRequestException(refusal);
++        }
++        java.time.LocalDate today = sheets.today(sheetId);
++        if (today.toString().equals(claim.remindedOn())) {
++            throw new InvalidSheetRequestException("This claim was already reminded today (" + today + ").");
++        }
++        int n = jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status = ?",
++                Date.valueOf(today), id, sheetId, claim.status());
++        if (n != 1) {
++            throw new InvalidSheetRequestException(refusal);
++        }
++        return find(sheetId, id);
++    }
++
+     /** A re-dating: the claim as it was and as it is now. */
+     public record Redated(Claim before, Claim after) {
+     }
+@@ -298,7 +327,7 @@ public class ClaimStore {
+         }
+         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
+-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry());
++                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn());
+         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
+         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                 settledDue, id, sheetId, ClaimStatus.SETTLED);
+@@ -307,7 +336,7 @@ public class ClaimStore {
+         }
+         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
+-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry());
++                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn());
+         log(sheetId, after, user);
+         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
+     }
+@@ -599,7 +628,7 @@ public class ClaimStore {
+     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
+             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy, boolean lateEntry) {
+         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
+-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry);
++                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RemindClaim.java b/src/main/java/net/officefloor/hq/app/claim/RemindClaim.java
+new file mode 100644
+index 000000000..f7b4fe431
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RemindClaim.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * POST /api/sheets/{sheetId}/claims/{claimId}/remind: remind an OPEN or PENDING claim, audit it (REMIND,
++ * naming the claim like every claim line) and answer with it, its reminded date now the sheet's today.
++ * Refused, writing nothing, for a claim in any other status or one already reminded on the sheet's today.
++ */
++public class RemindClaim {
++    public void remind(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            ClaimStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
++            Audit audit, ObjectResponse<Claim> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
++        String by = SignedInUser.name(user);
++        Claim after = store.remind(sheet, id);
++        audit.record("REMIND sheet=" + sheet + " by=" + by + " person=" + store.personName(sheet, after.personId())
++                + " amount=" + after.amount() + " date=" + after.date()
++                + (after.number() != null ? " number=" + after.number() : ""));
++        response.send(after);
++    }
++}
+diff --git a/src/main/resources/db/migration/V41__claim_reminded.sql b/src/main/resources/db/migration/V41__claim_reminded.sql
+new file mode 100644
+index 000000000..4d7f02d79
+--- /dev/null
++++ b/src/main/resources/db/migration/V41__claim_reminded.sql
+@@ -0,0 +1,3 @@
++-- An OPEN or PENDING claim may be reminded, at most once per sheet's today. reminded_on: the sheet's
++-- today when a reminder was last written for it. Null: never reminded.
++ALTER TABLE claim ADD COLUMN reminded_on DATE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/remind.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/remind.POST.yml
+new file mode 100644
+index 000000000..b712ffdd1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/remind.POST.yml
+@@ -0,0 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: remind
++remind:
++  class: net.officefloor.hq.app.claim.RemindClaim
++  govern: [ transaction ]
