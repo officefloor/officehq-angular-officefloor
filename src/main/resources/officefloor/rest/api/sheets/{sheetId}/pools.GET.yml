@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.pool.ListPools
+  govern: [ readonly-transaction ]

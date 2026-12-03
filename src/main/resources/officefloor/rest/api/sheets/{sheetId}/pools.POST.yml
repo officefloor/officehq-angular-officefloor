@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePool
+  next: add
+add:
+  class: net.officefloor.hq.app.pool.AddPool
+  govern: [ transaction ]

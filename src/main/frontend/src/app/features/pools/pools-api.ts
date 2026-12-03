@@ -1,0 +1,80 @@
+import { Injectable, effect, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable, tap } from 'rxjs';
+import { Session } from '../../core/session';
+
+/** A member of a pool: the person and their share percent (two decimals). */
+export interface PoolMember {
+  personId: number;
+  name: string;
+  share: string;
+}
+
+/** A pool on a sheet with its members in the order added. */
+export interface Pool {
+  name: string;
+  members: PoolMember[];
+}
+
+/** The sheet's pools (in the order added), re-read on every sheet load. */
+@Injectable({ providedIn: 'root' })
+export class PoolsApi {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+  private readonly state = signal<readonly Pool[]>([]);
+  private seq = 0;
+
+  readonly list = this.state.asReadonly();
+
+  constructor() {
+    effect(() => {
+      this.session.loads();
+      this.session.sheetId();
+      this.state.set([]);
+      this.reload();
+    });
+  }
+
+  private base(sheetId: string): string {
+    return `/api/sheets/${encodeURIComponent(sheetId)}`;
+  }
+
+  /** Re-read the pools from the store. */
+  reload(): void {
+    const sheet = this.session.sheetId();
+    const seq = ++this.seq;
+    if (!sheet) return;
+    this.http.get<Pool[]>(`${this.base(sheet)}/pools`).subscribe({
+      next: (list) => {
+        if (seq === this.seq && this.session.sheetId() === sheet) this.state.set(list);
+      },
+      error: () => undefined,
+    });
+  }
+
+  /** Add a pool; refused when blank or already a pool. */
+  add(sheetId: string, name: string): Observable<Pool> {
+    return this.http.post<Pool>(`${this.base(sheetId)}/pools`, { name }).pipe(
+      tap((added) => {
+        if (this.session.sheetId() !== sheetId) return;
+        this.seq++;
+        this.state.update((l) => [...l.filter((p) => p.name !== added.name), added]);
+      }),
+    );
+  }
+
+  /** Add a person to a pool with a share; refused when already a member or the share is bad. */
+  addMember(sheetId: string, pool: string, personId: number, share: string): Observable<PoolMember> {
+    return this.http.post<PoolMember>(`${this.base(sheetId)}/pool-members`, { pool, personId, share }).pipe(
+      tap((added) => {
+        if (this.session.sheetId() !== sheetId) return;
+        this.seq++;
+        this.state.update((l) =>
+          l.map((p) =>
+            p.name === pool ? { ...p, members: [...p.members.filter((m) => m.personId !== added.personId), added] } : p,
+          ),
+        );
+      }),
+    );
+  }
+}

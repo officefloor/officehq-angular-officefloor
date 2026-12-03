@@ -17,6 +17,7 @@ import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { Settings } from '../settings/settings';
 import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
+import { Pools } from '../pools/pools';
 
 /** The statuses the summary counts, in order; PENDING is listed but no claim takes it yet, so it shows 0. */
 const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
@@ -24,7 +25,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader],
+  imports: [PersonClaims, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -38,6 +39,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
     <app-holidays />
     <app-void-reasons />
     <app-templates />
+    <app-pools [people]="people()" />
     <app-audit-viewer />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
