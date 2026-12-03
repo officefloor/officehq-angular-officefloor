@@ -137,6 +137,7 @@ import { ClaimTimeline } from './claim-timeline';
           — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
           — held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span>
           — shared with <span data-testid="claim-shares">{{ shownShares(c) }}</span>
+          — review assigned to <span data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</span>
           <ol class="claim-log" aria-label="Status log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -226,6 +227,16 @@ import { ClaimTimeline } from './claim-timeline';
           }
           <button type="button" data-testid="claim-hold" (click)="hold(c)" [attr.aria-pressed]="!!c.held">
             {{ c.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
+          <label [for]="'claim-review-user-' + c.id">Assign review to<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span></label>
+          <input
+            [id]="'claim-review-user-' + c.id"
+            data-testid="claim-review-user"
+            [value]="reviewUsers()[c.id] ?? ''"
+            (input)="onReviewUser($event, c)"
+          />
+          <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)">
+            Assign review<span class="visually-hidden"> of claim {{ c.amount }} on {{ c.date }}</span>
           </button>
           <button type="button" data-testid="claim-waive" (click)="waive(c)">
             Waive late charge<span class="visually-hidden"> of claim {{ c.amount }} on {{ c.date }}</span>
@@ -815,6 +826,37 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be held or released.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The user typed to assign each claim's review to, by claim id. */
+  protected readonly reviewUsers = signal<Readonly<Record<number, string>>>({});
+
+  protected onReviewUser(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.reviewUsers.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async assignReview(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const assignee = (this.reviewUsers()[c.id] ?? '').trim();
+    if (!assignee) {
+      this.actionError.set({ id: c.id, message: 'Type the user to assign the review to.' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.assignReview(c.id, assignee);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? "The claim's review could not be assigned." });
     } finally {
       this.acting.delete(c.id);
     }

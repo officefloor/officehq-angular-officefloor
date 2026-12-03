@@ -31,7 +31,7 @@ public class ClaimRepository {
             rs.getBoolean("late_entry"),
             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
             rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"), List.of(),
-            (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of());
+            (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of(), rs.getString("review_assigned"));
 
     /**
      * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
@@ -56,7 +56,7 @@ public class ClaimRepository {
 
     /** Every claim on the sheet, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, photo_proofs, held, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, photo_proofs, held, review_assigned, " + DEFERRED + " FROM claim WHERE sheet_id = ? "
                 + "ORDER BY listed DESC", ROW, sheetId));
     }
 
@@ -293,7 +293,7 @@ public class ClaimRepository {
 
     /** A claim on the sheet; empty when there is none. */
     public Optional<ClaimResponse> find(String sheetId, long id) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, photo_proofs, held, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, photo_proofs, held, review_assigned, " + DEFERRED + " FROM claim WHERE sheet_id = ? AND id = ?",
                 ROW, sheetId, id)).stream().findFirst();
     }
 
@@ -311,9 +311,11 @@ public class ClaimRepository {
         List<Integer> same = jdbc.queryForList("SELECT settle_batch FROM claim WHERE sheet_id = ? AND batch_key = ? "
                 + "AND settle_batch IS NOT NULL", Integer.class, sheetId, key);
         Integer batch = same.isEmpty()
-                ? jdbc.queryForObject("SELECT COALESCE(MAX(settle_batch), 0) + 1 FROM claim WHERE sheet_id = ?",
-                        Integer.class, sheetId)
+                ? jdbc.queryForObject("SELECT GREATEST(COALESCE((SELECT MAX(settle_batch) FROM claim WHERE sheet_id = ?), 0),"
+                        + " COALESCE((SELECT last_batch FROM sheet WHERE id = ?), 0)) + 1", Integer.class, sheetId, sheetId)
                 : same.get(0);
+        jdbc.update("UPDATE sheet SET last_batch = ? WHERE id = ? AND (last_batch IS NULL OR last_batch < ?)", batch, sheetId,
+                batch);
         jdbc.update("UPDATE claim SET settle_batch = ?, batch_key = ? WHERE sheet_id = ? AND id = ?", batch, key,
                 sheetId, id);
         return batch;
@@ -379,6 +381,12 @@ public class ClaimRepository {
     public boolean waive(String sheetId, long id) {
         return jdbc.update("UPDATE claim SET waived = TRUE WHERE sheet_id = ? AND id = ? "
                 + "AND status IN ('OPEN', 'PENDING') AND waived = FALSE", sheetId, id) == 1;
+    }
+
+    /** Assign a REVIEW claim to a user: only while it is in REVIEW; false when refused. */
+    public boolean assignReview(String sheetId, long id, String user) {
+        return jdbc.update("UPDATE claim SET review_assigned = ? WHERE sheet_id = ? AND id = ? AND status = 'REVIEW'",
+                user, sheetId, id) == 1;
     }
 
     /** Hold or release a claim: only while it is OPEN or PENDING; false when refused. */
@@ -704,7 +712,7 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> listOf(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, photo_proofs, held, " + DEFERRED + " FROM claim "
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, defer_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, settle_batch, added, waived, photo_proofs, held, review_assigned, " + DEFERRED + " FROM claim "
                 + "WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC", ROW, sheetId, personId));
     }
 

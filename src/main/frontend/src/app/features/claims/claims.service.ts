@@ -68,6 +68,8 @@ export interface Claim {
   added?: number;
   /** The people the claim is shared with, in the order they were added, each with the share percent of its due they hold. */
   shares?: ClaimShare[];
+  /** The user a steward assigned the claim's review to while it was in REVIEW; null when never assigned. */
+  reviewAssigned?: string | null;
 }
 
 /** A share of a claim held by another person on the sheet: the holder, their name and the share percent (two decimals). */
@@ -180,7 +182,10 @@ export class Claims {
   /** Every calendar month (yyyy-mm) that any claim on the sheet is dated in, in order. */
   /** The number of the sheet's last bulk settle batch; null when there has been none. */
   readonly lastBatch = computed(() =>
-    this.list().reduce<number | null>((m, c) => (c.batch != null && (m === null || c.batch > m) ? c.batch : m), null),
+    this.list().reduce<number | null>(
+      (m, c) => (c.batch != null && (m === null || c.batch > m) ? c.batch : m),
+      this.session.sheet()?.lastBatch ?? null,
+    ),
   );
 
   readonly usedMonths = computed(() => [...new Set(this.list().map((c) => c.date.slice(0, 7)))].sort());
@@ -1041,6 +1046,17 @@ export class Claims {
   async hold(id: number): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/hold`, { user }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Assign a REVIEW claim to a user (a steward only); the store refuses anyone else, a blank user or any other status. */
+  async assignReview(id: number, assignee: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/review-assign`, { user, assignee }),
+    );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }

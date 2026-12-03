@@ -22,41 +22,42 @@ package net.officefloor.hq.app.claim;
  * (a waived claim bears no late charge, whatever its overdue state), and photoProofs how many of its proofs are photos
  * (the rest are receipts), and held whether the claim is held by its own toggle (while OPEN or PENDING and unbound by
  * a statement; it still counts in every total, as a held person's claims do), and shares the people it is shared with, in
- * the order they were added, each with the share percent of its due they hold. */
+ * the order they were added, each with the share percent of its due they hold, and reviewAssigned the user a steward
+ * assigned it to while it was in REVIEW (null when never assigned). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue,
         String corrects, long listed, String dueBy, java.util.List<String> log, String deferUntil,
         boolean deferred, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags, String voidReason,
         java.util.List<String> comments, Integer batch, java.util.List<String> lines, long added, boolean waived, int photoProofs, boolean held,
-        java.util.List<ClaimShare> shares) {
+        java.util.List<ClaimShare> shares, String reviewAssigned) {
 
     /** This claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> log) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares, reviewAssigned);
     }
 
     /** This claim with its comments, oldest first: "<user> on <date>: <text>". */
     public ClaimResponse withComments(java.util.List<String> comments) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares, reviewAssigned);
     }
 
     /** This claim with its lines, in the order added: "<label> <qty> x <unit>". */
     public ClaimResponse withLines(java.util.List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares, reviewAssigned);
     }
 
     /** This claim with its shares, in the order they were added. */
     public ClaimResponse withShares(java.util.List<ClaimShare> shares) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares, reviewAssigned);
     }
 
     /** This claim taken at another status (to judge whether it counted then). */
     public ClaimResponse withStatus(String status) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares);
+                statedDue, corrects, listed, dueBy, log, deferUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, voidReason, comments, batch, lines, added, waived, photoProofs, held, shares, reviewAssigned);
     }
 }

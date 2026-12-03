@@ -8,6 +8,8 @@ export interface Sheet {
   today: string;
   /** An archived sheet: everything stays visible and every change is refused. */
   archived: boolean;
+  /** The number of the sheet's last bulk settle batch, as the store keeps it; null when there has been none. */
+  lastBatch?: number | null;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */

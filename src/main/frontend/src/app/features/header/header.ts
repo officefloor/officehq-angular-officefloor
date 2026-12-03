@@ -30,7 +30,8 @@ import { gradeOn } from '../people/grades';
       <p>
         My due total <strong data-testid="my-due-total">{{ mine()?.due ?? '' | fig }}</strong>,
         my overdue total <strong data-testid="my-overdue-total">{{ mine()?.overdue ?? '' | fig }}</strong>,
-        my crew total <strong data-testid="my-crew-due-total">{{ myCrewDue() ?? '' | fig }}</strong>
+        my crew total <strong data-testid="my-crew-due-total">{{ myCrewDue() ?? '' | fig }}</strong>,
+        my reviews <strong data-testid="my-reviews-count">{{ myReviews() }}</strong>
       </p>
       <p aria-label="Steward's dashboard">
         Steward's dashboard: pending <strong data-testid="dash-pending-count">{{ dash()?.pending ?? '' }}</strong>,
@@ -154,6 +155,13 @@ export class HeaderCounters {
     if (!led.length) return null;
     const byId = new Map(list.map((p) => [p.id, p]));
     return formatCents(led.reduce((sum, c) => sum + crewDueCents(c, byId, this.claims), 0));
+  });
+
+  /** How many of the sheet's REVIEW claims are assigned to the signed-in user. */
+  protected readonly myReviews = computed(() => {
+    const user = (this.session.user() ?? '').trim();
+    if (!user) return 0;
+    return this.claims.list().filter((c) => (c.status as string) === 'REVIEW' && c.reviewAssigned === user).length;
   });
 
   protected readonly byStatus = computed(() => {

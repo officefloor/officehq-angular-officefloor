@@ -15,6 +15,6 @@ public class ArchiveSheet {
         }
         audit.change("SHEET_ARCHIVED", id, request.user().trim());
         String today = repository.today(id).orElseThrow(() -> new SheetNotFoundException(id)).toString();
-        sheet.set(new SheetResponse(id, today, true));
+        sheet.set(new SheetResponse(id, today, true, repository.lastBatch(id)));
     }
 }

@@ -14,7 +14,7 @@ public class OpenSheet {
         repository.ensure(id, request.user().trim());
         // while the screen shows an as-of date, the sheet as it stood then, that date standing in for its today
         SheetResponse found = view.read(id, asOf, () -> repository.today(id)
-                .map(today -> new SheetResponse(id, today.toString(), repository.archived(id))).orElse(null));
+                .map(today -> new SheetResponse(id, today.toString(), repository.archived(id), repository.lastBatch(id))).orElse(null));
         if (found == null) {
             throw new SheetNotFoundException(id);
         }

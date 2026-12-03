@@ -46,6 +46,6 @@ public class ApplySheetToday {
         }
         AutoClosePeriods.closeDue(id, today, user, repository, periods, people, claims, rates, settings, audit);
         rollup.record(id, user, before);
-        sheet.set(new SheetResponse(id, today.toString(), repository.archived(id)));
+        sheet.set(new SheetResponse(id, today.toString(), repository.archived(id), repository.lastBatch(id)));
     }
 }

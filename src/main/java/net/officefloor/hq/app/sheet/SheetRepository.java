@@ -46,6 +46,12 @@ public class SheetRepository {
         return jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id) > 0;
     }
 
+    /** The number of the sheet's last bulk settle batch; null when there has been none. */
+    public Integer lastBatch(String id) {
+        List<Integer> found = jdbc.queryForList("SELECT last_batch FROM sheet WHERE id = ?", Integer.class, id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** Whether the sheet is archived: an archived sheet refuses every change. */
     public boolean archived(String id) {
         List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id);
