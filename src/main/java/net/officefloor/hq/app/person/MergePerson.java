@@ -59,7 +59,7 @@ public class MergePerson {
             throw new InvalidPersonException(into.name() + " is retired and cannot be merged into.");
         }
         Rollup.Snapshot before = rollup.take(id);
-        people.merge(id, pid, intoId);
+        people.merge(id, pid, intoId, request.user());
         plans.movePerson(id, pid, intoId);
         audit.change("PERSON_MERGED", id, request.user(), "from=" + from.name(), "into=" + into.name());
         rollup.record(id, request.user(), before);

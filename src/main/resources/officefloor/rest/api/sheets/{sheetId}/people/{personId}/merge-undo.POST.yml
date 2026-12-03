@@ -1,0 +1,14 @@
+# Undo the last merge into a person (POST /api/sheets/{sheetId}/people/{personId}/merge-undo), by the steward who
+# made it on the sheet's today it was made: anyone else, any later day, or a person with no merge to undo is refused
+# with 400. The merged person is back at the end of the list with the claims that came from them and their own
+# aliases; patron and pool changes stay. Writes PERSON_MERGE_UNDONE. Responds with the person merged into as stored now.
+validate:
+  class: net.officefloor.hq.app.person.ValidateMergeUndo
+  next: undo
+undo:
+  class: net.officefloor.hq.app.person.UndoMerge
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

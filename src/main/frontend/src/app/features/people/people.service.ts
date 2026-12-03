@@ -543,6 +543,18 @@ export class People {
   }
 
   /**
+   * Undo the last merge into the person (by the steward who made it, on the sheet's today it was made); rejects when
+   * the store refuses it. The merged person is back on the list with the claims and aliases that were theirs, so the
+   * sheet is read again.
+   */
+  async mergeUndo(id: number): Promise<void> {
+    const { user, sheetId } = this.context();
+    await firstValueFrom(this.http.post<Person>(`${this.base(sheetId)}/${id}/merge-undo`, { user }));
+    if (this.session.sheet()?.id !== sheetId) return;
+    await Promise.all([this.reload(), this.pools.reload(), this.crews.reload()]);
+  }
+
+  /**
    * Transfer the person to another sheet by id (a steward only); rejects when the store refuses it. The person leaves
    * this sheet with their claims, and the links to them are dropped, so the sheet is read again.
    */

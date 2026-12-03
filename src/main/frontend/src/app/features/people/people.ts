@@ -549,6 +549,9 @@ import { Grades } from '../grades/grades.service';
             <button type="button" data-testid="person-merge" (click)="merge(p)">
               Merge<span class="visually-hidden"> {{ p.name }} into the person picked</span>
             </button>
+            <button type="button" data-testid="person-merge-undo" (click)="mergeUndo(p)">
+              Undo merge<span class="visually-hidden"> into {{ p.name }}</span>
+            </button>
             <label [attr.for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
             <input
               [id]="'person-transfer-to-' + p.id"
@@ -1594,6 +1597,24 @@ export class PeopleSection {
           ? err.error
           : null;
       this.rowError.set({ id: p.id, message: refusal ?? 'The person could not be merged.' });
+    } finally {
+      this.merging.delete(p.id);
+    }
+  }
+
+  protected async mergeUndo(p: Person): Promise<void> {
+    if (this.merging.has(p.id)) return; // a second press before the first has answered
+    this.rowError.set(null);
+    this.patronError.set(null);
+    this.merging.add(p.id);
+    try {
+      await this.people.mergeUndo(p.id);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.rowError.set({ id: p.id, message: refusal ?? 'The merge could not be undone.' });
     } finally {
       this.merging.delete(p.id);
     }
