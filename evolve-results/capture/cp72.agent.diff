@@ -1,0 +1,164 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index cb208df14..64c07edb6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -220,7 +220,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+                   [personName]="p.name"
+                   [claims]="claimsOf(p.id)"
+                   [grades]="p.grades"
+-                  [holds]="p.holds"
++                  [holds]="liveHolds(p)"
+                   [rates]="rates()"
+                   [periods]="periods()"
+                   [people]="people()"
+@@ -365,7 +365,17 @@ export class People {
+     return by;
+   });
+   /** Each person's holds, by person id: their OPEN claims dated within one (and not bound) count in no live total. */
+-  private readonly holdsById = computed(() => new Map(this.people().map((p) => [p.id, p.holds] as const)));
++  private readonly holdsById = computed(() => {
++    const today = this.session.today();
++    return new Map(this.people().map((p) => [p.id, liveHoldsOf(p, today)] as const));
++  });
++  /**
++   * A person's holds as the live totals apply them: from the day their retirement date is reached (the
++   * sheet's today on or after it) every OPEN or PENDING claim of theirs not bound by a statement is held.
++   */
++  protected liveHolds(p: Person): readonly HoldSpan[] {
++    return this.holdsById().get(p.id) ?? p.holds;
++  }
+   /** Whether a claim is kept out of the live totals: held by one of its person's holds, or deferred. */
+   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
+     return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
+@@ -381,7 +391,7 @@ export class People {
+     const late = this.session.late();
+     const cap = this.session.capCents();
+     for (const p of this.people()) {
+-      const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap);
++      const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), cap);
+       if (due !== null) figures.push(due);
+     }
+     return formatCents(trimmedSum(figures));
+@@ -393,7 +403,7 @@ export class People {
+     const floor = this.session.floorOn();
+     const late = this.session.late();
+     for (const p of this.people()) {
+-      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.holds);
++      const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, this.liveHolds(p));
+       count += o.count;
+       figures.push(o.cents);
+     }
+@@ -676,7 +686,7 @@ export class People {
+     const today = this.session.today();
+     const by = new Map<number, number | null>();
+     for (const p of this.people()) {
+-      by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, p.holds), cap));
++      by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, this.liveHolds(p)), cap));
+     }
+     return by;
+   });
+@@ -1045,3 +1055,9 @@ function trimmedSum(figures: readonly number[]): number {
+   const sum = figures.reduce((a, b) => a + b, 0);
+   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+ }
++
++/** A person's holds plus, once their retirement date is reached on the sheet's today, one over every date. */
++function liveHoldsOf(p: Person, today: string | null): readonly HoldSpan[] {
++  const retired = p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
++  return retired ? [...p.holds, { from: null, to: null }] : p.holds;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 7d0accd22..a59933de7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -48,11 +48,11 @@ public final class ClaimStatus {
+ 
+     /**
+      * Whether a person's claim counts in the live totals: a SETTLED one always; an OPEN or PENDING one
+-     * unless it is dated within one of the person's holds and not bound by a statement, or (OPEN) it is
++     * unless it is dated within one of the person's holds (or the person's retirement date is reached) and not bound by a statement, or (OPEN) it is
+      * deferred to a date after the sheet's today (yyyy-mm-dd).
+      */
+     public static boolean counts(Claim c, net.officefloor.hq.app.person.Person p, String today) {
+-        return !c.deferredOn(today) && counts(c.status(), p.heldOn(c.date()) && !bound(c));
++        return !c.deferredOn(today) && counts(c.status(), p.heldOn(c.date(), today) && !bound(c));
+     }
+ 
+     private static final java.util.regex.Pattern LOG_LINE =
+@@ -89,7 +89,7 @@ public final class ClaimStatus {
+         String status = statusAt(c, end);
+         // a hold keeps out only claims open now: one settled or voided since is not held
+         return status != null && !c.deferredOn(today)
+-                && counts(status, open(c.status()) && p.heldOn(c.date()) && !bound(c));
++                && counts(status, open(c.status()) && p.heldOn(c.date(), today) && !bound(c));
+     }
+ 
+     /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 1de9543c3..a12fabfad 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -20,4 +20,17 @@ public record Person(long id, String name, String grade, long version, long stat
+     public boolean heldOn(String date) {
+         return HoldSpan.anyCovers(holds, date);
+     }
++
++    /** Whether their retirement date is reached on the sheet's today (yyyy-mm-dd): retired from it or before. */
++    public boolean retiredOn(String today) {
++        return retiredFrom != null && today != null && retiredFrom.compareTo(today) <= 0;
++    }
++
++    /**
++     * Whether their OPEN or PENDING claim dated on the date is kept out of the live totals on the sheet's
++     * today: dated within a hold, or their retirement date is reached (a bound claim is never kept out).
++     */
++    public boolean heldOn(String date, String today) {
++        return heldOn(date) || retiredOn(today);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+index dcc74a016..3db86670f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.person;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.hq.app.sheet.SheetStore;
+@@ -11,11 +12,11 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** POST /api/sheets/{sheetId}/people/{personId}/retire: retire a person from a date, audit it and answer with them. */
++/** POST /api/sheets/{sheetId}/people/{personId}/retire: retire a person from a date, audit it, report the figures that moved and answer with them. */
+ public class RetirePerson {
+     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @Val RetireFields fields, PersonStore store, SheetStore sheets,
+-            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+             ObjectResponse<Person> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         long id;
+@@ -25,12 +26,18 @@ public class RetirePerson {
+             throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
+         }
+         LocalDate from = fields.from() != null ? fields.from() : sheets.today(sheet);
++        if (store.find(sheet, id) == null) {
++            throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
++        }
++        Rollup.Snapshot before = rollup.snapshot(sheet);
+         Person retired = store.retire(sheet, id, from);
+         if (retired == null) {
+             throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
+         }
+-        audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + retired.name()
++        String by = SignedInUser.name(user);
++        audit.record("PERSON_RETIRED sheet=" + sheet + " by=" + by + " name=" + retired.name()
+                 + " from=" + retired.retiredFrom());
++        rollup.report(sheet, by, before);
+         response.send(retired);
+     }
+ }
