@@ -163,3 +163,9 @@ function toDayNumber(y: number, m: number, d: number): number {
 function fromDayNumber(n: number): string {
   return new Date(n * 86_400_000).toISOString().slice(0, 10);
 }
+
+/** The date (yyyy-mm-dd) the given number of days after (negative: before) a date. */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return fromDayNumber(toDayNumber(y, m, d) + days);
+}
