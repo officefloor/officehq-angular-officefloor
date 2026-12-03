@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
@@ -160,6 +160,18 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
               <tr>
                 <th scope="row">{{ s.status }}</th>
                 <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <table>
+          <caption>By tag</caption>
+          <thead><tr><th scope="col">Tag</th><th scope="col">Due total</th></tr></thead>
+          <tbody>
+            @for (t of tagTotals(); track t.tag) {
+              <tr>
+                <th scope="row">{{ t.tag }}</th>
+                <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.dueTotal }}</td>
               </tr>
             }
           </tbody>
@@ -538,6 +550,29 @@ export class People {
       return { grade, count: on.length, dueTotal: formatCents(cents), active };
     });
   });
+  /** Every tag ever used on the sheet as the store holds it, with any carried by a claim seen since. */
+  private readonly usedTags = signal<ReadonlySet<string>>(new Set());
+  /** Every tag ever used on the sheet, sorted. */
+  private readonly allTags = computed(() => {
+    const all = new Set(this.usedTags());
+    for (const c of this.claims()) for (const t of tagList(c)) all.add(t);
+    return [...all].sort();
+  });
+  /** Per tag ever used: the dues of the claims that count (not held, not deferred) carrying it; a claim counts under each of its tags. */
+  protected readonly tagTotals = computed(() => {
+    const cents = new Map<string, number>(this.allTags().map((t) => [t, 0] as const));
+    const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
+    const holds = this.holdsById();
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    for (const c of this.claims()) {
+      const tags = tagList(c);
+      if (tags.length === 0 || !counts(c, this.heldClaim(c, holds))) continue;
+      const due = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
+      for (const t of tags) cents.set(t, (cents.get(t) ?? 0) + due);
+    }
+    return [...cents.entries()].map(([tag, total]) => ({ tag, dueTotal: formatCents(total) }));
+  });
   /** Per status: how many of the sheet's claims have it. */
   protected readonly statusSummary = computed(() =>
     CLAIM_STATUSES.map((status) => ({ status, count: this.claims().filter((c) => c.status === status).length })),
@@ -708,6 +743,7 @@ export class People {
       this.watchedIds.set(new Set());
       this.lockedIds.set([]);
       this.claims.set([]);
+      this.usedTags.set(new Set());
       this.rates.set([]);
       this.periods.set([]);
       this.rowError.set(null);
@@ -737,6 +773,7 @@ export class People {
 
   /** A claim was added (goes first: newest first) or changed (stays in place; a moved one goes first under its new person). */
   protected claimSaved(saved: Claim): void {
+    if (tagList(saved).length > 0) this.usedTags.update((s) => new Set([...s, ...tagList(saved)]));
     this.claims.update((list) =>
       list.some((c) => c.id === saved.id)
         ? list.map((c) => (c.id === saved.id ? saved : c))
@@ -1150,9 +1187,11 @@ export class People {
       periods: this.periodsApi.list(sheet),
       watches: this.api.watches(sheet),
       locks: this.claimsApi.locks(sheet),
+      tags: this.claimsApi.tags(sheet),
     }).subscribe({
-      next: ({ people, claims, rates, periods, watches, locks }) => {
+      next: ({ people, claims, rates, periods, watches, locks, tags }) => {
         if (seq !== this.listSeq) return;
+        this.usedTags.set(new Set(tags));
         this.watchedIds.set(new Set(watches));
         this.lockedIds.set(locks);
         this.rates.set(rates);

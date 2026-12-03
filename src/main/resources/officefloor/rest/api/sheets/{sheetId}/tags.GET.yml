@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.claim.ListTags
+  govern: [ readonly-transaction ]

@@ -32,7 +32,8 @@ public class CreateClaim {
         Claim added = store.add(sheet, person, dated, SignedInUser.name(user));
         audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, added.personId()) + " amount=" + added.amount() + " date=" + added.date()
-                + (added.ref() != null ? " ref=" + added.ref() : ""));
+                + (added.ref() != null ? " ref=" + added.ref() : "")
+                + (added.tags() != null ? " tags=" + added.tags() : ""));
         if (added.lateEntry()) {
             audit.record("LATE_ENTRY sheet=" + sheet + " by=" + SignedInUser.name(user) + " person=" + store.personName(sheet, added.personId())
                     + " amount=" + added.amount() + " date=" + added.date());

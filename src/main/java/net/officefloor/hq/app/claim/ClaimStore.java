@@ -35,7 +35,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -44,7 +44,7 @@ public class ClaimStore {
                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
                 rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
-                rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20));
+                rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21));
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -181,7 +181,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
@@ -330,7 +330,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -339,7 +339,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -570,8 +570,8 @@ public class ClaimStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -582,9 +582,11 @@ public class ClaimStore {
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setBoolean(8, lateEntry);
             ps.setString(9, fields.ref());
+            ps.setString(10, fields.tags());
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
+        markTagsUsed(sheetId, fields.tagList());
         Claim added = claim(id, personId, fields, ClaimStatus.DRAFT, null, null, null, false, null, listedOf(sheetId, id),
                 dueBy.toString(), lateEntry);
         log(sheetId, added, user);
@@ -607,13 +609,14 @@ public class ClaimStore {
         }
         refuseBadCorrection(sheetId, owner.get(0).personId(), fields);
         refuseUsedRef(sheetId, id, fields.ref());
-        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ? "
+        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
-                fields.amount(), Date.valueOf(fields.date()), fields.note(), fields.corrects(), fields.ref(), id, sheetId,
+                fields.amount(), Date.valueOf(fields.date()), fields.note(), fields.corrects(), fields.ref(), fields.tags(), id, sheetId,
                 ClaimStatus.DRAFT);
         if (n != 1) {
             throw new ClaimNotDraftException();
         }
+        markTagsUsed(sheetId, fields.tagList());
         return find(sheetId, id);
     }
 
@@ -653,7 +656,7 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy, boolean lateEntry) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref());
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref(), fields.tags());
     }
 
     /**
@@ -785,7 +788,7 @@ public class ClaimStore {
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, "
-                            + "opened_by, split_from, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, claim.personId());
@@ -798,6 +801,7 @@ public class ClaimStore {
             ps.setString(9, user);
             ps.setString(10, claim.number());
             ps.setBoolean(11, lateEntry);
+            ps.setString(12, claim.tags()); // a claim split off carries the original's tags
             return ps;
         }, keys);
         long newId = keys.getKey().longValue();
@@ -806,10 +810,23 @@ public class ClaimStore {
         return new Split(withLog(sheetId, claim), find(sheetId, id), find(sheetId, newId));
     }
 
+    /** Record the tags as used on the sheet: every tag ever used is kept. */
+    private void markTagsUsed(String sheetId, List<String> tags) {
+        for (String tag : tags) {
+            jdbc.update("MERGE INTO claim_tag_used (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
+        }
+    }
+
+    /** Every tag ever used on the sheet, sorted. */
+    public List<String> tagsUsed(String sheetId) {
+        return jdbc.queryForList("SELECT tag FROM claim_tag_used WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
+    }
+
     /** Remove every claim (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM claim_log");
         jdbc.update("DELETE FROM claim");
+        jdbc.update("DELETE FROM claim_tag_used");
         jdbc.update("DELETE FROM claim_number_seq");
     }
 }

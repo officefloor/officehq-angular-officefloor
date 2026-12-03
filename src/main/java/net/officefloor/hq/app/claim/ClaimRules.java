@@ -61,6 +61,28 @@ public final class ClaimRules {
         if (rawRef.length() > 250) {
             throw new InvalidSheetRequestException("Enter a reference of at most 250 characters.");
         }
-        return new ClaimFields(value, date, note, corrects, rawRef.isEmpty() ? null : rawRef);
+        return new ClaimFields(value, date, note, corrects, rawRef.isEmpty() ? null : rawRef, tags(request.tags()));
+    }
+
+    /** Comma separated tags: each trimmed and lower-cased, blanks and repeats dropped, sorted; null for none. */
+    public static String tags(String raw) throws InvalidSheetRequestException {
+        if (raw == null) {
+            return null;
+        }
+        java.util.TreeSet<String> set = new java.util.TreeSet<>();
+        for (String part : raw.split(",")) {
+            String tag = part.trim().toLowerCase(java.util.Locale.ROOT);
+            if (tag.length() > 100) {
+                throw new InvalidSheetRequestException("Enter tags of at most 100 characters each.");
+            }
+            if (!tag.isEmpty()) {
+                set.add(tag);
+            }
+        }
+        String joined = String.join(",", set);
+        if (joined.length() > 2000) {
+            throw new InvalidSheetRequestException("Enter fewer tags.");
+        }
+        return set.isEmpty() ? null : joined;
     }
 }

@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, toCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, tagList, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
@@ -62,6 +62,13 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
         [value]="ref()"
         (input)="ref.set(asValue($event)); clearErrors()"
       />
+      <label [for]="fieldId('tags')">Tags (comma separated)</label>
+      <input
+        [id]="fieldId('tags')"
+        data-testid="claim-form-tags"
+        [value]="tags()"
+        (input)="tags.set(asValue($event)); clearErrors()"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}<span class="visually-hidden"> for {{ personName() }}</span>
       </button>
@@ -88,6 +95,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
             <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
             <span>Ref: <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
+            <span>Tags: <span data-testid="claim-tags">{{ tagsShown(c) }}</span></span>
             <span>Corrects: <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>
             <span>Opened by: <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
             <span>Stated: <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
@@ -240,6 +248,8 @@ export class PersonClaims implements OnInit {
   protected readonly note = signal('');
   protected readonly corrects = signal('');
   protected readonly ref = signal('');
+  /** The tags typed: comma separated. */
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
@@ -636,7 +646,7 @@ export class PersonClaims implements OnInit {
       });
       return;
     }
-    this.api.update(sheet, c.id, { amount, date: c.date, note: c.note, corrects, ref: c.ref ?? '' }).subscribe({
+    this.api.update(sheet, c.id, { amount, date: c.date, note: c.note, corrects, ref: c.ref ?? '', tags: c.tags ?? '' }).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.inlineAmounts.update((m) => {
@@ -653,6 +663,11 @@ export class PersonClaims implements OnInit {
     });
   }
 
+  /** A claim's tags as shown: sorted, comma and space separated. */
+  protected tagsShown(c: Claim): string {
+    return tagList(c).join(', ');
+  }
+
   /** Fill the form with the claim's values to edit it. */
   private openEditor(c: Claim): void {
     this.editingId.set(c.id);
@@ -661,6 +676,7 @@ export class PersonClaims implements OnInit {
     this.note.set(c.note);
     this.corrects.set(c.corrects ?? '');
     this.ref.set(c.ref ?? '');
+    this.tags.set(tagList(c).join(', '));
     this.error.set(null);
   }
 
@@ -691,6 +707,7 @@ export class PersonClaims implements OnInit {
     this.note.set('');
     this.corrects.set('');
     this.ref.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 
@@ -709,6 +726,7 @@ export class PersonClaims implements OnInit {
       note: this.note(),
       corrects: this.corrects().trim(),
       ref: this.ref().trim(),
+      tags: this.tags(),
     };
     if (!input.amount) {
       this.error.set('Enter an amount.');

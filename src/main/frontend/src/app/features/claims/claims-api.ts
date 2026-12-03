@@ -41,8 +41,15 @@ export interface Claim {
   remindedOn?: string | null;
   /** The claim's external reference; null when it has none. */
   ref?: string | null;
+  /** The claim's tags, sorted and comma separated (no spaces); null when it has none. */
+  tags?: string | null;
   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
+}
+
+/** A claim's tags, sorted (none when it has none). */
+export function tagList(c: Pick<Claim, 'tags'>): string[] {
+  return c.tags ? c.tags.split(',').filter((t) => t !== '').sort() : [];
 }
 
 /** Claims in list order: newest first, a claim moved to its person first. */
@@ -156,6 +163,8 @@ export interface ClaimInput {
   corrects: string;
   /** The claim's external reference (surrounding spaces removed); blank for none. */
   ref?: string;
+  /** The claim's tags, comma separated (each trimmed and lower-cased, repeats dropped); blank for none. */
+  tags?: string;
 }
 
 /** The claims endpoints of a sheet. */
@@ -165,6 +174,11 @@ export class ClaimsApi {
 
   private sheet(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}`;
+  }
+
+  /** Every tag ever used on a claim of the sheet, sorted. */
+  tags(sheetId: string): Observable<string[]> {
+    return this.http.get<string[]>(`${this.sheet(sheetId)}/tags`);
   }
 
   /** Every claim on the sheet, newest first. */

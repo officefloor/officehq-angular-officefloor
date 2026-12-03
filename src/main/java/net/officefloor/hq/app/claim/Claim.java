@@ -15,18 +15,19 @@ package net.officefloor.hq.app.claim;
  * many proofs have been added to it (0 at first); splitFrom: the number of the claim it was split off, null for
  * any other claim; lateEntry: whether it was added while the period its date lies in was soft-closed;
  * remindedOn: the sheet's today (yyyy-mm-dd) a reminder was last written for it, null when never reminded;
- * ref: its external reference, null when it has none.
+ * ref: its external reference, null when it has none; tags: its tags, sorted and comma separated (no spaces), null when
+ * it has none.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
         boolean stated, String statedDue, String corrects, long listed, String dueBy,
         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
-        boolean lateEntry, String remindedOn, String ref) {
+        boolean lateEntry, String remindedOn, String ref, String tags) {
 
     /** This claim with the given status log. */
     public Claim withLog(java.util.List<String> lines) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry, remindedOn, ref);
+                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry, remindedOn, ref, tags);
     }
 
 
