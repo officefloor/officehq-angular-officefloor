@@ -380,6 +380,18 @@ public class SettingsRepository {
         return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
     }
 
+    /** The most OPEN or PENDING claims a person may have at once; empty when none. */
+    public Optional<Integer> maxOpen(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT max_open FROM sheet WHERE id = ?",
+                (rs, n) -> (Integer) rs.getObject("max_open", Integer.class), sheetId);
+        return found.isEmpty() || found.get(0) == null ? Optional.empty() : Optional.of(found.get(0));
+    }
+
+    /** Set the most OPEN or PENDING claims a person may have at once (null: none). */
+    public void setMaxOpen(String sheetId, Integer max) {
+        jdbc.update("UPDATE sheet SET max_open = ? WHERE id = ?", max, sheetId);
+    }
+
     /** The proof kinds a proof may be given as. */
     public static final List<String> PROOF_KIND_VALUES = List.of("receipt", "photo");
 
@@ -635,7 +647,8 @@ public class SettingsRepository {
                 alertThreshold(sheetId).map(BigDecimal::toPlainString).orElse(null),
                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
                 reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId),
-                scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null), scoreLog(sheetId));
+                scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null), scoreLog(sheetId),
+                maxOpen(sheetId).orElse(null));
     }
 
     /** The sheet's void reasons, in the order added. */

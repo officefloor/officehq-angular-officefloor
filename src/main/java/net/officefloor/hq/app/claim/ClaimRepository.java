@@ -333,6 +333,13 @@ public class ClaimRepository {
         return n == null ? 0 : n;
     }
 
+    /** How many OPEN or PENDING claims the person has. */
+    public int openOrPending(String sheetId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND status IN ('OPEN', 'PENDING')", Integer.class, sheetId, personId);
+        return n == null ? 0 : n;
+    }
+
     public boolean changeStatus(String sheetId, long id, List<String> from, String to) {
         String in = String.join(", ", from.stream().map(f -> "?").toList());
         Object[] args = new Object[3 + from.size()];

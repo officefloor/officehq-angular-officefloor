@@ -299,6 +299,17 @@ public class ValidateSettings {
                 sla = Integer.valueOf(text);
             }
         }
+        boolean maxOpenChanged = request.maxOpen() != null;
+        Integer maxOpen = null;
+        if (maxOpenChanged) {
+            String text = request.maxOpen().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new InvalidSettingException("The maximum of open claims must be a whole number from 0 to 9999, or blank for none.");
+                }
+                maxOpen = Integer.valueOf(text);
+            }
+        }
         boolean scoreLogChanged = request.scoreLog() != null;
         boolean scoreLog = false;
         if (scoreLogChanged) {
@@ -418,7 +429,8 @@ public class ValidateSettings {
                 potChanged, pot, alertChanged, alertThreshold, parentChanged, parent, fiscalStartMonth,
                 roundingChanged, rounding, reviewThresholdChanged, reviewThreshold, escalateChanged, escalate,
                 slaChanged, sla, proofKindsChanged, proofKinds, defaultGradeChanged, defaultGrade, gradeClerkLimit,
-                scoreMidChanged, scoreMid, scoreHighChanged, scoreHigh, scoreLogChanged, scoreLog));
+                scoreMidChanged, scoreMid, scoreHighChanged, scoreHigh, scoreLogChanged, scoreLog,
+                maxOpenChanged, maxOpen));
     }
 
     /** A score threshold typed as a whole number; null when blank (unset). */

@@ -45,6 +45,8 @@ export interface SheetSettings {
   escalateAfter?: number | null;
   /** The review SLA (whole days) a claim may stay in REVIEW past its review day; null when none. */
   reviewSla?: number | null;
+  /** The most OPEN or PENDING claims a person may have at once; null when none. */
+  maxOpen?: number | null;
   /** The score log switch: true while on. */
   scoreLog?: boolean;
   /** The score thresholds (whole numbers); null when unset. */
@@ -125,6 +127,8 @@ export interface SettingsChange {
   escalateAfter?: string;
   /** Blank: no review SLA. */
   reviewSla?: string;
+  /** Blank: no maximum of open claims. */
+  maxOpen?: string;
   /** The score log switch: on, or blank for off. */
   scoreLog?: string;
   /** Blank: score threshold unset. */
@@ -197,6 +201,8 @@ export class Settings {
   readonly escalateAfter = signal<string | null>(null);
   /** The review SLA (whole days) as text; null when none or while being read. */
   readonly reviewSla = signal<string | null>(null);
+  /** The maximum of open claims per person as text; null when none or while being read. */
+  readonly maxOpen = signal<string | null>(null);
   /** The score log switch: 'on' while on; null when off or while being read. */
   readonly scoreLog = signal<string | null>(null);
   /** The mid score threshold as text; null when unset or while being read. */
@@ -351,6 +357,7 @@ export class Settings {
     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
     this.escalateAfter.set(s?.escalateAfter === null || s?.escalateAfter === undefined ? null : String(s.escalateAfter));
     this.reviewSla.set(s?.reviewSla === null || s?.reviewSla === undefined ? null : String(s.reviewSla));
+    this.maxOpen.set(s?.maxOpen === null || s?.maxOpen === undefined ? null : String(s.maxOpen));
     this.scoreLog.set(s?.scoreLog ? 'on' : null);
     this.scoreMid.set(s?.scoreMid === null || s?.scoreMid === undefined ? null : String(s.scoreMid));
     this.scoreHigh.set(s?.scoreHigh === null || s?.scoreHigh === undefined ? null : String(s.scoreHigh));

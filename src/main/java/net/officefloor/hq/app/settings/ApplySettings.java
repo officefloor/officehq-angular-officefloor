@@ -97,6 +97,11 @@ public class ApplySettings {
             audit.change("SETTING_CHANGED", id, request.user(), "key=review-sla",
                     "value=" + (request.reviewSla() == null ? "" : request.reviewSla().toString()));
         }
+        if (request.maxOpenChanged()) {
+            settings.setMaxOpen(id, request.maxOpen());
+            audit.change("SETTING_CHANGED", id, request.user(), "key=max-open",
+                    "value=" + (request.maxOpen() == null ? "" : request.maxOpen().toString()));
+        }
         if (request.scoreLogChanged()) {
             settings.setScoreLog(id, request.scoreLog());
             audit.change("SETTING_CHANGED", id, request.user(), "key=score-log",

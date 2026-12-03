@@ -184,6 +184,14 @@ public class ApplyClaimStatus {
                         + " open or pending claims in period " + period.name() + ".");
             }
         }
+        if ((opening || "CLAIM_REVIEW".equals(change.event())) && !"OPEN".equals(current.status())
+                && !"PENDING".equals(current.status())) {
+            // the sheet may cap how many OPEN or PENDING claims each person has at once
+            Integer max = settings.maxOpen(id).orElse(null);
+            if (max != null && claims.openOrPending(id, current.personId()) >= max) {
+                throw new InvalidClaimException("The person already has " + max + " open or pending claims.");
+            }
+        }
         Rollup.Snapshot before = rollup.take(id);
         if (!claims.changeStatus(id, cid, change.from(), change.to())) {
             String now = claims.find(id, cid).map(ClaimResponse::status).orElse(current.status());
