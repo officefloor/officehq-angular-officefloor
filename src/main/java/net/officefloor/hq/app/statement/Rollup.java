@@ -64,7 +64,9 @@ public class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dueFigures = new ArrayList<>();
         List<BigDecimal> overdueFigures = new ArrayList<>();
-        for (PersonResponse p : people.list(sheetId)) {
+        List<PersonResponse> everyone = people.list(sheetId);
+        Map<Long, BigDecimal> parts = Dues.shareParts(all, everyone, dues, today);
+        for (PersonResponse p : everyone) {
             List<ClaimResponse> mine = new ArrayList<>();
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
@@ -98,7 +100,15 @@ public class Rollup {
                     }
                 }
             }
-            BigDecimal due = today == null ? null : Dues.capped(dues.dueTotal(mine, p.grades(), today), cap);
+            BigDecimal due = null;
+            if (today != null) {
+                BigDecimal sum = dues.dueTotal(mine, p.grades(), today);
+                BigDecimal part = parts.get(p.id());
+                if (part != null) { // the parts of shared claims: a holder's added, the claim's own person's taken off
+                    sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
+                }
+                due = Dues.capped(sum, cap);
+            }
             claimedTotal = claimedTotal.add(claimed);
             overdueFigures.add(overdue);
             if (due != null) {

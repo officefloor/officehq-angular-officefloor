@@ -31,7 +31,7 @@ public class ClaimRepository {
             rs.getBoolean("late_entry"),
             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
             rs.getString("ref"), rs.getString("tags"), rs.getString("void_reason"), List.of(),
-            (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getInt("photo_proofs"), rs.getBoolean("held"));
+            (Integer) rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of());
 
     /**
      * Whether a claim is deferred now: OPEN (or voided while deferred, which keeps its deferral), with a
@@ -739,6 +739,12 @@ public class ClaimRepository {
                 due == null ? "n/a" : due.setScale(2).toPlainString(), sheetId);
     }
 
+    /** Share a claim with a person on the sheet: they hold the share percent of its due. */
+    public void share(String sheetId, long id, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId, id,
+                personId, share);
+    }
+
     /** Keep a comment on a claim: its user, the day (the sheet's today) and its text. */
     public void comment(String sheetId, long id, String user, LocalDate day, String text) {
         jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)",
@@ -799,7 +805,16 @@ public class ClaimRepository {
                             .add(rs.getString("label") + " " + rs.getInt("qty") + " x "
                                     + rs.getBigDecimal("unit").setScale(2).toPlainString());
                 }, args);
+        java.util.Map<Long, List<ClaimShare>> shares = new java.util.HashMap<>();
+        String ssql = "SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s JOIN person p ON p.id = s.person_id"
+                + " WHERE s.sheet_id = ?" + (found.size() == 1 ? " AND s.claim_id = ?" : "") + " ORDER BY s.id";
+        jdbc.query(ssql, rs -> {
+                    shares.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(new ClaimShare(rs.getLong("person_id"), rs.getString("name"),
+                                    rs.getBigDecimal("share").setScale(2).toPlainString()));
+                }, args);
         return found.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))
+                        .withShares(List.copyOf(shares.getOrDefault(c.id(), List.of())))
                         .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of())))
                         .withLines(List.copyOf(lines.getOrDefault(c.id(), List.of()))))
                 .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
@@ -827,7 +842,9 @@ public class ClaimRepository {
             jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
             jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
             jdbc.update("UPDATE claim_line SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet, id);
+            jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND claim_id = ?", fromSheet, id);
         }
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, settle_batch = NULL,"
                 + " batch_key = NULL, locked_by = NULL, claim_number = NULL WHERE sheet_id = ? AND person_id = ?",
                 toSheet, fromSheet, personId);

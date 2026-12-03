@@ -5,7 +5,7 @@ import { UserColumns } from '../../core/columns';
 import { FigurePipe } from '../../core/locale';
 import { Claim, ClaimAction, Claims, tagsOf } from './claims.service';
 import { Periods } from '../periods/periods.service';
-import { CLAIM_AMOUNT_PATTERN } from './money';
+import { CLAIM_AMOUNT_PATTERN, RATE_PATTERN, toCents } from './money';
 import { GradeHistory } from '../people/grades';
 import { People } from '../people/people.service';
 import { Settings } from '../settings/settings.service';
@@ -136,6 +136,7 @@ import { ClaimTimeline } from './claim-timeline';
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
           — held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span>
+          — shared with <span data-testid="claim-shares">{{ shownShares(c) }}</span>
           <ol class="claim-log" aria-label="Status log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -177,6 +178,28 @@ import { ClaimTimeline } from './claim-timeline';
           />
           <button type="button" data-testid="claim-line-add" (click)="addLine(c)">
             Add line<span class="visually-hidden"> to claim {{ c.amount }} on {{ c.date }}</span>
+          </button>
+          <label [for]="'claim-share-select-' + c.id">Share with<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span></label>
+          <select
+            [id]="'claim-share-select-' + c.id"
+            data-testid="claim-share-select"
+            (change)="onShareWith($event, c)"
+          >
+            <option value="" [selected]="!shareWith()[c.id]">Pick a person</option>
+            @for (p of people.list(); track p.id) {
+              <option [value]="p.id" [selected]="shareWith()[c.id] === p.id">{{ p.name }}</option>
+            }
+          </select>
+          <label [for]="'claim-share-pct-' + c.id">Share percent<span class="visually-hidden"> of claim {{ c.amount }} on {{ c.date }}</span></label>
+          <input
+            [id]="'claim-share-pct-' + c.id"
+            data-testid="claim-share-pct"
+            inputmode="decimal"
+            [value]="sharePcts()[c.id] ?? ''"
+            (input)="onSharePct($event, c)"
+          />
+          <button type="button" data-testid="claim-share-add" (click)="share(c)">
+            Share<span class="visually-hidden"> claim {{ c.amount }} on {{ c.date }}</span>
           </button>
           <label [for]="'claim-comment-text-' + c.id">Comment</label>
           <input
@@ -351,7 +374,7 @@ export class PersonClaims {
   /** The person's recorded grades: a claim uses the one in force on its date. */
   readonly personGrades = input.required<GradeHistory>();
 
-  private readonly people = inject(People);
+  protected readonly people = inject(People);
   /** Everyone else on the sheet: the people a claim could be moved to. */
   protected readonly others = computed(() => this.people.list().filter((p) => p.id !== this.personId()));
   /** The person picked to move each claim to, by claim id. */
@@ -693,6 +716,61 @@ export class PersonClaims {
           ? err.error
           : null;
       this.actionError.set({ id: c.id, message: refusal ?? 'The line could not be added.' });
+    } finally {
+      this.acting.delete(c.id);
+    }
+  }
+
+  /** The holders of a claim's shares as shown: "<name> <share>", comma and space separated. */
+  protected shownShares(c: Claim): string {
+    const names = new Map(this.people.list().map((p) => [p.id, p.name]));
+    return (c.shares ?? []).map((s) => `${names.get(s.personId) ?? s.name} ${s.share}`).join(', ');
+  }
+
+  /** The person picked to share each claim with, by claim id. */
+  protected readonly shareWith = signal<Readonly<Record<number, number>>>({});
+  /** The share percent typed for each claim, by claim id. */
+  protected readonly sharePcts = signal<Readonly<Record<number, string>>>({});
+
+  protected onShareWith(e: Event, c: Claim): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.shareWith.update((r) => {
+      const next = { ...r };
+      if (value) next[c.id] = Number(value);
+      else delete next[c.id];
+      return next;
+    });
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected onSharePct(e: Event, c: Claim): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.sharePcts.update((r) => ({ ...r, [c.id]: value }));
+    if (this.actionError()?.id === c.id) this.actionError.set(null);
+  }
+
+  protected async share(c: Claim): Promise<void> {
+    if (this.acting.has(c.id)) return; // a second press before the first has answered
+    this.actionError.set(null);
+    const to = this.shareWith()[c.id];
+    if (to === undefined) {
+      this.actionError.set({ id: c.id, message: 'Pick the person to share the claim with.' });
+      return;
+    }
+    const pct = (this.sharePcts()[c.id] ?? '').trim();
+    if (!RATE_PATTERN.test(pct) || toCents(pct) <= 0 || toCents(pct) > 10000) {
+      this.actionError.set({ id: c.id, message: 'Type a share percent above 0.00 and at most 100.00 (up to two decimals).' });
+      return;
+    }
+    this.acting.add(c.id);
+    try {
+      await this.claims.share(c.id, to, pct);
+    } catch (err: unknown) {
+      const refusal =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
+          ? err.error
+          : null;
+      this.actionError.set({ id: c.id, message: refusal ?? 'The claim could not be shared.' });
     } finally {
       this.acting.delete(c.id);
     }

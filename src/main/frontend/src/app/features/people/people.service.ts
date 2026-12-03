@@ -192,6 +192,7 @@ export class People {
           }),
         ),
       );
+      this.claims.grades.set(new Map(this.list().map((p) => [p.id, p.grades])));
       this.claims.retired.set(
         new Set(
           this.list()

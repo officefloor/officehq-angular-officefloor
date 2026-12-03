@@ -491,6 +491,14 @@ public class PersonRepository {
             jdbc.update("UPDATE claim SET person_id = ?,"
                     + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ?", intoId, sheetId, claimId);
         }
+        // the shares the merged person held become the other's, unless the other owns the claim or holds one of it;
+        // a share the other held of a claim now theirs is dropped
+        jdbc.update("DELETE FROM claim_share s WHERE s.sheet_id = ? AND s.person_id = ? AND (EXISTS (SELECT 1 FROM claim c"
+                + " WHERE c.id = s.claim_id AND c.person_id = ?) OR EXISTS (SELECT 1 FROM claim_share o"
+                + " WHERE o.claim_id = s.claim_id AND o.person_id = ?))", sheetId, fromId, intoId, intoId);
+        jdbc.update("UPDATE claim_share SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+        jdbc.update("DELETE FROM claim_share s WHERE s.sheet_id = ? AND s.person_id = ? AND EXISTS (SELECT 1 FROM claim c"
+                + " WHERE c.id = s.claim_id AND c.person_id = ?)", sheetId, intoId, intoId);
         // name and aliases
         String name = name(sheetId, fromId).orElseThrow();
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
@@ -575,6 +583,7 @@ public class PersonRepository {
     public void transfer(String fromSheet, String toSheet, long id) {
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet, id, id);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         // a crew outlives its lead leaving the sheet: it stays, lead-less
         jdbc.update("UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", fromSheet, id);

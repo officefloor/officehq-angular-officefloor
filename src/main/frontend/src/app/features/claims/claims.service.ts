@@ -66,6 +66,22 @@ export interface Claim {
   batch?: number | null;
   /** The order claims were added in, across every sheet: a forward-only rate applies only to claims added after it was saved. */
   added?: number;
+  /** The people the claim is shared with, in the order they were added, each with the share percent of its due they hold. */
+  shares?: ClaimShare[];
+}
+
+/** A share of a claim held by another person on the sheet: the holder, their name and the share percent (two decimals). */
+export interface ClaimShare {
+  personId: number;
+  name: string;
+  share: string;
+}
+
+/** A holder's parts of shared claims (or, negated, a claim's own person's), in cents: of the due, the settled and the open. */
+interface Parts {
+  due: number;
+  settled: number;
+  open: number;
 }
 
 /** A claim's tags as a list, sorted. */
@@ -173,6 +189,42 @@ export class Claims {
   readonly holds = signal<ReadonlyMap<number, readonly HoldFrom[]>>(new Map());
   /** The people whose retirement date the sheet's today has reached: their open, unbound claims leave claimed. */
   readonly retired = signal<ReadonlySet<number>>(new Set());
+  /** Each person's grade history, by person id: a shared claim's due is worked at its own person's grades. */
+  readonly grades = signal<ReadonlyMap<number, GradeHistory>>(new Map());
+
+  /**
+   * The parts of the shared claims that count toward the live totals, by person: each holder's part is the claim's
+   * due times their share divided by 100, rounded half to even; a holder gains their parts and the claim's own
+   * person loses them. Split as the claim counts: settled (SETTLED) or open (OPEN or PENDING). An n/a due gives none.
+   */
+  readonly parts = computed(() => {
+    const out = new Map<number, Parts>();
+    const grades = this.grades();
+    const add = (personId: number, part: number, settled: boolean, open: boolean) => {
+      const p = out.get(personId) ?? { due: 0, settled: 0, open: 0 };
+      out.set(personId, {
+        due: p.due + part,
+        settled: p.settled + (settled ? part : 0),
+        open: p.open + (open ? part : 0),
+      });
+    };
+    for (const c of this.list()) {
+      if (!c.shares || c.shares.length === 0) continue;
+      const own = grades.get(c.personId);
+      if (!own || !this.live(c)) continue;
+      const d = this.due(c, own);
+      if (d === 'n/a') continue;
+      const cents = toCents(d);
+      for (const s of c.shares) {
+        if (!grades.has(s.personId)) continue;
+        const part = dueCents(cents, s.share);
+        const settled = c.status === 'SETTLED';
+        add(s.personId, part, settled, isOpen(c));
+        add(c.personId, -part, settled, isOpen(c));
+      }
+    }
+    return out;
+  });
 
   /** Whether a claim counts toward the live totals: it counts, and is not an open claim, unbound by a
    *  statement, dated within a hold of its person. */
@@ -465,8 +517,9 @@ export class Claims {
         Claims.kept(c) ||
         ((gradeOn(grades, c.date) !== grade || c.date <= today) && this.figureCents(c, grades) !== null),
     );
-    if ((grade === undefined || !this.rates.current().has(grade)) && !rescued) return null;
-    let sum = 0;
+    const parts = this.parts().get(personId);
+    if ((grade === undefined || !this.rates.current().has(grade)) && !rescued && !parts) return null;
+    let sum = parts?.due ?? 0;
     for (const c of mine) {
       const d = this.due(c, grades);
       if (d !== 'n/a') sum += toCents(d);
@@ -480,8 +533,9 @@ export class Claims {
    * PENDING) ones; n/a figures are skipped.
    */
   private personSplitCents(personId: number, grades: GradeHistory): { settled: number; open: number; scored: number } {
-    let settled = 0;
-    let open = 0;
+    const parts = this.parts().get(personId);
+    let settled = parts?.settled ?? 0;
+    let open = parts?.open ?? 0;
     let scored = 0;
     for (const c of this.byPerson().get(personId) ?? []) {
       if (!this.live(c)) continue;
@@ -1005,6 +1059,21 @@ export class Claims {
   async remind(id: number): Promise<void> {
     const { user, sheetId } = this.context();
     const claim = await firstValueFrom(this.http.put<Claim>(`${this.base(sheetId)}/claims/${id}/remind`, { user }));
+    if (this.session.sheet()?.id === sheetId) {
+      this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
+   * Share a claim with a person on the sheet: they hold the share percent of its due. The store refuses the claim's
+   * own person, a person already holding a share, a share not above 0.00, shares adding up to more than 100.00, and a
+   * SETTLED, VOID or DELETED claim.
+   */
+  async share(id: number, personId: number, share: string): Promise<void> {
+    const { user, sheetId } = this.context();
+    const claim = await firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${id}/shares`, { user, personId, share }),
+    );
     if (this.session.sheet()?.id === sheetId) {
       this.list.update((l) => l.map((c) => (c.id === claim.id ? claim : c)));
     }

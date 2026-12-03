@@ -1,0 +1,14 @@
+# Share a claim (POST /api/sheets/{sheetId}/claims/{claimId}/shares): another person on the sheet holds a share
+# percent of its due. Writes CLAIM_SHARED, then the rollup of any figures that moved. A viewer, an archived sheet,
+# the claim's own person, a person already holding a share, a share not above 0.00, shares adding up to more than
+# 100.00, or a SETTLED, VOID or DELETED claim is refused with 400 and writes nothing.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimShare
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimShare
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

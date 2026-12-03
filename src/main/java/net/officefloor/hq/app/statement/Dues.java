@@ -342,6 +342,47 @@ public final class Dues {
     }
 
     /**
+     * The holders' parts of the shared claims that count toward the live due figures, by person: each holder's part is
+     * the claim's due times their share divided by 100, rounded half to even (two decimals); a holder gains their
+     * parts and the claim's own person loses them. A claim whose due is n/a gives no parts.
+     */
+    public static Map<Long, BigDecimal> shareParts(List<ClaimResponse> claims,
+            List<net.officefloor.hq.app.person.PersonResponse> people, Dues dues, String today) {
+        Map<Long, net.officefloor.hq.app.person.PersonResponse> byId = new java.util.HashMap<>();
+        for (net.officefloor.hq.app.person.PersonResponse p : people) {
+            byId.put(p.id(), p);
+        }
+        Map<Long, BigDecimal> out = new java.util.HashMap<>();
+        for (ClaimResponse c : claims) {
+            if (c.shares() == null || c.shares().isEmpty()) {
+                continue;
+            }
+            net.officefloor.hq.app.person.PersonResponse owner = byId.get(c.personId());
+            if (owner == null || !live(c, owner.liveHolds(today))) {
+                continue;
+            }
+            BigDecimal due = dues.due(c, owner.grades());
+            if (due == null) {
+                continue;
+            }
+            for (net.officefloor.hq.app.claim.ClaimShare s : c.shares()) {
+                if (!byId.containsKey(s.personId())) {
+                    continue;
+                }
+                BigDecimal part = part(due, new BigDecimal(s.share()));
+                out.merge(s.personId(), part, BigDecimal::add);
+                out.merge(c.personId(), part.negate(), BigDecimal::add);
+            }
+        }
+        return out;
+    }
+
+    /** A holder's part of a due: the due times the share divided by 100, rounded half to even to two decimals. */
+    public static BigDecimal part(BigDecimal due, BigDecimal share) {
+        return due.multiply(share).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
      * The due-total of a person's claims; null (n/a) when the grade in force today has no rate in force
      * today and no claim keeps a figure or has one at a grade the person held before or after today's, or
      * on or before today (under a rate whose to-date has since passed).
