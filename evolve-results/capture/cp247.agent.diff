@@ -1,0 +1,19 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 02a2d4926..41e468584 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1193,12 +1193,8 @@ export class PeopleSection {
+     const add = (date: string | null | undefined, kind: number, text: string) => {
+       if (date) entries.push({ date, kind, text: `${date} ${text}`, seq: entries.length });
+     };
+-    // the grades come the one from the start first, then by from-date: a change is a grade other than the last
+-    let was: string | null = null;
+-    for (const g of p.grades ?? []) {
+-      if (was !== null && g.grade !== was) add(g.from, 0, `grade ${g.grade}`);
+-      was = g.grade;
+-    }
++    // the grades come the one from the start first (no date: no line), then one line per grade recorded from a date
++    for (const g of p.grades ?? []) add(g.from, 0, `grade ${g.grade}`);
+     for (const c of this.claims.byPerson().get(p.id) ?? []) add(c.date, 1, `claim ${c.amount} ${c.status}`);
+     for (const h of p.holds ?? []) add(h.from, 2, h.to ? `hold to ${h.to}` : 'hold');
+     for (const r of p.retirements ?? []) add(r.from, 3, 'retired');
