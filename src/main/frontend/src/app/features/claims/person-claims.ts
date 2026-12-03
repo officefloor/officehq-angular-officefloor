@@ -183,6 +183,17 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-edit" (click)="edit(c)">
               Edit<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-inline-amount-' + c.id">New amount</label>
+            <input
+              [id]="'claim-inline-amount-' + c.id"
+              data-testid="claim-inline-amount"
+              inputmode="decimal"
+              [value]="inlineAmounts()[c.id] ?? c.amount"
+              (input)="setInlineAmount(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-inline-save" (click)="saveInline(c)">
+              Save amount<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             @if (editingId() === c.id) {
               <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
             }
@@ -568,6 +579,63 @@ export class PersonClaims implements OnInit {
         if (this.session.sheetId() !== sheet) return;
         this.saved.emit(claim);
         this.openEditor(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** The amount typed in each claim's own amount entry, by claim id. */
+  protected readonly inlineAmounts = signal<Record<number, string>>({});
+
+  protected setInlineAmount(id: number, value: string): void {
+    this.inlineAmounts.update((m) => ({ ...m, [id]: value }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /**
+   * Save a draft's amount typed in its row: the claim form's rules and the same edit on the server,
+   * keeping the claim's date, note and correction. A refusal is shown on the claim.
+   */
+  protected saveInline(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.inlineAmounts()[c.id] ?? c.amount).trim();
+    const corrects = (c.corrects ?? '').trim();
+    if (c.status !== 'DRAFT') {
+      this.actionError.set({ id: c.id, text: NOT_DRAFT });
+      return;
+    }
+    if (!amount) {
+      this.actionError.set({ id: c.id, text: 'Enter an amount.' });
+      return;
+    }
+    if (!validAmount(amount)) {
+      this.actionError.set({ id: c.id, text: 'Enter an amount with up to two decimals (negative for a correction).' });
+      return;
+    }
+    if (amount.startsWith('-') && !corrects) {
+      this.actionError.set({
+        id: c.id,
+        text: 'A negative amount is a correction: enter the number of the settled claim it corrects.',
+      });
+      return;
+    }
+    this.api.update(sheet, c.id, { amount, date: c.date, note: c.note, corrects }).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.inlineAmounts.update((m) => {
+          const { [c.id]: _, ...rest } = m;
+          return rest;
+        });
+        this.saved.emit(claim);
+        if (this.editingId() === c.id) this.reset();
       },
       error: (e: unknown) => {
         if (this.session.sheetId() !== sheet) return;
