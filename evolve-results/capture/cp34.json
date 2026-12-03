@@ -1,0 +1,64 @@
+{
+  "checkpoint": 34,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp34_bulk-open",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Claims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dcb5f5285e886d797b51698d8fd89415b60b6c36",
+  "reset_sha": "",
+  "preagent_sha": "01b7323a0b63d863849e74d87e0f8bba61c6f3d6",
+  "prev_sha": "01b7323a0b63d863849e74d87e0f8bba61c6f3d6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9623554,
+    "input_tokens": 40,
+    "output_tokens": 9423,
+    "cache_read_tokens": 1071157,
+    "cache_creation_tokens": 69938,
+    "num_turns": 22,
+    "duration_ms": 261779,
+    "duration_api_ms": 88142,
+    "model": "claude-opus-5-5",
+    "session_id": "4072ad46-cea6-42fe-909b-8e1057a0437f",
+    "stop_reason": "success",
+    "result_text": "Bulk open is in, and `bin/e2e` passes all 4 tests.\n\n**How it behaves:**\n- Each claim row has a checkbox, and there is one \"Open selected claims\" button. After a press the screen shows how many claims were opened and how many were refused. The old counts disappear while a press is running.\n- The server sorts the selected claims into list order: people in the order they were added, then newest claim first within each person. It opens them in that order, so they get their numbers in that order.\n- A claim is refused if it isn't a draft, its date falls in a closed period, or it isn't on the sheet. A refused claim stays as it was and nothing is written for it. The single \"Open\" button refuses the same claims.\n- Each opened claim writes the same audit lines as opening it on its own: `CLAIM_OPENED`, then `ROLLUP` and `TOTALS`.\n- The selection is cleared after a successful press and whenever a sheet is loaded.\n\n**Changes:**\n- **Server:** a new `POST /api/sheets/{sheetId}/claims/bulk-open` endpoint. The step is `BulkOpenClaims`, and the request and answer types are `BulkOpenRequest` and `BulkOpenResult`. All the opens run in one transaction.\n- **Front end:**\n  - A new `ClaimSelection` service in `features/claims/claim-selection.ts` holds which claims are ticked.\n  - `person-claims.ts` adds the `claim-select` checkbox to each row.\n  - `people.ts` adds the `bulk-open` button and the `bulk-opened` / `bulk-refused` counts.\n  - `claims-api.ts` gains `bulkOpen()`.\n- No database change was needed.\n\nI also added a `bulk-open-error` message for when the whole request fails, for example when no sheet is loaded. The test doesn't check it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9623554,
+        "num_turns": 22,
+        "duration_ms": 261779,
+        "duration_api_ms": 88142,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp34.agent.jsonl",
+  "agent_diff_file": "cp34.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
