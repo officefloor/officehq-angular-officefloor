@@ -1,0 +1,242 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 9937dd67b..7d0880f60 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -192,6 +192,11 @@ export class ClaimsApi {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/resettle`, {});
+   }
+ 
++  /** Re-date an OPEN or PENDING claim (stewards only). */
++  redate(sheetId: string, id: number, date: string): Observable<Claim> {
++    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/date`, { date });
++  }
++
+   /** Defer an OPEN claim to a date after the sheet's today. */
+   defer(sheetId: string, id: number, until: string): Observable<Claim> {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/defer`, { until });
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index ff48e189e..8d9d67333 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -119,6 +119,17 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
+             <button type="button" data-testid="claim-defer" (click)="defer(c)">
+               Defer<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
++            <label [for]="'claim-date-new-' + c.id">New date (yyyy-mm-dd)</label>
++            <input
++              [id]="'claim-date-new-' + c.id"
++              data-testid="claim-date-new"
++              placeholder="yyyy-mm-dd"
++              [value]="redates()[c.id] ?? ''"
++              (input)="setRedate(c.id, asValue($event))"
++            />
++            <button type="button" data-testid="claim-redate" (click)="redate(c)">
++              Re-date<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
+             <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
+             <input
+               [id]="'claim-split-amount-' + c.id"
+@@ -205,6 +216,8 @@ export class PersonClaims {
+   protected readonly rejectReasons = signal<Record<number, string>>({});
+   /** The date typed to defer each claim until, by claim id. */
+   protected readonly deferDates = signal<Record<number, string>>({});
++  /** The new date typed to re-date each claim to, by claim id. */
++  protected readonly redates = signal<Record<number, string>>({});
+   /** The amount typed to split off each claim, by claim id. */
+   protected readonly splitAmounts = signal<Record<number, string>>({});
+   /** The person each claim is to be moved to (a person id), by claim id. */
+@@ -274,6 +287,37 @@ export class PersonClaims {
+     });
+   }
+ 
++  protected setRedate(id: number, date: string): void {
++    this.redates.update((d) => ({ ...d, [id]: date }));
++    if (this.actionError()?.id === id) this.actionError.set(null);
++  }
++
++  /** Re-date an OPEN or PENDING claim; the server refuses anyone but a steward, a date after retirement or a closed period. */
++  protected redate(c: Claim): void {
++    this.actionError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
++      return;
++    }
++    const date = (this.redates()[c.id] ?? '').trim();
++    if (!date) {
++      this.actionError.set({ id: c.id, text: "Enter the claim's new date." });
++      return;
++    }
++    this.api.redate(sheet, c.id, date).subscribe({
++      next: (claim) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.redates.update((d) => ({ ...d, [c.id]: '' }));
++        this.saved.emit(claim);
++      },
++      error: (e: unknown) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.actionError.set({ id: c.id, text: errorText(e) });
++      },
++    });
++  }
++
+   protected setSplitAmount(id: number, amount: string): void {
+     this.splitAmounts.update((d) => ({ ...d, [id]: amount }));
+     if (this.actionError()?.id === id) this.actionError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index b830fc893..e68059819 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -210,6 +210,53 @@ public class ClaimStore {
+         return new Deferred(withLog(sheetId, claim), find(sheetId, id));
+     }
+ 
++    /** A re-dating: the claim as it was and as it is now. */
++    public record Redated(Claim before, Claim after) {
++    }
++
++    /**
++     * Re-date an OPEN or PENDING claim on the sheet. Its due-by and any figure a statement bound it to stay
++     * as they were; while period numbering is on and its period changes with the date, it takes the next
++     * number of its new period's sequence (its old number is never used again). Refused (nothing written)
++     * when there is no such claim or its status is not OPEN or PENDING.
++     */
++    public Redated redate(String sheetId, long id, java.time.LocalDate date) throws InvalidSheetRequestException {
++        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
++                ClaimStore::row, id, sheetId);
++        if (found.isEmpty()) {
++            throw new InvalidSheetRequestException(NO_CLAIM);
++        }
++        Claim claim = found.get(0);
++        String refusal = "Only an open or pending claim can be re-dated.";
++        if (!ClaimStatus.open(claim.status())) {
++            throw new InvalidSheetRequestException(refusal);
++        }
++        String number = claim.number();
++        if (numberingByPeriod(sheetId)
++                && !periodKey(sheetId, java.time.LocalDate.parse(claim.date())).equals(periodKey(sheetId, date))) {
++            number = nextNumber(sheetId, date);
++        }
++        int n = jdbc.update("UPDATE claim SET claim_date = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?",
++                Date.valueOf(date), number, id, sheetId, claim.status());
++        if (n != 1) {
++            throw new InvalidSheetRequestException(refusal);
++        }
++        return new Redated(withLog(sheetId, claim), find(sheetId, id));
++    }
++
++    /** Whether claims are numbered within their period on the sheet now. */
++    private boolean numberingByPeriod(String sheetId) {
++        java.time.LocalDate from = settings.periodNumberingFrom(sheetId);
++        return from != null && !sheets.today(sheetId).isBefore(from);
++    }
++
++    /** The numbering sequence of the period a date falls in ({@link #NO_PERIOD} when in none). */
++    private String periodKey(String sheetId, java.time.LocalDate date) {
++        List<String> period = jdbc.query("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?",
++                (rs, i) -> rs.getString(1), sheetId, Date.valueOf(date), Date.valueOf(date));
++        return period.isEmpty() ? NO_PERIOD : period.get(0);
++    }
++
+     /** A proof added: the claim as it was and as it is now. */
+     public record Proved(Claim before, Claim after) {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java b/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
+new file mode 100644
+index 000000000..6be3fdfd8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RedateClaim.java
+@@ -0,0 +1,70 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * PUT /api/sheets/{sheetId}/claims/{claimId}/date: a steward re-dates an OPEN or PENDING claim, audits it
++ * (CLAIM_REDATED ending old= new=, then the roll-up) and answers with it. Refused, writing nothing, for anyone
++ * but a steward, a claim of another status, a date after the person's retirement, or a claim dated in a closed
++ * period or a new date inside one.
++ */
++public class RedateClaim {
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void redate(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @RequestBody RedateRequest request, ClaimStore store, PeriodStore periods, PersonStore people,
++            SettingsStore settings, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
++            Audit audit, Rollup rollup, ObjectResponse<Claim> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
++        String by = SignedInUser.name(user);
++        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
++            throw new InvalidSheetRequestException("Only a steward can re-date a claim.");
++        }
++        String raw = request == null || request.date() == null ? "" : request.date().trim();
++        if (raw.isEmpty()) {
++            throw new InvalidSheetRequestException("Enter the claim's new date.");
++        }
++        LocalDate date;
++        try {
++            date = LocalDate.parse(raw, ISO);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetRequestException("Enter a date as yyyy-mm-dd.");
++        }
++        Claim existing = store.find(sheet, id);
++        if (existing == null) {
++            throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
++        }
++        if (!ClaimStatus.open(existing.status())) {
++            throw new InvalidSheetRequestException("Only an open or pending claim can be re-dated.");
++        }
++        periods.refuseIfClosed(sheet, LocalDate.parse(existing.date()));
++        periods.refuseIfClosed(sheet, date);
++        people.refuseIfRetiredBefore(sheet, existing.personId(), date);
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        ClaimStore.Redated redated = store.redate(sheet, id, date);
++        Claim after = redated.after();
++        audit.record("CLAIM_REDATED sheet=" + sheet + " by=" + by + " person="
++                + store.personName(sheet, after.personId()) + " amount=" + after.amount() + " date=" + after.date()
++                + (after.number() != null ? " number=" + after.number() : "") + " old=" + redated.before().date()
++                + " new=" + after.date());
++        rollup.report(sheet, by, before);
++        response.send(after);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RedateRequest.java b/src/main/java/net/officefloor/hq/app/claim/RedateRequest.java
+new file mode 100644
+index 000000000..49a288124
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RedateRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** The body of a claim's re-dating: its new date (yyyy-mm-dd). */
++public record RedateRequest(String date) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/date.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/date.PUT.yml
+new file mode 100644
+index 000000000..f297e3f9d
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/date.PUT.yml
+@@ -0,0 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: redate
++redate:
++  class: net.officefloor.hq.app.claim.RedateClaim
++  govern: [ transaction ]
