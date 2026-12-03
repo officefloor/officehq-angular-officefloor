@@ -103,7 +103,7 @@ import { Rate, RatePreview, RatesApi, rateOn, validFrom, validRate } from './rat
           <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th></tr>
         </thead>
         <tbody>
-          @for (r of rates(); track r.grade + '-' + (r.from ?? 'start')) {
+          @for (r of ownRates(); track r.grade + '-' + (r.from ?? 'start')) {
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
@@ -125,6 +125,8 @@ export class Rates {
   readonly rates = input.required<readonly Rate[]>();
   /** A rate the form set. */
   readonly saved = output<Rate>();
+  /** The sheet's own rates (not those its parent sheets supply). */
+  protected readonly ownRates = computed(() => this.rates().filter((r) => !r.inherited));
 
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');

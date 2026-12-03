@@ -32,6 +32,8 @@ export class Session {
   private readonly policyDateState = signal<string | null>(null);
   private readonly capState = signal<string | null>(null);
   private readonly potState = signal<string | null>(null);
+  private readonly parentState = signal<string | null>(null);
+  private readonly inheritedChangesState = signal(0);
   private readonly datedState = signal<Record<string, DatedValue[]>>({});
   private readonly asOfState = signal<string | null>(null);
   private loadSeq = 0;
@@ -104,6 +106,7 @@ export class Session {
     this.policyDateState.set(null);
     this.capState.set(null);
     this.potState.set(null);
+    this.parentState.set(null);
     this.datedState.set({});
     return this.api.load(trimmed).pipe(
       map((sheet) => {
@@ -179,6 +182,22 @@ export class Session {
     this.potState.set(pot);
   }
 
+  /** The active sheet's parent sheet id (not dated); null: none. */
+  readonly parent = this.parentState.asReadonly();
+
+  /** The parent as read from (or just saved to) the store; null: none. */
+  setParent(parent: string | null): void {
+    this.parentState.set(parent);
+  }
+
+  /** Counts the saves that changed the parent: the rates the parent sheets supply are read again. */
+  readonly inheritedChanges = this.inheritedChangesState.asReadonly();
+
+  /** The parent was saved: the rates it supplies may have changed. */
+  parentSaved(): void {
+    this.inheritedChangesState.update((n) => n + 1);
+  }
+
   /** The cap as read from (or just saved to) the store; null: none. */
   setCap(cap: string | null): void {
     this.capState.set(cap);
@@ -194,6 +213,7 @@ export class Session {
     this.todayState.set(sheet.today);
     this.archivedState.set(sheet.archived === true);
     this.lastBatchState.set(sheet.lastBatch ?? null);
+    this.parentState.set(sheet.parent ?? null);
   }
 
   /** A bulk settle just made the batch numbered batch. */

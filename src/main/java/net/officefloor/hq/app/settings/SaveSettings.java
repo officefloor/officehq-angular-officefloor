@@ -233,6 +233,19 @@ public class SaveSettings {
             }
             perms.put(action, String.join(",", roles));
         }
+        // the parent: blank clears it; else a sheet that exists, not this sheet nor one that has it as an ancestor
+        String rawParent = request == null || request.parent() == null ? null : request.parent().trim();
+        if (rawParent != null && !rawParent.isEmpty()) {
+            if (rawParent.equals(sheet)) {
+                throw new InvalidSheetRequestException("A sheet cannot be its own parent.");
+            }
+            if (!sheets.exists(rawParent)) {
+                throw new InvalidSheetRequestException("Choose a parent sheet that exists (has been loaded).");
+            }
+            if (SettingsStore.lineage(store.jdbc(), rawParent, Integer.MAX_VALUE).contains(sheet)) {
+                throw new InvalidSheetRequestException("Choose a parent sheet that does not have this sheet as an ancestor.");
+            }
+        }
         java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
             store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
@@ -343,6 +356,14 @@ public class SaveSettings {
             store.setPot(sheet, pot);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.POT
                     + " value=" + (pot == null ? "" : pot.toPlainString()));
+        }
+        // the parent's rates fill in where this sheet has none, so the roll-up lines follow its audit line
+        if (rawParent != null) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setParent(sheet, rawParent);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PARENT
+                    + " value=" + rawParent);
+            rollup.report(sheet, by, before);
         }
         response.send(store.load(sheet));
     }

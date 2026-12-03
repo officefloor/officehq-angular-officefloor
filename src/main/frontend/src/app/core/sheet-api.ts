@@ -8,6 +8,8 @@ export interface SheetInfo {
   today: string;
   archived: boolean;
   lastBatch?: number | null;
+  /** The parent sheet id; null: none. */
+  parent?: string | null;
 }
 
 /** The sheet endpoints. */

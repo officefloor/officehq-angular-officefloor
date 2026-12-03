@@ -103,6 +103,17 @@ public class AsOfStore {
         if (grade == null) {
             return null;
         }
+        // the sheet's own rate, else its parent's, then the parent's parent, up so many levels
+        for (String level : SettingsStore.lineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
+            BigDecimal rate = ownRateOn(level, grade, date, asOf);
+            if (rate != null) {
+                return rate;
+            }
+        }
+        return null;
+    }
+
+    private BigDecimal ownRateOn(String sheetId, String grade, LocalDate date, LocalDate asOf) {
         Map<LocalDate, RateThen> byFrom = new LinkedHashMap<>();
         jdbc.query("SELECT from_date, rate, to_date FROM grade_rate_history WHERE sheet_id = ? AND grade = ? "
                 + "AND made_on <= ? ORDER BY id", rs -> {

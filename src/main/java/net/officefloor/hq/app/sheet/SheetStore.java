@@ -32,6 +32,17 @@ public class SheetStore {
         return today;
     }
 
+    /** The data layer. */
+    public JdbcTemplate jdbc() {
+        return jdbc;
+    }
+
+    /** Whether the sheet exists (has been loaded); never creates it. */
+    public synchronized boolean exists(String sheetId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return n != null && n > 0;
+    }
+
     /** Change the sheet's today. */
     public synchronized void setToday(String sheetId, LocalDate today) {
         today(sheetId);

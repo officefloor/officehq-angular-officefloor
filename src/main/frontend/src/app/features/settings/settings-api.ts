@@ -82,6 +82,8 @@ export interface Settings {
   proofThresholdC: string | null;
   /** The pot (two decimals; not dated) shared out by each balanced pool; null: none. */
   pot: string | null;
+  /** The parent sheet id (not dated) whose rates apply where the sheet has none; null: none. */
+  parent: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -138,6 +140,8 @@ export interface SettingsChange {
   proofThresholdCFrom: string | null;
   /** The pot (two decimals; blank: none); null: left as it is. */
   pot: string | null;
+  /** The parent sheet id (blank: none); null: left as it is. */
+  parent: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

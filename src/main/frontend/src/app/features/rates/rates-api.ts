@@ -12,6 +12,8 @@ export interface Rate {
   from: string | null;
   /** The date it applies through (yyyy-mm-dd); null when open-ended. */
   to: string | null;
+  /** Supplied by the sheet's parent sheets: in force only where the sheet has none of its own. */
+  inherited?: boolean;
 }
 
 /** What the form sends: a blank from-date means from the beginning of time, a blank to-date open-ended. */
@@ -55,13 +57,19 @@ export class RatesApi {
  * The rate of a grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or
  * before it, a rate with no from-date applying from the beginning of time. Null when none applies
  * — none is in force, or the one that would apply ended (its to-date) before the date — or there
- * is no date to judge by.
+ * is no date to judge by. The sheet's own rates come first; where none of them is in force, the
+ * rates its parent sheets supply (marked inherited) apply.
  */
 export function rateOn(rates: readonly Rate[], grade: string, date: string | null): string | null {
+  // the sheet's own rate, else the one its parent sheets supply
+  return levelRateOn(rates, false, grade, date) ?? levelRateOn(rates, true, grade, date);
+}
+
+function levelRateOn(rates: readonly Rate[], inherited: boolean, grade: string, date: string | null): string | null {
   if (date === null) return null;
   let best: Rate | null = null;
   for (const r of rates) {
-    if (r.grade !== grade) continue;
+    if (r.grade !== grade || !!r.inherited !== inherited) continue;
     if (r.from !== null && r.from > date) continue;
     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
   }
@@ -91,7 +99,7 @@ export function gradeOn(grades: readonly GradeFrom[], date: string | null): stri
 
 /** A sheet's rates with one replaced or added: a grade and from-date that exist are replaced. */
 export function withRate(rates: readonly Rate[], saved: Rate): Rate[] {
-  return [...rates.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved].sort(
+  return [...rates.filter((r) => r.inherited || !(r.grade === saved.grade && r.from === saved.from)), saved].sort(
     (a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''),
   );
 }

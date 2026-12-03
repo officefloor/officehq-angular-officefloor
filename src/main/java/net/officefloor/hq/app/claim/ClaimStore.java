@@ -534,14 +534,20 @@ public class ClaimStore {
             return null;
         }
         java.sql.Date on = java.sql.Date.valueOf(date);
-        // the rate that would apply (latest from-date on or before the date) applies through its to-date only
-        List<java.math.BigDecimal> rate = jdbc.query("SELECT rate, to_date FROM grade_rate WHERE sheet_id = ? AND grade = ? "
-                + "AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1",
-                (rs, i) -> {
-                    java.sql.Date to = rs.getDate(2);
-                    return to != null && to.before(on) ? null : rs.getBigDecimal(1);
-                }, sheetId, grade, on);
-        return rate.isEmpty() ? null : rate.get(0);
+        // the sheet's own rate, else its parent's, then the parent's parent, up so many levels
+        for (String level : SettingsStore.lineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
+            // the rate that would apply (latest from-date on or before the date) applies through its to-date only
+            List<java.math.BigDecimal> rate = jdbc.query("SELECT rate, to_date FROM grade_rate WHERE sheet_id = ? AND grade = ? "
+                    + "AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1",
+                    (rs, i) -> {
+                        java.sql.Date to = rs.getDate(2);
+                        return to != null && to.before(on) ? null : rs.getBigDecimal(1);
+                    }, level, grade, on);
+            if (!rate.isEmpty() && rate.get(0) != null) {
+                return rate.get(0);
+            }
+        }
+        return null;
     }
 
     /** A claim on the sheet; null when the sheet has no such claim. */

@@ -41,6 +41,7 @@ import { People } from '../people/people';
             <p>Today: <strong data-testid="sheet-today">{{ today }}</strong></p>
           }
           <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
+          <p>Parent sheet: <strong data-testid="sheet-parent">{{ session.parent() ?? '' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form data-testid="sheet-today-form" (submit)="saveToday($event)">
             <label for="sheet-today-input">Change today (yyyy-mm-dd)</label>

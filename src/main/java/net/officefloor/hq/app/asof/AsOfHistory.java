@@ -38,7 +38,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * labelled with that last-changed today. A view of a date reads the latest snapshot labelled on or before it
  * (or the sheet as stored now, when last changed on or before it), puts it in place of the sheet's rows in a
  * transaction, sets the sheet's today to the date, runs the ordinary read, and rolls everything back — so
- * every figure is worked out exactly as it is for the live sheet, and nothing is written.
+ * every figure is worked out exactly as it is for the live sheet, and nothing is written. The sheet's parent
+ * sheets (whose rates fill in where it has none) are put in place as they stood at the end of the date too;
+ * the parent itself is kept on the sheet's own row outside the snapshots, so a view still shows it.
  */
 @Service
 public class AsOfHistory {
@@ -50,7 +52,7 @@ public class AsOfHistory {
     private static final LocalDate START = LocalDate.of(1, 1, 1);
 
     /** Columns of the sheet's own row that are not part of what it holds. */
-    private static final Set<String> SHEET_KEPT = Set.of("ID", "TODAY", "CHANGED_ON");
+    private static final Set<String> SHEET_KEPT = Set.of("ID", "TODAY", "CHANGED_ON", "PARENT");
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -89,7 +91,14 @@ public class AsOfHistory {
         try {
             return tx.execute(status -> {
                 status.setRollbackOnly();
-                put(sheetId, asOf);
+                // the parent sheets whose rates fill in are shown as they stood at the end of that date too
+                List<String> lineage = net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, sheetId,
+                        net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS);
+                for (String id : lineage) {
+                    if (id.equals(sheetId) || sheets.exists(id)) {
+                        put(id, asOf);
+                    }
+                }
                 return reader.get();
             });
         } finally {

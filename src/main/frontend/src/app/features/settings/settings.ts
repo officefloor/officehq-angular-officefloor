@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -162,6 +162,14 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (focus)="potDirty = true"
           (input)="pot.set(asValue($event)); potDirty = true; settingsError.set(null)"
         />
+        <label for="setting-parent">Parent sheet (its rates apply where this sheet has none; blank: none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parent()"
+          (focus)="parentDirty = true"
+          (input)="parent.set(asValue($event)); parentDirty = true; settingsError.set(null)"
+        />
         <label for="setting-entry-date">Entry date (yyyy-mm-dd; the default date of a new claim; blank: off, the sheet's today)</label>
         <input
           id="setting-entry-date"
@@ -267,6 +275,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
       <p>Grace days: <strong data-testid="setting-grace-days-current">{{ current().graceDays ?? '' }}</strong></p>
       <p>Pot: <strong data-testid="setting-pot-current">{{ current().pot ?? '' }}</strong></p>
+      <p>Parent sheet: <strong data-testid="setting-parent-current">{{ current().parent ?? '' }}</strong></p>
       <p>Entry date: <strong data-testid="setting-entry-date-current">{{ current().entryDate ?? '' }}</strong></p>
       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
       <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{{ inForce().proofThreshold ?? '' }}</strong></p>
@@ -402,6 +411,7 @@ export class Settings {
   protected readonly periodNumberingFrom = signal('');
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
+  protected readonly parent = signal('');
   protected readonly entryDate = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
@@ -422,6 +432,7 @@ export class Settings {
   protected periodNumberingFromDirty = false;
   protected graceDaysDirty = false;
   protected potDirty = false;
+  protected parentDirty = false;
   protected entryDateDirty = false;
   protected capDirty = false;
   protected proofThresholdDirty = false;
@@ -485,6 +496,9 @@ export class Settings {
     this.pot.set(s.pot ?? '');
     this.potDirty = false;
     this.session.setPot(s.pot ?? null);
+    this.parent.set(s.parent ?? '');
+    this.parentDirty = false;
+    this.session.setParent(s.parent ?? null);
     this.entryDate.set(s.entryDate ?? '');
     this.entryDateDirty = false;
     this.cap.set(s.cap ?? '');
@@ -642,6 +656,11 @@ export class Settings {
       this.settingsError.set('Enter a pot with up to two decimals, or leave it blank.');
       return;
     }
+    const parent = this.parent().trim();
+    if (this.parentDirty && parent === sheet) {
+      this.settingsError.set('A sheet cannot be its own parent.');
+      return;
+    }
     const entryDate = this.entryDate().trim();
     if (this.entryDateDirty && entryDate && !DATE.test(entryDate)) {
       this.settingsError.set('Enter an entry date as yyyy-mm-dd, or leave it blank.');
@@ -683,7 +702,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -725,11 +744,14 @@ export class Settings {
       proofThresholdBFrom: from('proof-threshold-B', thresholdChange('B') !== null),
       proofThresholdCFrom: from('proof-threshold-C', thresholdChange('C') !== null),
       pot: this.potDirty ? pot : null,
+      parent: this.parentDirty ? parent : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;
         if (this.session.sheetId() !== sheet) return;
+        const parentSent = this.parentDirty;
         this.showSettings(s);
+        if (parentSent) this.session.parentSaved();
       },
       error: (e: unknown) => {
         this.savingSettings = false;

@@ -72,7 +72,7 @@ public class Rollup {
         Context(String sheetId) {
             today = sheets.today(sheetId).toString();
             todayDate = java.time.LocalDate.parse(today);
-            rateList = rates.list(sheetId);
+            rateList = rates.effective(sheetId); // its parents' rates fill in where it has none
             claimList = claims.list(sheetId);
             // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
             floors = settings.history(sheetId, SettingsStore.FLOOR);

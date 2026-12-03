@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
@@ -886,6 +886,17 @@ export class People {
   private readonly watching = new Set<number>();
 
   constructor() {
+    // A saved parent changes the rates its sheets supply: read the rates again.
+    effect(() => {
+      if (this.session.inheritedChanges() === 0) return;
+      untracked(() => {
+        const sheet = this.session.sheetId();
+        if (!sheet) return;
+        this.ratesApi.list(sheet).subscribe((rates) => {
+          if (this.session.sheetId() === sheet) this.rates.set(rates);
+        });
+      });
+    });
     // Re-read the people every time a sheet is (re-)loaded.
     effect(() => {
       this.session.loads();
