@@ -111,6 +111,8 @@ export function statusAt(c: Pick<Claim, 'status' | 'log'>, date: string): ClaimS
     const m = LOG_LINE.exec(line);
     if (m && m[2] <= date) status = m[1] as ClaimStatus;
   }
+  // a voided settlement is reversed: its frozen figure leaves every total, whatever the day
+  if (status !== null && c.status === 'VOID' && c.log.some((l) => l.startsWith('SETTLED '))) return 'VOID';
   return status;
 }
 

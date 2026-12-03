@@ -114,10 +114,25 @@ public class ClaimStore {
         if (ClaimStatus.SETTLED.equals(transition.to()) && !approving && user.equals(claim.openedBy())) {
             throw new InvalidSheetRequestException("The user who opened a claim cannot settle it.");
         }
+        boolean reversing = ClaimStatus.SETTLED.equals(claim.status()) && ClaimStatus.VOID.equals(transition.to());
+        if (reversing) {
+            // only a steward reverses a settlement, and only within days of it (by the sheet's today)
+            if (!SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
+                throw new InvalidSheetRequestException("Only a steward can void a settled claim.");
+            }
+            String settledOn = ClaimStatus.settledOn(withLog(sheetId, claim));
+            java.time.LocalDate today = sheets.today(sheetId);
+            if (settledOn == null || today.isAfter(java.time.LocalDate.parse(settledOn)
+                    .plusDays(ClaimStatus.VOID_SETTLED_DAYS))) {
+                throw new InvalidSheetRequestException("A settled claim can be voided only within "
+                        + ClaimStatus.VOID_SETTLED_DAYS + " days of its settlement.");
+            }
+        }
         ClaimStatus.Transition made = transition;
         String number = claim.number();
         String openedBy = claim.openedBy();
-        java.math.BigDecimal settledDue = null;
+        // a voided settlement keeps its frozen figure on the claim; it counts in no total once VOID
+        java.math.BigDecimal settledDue = reversing && claim.due() != null ? new java.math.BigDecimal(claim.due()) : null;
         if (ClaimStatus.SETTLED.equals(transition.to())) {
             // settling (or approving) freezes the late charge in with the figure under it; a pending
             // claim's figure is live

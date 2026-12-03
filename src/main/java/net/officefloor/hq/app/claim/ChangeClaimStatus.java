@@ -45,7 +45,12 @@ public class ChangeClaimStatus {
         Claim changed = change.after();
         String event = change.made().event();
         String person = store.personName(sheet, changed.personId());
-        audit.record(ClaimAudit.statusLine(event, sheet, SignedInUser.name(user), person, changed, reason));
+        String line = ClaimAudit.statusLine(event, sheet, SignedInUser.name(user), person, changed, reason);
+        if (ClaimStatus.SETTLED.equals(change.before().status()) && ClaimStatus.VOID.equals(changed.status())) {
+            // a voided settlement reverses its frozen figure
+            line += " reversed=" + (change.before().due() != null ? change.before().due() : "n/a");
+        }
+        audit.record(line);
         if (ClaimStatus.SETTLED.equals(changed.status())) {
             Notify.watchers(audit, watches, sheet, SignedInUser.name(user), person, changed);
         }

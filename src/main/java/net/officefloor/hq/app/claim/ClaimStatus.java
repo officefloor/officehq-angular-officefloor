@@ -23,8 +23,11 @@ public final class ClaimStatus {
     /** A clerk's settle of a claim whose due is above the clerk limit ends here instead of SETTLED. */
     static final Transition PEND_IT = new Transition(List.of(OPEN), PENDING, "CLAIM_PENDING",
             "Only an open claim can be settled.");
-    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING), VOID, "CLAIM_VOIDED",
-            "Only a draft, open or pending claim can be voided.");
+    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING, SETTLED), VOID, "CLAIM_VOIDED",
+            "Only a draft, open, pending or settled claim can be voided.");
+
+    /** Days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
+    static final int VOID_SETTLED_DAYS = 7;
     private static final Transition APPROVE_IT = new Transition(List.of(PENDING), SETTLED, "CLAIM_APPROVED",
             "Only a pending claim can be approved.");
     private static final Transition REJECT_IT = new Transition(List.of(PENDING), OPEN, "CLAIM_REJECTED",
@@ -71,6 +74,10 @@ public final class ClaimStatus {
                 status = m.group(1);
             }
         }
+        // a voided settlement is reversed: its frozen figure leaves every total, whatever the day
+        if (status != null && VOID.equals(c.status()) && c.log().stream().anyMatch(l -> l.startsWith(SETTLED + " "))) {
+            return VOID;
+        }
         return status;
     }
 
@@ -88,6 +95,18 @@ public final class ClaimStatus {
     /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
     public static boolean bound(Claim c) {
         return c.stated() && !PENDING.equals(c.status());
+    }
+
+    /** The day (yyyy-mm-dd) a claim was last settled as its status log records it; null when never. */
+    public static String settledOn(Claim c) {
+        String date = null;
+        for (String line : c.log() == null ? List.<String>of() : c.log()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(line);
+            if (m.matches() && SETTLED.equals(m.group(1))) {
+                date = m.group(2);
+            }
+        }
+        return date;
     }
 
     private ClaimStatus() {
