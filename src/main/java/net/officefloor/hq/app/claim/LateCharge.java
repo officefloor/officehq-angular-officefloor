@@ -9,7 +9,8 @@ import java.util.function.Function;
 /**
  * The late charge on an overdue claim, worked out per 30-day boundary: for each full 30 days it is
  * overdue, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of
- * the claim's figure, rounded to cents like the claim's due (see {@link Rounding}), and the charges
+ * the claim's figure plus the charges of the boundaries before it (the charge compounds), rounded to
+ * cents like the claim's due (see {@link Rounding}), and the charges
  * added up; a boundary whose percent is 0.00 adds nothing. Never bound by a statement — it follows
  * the sheet's today until settling freezes it into the claim's due.
  */
@@ -35,7 +36,8 @@ public final class LateCharge {
             if (pct == null || pct.signum() == 0) {
                 continue;
             }
-            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, rounding));
+            // compounds: the percent is of the figure plus the charges of the boundaries before it
+            total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, rounding));
         }
         return total;
     }

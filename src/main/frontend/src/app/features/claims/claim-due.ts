@@ -84,7 +84,8 @@ function figureCents(
 /**
  * The late charge in cents on an OPEN or PENDING, overdue claim's figure, worked out per 30-day boundary:
  * for each full 30 days it is overdue (the days from `from` — its due-by plus its grade's grace — to the sheet's
- * today), the late percent in force on that boundary date (from plus 30, 60, 90 ... days) of the figure, rounded
+ * today), the late percent in force on that boundary date (from plus 30, 60, 90 ... days) of the figure plus the
+ * charges of the boundaries before it (the charge compounds), rounded
  * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
  */
 export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean, from: string = c.dueBy): number {
@@ -98,7 +99,7 @@ export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfU
   for (let i = 1; i <= periods; i++) {
     const pct = late.pctOn(fromDayNumber(dueByDay + i * LATE_PERIOD_DAYS));
     if (Number(pct) === 0) continue;
-    total += dueCents(figure, pct, halfUp) ?? 0;
+    total += dueCents(figure + total, pct, halfUp) ?? 0; // compounds on the charges before it
   }
   return total;
 }
