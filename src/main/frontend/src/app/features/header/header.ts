@@ -33,6 +33,7 @@ import { gradeOn } from '../people/grades';
         my crew total <strong data-testid="my-crew-due-total">{{ myCrewDue() ?? '' | fig }}</strong>,
         my reviews <strong data-testid="my-reviews-count">{{ myReviews() }}</strong>
       </p>
+      <p>Watched due total <strong data-testid="watched-due-total">{{ watchedDue() | fig }}</strong></p>
       <p aria-label="Steward's dashboard">
         Steward's dashboard: pending <strong data-testid="dash-pending-count">{{ dash()?.pending ?? '' }}</strong>,
         in review <strong data-testid="dash-review-count">{{ dash()?.review ?? '' }}</strong>,
@@ -155,6 +156,18 @@ export class HeaderCounters {
     if (!led.length) return null;
     const byId = new Map(list.map((p) => [p.id, p]));
     return formatCents(led.reduce((sum, c) => sum + crewDueCents(c, byId, this.claims), 0));
+  });
+
+  /** The due-totals of the people the signed-in user watches, added up (each as its row shows it, a person
+   *  whose due-total reads n/a adding nothing); 0.00 when watching no one. */
+  protected readonly watchedDue = computed(() => {
+    const watched = this.people.watched();
+    return formatCents(
+      this.people
+        .list()
+        .filter((p) => watched.has(p.id))
+        .reduce((sum, p) => sum + (this.claims.dueCents(p.id, p.grades) ?? 0), 0),
+    );
   });
 
   /** How many of the sheet's REVIEW claims are assigned to the signed-in user. */
