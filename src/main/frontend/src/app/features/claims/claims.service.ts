@@ -367,6 +367,13 @@ export class Claims {
     return formatCents(people.reduce((s, person) => s + this.shownPersonPeriodCents(p, person), 0));
   }
 
+  /** How many of the sheet's claims belong to a period (their due-by falls in it), VOID and DELETED left out. */
+  periodClaimsCount(p: { from: string; to: string }): number {
+    return this.list().filter(
+      (c) => c.dueBy >= p.from && c.dueBy <= p.to && c.status !== 'VOID' && c.status !== 'DELETED',
+    ).length;
+  }
+
   /**
    * A period's classic due-total: the figures (as shown now) of the claims whose due-by falls in it that
    * count by the live rules at their status now (OPEN, PENDING and SETTLED), each already rounded, skipping

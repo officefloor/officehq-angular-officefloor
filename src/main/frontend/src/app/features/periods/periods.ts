@@ -144,6 +144,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — cap <span data-testid="period-cap">{{ p.cap ?? '' | fig }}</span>
             — due total
             <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) | fig }}</span>
+            — claims <span data-testid="period-claims-count">{{ claims.periodClaimsCount(p) }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
             <button
               type="button"
