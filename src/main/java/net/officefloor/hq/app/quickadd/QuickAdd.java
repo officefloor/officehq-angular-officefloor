@@ -27,11 +27,12 @@ import org.springframework.web.bind.annotation.RequestHeader;
 public class QuickAdd {
     public void add(@PathVariable("sheetId") String sheetId, @Val QuickAddFields fields, PersonStore people,
             ClaimStore claims, PeriodStore periods, SheetStore sheets,
+            net.officefloor.hq.app.settings.SettingsStore settings,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<QuickAddResult> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
-        LocalDate today = sheets.today(sheet);
+        LocalDate today = settings.claimDate(sheet); // the entry date while set, else the sheet's today
         periods.refuseIfClosed(sheet, today);
 
         Person person = people.findByName(sheet, fields.person().name());

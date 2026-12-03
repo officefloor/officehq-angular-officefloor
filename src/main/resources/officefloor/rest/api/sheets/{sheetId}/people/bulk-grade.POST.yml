@@ -1,6 +1,3 @@
-guard:
-  class: net.officefloor.hq.app.settings.RefuseViewer
-  next: grade
 grade:
   class: net.officefloor.hq.app.person.BulkGradePeople
   govern: [ transaction ]

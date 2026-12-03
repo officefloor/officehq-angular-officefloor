@@ -68,6 +68,8 @@ export interface Settings {
   permissions: Record<string, string>;
   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
   graceDays: string | null;
+  /** The default date (yyyy-mm-dd) of a new claim in place of the sheet's today; null: off. */
+  entryDate: string | null;
   /** Every delegation of the steward role made on the sheet, in the order made. */
   delegations: Delegation[];
 }
@@ -106,6 +108,8 @@ export interface SettingsChange {
   permissions: Record<string, string>;
   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
   graceDays: string | null;
+  /** The default date of a new claim (yyyy-mm-dd); blank: off (the sheet's today); null: left as it is. */
+  entryDate: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

@@ -145,6 +145,16 @@ public class SaveSettings {
             }
             grace = Integer.parseInt(rawGrace);
         }
+        String rawEntry = request == null || request.entryDate() == null ? null : request.entryDate().trim();
+        java.time.LocalDate entryDate = null;
+        if (rawEntry != null && !rawEntry.isEmpty()) {
+            try {
+                entryDate = java.time.LocalDate.parse(rawEntry, java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd")
+                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetRequestException("Enter an entry date as yyyy-mm-dd, or leave it blank.");
+            }
+        }
         // each permission entry: a comma separated list of roles (clerk, steward); blank keeps the standing rule
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         java.util.Map<String, String> rawPerms = request == null || request.permissions() == null ? java.util.Map.of()
@@ -255,6 +265,12 @@ public class SaveSettings {
             store.setGraceDays(sheet, grace);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.GRACE_DAYS
                     + " value=" + (grace == null ? "" : String.valueOf(grace)));
+        }
+        // the entry date only decides the default date of a new claim: it moves no figure, so no roll-up lines follow
+        if (rawEntry != null) {
+            store.setEntryDate(sheet, entryDate);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ENTRY_DATE
+                    + " value=" + (entryDate == null ? "" : entryDate.toString()));
         }
         response.send(store.load(sheet));
     }

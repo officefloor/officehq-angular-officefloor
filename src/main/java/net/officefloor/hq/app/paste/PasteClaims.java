@@ -31,11 +31,12 @@ public class PasteClaims {
 
     public void paste(@PathVariable("sheetId") String sheetId, @Val PasteLines lines, PersonStore people,
             ClaimStore claims, PeriodStore periods, SheetStore sheets,
+            net.officefloor.hq.app.settings.SettingsStore settings,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<PasteResult> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
-        LocalDate today = sheets.today(sheet);
+        LocalDate today = settings.claimDate(sheet); // the entry date while set, else the sheet's today
 
         List<Planned> planned = new ArrayList<>();
         for (PasteLine line : lines.lines()) {

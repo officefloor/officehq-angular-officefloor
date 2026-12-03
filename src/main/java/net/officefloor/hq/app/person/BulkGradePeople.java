@@ -19,15 +19,20 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * POST /api/sheets/{sheetId}/people/bulk-grade: give each selected person, in list order (the order
  * they were added), the grade from the from-date, exactly as the person form would (keeping their
  * name and terms), each audited and rolled up as a single edit is. The grade and date are checked
- * first: when invalid, or nobody is selected, nothing is written.
+ * first: when invalid, or nobody is selected, nothing is written. Refused on an archived sheet; for a
+ * viewer it changes nobody (a count of 0), writing nothing.
  */
 public class BulkGradePeople {
     public void grade(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
             PersonStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
-            Audit audit, Rollup rollup, ObjectResponse<BulkGradeResult> response)
+            Audit audit, Rollup rollup, net.officefloor.hq.app.settings.SettingsStore settings,
+            ObjectResponse<BulkGradeResult> response)
             throws InvalidSheetRequestException, PersonConflictException {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
+        if (settings.isArchived(sheet)) {
+            throw new InvalidSheetRequestException("The sheet is archived: nothing on it can be changed.");
+        }
         Set<Long> ids = new LinkedHashSet<>();
         if (request != null && request.ids() != null) {
             for (Long id : request.ids()) {
@@ -45,6 +50,11 @@ public class BulkGradePeople {
         }
         if (found.isEmpty()) {
             throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
+        }
+        // a viewer changes nobody: the bulk grade answers that none was changed, writing nothing
+        if (settings.isViewer(sheet, by)) {
+            response.send(new BulkGradeResult(0, List.of()));
+            return;
         }
         List<Person> changed = new ArrayList<>();
         for (Person p : found) {

@@ -43,6 +43,9 @@ public class SettingsStore {
     /** Whole days after a period's to-date before a today change closes it; blank: off (not dated). */
     public static final String GRACE_DAYS = "grace-days";
 
+    /** The default date of a new claim in place of the sheet's today; blank: off (not dated). */
+    public static final String ENTRY_DATE = "entry-date";
+
     /** The actions whose roles the permission matrix sets (key perm-<action>; not dated). */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The standing rule of each action: the roles that may do it while its entry is blank. */
@@ -88,7 +91,8 @@ public class SettingsStore {
                 gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId),
                 graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)), delegations(sheetId),
-                noteThreshold == null ? null : noteThreshold.toPlainString());
+                noteThreshold == null ? null : noteThreshold.toPlainString(),
+                entryDate(sheetId) == null ? null : entryDate(sheetId).toString());
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -314,6 +318,26 @@ public class SettingsStore {
     public void setGraceDays(String sheetId, Integer days) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, GRACE_DAYS, days == null ? null : String.valueOf(days));
+    }
+
+    /** The entry date; null when blank (off). */
+    public LocalDate entryDate(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, ENTRY_DATE);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : LocalDate.parse(v);
+    }
+
+    public void setEntryDate(String sheetId, LocalDate date) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, ENTRY_DATE, date == null ? null : date.toString());
+    }
+
+    /** The default date of a new claim: the entry date while it is set, else the sheet's today. */
+    public LocalDate claimDate(String sheetId) {
+        LocalDate entry = entryDate(sheetId);
+        return entry != null ? entry : sheets.today(sheetId);
     }
 
     /** The cap in force on the sheet's today (two decimals): the most a person's due-total can be; null when there is none. */

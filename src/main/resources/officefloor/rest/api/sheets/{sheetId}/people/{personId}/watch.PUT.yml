@@ -1,3 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: watch
 watch:
   class: net.officefloor.hq.app.person.WatchPerson
   govern: [ transaction ]

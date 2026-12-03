@@ -17,13 +17,14 @@ import org.springframework.web.bind.annotation.RequestHeader;
 public class CreateClaim {
     public void create(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val ClaimFields fields, ClaimStore store, PeriodStore periods, SheetStore sheets, PersonStore people,
+            net.officefloor.hq.app.settings.SettingsStore settings,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response)
             throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long person = Ids.parse(personId, ClaimStore.NO_PERSON);
         ClaimFields dated = fields.date() != null ? fields
-                : fields.dated(sheets.today(sheet));
+                : fields.dated(settings.claimDate(sheet)); // the entry date while set, else the sheet's today
         periods.refuseIfClosed(sheet, dated.date());
         people.refuseIfRetiredBefore(sheet, person, dated.date());
         Rollup.Snapshot before = rollup.snapshot(sheet);
