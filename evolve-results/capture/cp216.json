@@ -1,0 +1,74 @@
+{
+  "checkpoint": 216,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    187,
+    191,
+    201,
+    213
+  ],
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "request": {
+    "spec": "Closing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClosing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e2f3681c7da64c7499d61947207dcad8d5ca8901",
+  "reset_sha": "",
+  "preagent_sha": "e808e843a316ef2439011c7086e71f93890ac54a",
+  "prev_sha": "e808e843a316ef2439011c7086e71f93890ac54a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1307348000000002,
+    "input_tokens": 46,
+    "output_tokens": 12735,
+    "cache_read_tokens": 1239174,
+    "cache_creation_tokens": 78502,
+    "num_turns": 24,
+    "duration_ms": 390303,
+    "duration_api_ms": 121903,
+    "model": "claude-opus-5-5",
+    "session_id": "3cbb1c96-9754-49eb-84da-95e5c351acfa",
+    "stop_reason": "success",
+    "result_text": "Closing or soft-closing a period now fixes every pool member's cut for that period at that moment, and reopening makes it live again. `bin/e2e` passes all 4 tests. Afterwards I only edited a doc comment and didn't re-run the tests.\n\n**How it works**\n- **Stored data:** migration `V110__period_pool_cuts.sql` adds a `pool_cuts` column to the `period` table. It holds, as JSON, the pools, the people (retirement and holds), the pot and the sheet's today at the moment of the close.\n- **Server:**\n  - A new `PoolCutFreezer` captures that state. `PeriodRepository.close` saves it on every close path: close, soft-close and auto-close. `reopen` clears it.\n  - The cut history (`PoolHistory`) returns the saved state for a closed or soft-closed period instead of rebuilding the pools as they stood at the period's to-date. Open periods work as before.\n- **Front end:** each history entry now carries the period's to-date, and the per-period cut cells (`pool-cut-<period>`) are ordered by it. Before, they were ordered by \"today\", which for a closed period would now be the close date.\n\n**Things you might not expect**\n- The fixed figure is the one shown live when the period closes. In the test, P1 ended with a pot of 10, but was closed later with a pot of 20, so its cut cell shows 10.00, not 5.00.\n- A period closed before its to-date now shows its fixed cut cell right away. Before, the cell only appeared once the to-date had passed. The test doesn't cover this case.\n- The saved state still recalculates through the same front-end cut calculation. If that calculation changes later, old closed periods would show different figures. Saving the finished cut figures instead would avoid this.\n- Cloning a sheet copies the saved JSON as it is, so person ids inside it would still point at the original sheet's people.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1307348000000002,
+        "num_turns": 24,
+        "duration_ms": 390303,
+        "duration_api_ms": 121903,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp216.agent.jsonl",
+  "agent_diff_file": "cp216.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

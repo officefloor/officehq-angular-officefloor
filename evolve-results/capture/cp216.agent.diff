@@ -1,0 +1,278 @@
+diff --git a/src/main/frontend/src/app/features/pools/pool-history.ts b/src/main/frontend/src/app/features/pools/pool-history.ts
+index 90edf655..dfab64d9 100644
+--- a/src/main/frontend/src/app/features/pools/pool-history.ts
++++ b/src/main/frontend/src/app/features/pools/pool-history.ts
+@@ -5,16 +5,20 @@ import { Session } from '../../core/session';
+ import { CutPerson, cutsOf } from './pool-cuts';
+ import { Pool } from './pools.service';
+ 
+-/** The pools, people and pot as they stood at the end of a period (its to-date the sheet's today then). */
++/**
++ * The pools, people and pot for a period: as they stood at its end (its to-date the sheet's today then), or — once
++ * it is closed or soft-closed — as they stood the moment it was, fixed from then on.
++ */
+ interface PeriodPools {
+   period: string;
+   today: string;
++  to: string;
+   pot: string | null;
+   pools: Pool[];
+   people: CutPerson[];
+ }
+ 
+-/** A period ended by the sheet's today, with each pool's members' cuts as they stood at its end. */
++/** A period with each pool's members' cuts for it: fixed at its close, or as they stood at its end. */
+ export interface PeriodCuts {
+   period: string;
+   /** By pool name then member key; a member with no cut then is absent. */
+@@ -22,7 +26,8 @@ export interface PeriodCuts {
+ }
+ 
+ /**
+- * The cut history: for every period whose to-date is on or before the sheet's today, each pool member's cut as
++ * The cut history: for every closed or soft-closed period, each pool member's cut fixed as it stood the moment it
++ * was closed; for every other period whose to-date is on or before the sheet's today, each pool member's cut as
+  * it stood at the end of that period (the pool, its members, the pot and the holds as they were then).
+  */
+ @Injectable({ providedIn: 'root' })
+@@ -33,10 +38,10 @@ export class PoolHistory {
+ 
+   private readonly raw = signal<PeriodPools[]>([]);
+ 
+-  /** The periods ended by the sheet's today, by to-date (earliest first), with their cuts. */
++  /** The closed periods and those ended by the sheet's today, by to-date (earliest first), with their cuts. */
+   readonly periods = computed<PeriodCuts[]>(() =>
+     [...this.raw()]
+-      .sort((a, b) => (a.today < b.today ? -1 : a.today > b.today ? 1 : 0))
++      .sort((a, b) => (a.to < b.to ? -1 : a.to > b.to ? 1 : 0))
+       .map((p) => ({ period: p.period, cuts: cutsOf(p.pools, p.people, p.pot, p.today) })),
+   );
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index cfa43cda..63558dcc 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -8,6 +8,8 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.Locale;
+ import java.util.Optional;
++import net.officefloor.hq.app.pool.PoolCutFreezer;
++import org.springframework.beans.factory.ObjectProvider;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.jdbc.core.RowMapper;
+ import org.springframework.stereotype.Repository;
+@@ -24,9 +26,21 @@ public class PeriodRepository {
+             rs.getBoolean("locked"));
+ 
+     private final JdbcTemplate jdbc;
++    private final ObjectProvider<PoolCutFreezer> freezer;
+ 
+-    public PeriodRepository(JdbcTemplate jdbc) {
++    public PeriodRepository(JdbcTemplate jdbc, ObjectProvider<PoolCutFreezer> freezer) {
+         this.jdbc = jdbc;
++        this.freezer = freezer;
++    }
++
++    /** The pools as they stood when each closed or soft-closed period of the sheet was, by period name (JSON). */
++    public Map<String, String> frozenPoolCuts(String sheetId) {
++        Map<String, String> out = new LinkedHashMap<>();
++        jdbc.query("SELECT name, pool_cuts FROM period WHERE sheet_id = ? AND pool_cuts IS NOT NULL "
++                + "AND (closed OR soft_closed) ORDER BY from_date, id", rs -> {
++                    out.put(rs.getString("name"), rs.getString("pool_cuts"));
++                }, sheetId);
++        return out;
+     }
+ 
+     /** The sheet's periods, by from-date. */
+@@ -149,8 +163,12 @@ public class PeriodRepository {
+     public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals,
+             Map<Long, BigDecimal> personCarried, boolean soft) {
+         String key = name.toLowerCase(Locale.ROOT);
+-        jdbc.update("UPDATE period SET closed = ?, soft_closed = ?, closed_total = ? WHERE sheet_id = ? AND name_key = ?",
+-                !soft, soft, total, sheetId, key);
++        // each pool member's cut for the period is fixed as it stands at this moment
++        String to = jdbc.queryForList("SELECT to_date FROM period WHERE sheet_id = ? AND name_key = ?", Date.class,
++                sheetId, key).stream().findFirst().map(d -> d.toLocalDate().toString()).orElse(null);
++        String poolCuts = freezer.getObject().freeze(sheetId, name, to);
++        jdbc.update("UPDATE period SET closed = ?, soft_closed = ?, closed_total = ?, pool_cuts = ? WHERE sheet_id = ? AND name_key = ?",
++                !soft, soft, total, poolCuts, sheetId, key);
+         jdbc.update("DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)",
+                 sheetId, key);
+         for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet()) {
+@@ -164,7 +182,7 @@ public class PeriodRepository {
+     public void reopen(String sheetId, String name) {
+         jdbc.update("DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ? AND name_key = ?)",
+                 sheetId, name.toLowerCase(Locale.ROOT));
+-        jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name_key = ?",
++        jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL, pool_cuts = NULL WHERE sheet_id = ? AND name_key = ?",
+                 sheetId, name.toLowerCase(Locale.ROOT));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolCutFreezer.java b/src/main/java/net/officefloor/hq/app/pool/PoolCutFreezer.java
+new file mode 100644
+index 00000000..e562bc66
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolCutFreezer.java
+@@ -0,0 +1,48 @@
++package net.officefloor.hq.app.pool;
++
++import java.sql.Date;
++import java.util.List;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.settings.SettingsRepository;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Component;
++import tools.jackson.databind.json.JsonMapper;
++
++/**
++ * Takes the pools, the people (retirement and holds) and the pot as they stand now, with the sheet's today, so
++ * a period closed (or soft-closed) now keeps each pool member's cut for it as it stood at that moment.
++ */
++@Component
++public class PoolCutFreezer {
++
++    private static final JsonMapper JSON = JsonMapper.builder().build();
++
++    private final PoolRepository pools;
++    private final PersonRepository people;
++    private final SettingsRepository settings;
++    private final JdbcTemplate jdbc;
++
++    public PoolCutFreezer(PoolRepository pools, PersonRepository people, SettingsRepository settings,
++            JdbcTemplate jdbc) {
++        this.pools = pools;
++        this.people = people;
++        this.settings = settings;
++        this.jdbc = jdbc;
++    }
++
++    /** The pools as they stand now for the period (its name and to-date), as stored JSON. */
++    public String freeze(String sheetId, String period, String to) {
++        String today = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId).stream()
++                .findFirst().map(d -> d.toLocalDate().toString()).orElse(null);
++        List<PoolHistoryResponse.PersonThen> now = people.list(sheetId).stream()
++                .map(p -> new PoolHistoryResponse.PersonThen(p.id(), p.retiredFrom(), p.holds())).toList();
++        String pot = settings.pot(sheetId).map(v -> v.setScale(2).toPlainString()).orElse(null);
++        return JSON.writeValueAsString(
++                new PoolHistoryResponse.PeriodPools(period, today, to, pot, pools.list(sheetId), now));
++    }
++
++    /** A stored freeze read back. */
++    public static PoolHistoryResponse.PeriodPools thaw(String json) {
++        return JSON.readValue(json, PoolHistoryResponse.PeriodPools.class);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
+index a300530e..0f6f1cc9 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolHistory.java
+@@ -5,6 +5,7 @@ import java.time.LocalDate;
+ import java.util.ArrayList;
+ import java.util.Comparator;
+ import java.util.List;
++import java.util.Map;
+ import net.officefloor.hq.app.asof.AsOfView;
+ import net.officefloor.hq.app.asof.SheetSnapshots;
+ import net.officefloor.hq.app.period.PeriodRepository;
+@@ -18,9 +19,10 @@ import org.springframework.transaction.TransactionDefinition;
+ import org.springframework.transaction.support.TransactionTemplate;
+ 
+ /**
+- * The pools as they stood at the end of each period whose to-date is on or before the sheet's today (or the
+- * screen's as-of date): the pools, their members, the people (retirement and holds) and the pot as they were then,
+- * with that day as the sheet's today. Read in a transaction of its own that is always rolled back.
++ * The pools for each period: for a closed or soft-closed one, as they stood the moment it was (see
++ * {@link PoolCutFreezer}); for any other whose to-date is on or before the sheet's today (or the screen's as-of
++ * date), as they stood at its end — the pools, their members, the people (retirement and holds) and the pot as
++ * they were then, with that day as the sheet's today. Read in a transaction of its own that is always rolled back.
+  */
+ @Service
+ public class PoolHistory {
+@@ -53,33 +55,47 @@ public class PoolHistory {
+             return List.of();
+         }
+         LocalDate today = asOfDate != null ? asOfDate : found.get(0).toLocalDate();
+-        // only start the (rolled back) read when some period has ended by today
+-        List<PeriodResponse> ended = periods.list(sheetId).stream()
+-                .filter(p -> p.to() != null && !LocalDate.parse(p.to()).isAfter(today)).toList();
+-        if (ended.isEmpty() && asOfDate == null) {
+-            return List.of();
++        if (asOfDate == null) {
++            Map<String, String> frozen = periods.frozenPoolCuts(sheetId);
++            // only start the (rolled back) read when some period not closed has ended by today
++            boolean anyLive = periods.list(sheetId).stream().anyMatch(p -> !frozen.containsKey(p.name())
++                    && p.to() != null && !LocalDate.parse(p.to()).isAfter(today));
++            if (!anyLive) {
++                return frozen.values().stream().map(PoolCutFreezer::thaw)
++                        .sorted(Comparator.comparing(PoolHistoryResponse.PeriodPools::to)).toList();
++            }
+         }
+         return rolledBack.execute(status -> {
+             status.setRollbackOnly();
+-            List<PeriodResponse> list = ended;
+             if (asOfDate != null) {
+                 snapshots.putBack(sheetId, asOfDate);
+-                list = periods.list(sheetId).stream()
+-                        .filter(p -> p.to() != null && !LocalDate.parse(p.to()).isAfter(asOfDate)).toList();
++            }
++            // a closed or soft-closed period keeps its pools as they stood the moment it was
++            Map<String, String> frozen = periods.frozenPoolCuts(sheetId);
++            List<PeriodResponse> list = periods.list(sheetId);
++            List<PoolHistoryResponse.PeriodPools> out = new ArrayList<>();
++            for (PeriodResponse period : list) {
++                String json = frozen.get(period.name());
++                if (json != null) {
++                    out.add(PoolCutFreezer.thaw(json));
++                }
+             }
+             // latest first: each put back is of an earlier day than the one before it
+-            List<PeriodResponse> latestFirst = new ArrayList<>(list);
++            List<PeriodResponse> latestFirst = new ArrayList<>(list.stream()
++                    .filter(p -> !frozen.containsKey(p.name()) && p.to() != null
++                            && !LocalDate.parse(p.to()).isAfter(today))
++                    .toList());
+             latestFirst.sort(Comparator.comparing(PeriodResponse::to).reversed());
+-            List<PoolHistoryResponse.PeriodPools> out = new ArrayList<>();
+             for (PeriodResponse period : latestFirst) {
+                 LocalDate end = LocalDate.parse(period.to());
+                 snapshots.putBack(sheetId, end);
+                 List<PoolHistoryResponse.PersonThen> then = people.list(sheetId).stream()
+                         .map(p -> new PoolHistoryResponse.PersonThen(p.id(), p.retiredFrom(), p.holds())).toList();
+                 String pot = settings.pot(sheetId).map(v -> v.setScale(2).toPlainString()).orElse(null);
+-                out.add(new PoolHistoryResponse.PeriodPools(period.name(), period.to(), pot, pools.list(sheetId),
+-                        then));
++                out.add(new PoolHistoryResponse.PeriodPools(period.name(), period.to(), period.to(), pot,
++                        pools.list(sheetId), then));
+             }
++            out.sort(Comparator.comparing(PoolHistoryResponse.PeriodPools::to));
+             return out;
+         });
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
+index 195aa16f..36f42c21 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolHistoryResponse.java
+@@ -10,8 +10,12 @@ public record PoolHistoryResponse(List<PeriodPools> periods) {
+     public record PersonThen(long id, String retiredFrom, List<HoldFrom> holds) {
+     }
+ 
+-    /** The pools, the people and the pot as they stood at the end of the period's to-date (its today then). */
+-    public record PeriodPools(String period, String today, String pot, List<PoolResponse> pools,
++    /**
++     * The pools, the people and the pot as they stood for the period (its to-date given): at the end of its
++     * to-date (its today then), or — once it is closed or soft-closed — at the moment it was (today the sheet's
++     * today then).
++     */
++    public record PeriodPools(String period, String today, String to, String pot, List<PoolResponse> pools,
+             List<PersonThen> people) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V110__period_pool_cuts.sql b/src/main/resources/db/migration/V110__period_pool_cuts.sql
+new file mode 100644
+index 00000000..c90eea06
+--- /dev/null
++++ b/src/main/resources/db/migration/V110__period_pool_cuts.sql
+@@ -0,0 +1,3 @@
++-- The pools, people and pot as they stood the moment a period was closed or soft-closed (JSON), so each pool
++-- member's cut for that period is fixed from then on; NULL while the period is open (reopening clears it).
++ALTER TABLE period ADD COLUMN pool_cuts CLOB;
