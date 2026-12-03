@@ -1,0 +1,128 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index e69db6cdf..9494d34d8 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -95,6 +95,23 @@ export function counts(c: Claim, held = false): boolean {
+   return c.status === 'SETTLED' || (isOpen(c) && !held);
+ }
+ 
++const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
++
++/**
++ * The status a claim had at the end of a day (yyyy-mm-dd) as its status log records it: that of its last
++ * line dated on or before it; null when it had none then (added after it). A claim with no log is taken
++ * at its status now.
++ */
++export function statusAt(c: Pick<Claim, 'status' | 'log'>, date: string): ClaimStatus | null {
++  if (!c.log?.length) return c.status;
++  let status: ClaimStatus | null = null;
++  for (const line of c.log) {
++    const m = LOG_LINE.exec(line);
++    if (m && m[2] <= date) status = m[1] as ClaimStatus;
++  }
++  return status;
++}
++
+ /** The whole cents of the claims that count toward the totals (`held`: whether the claim is held). */
+ export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
+   return claims.reduce((sum, c) => (counts(c, held(c)) ? sum + toCents(c.amount) : sum), 0);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 1892a44f7..41cf85591 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { forkJoin } from 'rxjs';
+ import { Session, errorText } from '../../core/session';
+ import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
+-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, toCents } from '../claims/claims-api';
++import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, statusAt, toCents } from '../claims/claims-api';
+ import { PersonClaims } from '../claims/person-claims';
+ import { ClaimSelection } from '../claims/claim-selection';
+ import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
+@@ -375,7 +375,7 @@ export class People {
+     return { count, cents };
+   });
+   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+-  /** Each person's live due-total per period in cents: the dues of their counted claims dated in it. */
++  /** Each person's live due-total per period in cents: the dues (as shown now) of their claims dated in it that counted at its end. */
+   private readonly livePersonPeriodCents = computed(() => {
+     const byPerson = new Map<number, Map<string, number>>();
+     const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
+@@ -383,10 +383,12 @@ export class People {
+     const floor = this.session.floorOn();
+     const late = this.session.late();
+     for (const c of this.claims()) {
+-      if (!counts(c, this.heldClaim(c, holds))) continue;
+       const period = periodOf(this.periods(), c.date);
+       const grades = gradesOf.get(c.personId);
+       if (period === null || grades === undefined) continue;
++      // counted by the status the claim had at the end of the period's last day
++      const status = statusAt(c, period.to);
++      if (status === null || !counts({ ...c, status }, this.heldClaim(c, holds))) continue;
+       const cents = byPerson.get(c.personId) ?? new Map<string, number>();
+       cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
+       byPerson.set(c.personId, cents);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 9547eb219..d3df6ed65 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -52,6 +52,37 @@ public final class ClaimStatus {
+         return !c.deferredOn(today) && counts(c.status(), p.heldOn(c.date()) && !bound(c));
+     }
+ 
++    private static final java.util.regex.Pattern LOG_LINE =
++            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=\\S*$");
++
++    /**
++     * The status a claim had at the end of the given day (yyyy-mm-dd) as its status log records it: the
++     * status of its last line dated on or before it; null when it had none then (added after it). A claim
++     * with no log at all is taken at its status now.
++     */
++    public static String statusAt(Claim c, String date) {
++        if (c.log() == null || c.log().isEmpty()) {
++            return c.status();
++        }
++        String status = null;
++        for (String line : c.log()) {
++            java.util.regex.Matcher m = LOG_LINE.matcher(line);
++            if (m.matches() && m.group(2).compareTo(date) <= 0) {
++                status = m.group(1);
++            }
++        }
++        return status;
++    }
++
++    /**
++     * Whether a person's claim counts in a period ending on the given day: by the status it had at the end
++     * of that day, left out when deferred (on the sheet's today) or held as the live rules say.
++     */
++    public static boolean countsAtEnd(Claim c, net.officefloor.hq.app.person.Person p, String today, String end) {
++        String status = statusAt(c, end);
++        return status != null && !c.deferredOn(today) && counts(status, p.heldOn(c.date()) && !bound(c));
++    }
++
+     /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
+     public static boolean bound(Claim c) {
+         return c.stated() && !PENDING.equals(c.status());
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 0fe0729d1..8bb932c59 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * POST /api/sheets/{sheetId}/periods/{periodName}/close: close a period, fixing its due-total (the
+- * figures of the counted claims dated in it) as it is now; audit it and answer with it.
++ * figures of the claims dated in it counted by their status at its end) as it is now; audit it and answer with it.
+  */
+ public class ClosePeriod {
+     public void close(@PathVariable("sheetId") String sheetId, @PathVariable("periodName") String periodName,
+@@ -39,7 +39,7 @@ public class ClosePeriod {
+         for (Claim c : claims.list(sheet)) {
+             LocalDate date = LocalDate.parse(c.date());
+             Person person = onSheet.get(c.personId());
+-            if (person == null || !ClaimStatus.counts(c, person, today) || date.isBefore(from) || date.isAfter(to)) {
++            if (person == null || !ClaimStatus.countsAtEnd(c, person, today, period.to()) || date.isBefore(from) || date.isAfter(to)) {
+                 continue;
+             }
+             BigDecimal figure = claims.shown(sheet, c);
