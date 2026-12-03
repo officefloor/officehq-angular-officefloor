@@ -1,0 +1,305 @@
+diff --git a/.tmp/e2e-trim.log b/.tmp/e2e-trim.log
+new file mode 100644
+index 000000000..6914555ec
+--- /dev/null
++++ b/.tmp/e2e-trim.log
+@@ -0,0 +1,13 @@
++Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/202611221-ao/tmp
++
++Running 4 tests using 1 worker
++
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › trim reaches more totals › trim reaches more totals (15.6s)
++  ✓  2 [chromium] › acceptance.spec.ts:148:7 › trim reaches more totals › trim reaches more totals scenario 1 (1.0m)
++  ✓  3 [chromium] › acceptance.spec.ts:906:7 › trim reaches more totals › trim reaches more totals scenario 2 (25.6s)
++  ✓  4 [chromium] › acceptance.spec.ts:1602:7 › trim reaches more totals › trim reaches more totals scenario 3 (31.7s)
++
++  Slow test file: [chromium] › acceptance.spec.ts (2.3m)
++  Consider splitting slow test files to speed up parallel execution
++  4 passed (2.3m)
++ 2192082
+\ No newline at end of file
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index f4c829654..9ebce0320 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -615,14 +615,26 @@ export class Claims {
+     return formatCents(this.personSplitCents(personId, grades).open);
+   }
+ 
+-  /** The sheet's settled-total: everyone's settled-total added up (not trimmed). */
++  /** A person's settled-total in cents. */
++  settledCents(personId: number, grades: GradeHistory): number {
++    return this.personSplitCents(personId, grades).settled;
++  }
++
++  /** A person's open-total in cents. */
++  openCents(personId: number, grades: GradeHistory): number {
++    return this.personSplitCents(personId, grades).open;
++  }
++
++  /** The sheet's settled-total: everyone's settled-total added up, trimmed (the single highest and lowest left
++   *  out when three or more people have one). */
+   sheetSettledTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+-    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).settled, 0));
++    return formatCents(trimmedSum(people.map((p) => this.personSplitCents(p.id, p.grades).settled)));
+   }
+ 
+-  /** The sheet's open-total: everyone's open-total added up (not trimmed). */
++  /** The sheet's open-total: everyone's open-total added up, trimmed (the single highest and lowest left out
++   *  when three or more people have one). */
+   sheetOpenTotal(people: readonly { id: number; grades: GradeHistory }[]): string {
+-    return formatCents(people.reduce((s, p) => s + this.personSplitCents(p.id, p.grades).open, 0));
++    return formatCents(trimmedSum(people.map((p) => this.personSplitCents(p.id, p.grades).open)));
+   }
+ 
+   /** A person's due-total, or n/a when their grade has no rate in force today and no settled claim keeps a figure. */
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 06361bdb2..d3653261d 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -10,6 +10,7 @@ import { crewDueCents } from '../crews/crews';
+ import { Settings } from '../settings/settings.service';
+ import { Grades } from '../grades/grades.service';
+ import { gradeOn } from '../people/grades';
++import { PoolCuts } from '../pools/pool-cuts';
+ 
+ // The sheet's headline counters, always on screen: everyone on the sheet (retired people included),
+ // the claims in each status (the summary's figures) and the sheet's due- and overdue-totals (the
+@@ -44,7 +45,10 @@ import { gradeOn } from '../people/grades';
+           Consolidated (this sheet and its descendants):
+           people <strong data-testid="consolidated-people-count">{{ c.people }}</strong>,
+           due total <strong data-testid="consolidated-due-total">{{ c.due | fig }}</strong>,
+-          overdue total <strong data-testid="consolidated-overdue-total">{{ c.overdue | fig }}</strong>
++          overdue total <strong data-testid="consolidated-overdue-total">{{ c.overdue | fig }}</strong>,
++          settled total <strong data-testid="consolidated-settled-total">{{ c.settled | fig }}</strong>,
++          open total <strong data-testid="consolidated-open-total">{{ c.open | fig }}</strong>,
++          cut total <strong data-testid="consolidated-cut-total">{{ c.cut | fig }}</strong>
+         </p>
+         <p>
+           Consolidated due total by grade:
+@@ -69,6 +73,7 @@ export class HeaderCounters {
+   private readonly session = inject(Session);
+   private readonly crews = inject(Crews);
+   private readonly settings = inject(Settings);
++  private readonly poolCuts = inject(PoolCuts);
+ 
+   /** Whether the signed-in user acts as a steward on the sheet's today (the as-of date while one is shown):
+    *  assigned the steward role, or holding a delegation of it over that day — as the store decides it. */
+@@ -98,7 +103,7 @@ export class HeaderCounters {
+   });
+ 
+   /** The sheet's own figures, as shown above (per grade and per status, as the summary shows them), with
+-   *  those of all its descendants added. The due- and overdue-totals are trimmed once over every person of the
++   *  those of all its descendants added. The due-, overdue-, settled-, open- and cut totals are trimmed once over every person of the
+    *  tree (the single highest and lowest figure left out when three or more have one); the people count counts
+    *  people whose names or aliases match (as names are compared) across the tree once; a sheet with no
+    *  children shows its own. While the sheet is shown as of a date, every sheet of the tree is taken as it
+@@ -114,8 +119,18 @@ export class HeaderCounters {
+         names: [p.name, ...(p.aliases ?? [])],
+         due: this.claims.dueTotal(p.id, p.grades),
+         overdue: this.claims.overdueTotal(p.id, p.grades),
++        settled: this.claims.settledCents(p.id, p.grades),
++        open: this.claims.openCents(p.id, p.grades),
++        cut: toCents(this.poolCuts.personTotal(p.id)),
++      })),
++      ...others.map((p) => ({
++        names: [p.name, ...(p.aliases ?? [])],
++        due: p.dueTotal,
++        overdue: p.overdueTotal,
++        settled: toCents(p.settledTotal ?? '0.00'),
++        open: toCents(p.openTotal ?? '0.00'),
++        cut: toCents(p.cutTotal ?? '0.00'),
+       })),
+-      ...others.map((p) => ({ names: [p.name, ...(p.aliases ?? [])], due: p.dueTotal, overdue: p.overdueTotal })),
+     ];
+     const dues = everyone.filter((p) => p.due !== 'n/a').map((p) => toCents(p.due));
+     const overdues = everyone.map((p) => toCents(p.overdue));
+@@ -123,6 +138,9 @@ export class HeaderCounters {
+       people: d.people ? distinctPeople(everyone.map((p) => p.names)) : list.length + d.peopleCount,
+       due: formatCents(trimmedSum(dues)),
+       overdue: formatCents(trimmedSum(overdues)),
++      settled: formatCents(trimmedSum(everyone.map((p) => p.settled))),
++      open: formatCents(trimmedSum(everyone.map((p) => p.open))),
++      cut: formatCents(trimmedSum(everyone.map((p) => p.cut))),
+       grades: this.gradeCodes().map((grade) => {
+         const own = list
+           .filter((p) => p.retiredFrom === null && (gradeOn(p.grades, today) ?? p.grade) === grade)
+diff --git a/src/main/frontend/src/app/features/people/people.service.ts b/src/main/frontend/src/app/features/people/people.service.ts
+index addf58a7b..a182e7fab 100644
+--- a/src/main/frontend/src/app/features/people/people.service.ts
++++ b/src/main/frontend/src/app/features/people/people.service.ts
+@@ -33,13 +33,17 @@ export interface DescendantFigures {
+   overdueCount?: number;
+ }
+ 
+-/** A person on a descendant sheet, with their due-total ("n/a" when none) and overdue-total. */
++/** A person on a descendant sheet, with their due-total ("n/a" when none), overdue-total, settled-total,
++ *  open-total and cut total. */
+ export interface DescendantPerson {
+   sheet: string;
+   name: string;
+   aliases: string[];
+   dueTotal: string;
+   overdueTotal: string;
++  settledTotal?: string;
++  openTotal?: string;
++  cutTotal?: string;
+ }
+ 
+ export interface Person {
+diff --git a/src/main/frontend/src/app/features/pools/pool-cuts.ts b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+index 1932219dd..646180a58 100644
+--- a/src/main/frontend/src/app/features/pools/pool-cuts.ts
++++ b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+@@ -141,11 +141,22 @@ export class PoolCuts {
+     return fromHundredths(this.personCents().get(id) ?? 0n);
+   }
+ 
+-  /** The sheet's cut total (two decimals): everyone's cut totals added up. */
++  /** The sheet's cut total (two decimals): everyone's cut totals added up, trimmed (the single highest and
++   *  lowest left out when three or more people have one). */
+   readonly sheetTotal = computed(() => {
+-    const ids = new Set(this.people.list().map((p) => p.id));
++    const cuts = this.personCents();
++    const figures = this.people.list().map((p) => cuts.get(p.id) ?? 0n);
+     let sum = 0n;
+-    for (const [id, c] of this.personCents()) if (ids.has(id)) sum += c;
++    for (const c of figures) sum += c;
++    if (figures.length >= 3) {
++      let max = figures[0];
++      let min = figures[0];
++      for (const c of figures) {
++        if (c > max) max = c;
++        if (c < min) min = c;
++      }
++      sum -= max + min;
++    }
+     return fromHundredths(sum);
+   });
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+index c3fb5c3af..32c4c621f 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/statement/DescendantsResponse.java
+@@ -8,7 +8,7 @@ package net.officefloor.hq.app.statement;
+  * due-totals of the people on it on each sheet's today (retired people left out) added up over the
+  * descendants; per status, the count of the descendants' claims in it. {@code people} holds each
+  * descendant person (every sheet's, in tree order): their name and aliases and their own due-total ("n/a"
+- * when none) and overdue-total — so the tree's figures can be trimmed once over all its people, and people
++ * when none) overdue-total, settled-total, open-total and cut total — so the tree's figures can be trimmed once over all its people, and people
+  * matching by name or alias counted once. {@code overdueCount}: the descendants' overdue claims that count
+  * (each sheet's rollup overdue count), added up — for the steward's dashboard over the tree.
+  */
+@@ -19,6 +19,6 @@ public record DescendantsResponse(int peopleCount, String dueTotal, String overd
+ 
+     /** A person on a descendant sheet: their name, their aliases and their figures as their sheet shows them. */
+     public record DescendantPerson(String sheet, String name, java.util.List<String> aliases, String dueTotal,
+-            String overdueTotal) {
++            String overdueTotal, String settledTotal, String openTotal, String cutTotal) {
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 504a2a1b6..ab46af33e 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -359,13 +359,20 @@ public final class Dues {
+      */
+     public static Map<Long, BigDecimal> shareParts(List<ClaimResponse> claims,
+             List<net.officefloor.hq.app.person.PersonResponse> people, Dues dues, String today) {
++        return shareParts(claims, people, dues, today, c -> true);
++    }
++
++    /** {@link #shareParts(List, List, Dues, String)} over only the claims the filter takes (e.g. by status). */
++    public static Map<Long, BigDecimal> shareParts(List<ClaimResponse> claims,
++            List<net.officefloor.hq.app.person.PersonResponse> people, Dues dues, String today,
++            java.util.function.Predicate<ClaimResponse> which) {
+         Map<Long, net.officefloor.hq.app.person.PersonResponse> byId = new java.util.HashMap<>();
+         for (net.officefloor.hq.app.person.PersonResponse p : people) {
+             byId.put(p.id(), p);
+         }
+         Map<Long, BigDecimal> out = new java.util.HashMap<>();
+         for (ClaimResponse c : claims) {
+-            if (c.shares() == null || c.shares().isEmpty()) {
++            if (c.shares() == null || c.shares().isEmpty() || !which.test(c)) {
+                 continue;
+             }
+             net.officefloor.hq.app.person.PersonResponse owner = byId.get(c.personId());
+diff --git a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+index 19b9fa92a..fd40b6390 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
++++ b/src/main/java/net/officefloor/hq/app/statement/LoadDescendants.java
+@@ -61,7 +61,8 @@ public class LoadDescendants {
+                     }
+                     if (f != null) {
+                         persons.add(new DescendantsResponse.DescendantPerson(child, p.name(),
+-                                p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal()));
++                                p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal(),
++                                f.settledTotal(), f.openTotal(), f.cutTotal()));
+                     }
+                     if (p.retiredFrom() != null || p.grade() == null || f == null || "n/a".equals(f.dueTotal())) {
+                         continue;
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 0bd19bbd6..a39e479e7 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -32,7 +32,8 @@ public class Rollup {
+      * A person's figures: claimed, due-total ("n/a" when none) and overdue-total, and their score (the due of their
+      * SETTLED claims that count and correct nothing, divided by 100, minus 5 per overdue claim that counts, rounded half to even).
+      */
+-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score, int overdueCount) {
++    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score, int overdueCount,
++            String settledTotal, String openTotal, String cutTotal) {
+     }
+ 
+     /** The figures of every person on a sheet, by id in the order they were added, and the sheet's totals. */
+@@ -70,14 +71,19 @@ public class Rollup {
+         List<BigDecimal> overdueFigures = new ArrayList<>();
+         List<PersonResponse> everyone = people.list(sheetId);
+         Map<Long, BigDecimal> parts = Dues.shareParts(all, everyone, dues, today);
+-        // the cap covers each person's due-total plus their cut total
+-        Map<Long, BigDecimal> cuts = cap == null ? Map.of()
+-                : PoolCuts.personTotals(pools.list(sheetId), everyone, settings.pot(sheetId).orElse(null), today);
++        Map<Long, BigDecimal> settledParts = Dues.shareParts(all, everyone, dues, today,
++                c -> "SETTLED".equals(c.status()));
++        Map<Long, BigDecimal> openParts = Dues.shareParts(all, everyone, dues, today, Dues::open);
++        // each person's cut total; the cap covers each person's due-total plus their cut total
++        Map<Long, BigDecimal> cuts = PoolCuts.personTotals(pools.list(sheetId), everyone,
++                settings.pot(sheetId).orElse(null), today);
+         for (PersonResponse p : everyone) {
+             List<ClaimResponse> mine = new ArrayList<>();
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             BigDecimal settled = BigDecimal.ZERO.setScale(2);
++            BigDecimal settledTotal = settledParts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
++            BigDecimal openTotal = openParts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
+             int overdueCount = 0;
+             boolean retired = p.retiredFrom() != null && today != null && today.compareTo(p.retiredFrom()) >= 0;
+             for (ClaimResponse c : all) {
+@@ -92,6 +98,16 @@ public class Rollup {
+                 }
+                 if (Dues.live(c, p.liveHolds(today))) {
+                     mine.add(c);
++                    if ("SETTLED".equals(c.status()) || Dues.open(c)) { // the settled- and open-totals
++                        BigDecimal d = dues.due(c, p.grades());
++                        if (d != null) {
++                            if (Dues.open(c)) {
++                                openTotal = openTotal.add(d);
++                            } else {
++                                settledTotal = settledTotal.add(d);
++                            }
++                        }
++                    }
+                     if ("SETTLED".equals(c.status()) && c.corrects() == null) { // a correction is not scored
+                         BigDecimal d = dues.due(c, p.grades());
+                         if (d != null) {
+@@ -123,7 +139,9 @@ public class Rollup {
+             }
+             figures.put(p.id(), new Figures(p.name(), claimed.toPlainString(),
+                     due == null ? "n/a" : due.toPlainString(), overdue.toPlainString(),
+-                    score(settled, overdueCount), overdueCount));
++                    score(settled, overdueCount), overdueCount, settledTotal.toPlainString(),
++                    openTotal.toPlainString(),
++                    cuts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2).toPlainString()));
+         }
+         return new Snapshot(figures, claimedTotal.toPlainString(), trimmedSum(dueFigures).toPlainString(),
+                 trimmedSum(overdueFigures).toPlainString());
