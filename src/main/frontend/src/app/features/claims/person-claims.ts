@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimsApi, formatCents, toCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
 import { dueCents } from '../rates/rates-api';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
@@ -48,6 +48,19 @@ import { dueCents } from '../rates/rates-api';
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
+            <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
+            <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
+              Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
+              Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <button type="button" data-testid="claim-void" (click)="act(c, 'void')">
+              Void<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            @if (actionError()?.id === c.id) {
+              <p role="alert" data-testid="claim-error">{{ actionError()?.text }}</p>
+            }
             <button type="button" data-testid="claim-edit" (click)="edit(c)">
               Edit<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -78,16 +91,38 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
+  /** The refusal of the last status change, shown on its claim. */
+  protected readonly actionError = signal<{ id: number; text: string } | null>(null);
   protected readonly claimed = computed(() =>
-    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
+    formatCents(countedCents(this.claims())),
   );
 
   protected readonly dueTotal = computed(() => showDue(
-    dueCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0), this.rate()),
+    dueCents(countedCents(this.claims()), this.rate()),
   ));
 
   protected dueOf(c: Claim): string {
     return showDue(dueCents(toCents(c.amount), this.rate()));
+  }
+
+  /** Open, settle or void a claim; the server refuses a change its status does not allow. */
+  protected act(c: Claim, action: ClaimAction): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    this.api.changeStatus(sheet, c.id, action).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
   }
 
   protected fieldId(field: string): string {
@@ -99,6 +134,7 @@ export class PersonClaims {
   }
 
   protected edit(c: Claim): void {
+    this.actionError.set(null);
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);

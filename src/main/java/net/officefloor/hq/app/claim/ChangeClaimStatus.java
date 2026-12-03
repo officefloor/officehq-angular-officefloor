@@ -1,0 +1,36 @@
+package net.officefloor.hq.app.claim;
+
+import java.util.Locale;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/**
+ * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open, settle or void a claim, audit it and answer
+ * with it. A change its current status does not allow is refused and writes nothing.
+ */
+public class ChangeClaimStatus {
+    public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+            @RequestBody ClaimStatusRequest request, ClaimStore store,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+            ObjectResponse<Claim> response) throws InvalidSheetRequestException {
+        String sheet = SheetIds.check(sheetId);
+        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
+        String action = request == null || request.action() == null ? ""
+                : request.action().trim().toLowerCase(Locale.ROOT);
+        ClaimStatus.Transition transition = ClaimStatus.transition(action);
+        if (transition == null) {
+            throw new InvalidSheetRequestException("Choose open, settle or void.");
+        }
+        Claim changed = store.changeStatus(sheet, id, transition);
+        audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
+                + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
+                + changed.date());
+        response.send(changed);
+    }
+}

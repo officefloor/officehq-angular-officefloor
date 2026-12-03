@@ -9,6 +9,23 @@ export interface Claim {
   amount: string;
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+/** A claim starts DRAFT, is opened (OPEN) then settled (SETTLED); a DRAFT or OPEN claim can be voided (VOID). */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A change of a claim's status. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Whether a claim counts toward claimed, due and every total: only OPEN and SETTLED ones do. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
+}
+
+/** The whole cents of the claims that count toward the totals. */
+export function countedCents(claims: readonly Claim[]): number {
+  return claims.reduce((sum, c) => (counts(c) ? sum + toCents(c.amount) : sum), 0);
 }
 
 /** A claim as entered: a blank date takes the sheet's today. */
@@ -38,6 +55,10 @@ export class ClaimsApi {
 
   update(sheetId: string, id: number, claim: ClaimInput): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}`, claim);
+  }
+
+  changeStatus(sheetId: string, id: number, action: ClaimAction): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action });
   }
 }
 

@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person } from './people-api';
-import { Claim, ClaimsApi, formatCents, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, countedCents, formatCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { Rate, RatesApi, dueCents } from '../rates/rates-api';
 import { Rates } from '../rates/rates';
@@ -97,13 +97,13 @@ export class People {
     return by;
   });
   protected readonly claimedTotal = computed(() =>
-    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
+    formatCents(countedCents(this.claims())),
   );
   /** Everyone's due-total added up, skipping those whose grade has no rate. */
   protected readonly dueTotal = computed(() => {
     let total = 0;
     for (const p of this.people()) {
-      const claimed = this.claimsOf(p.id).reduce((sum, c) => sum + toCents(c.amount), 0);
+      const claimed = countedCents(this.claimsOf(p.id));
       total += dueCents(claimed, this.rates().get(p.grade) ?? null) ?? 0;
     }
     return formatCents(total);

@@ -1,0 +1,39 @@
+package net.officefloor.hq.app.claim;
+
+import java.util.List;
+import java.util.Set;
+
+/** A claim's statuses and the changes allowed between them. */
+public final class ClaimStatus {
+    public static final String DRAFT = "DRAFT";
+    public static final String OPEN = "OPEN";
+    public static final String SETTLED = "SETTLED";
+    public static final String VOID = "VOID";
+
+    /** A status change: the statuses it may start from, the status it ends in and its audit event. */
+    public record Transition(List<String> from, String to, String event, String refusal) {
+    }
+
+    private static final Transition OPEN_IT = new Transition(List.of(DRAFT), OPEN, "CLAIM_OPENED",
+            "Only a draft claim can be opened.");
+    private static final Transition SETTLE_IT = new Transition(List.of(OPEN), SETTLED, "CLAIM_SETTLED",
+            "Only an open claim can be settled.");
+    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN), VOID, "CLAIM_VOIDED",
+            "Only a draft or open claim can be voided.");
+
+    /** Statuses that count toward claimed and due totals. */
+    public static final Set<String> COUNTED = Set.of(OPEN, SETTLED);
+
+    private ClaimStatus() {
+    }
+
+    /** The change for an action (open, settle, void); null when there is no such action. */
+    static Transition transition(String action) {
+        return switch (action) {
+            case "open" -> OPEN_IT;
+            case "settle" -> SETTLE_IT;
+            case "void" -> VOID_IT;
+            default -> null;
+        };
+    }
+}
