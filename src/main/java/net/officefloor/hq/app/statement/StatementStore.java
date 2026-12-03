@@ -30,8 +30,11 @@ public class StatementStore {
     private final ClaimStore claims;
     private final SheetStore sheets;
     private final SettingsStore settings;
+    private final AsOfStore history;
 
-    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings) {
+    public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings,
+            AsOfStore history) {
+        this.history = history;
         this.settings = settings;
         this.people = people;
         this.claims = claims;
@@ -66,6 +69,101 @@ public class StatementStore {
         BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today)
                 ? SettingsStore.capped(total, settings.cap(sheetId)) : null; // at most the cap
         Person now = people.recordStatement(sheetId, person, dueTotal, today);
+        return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
+    }
+
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=(\\S*)$");
+
+    /**
+     * Take a person's statement as of a date on or before the sheet's today: it binds the claims of theirs
+     * that counted at the end of that date to their figures as they stood then (every change made while the
+     * sheet's today was on or before that date counts, every later change does not; the date stands in for
+     * the sheet's today in every figure), and leaves every other claim of theirs unstated. Refused, writing
+     * nothing, for a date after the sheet's today or one before the person was on the sheet.
+     */
+    public Taken takeAsOf(String sheetId, long personId, LocalDate asOf) throws InvalidSheetRequestException {
+        Person person = people.lockForStatement(sheetId, personId);
+        if (person == null) {
+            throw new InvalidSheetRequestException(NO_PERSON);
+        }
+        LocalDate today = sheets.today(sheetId);
+        if (asOf.isAfter(today)) {
+            throw new InvalidSheetRequestException(
+                    "A statement cannot be taken as of a date after the sheet's today (" + today + ").");
+        }
+        AsOfStore.PersonThen then = history.person(sheetId, personId, asOf);
+        if (then == null) {
+            throw new InvalidSheetRequestException(NO_PERSON);
+        }
+        if (!then.existed(asOf)) {
+            throw new InvalidSheetRequestException(person.name() + " was not on the sheet on " + asOf + ".");
+        }
+        LocalDate lastMade = history.lastStatementMadeOn(sheetId, personId);
+        boolean bindingThen = lastMade != null && !lastMade.isAfter(asOf);
+        SettingsStore.History floors = history.setting(sheetId, SettingsStore.FLOOR, asOf);
+        SettingsStore.History latePcts = history.setting(sheetId, SettingsStore.LATE_PCT, asOf);
+        java.util.function.Function<LocalDate, BigDecimal> latePct =
+                d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        boolean anyFigure = false;
+        int counted = 0;
+        List<long[]> unbind = new java.util.ArrayList<>();
+        List<Object[]> bind = new java.util.ArrayList<>();
+        for (Claim c : claims.listOfPerson(sheetId, personId)) {
+            String status = null;
+            String settledDue = null;
+            for (String line : c.log()) {
+                java.util.regex.Matcher m = LOG_LINE.matcher(line);
+                if (m.matches() && m.group(2).compareTo(asOf.toString()) <= 0) {
+                    status = m.group(1);
+                    settledDue = m.group(3);
+                }
+            }
+            if (c.log().isEmpty()) {
+                status = c.status();
+                settledDue = c.due();
+            }
+            boolean bound = bindingThen && c.stated() && !ClaimStatus.PENDING.equals(status);
+            boolean counts = status != null
+                    && !(ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
+                            && c.deferredUntil().compareTo(asOf.toString()) > 0)
+                    && ClaimStatus.counts(status, then.heldOn(c.date(), asOf) && !bound);
+            if (!counts) {
+                unbind.add(new long[] { c.id() });
+                continue;
+            }
+            LocalDate date = LocalDate.parse(c.date());
+            BigDecimal figure;
+            BigDecimal shown;
+            if (ClaimStatus.SETTLED.equals(status)) {
+                figure = settledDue == null || "n/a".equals(settledDue) ? null : new BigDecimal(settledDue);
+                shown = figure;
+            } else {
+                figure = bound
+                        ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
+                        : claims.figureAt(sheetId, c,
+                                history.rateOn(sheetId, history.gradeOn(sheetId, personId, date, asOf), date, asOf));
+                shown = claims.shownOn(sheetId, c, status, figure, asOf, latePct,
+                        floors.decimalOn(date, SettingsStore.DEFAULT_FLOOR));
+            }
+            if (shown != null) {
+                total = total.add(shown);
+                anyFigure = true;
+            }
+            bind.add(new Object[] { c.id(), figure });
+            counted++;
+        }
+        for (long[] u : unbind) {
+            claims.bind(sheetId, u[0], false, null);
+        }
+        for (Object[] b : bind) {
+            claims.bind(sheetId, (Long) b[0], true, (BigDecimal) b[1]);
+        }
+        boolean hasRate = history.rateOn(sheetId, history.gradeOn(sheetId, personId, asOf, asOf), asOf, asOf) != null;
+        BigDecimal cap = history.setting(sheetId, SettingsStore.CAP, asOf).decimalOn(asOf, null);
+        BigDecimal dueTotal = anyFigure || hasRate ? SettingsStore.capped(total, cap) : null;
+        Person now = people.recordStatement(sheetId, person, dueTotal, asOf, today);
         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
     }
 

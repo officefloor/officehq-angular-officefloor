@@ -10,9 +10,11 @@ import org.springframework.stereotype.Service;
 public class RateStore {
 
     private final JdbcTemplate jdbc;
+    private final net.officefloor.hq.app.sheet.SheetStore sheets;
 
-    public RateStore(JdbcTemplate jdbc) {
+    public RateStore(JdbcTemplate jdbc, net.officefloor.hq.app.sheet.SheetStore sheets) {
         this.jdbc = jdbc;
+        this.sheets = sheets;
     }
 
     /** The sheet's rates, by grade then from-date (the one from the start first). */
@@ -39,6 +41,9 @@ public class RateStore {
             jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
                     sheetId, fields.grade(), fields.rate(), from, to);
         }
+        jdbc.update("INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on) "
+                + "VALUES (?, ?, ?, ?, ?, ?)", sheetId, fields.grade(), fields.rate(), from, to,
+                Date.valueOf(sheets.today(sheetId)));
         return new Rate(fields.grade(), fields.rate().toPlainString(),
                 fields.from() == null ? null : fields.from().toString(),
                 fields.to() == null ? null : fields.to().toString());
@@ -47,5 +52,6 @@ public class RateStore {
     /** Remove every rate (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM grade_rate");
+        jdbc.update("DELETE FROM grade_rate_history");
     }
 }

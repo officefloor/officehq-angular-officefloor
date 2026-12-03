@@ -20,7 +20,7 @@ export interface Person {
   statementCount: number;
   /** The last statement's due-total (two decimals); null when none was taken or it was n/a. */
   statedTotal: string | null;
-  /** The last statement's date (the sheet's today when taken); null when none was taken. */
+  /** The last statement's date (the sheet's today when taken, or the date it was taken as of); null when none was taken. */
   statementDate: string | null;
   /** The date they are retired from; null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
@@ -89,9 +89,10 @@ export class PeopleApi {
     return this.http.post<Person>(this.base(sheetId), person);
   }
 
-  /** Take a person's statement. */
-  statement(sheetId: string, id: number): Observable<StatementResult> {
-    return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement`, {});
+  /** Take a person's statement: now, or as of a date (yyyy-mm-dd) on or before the sheet's today. */
+  statement(sheetId: string, id: number, asOf: string | null = null): Observable<StatementResult> {
+    const query = asOf ? `?asof=${encodeURIComponent(asOf)}` : '';
+    return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement${query}`, {});
   }
 
   /** Cancel a person's last statement (a steward only). */

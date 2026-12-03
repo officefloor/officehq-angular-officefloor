@@ -232,7 +232,16 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                 <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>
                 <p>Last stated due: <span data-testid="person-stated-total">{{ statedTotalOf(p) }}</span></p>
                 <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
-                <button type="button" data-testid="person-statement" (click)="takeStatement(p)">
+                <label [for]="'person-statement-asof-' + p.id">Statement as of (yyyy-mm-dd; blank: now)</label>
+                <input
+                  #statementAsOf
+                  [id]="'person-statement-asof-' + p.id"
+                  data-testid="person-statement-asof"
+                  inputmode="numeric"
+                  placeholder="yyyy-mm-dd"
+                  (input)="clearRowError(p.id)"
+                />
+                <button type="button" data-testid="person-statement" (click)="takeStatement(p, statementAsOf)">
                   Take statement<span class="visually-hidden"> for {{ p.name }}</span>
                 </button>
                 <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)">
@@ -637,8 +646,9 @@ export class People {
   }
 
   /** Take a person's statement: their row and claims then show what it bound. */
-  protected takeStatement(p: Person): void {
-    this.stateAction(p, (sheet) => this.api.statement(sheet, p.id));
+  protected takeStatement(p: Person, asOfInput: HTMLInputElement): void {
+    const asOf = asOfInput.value.trim();
+    this.stateAction(p, (sheet) => this.api.statement(sheet, p.id, asOf || null), () => (asOfInput.value = ''));
   }
 
   /** Cancel a person's last statement (stewards only): its claims are live again, the row shows the one before. */
@@ -646,7 +656,7 @@ export class People {
     this.stateAction(p, (sheet) => this.api.cancelStatement(sheet, p.id));
   }
 
-  private stateAction(p: Person, call: (sheet: string) => Observable<StatementResult>): void {
+  private stateAction(p: Person, call: (sheet: string) => Observable<StatementResult>, done?: () => void): void {
     this.rowError.set(null);
     this.patronError.set(null);
     const sheet = this.session.sheetId();
@@ -659,6 +669,7 @@ export class People {
     call(sheet).subscribe({
       next: ({ person, claims }) => {
         this.stating.delete(p.id);
+        done?.();
         if (this.session.sheetId() !== sheet) return;
         this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
         this.claims.update((list) =>
@@ -667,6 +678,7 @@ export class People {
       },
       error: (e: unknown) => {
         this.stating.delete(p.id);
+        done?.();
         if (this.session.sheetId() !== sheet) return;
         this.rowError.set({ id: p.id, text: errorText(e) });
       },

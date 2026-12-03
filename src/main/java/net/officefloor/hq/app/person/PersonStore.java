@@ -113,6 +113,8 @@ public class PersonStore {
             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)",
                     sheetId, personId, grade, date);
         }
+        jdbc.update("INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on) VALUES (?, ?, ?, ?, ?)",
+                sheetId, personId, grade, date, java.sql.Date.valueOf(sheets.today(sheetId)));
     }
 
     static final String SELF_PATRON = "A person cannot be their own patron.";
@@ -159,8 +161,8 @@ public class PersonStore {
      * the date); null when there is no such person.
      */
     public Person retire(String sheetId, long id, java.time.LocalDate from) {
-        int n = jdbc.update("UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
-                java.sql.Date.valueOf(from), id, sheetId);
+        int n = jdbc.update("UPDATE person SET retired_from = ?, retired_on = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
+                java.sql.Date.valueOf(from), java.sql.Date.valueOf(sheets.today(sheetId)), id, sheetId);
         return n == 0 ? null : find(sheetId, id);
     }
 
@@ -173,8 +175,9 @@ public class PersonStore {
         if (n == 0) {
             return null;
         }
-        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
-                sheetId, id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to));
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to),
+                java.sql.Date.valueOf(sheets.today(sheetId)));
         return find(sheetId, id);
     }
 
@@ -214,16 +217,18 @@ public class PersonStore {
         String key = nameKey(fields.name());
         checkNameFree(sheetId, key, null);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        java.sql.Date addedOn = java.sql.Date.valueOf(sheets.today(sheetId));
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, name_key, grade, terms) VALUES (?, ?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on) VALUES (?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS);
                 ps.setString(1, sheetId);
                 ps.setString(2, fields.name());
                 ps.setString(3, key);
                 ps.setString(4, fields.grade());
                 ps.setObject(5, fields.terms(), java.sql.Types.INTEGER);
+                ps.setDate(6, addedOn);
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {
@@ -287,11 +292,17 @@ public class PersonStore {
     /** Record a statement taken for a person: one more, with its due-total (null = n/a) and date. */
     public Person recordStatement(String sheetId, Person person, java.math.BigDecimal dueTotal,
             java.time.LocalDate date) {
+        return recordStatement(sheetId, person, dueTotal, date, sheets.today(sheetId));
+    }
+
+    /** Record a statement dated on the date, taken while the sheet's today was madeOn. */
+    public Person recordStatement(String sheetId, Person person, java.math.BigDecimal dueTotal,
+            java.time.LocalDate date, java.time.LocalDate madeOn) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                 + " WHERE id = ? AND sheet_id = ?", dueTotal, java.sql.Date.valueOf(date), person.id(), sheetId);
-        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date)"
-                + " VALUES (?, ?, ?, ?, ?)", sheetId, person.id(), person.statementCount() + 1, dueTotal,
-                java.sql.Date.valueOf(date));
+        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date, made_on)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, person.id(), person.statementCount() + 1, dueTotal,
+                java.sql.Date.valueOf(date), java.sql.Date.valueOf(madeOn));
         return find(sheetId, person.id());
     }
 
@@ -316,6 +327,7 @@ public class PersonStore {
     public void clear() {
         jdbc.update("DELETE FROM person_patron");
         jdbc.update("DELETE FROM person_grade");
+        jdbc.update("DELETE FROM person_grade_history");
         jdbc.update("DELETE FROM person_hold");
         jdbc.update("DELETE FROM person_statement");
         jdbc.update("DELETE FROM person");

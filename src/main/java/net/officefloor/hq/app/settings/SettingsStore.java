@@ -224,6 +224,9 @@ public class SettingsStore {
         jdbc.update("MERGE INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_value) "
                 + "KEY (sheet_id, setting_key, from_date) VALUES (?, ?, ?, ?)", sheetId, key,
                 java.sql.Date.valueOf(from), value);
+        jdbc.update("INSERT INTO sheet_setting_dated_history (sheet_id, setting_key, from_date, setting_value, made_on) "
+                + "VALUES (?, ?, ?, ?, ?)", sheetId, key, java.sql.Date.valueOf(from), value,
+                java.sql.Date.valueOf(sheets.today(sheetId)));
     }
 
     /** The clerk limit in force on the sheet's today (two decimals); null when there is no limit. */
@@ -335,5 +338,6 @@ public class SettingsStore {
         jdbc.update("DELETE FROM sheet_delegation");
         jdbc.update("DELETE FROM sheet_setting");
         jdbc.update("DELETE FROM sheet_setting_dated");
+        jdbc.update("DELETE FROM sheet_setting_dated_history");
     }
 }

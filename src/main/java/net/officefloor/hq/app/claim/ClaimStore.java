@@ -369,6 +369,31 @@ public class ClaimStore {
         return SettingsStore.floored(charged, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
     }
 
+    /** A claim's rate figure at the given rate (no floor, no late charge); null when no rate applies. */
+    public java.math.BigDecimal figureAt(String sheetId, Claim claim, java.math.BigDecimal rate) {
+        if (rate == null) {
+            return null;
+        }
+        return new java.math.BigDecimal(claim.amount()).multiply(rate)
+                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, rounding(sheetId, claim));
+    }
+
+    /**
+     * The due a claim of the given status showed on a past day from the figure under it: the late charge
+     * as it was on that day (at the late percents then) on top, and the floor then on its date applied last.
+     * A correction has neither.
+     */
+    public java.math.BigDecimal shownOn(String sheetId, Claim claim, String status, java.math.BigDecimal figure,
+            java.time.LocalDate day, java.util.function.Function<java.time.LocalDate, java.math.BigDecimal> latePct,
+            java.math.BigDecimal floor) {
+        if (claim.correction()) {
+            return figure;
+        }
+        java.math.BigDecimal charged = LateCharge.withCharge(figure, status, claim.dueBy(), day, latePct,
+                rounding(sheetId, claim));
+        return SettingsStore.floored(charged, floor);
+    }
+
     /** Whether the person's grade in force on the date has a rate in force on that date. */
     public boolean hasRate(String sheetId, long personId, java.time.LocalDate date) {
         return rateOn(sheetId, personId, date) != null;
