@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** Split a paste into its lines and check each by the claim form's rules before anything is written. */
 public class ValidatePaste {
+    private static final java.util.regex.Pattern REF = java.util.regex.Pattern.compile("(.*\\S) #(\\S+)\\s*");
+
     public void validate(@RequestBody PasteRequest request, Out<PasteLines> lines) throws InvalidSheetRequestException {
         String text = request == null || request.text() == null ? "" : request.text();
         String[] raw = text.split("\r?\n|\r", -1);
@@ -30,8 +32,16 @@ public class ValidatePaste {
             }
             String date = parts.length > 2 ? parts[2] : "";
             String note = parts.length > 3 ? parts[3] : "";
+            // a note ending ` #<reference>` gives the claim's reference: that part is not the note
+            String ref = null;
+            java.util.regex.Matcher m = REF.matcher(note);
+            if (m.matches()) {
+                note = m.group(1);
+                ref = m.group(2);
+            }
             try {
-                checked.add(new PasteLine(number, name, ClaimRules.check(new ClaimRequest(parts[1], date, note))));
+                checked.add(new PasteLine(number, name,
+                        ClaimRules.check(new ClaimRequest(parts[1], date, note, null, ref))));
             } catch (InvalidSheetRequestException e) {
                 throw new InvalidSheetRequestException("Line " + number + ": " + e.getMessage());
             }

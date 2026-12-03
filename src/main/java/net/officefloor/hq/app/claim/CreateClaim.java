@@ -31,7 +31,8 @@ public class CreateClaim {
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim added = store.add(sheet, person, dated, SignedInUser.name(user));
         audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
-                + store.personName(sheet, added.personId()) + " amount=" + added.amount() + " date=" + added.date());
+                + store.personName(sheet, added.personId()) + " amount=" + added.amount() + " date=" + added.date()
+                + (added.ref() != null ? " ref=" + added.ref() : ""));
         if (added.lateEntry()) {
             audit.record("LATE_ENTRY sheet=" + sheet + " by=" + SignedInUser.name(user) + " person=" + store.personName(sheet, added.personId())
                     + " amount=" + added.amount() + " date=" + added.date());

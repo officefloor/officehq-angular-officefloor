@@ -102,7 +102,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
         }
       </form>
       <form data-testid="paste-form" aria-label="Paste claims" (submit)="pasteSubmit($event)">
-        <label for="paste-claims">Paste claims (one per line: name,amount,date,note)</label>
+        <label for="paste-claims">Paste claims (one per line: name,amount,date,note; end the note with " #ref" to give a reference)</label>
         <textarea
           id="paste-claims"
           data-testid="paste-claims"

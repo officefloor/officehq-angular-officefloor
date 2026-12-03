@@ -57,6 +57,10 @@ public final class ClaimRules {
         if (value.signum() >= 0 && corrects != null) {
             throw new InvalidSheetRequestException("Only a negative amount can correct a claim.");
         }
-        return new ClaimFields(value, date, note, corrects);
+        String rawRef = request.ref() == null ? "" : request.ref().trim();
+        if (rawRef.length() > 250) {
+            throw new InvalidSheetRequestException("Enter a reference of at most 250 characters.");
+        }
+        return new ClaimFields(value, date, note, corrects, rawRef.isEmpty() ? null : rawRef);
     }
 }

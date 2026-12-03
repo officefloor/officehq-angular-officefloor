@@ -55,6 +55,13 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
         [value]="corrects()"
         (input)="corrects.set(asValue($event)); clearErrors()"
       />
+      <label [for]="fieldId('ref')">External reference</label>
+      <input
+        [id]="fieldId('ref')"
+        data-testid="claim-form-ref"
+        [value]="ref()"
+        (input)="ref.set(asValue($event)); clearErrors()"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}<span class="visually-hidden"> for {{ personName() }}</span>
       </button>
@@ -80,6 +87,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
             <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
+            <span>Ref: <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
             <span>Corrects: <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>
             <span>Opened by: <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
             <span>Stated: <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
@@ -231,6 +239,7 @@ export class PersonClaims implements OnInit {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
@@ -627,7 +636,7 @@ export class PersonClaims implements OnInit {
       });
       return;
     }
-    this.api.update(sheet, c.id, { amount, date: c.date, note: c.note, corrects }).subscribe({
+    this.api.update(sheet, c.id, { amount, date: c.date, note: c.note, corrects, ref: c.ref ?? '' }).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.inlineAmounts.update((m) => {
@@ -651,6 +660,7 @@ export class PersonClaims implements OnInit {
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects ?? '');
+    this.ref.set(c.ref ?? '');
     this.error.set(null);
   }
 
@@ -680,6 +690,7 @@ export class PersonClaims implements OnInit {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set(null);
   }
 
@@ -697,6 +708,7 @@ export class PersonClaims implements OnInit {
       date: this.date().trim(),
       note: this.note(),
       corrects: this.corrects().trim(),
+      ref: this.ref().trim(),
     };
     if (!input.amount) {
       this.error.set('Enter an amount.');

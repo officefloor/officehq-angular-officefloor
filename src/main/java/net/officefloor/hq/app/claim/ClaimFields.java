@@ -5,16 +5,17 @@ import java.time.LocalDate;
 
 /**
  * A claim's fields once validated; date is null when it is to default to the sheet's today; corrects is
- * the number of the claim a correction (negative amount) corrects, null for any other claim.
+ * the number of the claim a correction (negative amount) corrects, null for any other claim; ref is its
+ * external reference (trimmed), null for none.
  */
-public record ClaimFields(BigDecimal amount, LocalDate date, String note, String corrects) {
+public record ClaimFields(BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
     public ClaimFields(BigDecimal amount, LocalDate date, String note) {
-        this(amount, date, note, null);
+        this(amount, date, note, null, null);
     }
 
     /** The same fields dated. */
     public ClaimFields dated(LocalDate on) {
-        return new ClaimFields(amount, on, note, corrects);
+        return new ClaimFields(amount, on, note, corrects, ref);
     }
 
     /** Whether these are a correction's: a negative amount. */

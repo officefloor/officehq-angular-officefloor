@@ -39,6 +39,8 @@ export interface Claim {
   lateEntry?: boolean;
   /** The sheet's today (yyyy-mm-dd) a reminder was last written for the claim; null when never reminded. */
   remindedOn?: string | null;
+  /** The claim's external reference; null when it has none. */
+  ref?: string | null;
   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
 }
@@ -152,6 +154,8 @@ export interface ClaimInput {
   note: string;
   /** The number of the settled claim a correction corrects; blank for none. */
   corrects: string;
+  /** The claim's external reference (surrounding spaces removed); blank for none. */
+  ref?: string;
 }
 
 /** The claims endpoints of a sheet. */

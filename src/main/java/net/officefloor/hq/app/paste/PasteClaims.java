@@ -39,6 +39,7 @@ public class PasteClaims {
         LocalDate today = settings.claimDate(sheet); // the entry date while set, else the sheet's today
 
         List<Planned> planned = new ArrayList<>();
+        java.util.Set<String> refs = new java.util.HashSet<>();
         for (PasteLine line : lines.lines()) {
             try {
                 Person person = people.findByName(sheet, line.name());
@@ -48,6 +49,13 @@ public class PasteClaims {
                 ClaimFields dated = line.claim().date() != null ? line.claim() : line.claim().dated(today);
                 periods.refuseIfClosed(sheet, claims.dueByFor(sheet, person.id(), dated.date()));
                 people.refuseIfRetiredBefore(sheet, person.id(), dated.date());
+                String ref = dated.ref();
+                if (ref != null) {
+                    if (!refs.add(ref.toLowerCase(java.util.Locale.ROOT))) {
+                        throw new InvalidSheetRequestException("The reference " + ref + " is repeated in the paste.");
+                    }
+                    claims.refuseUsedRef(sheet, null, ref);
+                }
                 planned.add(new Planned(person, dated));
             } catch (InvalidSheetRequestException e) {
                 throw new InvalidSheetRequestException("Line " + line.number() + ": " + e.getMessage());
@@ -59,7 +67,7 @@ public class PasteClaims {
             Rollup.Snapshot before = rollup.snapshot(sheet);
             Claim claim = claims.add(sheet, p.person().id(), p.fields(), by);
             audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + by + " person=" + p.person().name() + " amount="
-                    + claim.amount() + " date=" + claim.date());
+                    + claim.amount() + " date=" + claim.date() + (claim.ref() != null ? " ref=" + claim.ref() : ""));
             if (claim.lateEntry()) {
                 audit.record("LATE_ENTRY sheet=" + sheet + " by=" + by + " person=" + p.person().name()
                         + " amount=" + claim.amount() + " date=" + claim.date());

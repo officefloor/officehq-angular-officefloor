@@ -14,18 +14,19 @@ package net.officefloor.hq.app.claim;
  * (yyyy-mm-dd) an OPEN claim was last deferred to, null when never deferred (see {@link #deferredOn}); proofs: how
  * many proofs have been added to it (0 at first); splitFrom: the number of the claim it was split off, null for
  * any other claim; lateEntry: whether it was added while the period its date lies in was soft-closed;
- * remindedOn: the sheet's today (yyyy-mm-dd) a reminder was last written for it, null when never reminded.
+ * remindedOn: the sheet's today (yyyy-mm-dd) a reminder was last written for it, null when never reminded;
+ * ref: its external reference, null when it has none.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
         boolean stated, String statedDue, String corrects, long listed, String dueBy,
         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
-        boolean lateEntry, String remindedOn) {
+        boolean lateEntry, String remindedOn, String ref) {
 
     /** This claim with the given status log. */
     public Claim withLog(java.util.List<String> lines) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry, remindedOn);
+                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry, remindedOn, ref);
     }
 
 
