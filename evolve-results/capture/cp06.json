@@ -1,0 +1,64 @@
+{
+  "checkpoint": 6,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp06_audit",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Record every change to the sheet in the audit file, one line per change, appended in the order\nthe changes happen:\nPERSON_ADDED name=<name> grade=<grade>, PERSON_EDITED name=<name> grade=<grade>,\nCLAIM_ADDED person=<name> amount=<amount> date=<date>, and CLAIM_EDITED with the same fields.\nEvery line starts with the event, then sheet=<sheet id> and by=<signed-in user>, then the fields\nin the order given, separated by single spaces. Amounts are written exactly as the screen shows\nthem (two decimals) and dates as yyyy-mm-dd. A change that is refused, by any rule now or later,\nwrites no line and changes nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRecord every change to the sheet in the audit file, one line per change, appended in the order\nthe changes happen:\nPERSON_ADDED name=<name> grade=<grade>, PERSON_EDITED name=<name> grade=<grade>,\nCLAIM_ADDED person=<name> amount=<amount> date=<date>, and CLAIM_EDITED with the same fields.\nEvery line starts with the event, then sheet=<sheet id> and by=<signed-in user>, then the fields\nin the order given, separated by single spaces. Amounts are written exactly as the screen shows\nthem (two decimals) and dates as yyyy-mm-dd. A change that is refused, by any rule now or later,\nwrites no line and changes nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cc59d28b2477504c16051666e26889336aff4292",
+  "reset_sha": "",
+  "preagent_sha": "2b0fd8fbbdd004a3173da28e6233debd3bc6dd4c",
+  "prev_sha": "2b0fd8fbbdd004a3173da28e6233debd3bc6dd4c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6427794,
+    "input_tokens": 6,
+    "output_tokens": 728,
+    "cache_read_tokens": 113372,
+    "cache_creation_tokens": 1554,
+    "num_turns": 2,
+    "duration_ms": 8768,
+    "duration_api_ms": 70791,
+    "model": "claude-opus-5-5",
+    "session_id": "db14f3d0-76a7-4a88-b356-46e933d58538",
+    "stop_reason": "success",
+    "result_text": "Every successful add or edit of a person or claim now writes one line to the audit file, in the order the changes happen. All 4 acceptance tests pass under `bin/e2e`.\n\n**Who made the change.** Until now the server never knew who was signed in, so the front end now sends the name with every request:\n- `core/user-header.ts` adds the name to each request in an `X-User` header, URL-encoded so any name gets through. It's registered in `app.config.ts`.\n- On the server, `SignedInUser.java` reads the header back. If it's missing, the line says `by=unknown`.\n\n**The lines.** The steps that create or update a person or claim write the line after the store accepts the change:\n- `PERSON_ADDED` / `PERSON_EDITED`: `name=\u2026 grade=\u2026`\n- `CLAIM_ADDED` / `CLAIM_EDITED`: `person=\u2026 amount=\u2026 date=\u2026`\n\nThe person is shown by their name at the time of the change, which `ClaimStore.personName` looks up. Amounts and dates come from the saved claim, so they match the screen: two decimals, and `yyyy-mm-dd` with a blank date already set to the sheet's today.\n\n**Refusals.** A refused change (validation, a duplicate name, no such person or claim) fails before the line is written, so it logs nothing and stores nothing. A save that changes no values still counts as a change and gets a line, as the tests expect.\n\n**One edge case:** the line is written just before the database transaction commits. If the commit itself failed after validation had passed, there would be a line for a change that didn't happen. That's very unlikely, and moving the write to after the commit would mean changing how these endpoints are set up.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6427794,
+        "num_turns": 2,
+        "duration_ms": 8768,
+        "duration_api_ms": 70791,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp06.agent.jsonl",
+  "agent_diff_file": "cp06.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

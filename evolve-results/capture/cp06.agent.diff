@@ -1,0 +1,228 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index f904378d2..86196fb0b 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -1,9 +1,10 @@
+ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+-import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
++import { userHeaderInterceptor } from './core/user-header';
+ 
+-// The app's wiring: the router and the HTTP client.
++// The app's wiring: the router and the HTTP client (which sends the signed-in user).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient()],
++  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([userHeaderInterceptor]))],
+ };
+diff --git a/src/main/frontend/src/app/core/user-header.ts b/src/main/frontend/src/app/core/user-header.ts
+new file mode 100644
+index 000000000..08aee6ca2
+--- /dev/null
++++ b/src/main/frontend/src/app/core/user-header.ts
+@@ -0,0 +1,12 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { inject } from '@angular/core';
++import { Session } from './session';
++
++/** The header the server reads the signed-in user from (URI-encoded), for its audit records. */
++export const USER_HEADER = 'X-User';
++
++/** Sends the signed-in user's name with every request to the server. */
++export const userHeaderInterceptor: HttpInterceptorFn = (req, next) => {
++  const user = inject(Session).user();
++  return next(user ? req.clone({ setHeaders: { [USER_HEADER]: encodeURIComponent(user) } }) : req);
++};
+diff --git a/src/main/java/net/officefloor/hq/app/SignedInUser.java b/src/main/java/net/officefloor/hq/app/SignedInUser.java
+new file mode 100644
+index 000000000..fadf45138
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SignedInUser.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app;
++
++import java.net.URLDecoder;
++import java.nio.charset.StandardCharsets;
++
++/**
++ * The signed-in user's name as the front end sends it on every request: the {@value #HEADER} header,
++ * URI-encoded so any name survives the trip.
++ */
++public final class SignedInUser {
++    public static final String HEADER = "X-User";
++
++    private SignedInUser() {
++    }
++
++    /** The decoded name from the header; "unknown" when it is missing or blank. */
++    public static String name(String header) {
++        if (header == null) {
++            return "unknown";
++        }
++        String name;
++        try {
++            name = URLDecoder.decode(header.replace("+", "%2B"), StandardCharsets.UTF_8).trim();
++        } catch (IllegalArgumentException e) {
++            name = header.trim();
++        }
++        return name.isEmpty() ? "unknown" : name;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 0976a14a7..3fe3db2c3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -63,6 +63,12 @@ public class ClaimStore {
+         return claim(id, owner.get(0), fields);
+     }
+ 
++    /** The name of a person on the sheet (as it is now). */
++    public String personName(String sheetId, long personId) {
++        return jdbc.queryForObject("SELECT name FROM person WHERE id = ? AND sheet_id = ?", String.class,
++                personId, sheetId);
++    }
++
+     private static Claim claim(long id, long personId, ClaimFields fields) {
+         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
+                 fields.note());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java b/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
+index eb10656de..83ee7ca77 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
+@@ -1,21 +1,29 @@
+ package net.officefloor.hq.app.claim;
+ 
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.hq.app.sheet.SheetStore;
+ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** POST /api/sheets/{sheetId}/people/{personId}/claims: add a claim to a person and answer with it. */
++/** POST /api/sheets/{sheetId}/people/{personId}/claims: add a claim to a person, audit it and answer with it. */
+ public class CreateClaim {
+     public void create(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @Val ClaimFields fields, ClaimStore store, SheetStore sheets, ObjectResponse<Claim> response)
++            @Val ClaimFields fields, ClaimStore store, SheetStore sheets,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
++            ObjectResponse<Claim> response)
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         long person = Ids.parse(personId, ClaimStore.NO_PERSON);
+         ClaimFields dated = fields.date() != null ? fields
+                 : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
+-        response.send(store.add(sheet, person, dated));
++        Claim added = store.add(sheet, person, dated);
++        audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
++                + store.personName(sheet, added.personId()) + " amount=" + added.amount() + " date=" + added.date());
++        response.send(added);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+index 88ce5ba04..9b7529c44 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+@@ -1,16 +1,21 @@
+ package net.officefloor.hq.app.claim;
+ 
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.hq.app.sheet.SheetStore;
+ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim and answer with it. */
++/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim, audit it and answer with it. */
+ public class UpdateClaim {
+     public void update(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+-            @Val ClaimFields fields, ClaimStore store, SheetStore sheets, ObjectResponse<Claim> response)
++            @Val ClaimFields fields, ClaimStore store, SheetStore sheets,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
++            ObjectResponse<Claim> response)
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
+@@ -20,6 +25,8 @@ public class UpdateClaim {
+         if (updated == null) {
+             throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
+         }
++        audit.record("CLAIM_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
++                + store.personName(sheet, updated.personId()) + " amount=" + updated.amount() + " date=" + updated.date());
+         response.send(updated);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/CreatePerson.java b/src/main/java/net/officefloor/hq/app/person/CreatePerson.java
+index 1fb0c0a65..616089a21 100644
+--- a/src/main/java/net/officefloor/hq/app/person/CreatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/CreatePerson.java
+@@ -1,15 +1,23 @@
+ package net.officefloor.hq.app.person;
+ 
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** POST /api/sheets/{sheetId}/people: add a person and answer with them. */
++/** POST /api/sheets/{sheetId}/people: add a person, audit it and answer with them. */
+ public class CreatePerson {
+     public void create(@PathVariable("sheetId") String sheetId, @Val PersonFields fields, PersonStore store,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+             ObjectResponse<Person> response) throws InvalidSheetRequestException {
+-        response.send(store.add(SheetIds.check(sheetId), fields));
++        String sheet = SheetIds.check(sheetId);
++        Person added = store.add(sheet, fields);
++        audit.record("PERSON_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + added.name()
++                + " grade=" + added.grade());
++        response.send(added);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java b/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
+index 8ee654dec..857848eea 100644
+--- a/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/UpdatePerson.java
+@@ -1,15 +1,20 @@
+ package net.officefloor.hq.app.person;
+ 
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** PUT /api/sheets/{sheetId}/people/{personId}: change a person and answer with them. */
++/** PUT /api/sheets/{sheetId}/people/{personId}: change a person, audit it and answer with them. */
+ public class UpdatePerson {
+     public void update(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @Val PersonFields fields, PersonStore store, ObjectResponse<Person> response)
++            @Val PersonFields fields, PersonStore store,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
++            ObjectResponse<Person> response)
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         long id;
+@@ -22,6 +27,8 @@ public class UpdatePerson {
+         if (updated == null) {
+             throw new InvalidSheetRequestException("No such person on this sheet.");
+         }
++        audit.record("PERSON_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + updated.name()
++                + " grade=" + updated.grade());
+         response.send(updated);
+     }
+ }
