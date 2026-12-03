@@ -1,16 +1,21 @@
 package net.officefloor.hq.app.claim;
 
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.SignedInUser;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 
-/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim and answer with it. */
+/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim, audit it and answer with it. */
 public class UpdateClaim {
     public void update(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @Val ClaimFields fields, ClaimStore store, SheetStore sheets, ObjectResponse<Claim> response)
+            @Val ClaimFields fields, ClaimStore store, SheetStore sheets,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+            ObjectResponse<Claim> response)
             throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
@@ -20,6 +25,8 @@ public class UpdateClaim {
         if (updated == null) {
             throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
         }
+        audit.record("CLAIM_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
+                + store.personName(sheet, updated.personId()) + " amount=" + updated.amount() + " date=" + updated.date());
         response.send(updated);
     }
 }

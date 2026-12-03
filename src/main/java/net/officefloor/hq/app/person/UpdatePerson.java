@@ -1,15 +1,20 @@
 package net.officefloor.hq.app.person;
 
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.SignedInUser;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 
-/** PUT /api/sheets/{sheetId}/people/{personId}: change a person and answer with them. */
+/** PUT /api/sheets/{sheetId}/people/{personId}: change a person, audit it and answer with them. */
 public class UpdatePerson {
     public void update(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @Val PersonFields fields, PersonStore store, ObjectResponse<Person> response)
+            @Val PersonFields fields, PersonStore store,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+            ObjectResponse<Person> response)
             throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long id;
@@ -22,6 +27,8 @@ public class UpdatePerson {
         if (updated == null) {
             throw new InvalidSheetRequestException("No such person on this sheet.");
         }
+        audit.record("PERSON_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + updated.name()
+                + " grade=" + updated.grade());
         response.send(updated);
     }
 }

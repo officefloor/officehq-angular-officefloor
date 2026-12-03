@@ -63,6 +63,12 @@ public class ClaimStore {
         return claim(id, owner.get(0), fields);
     }
 
+    /** The name of a person on the sheet (as it is now). */
+    public String personName(String sheetId, long personId) {
+        return jdbc.queryForObject("SELECT name FROM person WHERE id = ? AND sheet_id = ?", String.class,
+                personId, sheetId);
+    }
+
     private static Claim claim(long id, long personId, ClaimFields fields) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
                 fields.note());

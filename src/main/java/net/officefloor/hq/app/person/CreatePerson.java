@@ -1,15 +1,23 @@
 package net.officefloor.hq.app.person;
 
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.SignedInUser;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 
-/** POST /api/sheets/{sheetId}/people: add a person and answer with them. */
+/** POST /api/sheets/{sheetId}/people: add a person, audit it and answer with them. */
 public class CreatePerson {
     public void create(@PathVariable("sheetId") String sheetId, @Val PersonFields fields, PersonStore store,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
             ObjectResponse<Person> response) throws InvalidSheetRequestException {
-        response.send(store.add(SheetIds.check(sheetId), fields));
+        String sheet = SheetIds.check(sheetId);
+        Person added = store.add(sheet, fields);
+        audit.record("PERSON_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + added.name()
+                + " grade=" + added.grade());
+        response.send(added);
     }
 }
