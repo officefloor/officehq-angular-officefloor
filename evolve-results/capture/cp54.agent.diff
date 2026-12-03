@@ -1,0 +1,434 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index 0995ef10d..ce2e43104 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
+ import { HttpClient } from '@angular/common/http';
+ import { Observable } from 'rxjs';
+ 
+-/** A user name's role on a sheet: clerk (the default for any name) or steward. */
++/** A user name's role on a sheet: clerk (the default for any name), steward or viewer (sees everything, changes nothing). */
+ export interface Role {
+   user: string;
+   role: string;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 23036a628..4045a46fb 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
+ import { Role, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
+ 
+-const ROLES = ['clerk', 'steward'];
++const ROLES = ['clerk', 'steward', 'viewer'];
+ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+ const DAYS = /^\d{1,4}$/;
+ const PCT = /^\d{1,10}(\.\d{1,2})?$/;
+@@ -199,7 +199,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+           [value]="user()"
+           (input)="user.set(asValue($event)); roleError.set(null)"
+         />
+-        <label for="role-form-role">Role (clerk or steward)</label>
++        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -511,7 +511,7 @@ export class Settings {
+       return;
+     }
+     if (!ROLES.includes(input.role)) {
+-      this.roleError.set('Choose a role of clerk or steward.');
++      this.roleError.set('Choose a role of clerk, steward or viewer.');
+       return;
+     }
+     this.savingRole = true;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index 3e8bd2100..25cc173d5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -26,6 +26,7 @@ public class BulkOpenClaims {
+     public void open(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
+             ClaimStore store, PeriodStore periods,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
++            net.officefloor.hq.app.settings.SettingsStore settings,
+             ObjectResponse<BulkOpenResult> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         String by = SignedInUser.name(user);
+@@ -35,6 +36,11 @@ public class BulkOpenClaims {
+                 if (id != null) ids.add(id);
+             }
+         }
++        if (settings.isViewer(sheet, by)) {
++            // a viewer changes nothing: every selected claim is refused
++            response.send(new BulkOpenResult(0, ids.size(), List.of()));
++            return;
++        }
+         List<Claim> found = new ArrayList<>();
+         int refused = 0;
+         for (long id : ids) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index df976056d..bd000b4ca 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -26,6 +26,7 @@ public class BulkSettleClaims {
+     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
+             ClaimStore store, PeriodStore periods,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
++            net.officefloor.hq.app.settings.SettingsStore settings,
+             ObjectResponse<BulkSettleResult> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         String by = SignedInUser.name(user);
+@@ -35,6 +36,11 @@ public class BulkSettleClaims {
+                 if (id != null) ids.add(id);
+             }
+         }
++        if (settings.isViewer(sheet, by)) {
++            // a viewer changes nothing: every selected claim is refused
++            response.send(new BulkSettleResult(0, ids.size(), List.of()));
++            return;
++        }
+         List<Claim> found = new ArrayList<>();
+         int refused = 0;
+         for (long id : ids) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/RefuseViewer.java b/src/main/java/net/officefloor/hq/app/settings/RefuseViewer.java
+new file mode 100644
+index 000000000..296fecfee
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/RefuseViewer.java
+@@ -0,0 +1,22 @@
++package net.officefloor.hq.app.settings;
++
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * The first step of every change a viewer may not make: refuses, writing nothing, when the signed-in
++ * user's role on the sheet is viewer. A viewer sees every screen and figure but changes nothing.
++ */
++public class RefuseViewer {
++    public void refuse(@PathVariable("sheetId") String sheetId,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, SettingsStore settings)
++            throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        if (settings.isViewer(sheet, SignedInUser.name(user))) {
++            throw new InvalidSheetRequestException("A viewer may not change anything.");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Role.java b/src/main/java/net/officefloor/hq/app/settings/Role.java
+index 13244a419..ee3b32fc1 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Role.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Role.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** A user name's role on a sheet: clerk or steward. */
++/** A user name's role on a sheet: clerk, steward or viewer. */
+ public record Role(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java b/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
+index fa1a4effa..8fc68cec7 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** Body of assigning a role: the user name and the role (clerk or steward). */
++/** Body of assigning a role: the user name and the role (clerk, steward or viewer). */
+ public record RoleRequest(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetRole.java b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+index a6fab2be9..c1b07b621 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetRole.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** PUT /api/sheets/{sheetId}/roles: assign a user name a role (clerk or steward), audit it and answer with the settings. */
++/** PUT /api/sheets/{sheetId}/roles: assign a user name a role (clerk, steward or viewer), audit it and answer with the settings. */
+ public class SetRole {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request, SettingsStore store,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+@@ -21,8 +21,9 @@ public class SetRole {
+             throw new InvalidSheetRequestException("Enter a user name.");
+         }
+         String role = request.role() == null ? "" : request.role().trim().toLowerCase(Locale.ROOT);
+-        if (!SettingsStore.CLERK.equals(role) && !SettingsStore.STEWARD.equals(role)) {
+-            throw new InvalidSheetRequestException("Choose a role of clerk or steward.");
++        if (!SettingsStore.CLERK.equals(role) && !SettingsStore.STEWARD.equals(role)
++                && !SettingsStore.VIEWER.equals(role)) {
++            throw new InvalidSheetRequestException("Choose a role of clerk, steward or viewer.");
+         }
+         store.setRole(sheet, name, role);
+         audit.record("ROLE_SET sheet=" + sheet + " by=" + SignedInUser.name(user) + " user=" + name + " role=" + role);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index a1cabc10a..d69834eab 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -15,6 +15,8 @@ public class SettingsStore {
+ 
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
++    /** Sees every screen and figure and can change nothing. */
++    public static final String VIEWER = "viewer";
+     public static final String CLERK_LIMIT = "clerk-limit";
+     public static final String FLOOR = "floor";
+     /** The floor a sheet starts with. */
+@@ -110,6 +112,11 @@ public class SettingsStore {
+         return roles.contains(role(sheetId, user));
+     }
+ 
++    /** Whether the user's role on the sheet is viewer: every change by them is refused. */
++    public boolean isViewer(String sheetId, String user) {
++        return VIEWER.equals(role(sheetId, user));
++    }
++
+     /** The user's role on the sheet: clerk unless assigned otherwise. */
+     public String role(String sheetId, String user) {
+         List<String> found = jdbc.query("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index 0a25d647b..f78e2b2e9 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaim
+   next: update
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.PUT.yml
+index 69630d850..f468b6072 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/defer.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: defer
+ defer:
+   class: net.officefloor.hq.app.claim.DeferClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/person.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/person.PUT.yml
+index 363692a0f..eda2b18f7 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/person.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/person.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: reassign
+ reassign:
+   class: net.officefloor.hq.app.claim.ReassignClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.PUT.yml
+index ee74f1110..4f57aa54a 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/proof.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: proof
+ proof:
+   class: net.officefloor.hq.app.claim.AddClaimProof
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml
+index 623839d1c..5401f6844 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/resettle.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: resettle
+ resettle:
+   class: net.officefloor.hq.app.claim.ResettleClaim
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+index 0d434bbd5..791f83255 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: change
+ change:
+   class: net.officefloor.hq.app.claim.ChangeClaimStatus
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste.POST.yml
+index 5212d09a8..89b7b4a1b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.paste.ValidatePaste
+   next: paste
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 499fdb77a..011a501d0 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePerson
+   next: create
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index 213c769ae..458884afc 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePerson
+   next: update
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+index e1255e820..4788a7bc0 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaim
+   next: create
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
+index f9ad8e5b0..0d6168caf 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidateHold
+   next: hold
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+index 21edaf440..da76ea4bc 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidatePatron
+   next: add
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
+index 8b72cd729..8b9fbd72b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/retire.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.person.ValidateRetire
+   next: retire
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
+index bfb8a9f7c..b787e2750 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: take
+ take:
+   class: net.officefloor.hq.app.statement.TakeStatement
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
+index 8cbc2edcd..ce16362b1 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.period.ValidatePeriod
+   next: add
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/close.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/close.POST.yml
+index 6bb153024..78c615d6b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/close.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/close.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: close
+ close:
+   class: net.officefloor.hq.app.period.ClosePeriod
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/reopen.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/reopen.POST.yml
+index 851130e62..8957c1b5c 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/reopen.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/reopen.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: reopen
+ reopen:
+   class: net.officefloor.hq.app.period.ReopenPeriod
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+index e55ca1f96..4fe263314 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.quickadd.ValidateQuickAdd
+   next: add
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml
+index 6cf7c8056..9e6faf64c 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.rate.ValidateRate
+   next: set
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.PUT.yml
+index 3cdf38f62..e3cf44292 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/roles.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: set
+ set:
+   class: net.officefloor.hq.app.settings.SetRole
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.PUT.yml
+index 05897fe00..8f6d5c2af 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/settings.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: save
+ save:
+   class: net.officefloor.hq.app.settings.SaveSettings
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+index 1b717e76b..68e67becb 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
+ validate:
+   class: net.officefloor.hq.app.sheet.ValidateToday
+   next: save
