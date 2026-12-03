@@ -159,7 +159,7 @@ public class AsOfHistory {
             if (!sheetRow.isEmpty()) {
                 update(sheetId, sheetRow.get(0));
             } else {
-                jdbc.update("UPDATE sheet SET archived = FALSE, last_claim_number = 0 WHERE id = ?", sheetId);
+                jdbc.update("UPDATE sheet SET archived = FALSE, last_claim_number = 0, last_batch = 0 WHERE id = ?", sheetId);
             }
         }
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(asOf), sheetId);

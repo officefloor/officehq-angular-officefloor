@@ -11,6 +11,6 @@ public class LoadSheet {
             @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, SheetStore store,
             ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
         String id = SheetIds.check(sheetId);
-        response.send(history.read(id, asOf, () -> new SheetResponse(id, store.today(id).toString(), store.archived(id))));
+        response.send(history.read(id, asOf, () -> SheetResponse.of(id, store)));
     }
 }

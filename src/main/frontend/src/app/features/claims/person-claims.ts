@@ -95,6 +95,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
             <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
+            <span>Batch: <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
             <span>Ref: <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
             <span>Tags: <span data-testid="claim-tags">{{ tagsShown(c) }}</span></span>
             <span>Corrects: <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>

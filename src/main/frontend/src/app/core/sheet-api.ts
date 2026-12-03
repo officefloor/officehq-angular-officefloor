@@ -2,11 +2,12 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
-/** A sheet as the server returns it: its id, its today (yyyy-mm-dd) and whether it is archived. */
+/** A sheet as the server returns it: its id, its today (yyyy-mm-dd), whether it is archived and its last settle batch (null: none). */
 export interface SheetInfo {
   id: string;
   today: string;
   archived: boolean;
+  lastBatch?: number | null;
 }
 
 /** The sheet endpoints. */

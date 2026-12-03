@@ -24,6 +24,6 @@ public class ArchiveSheet {
             throw new InvalidSheetRequestException("The sheet is already archived.");
         }
         audit.record("SHEET_ARCHIVED sheet=" + id + " by=" + by);
-        response.send(new SheetResponse(id, store.today(id).toString(), true));
+        response.send(SheetResponse.of(id, store));
     }
 }

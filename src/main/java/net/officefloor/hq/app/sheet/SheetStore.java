@@ -51,6 +51,20 @@ public class SheetStore {
         return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", sheetId) == 1;
     }
 
+    /** The number of the sheet's last settle batch; 0 when there has been none. */
+    public synchronized int lastBatch(String sheetId) {
+        today(sheetId);
+        Integer found = jdbc.queryForObject("SELECT last_batch FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return found == null ? 0 : found;
+    }
+
+    /** Start the sheet's next settle batch: its number (1, 2, ... per sheet). */
+    public synchronized int nextBatch(String sheetId) {
+        int next = lastBatch(sheetId) + 1;
+        jdbc.update("UPDATE sheet SET last_batch = ? WHERE id = ?", next, sheetId);
+        return next;
+    }
+
     /** Remove every sheet (test reset). */
     public synchronized void clear() {
         jdbc.update("DELETE FROM sheet");

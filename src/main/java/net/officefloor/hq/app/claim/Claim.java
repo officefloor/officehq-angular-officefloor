@@ -16,25 +16,26 @@ package net.officefloor.hq.app.claim;
  * any other claim; lateEntry: whether it was added while the period its date lies in was soft-closed;
  * remindedOn: the sheet's today (yyyy-mm-dd) a reminder was last written for it, null when never reminded;
  * ref: its external reference, null when it has none; tags: its tags, sorted and comma separated (no spaces), null when
- * it has none; comments: its comments in the order written, each as {@code <user> on <date>: <text>}.
+ * it has none; comments: its comments in the order written, each as {@code <user> on <date>: <text>};
+ * batch: the number of the bulk settle (batch) that settled it, null when it was settled one at a time or never.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
         boolean stated, String statedDue, String corrects, long listed, String dueBy,
         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
         boolean lateEntry, String remindedOn, String ref, String tags,
-        java.util.List<String> comments) {
+        java.util.List<String> comments, Integer batch) {
 
     /** This claim with the given status log. */
     public Claim withLog(java.util.List<String> lines) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry, remindedOn, ref, tags, comments);
+                listed, dueBy, deferredUntil, proofs, splitFrom, lines, lateEntry, remindedOn, ref, tags, comments, batch);
     }
 
     /** This claim with the given comments. */
     public Claim withComments(java.util.List<String> lines) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, lines);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, lines, batch);
     }
 
 

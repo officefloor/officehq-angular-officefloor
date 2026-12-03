@@ -35,7 +35,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -44,7 +44,8 @@ public class ClaimStore {
                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
                 rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
-                rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of());
+                rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of(),
+                (Integer) rs.getObject(22, Integer.class));
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -187,17 +188,33 @@ public class ClaimStore {
         }
         // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
         // statement binding (stated, stated_due): it is not bound while pending, and is again once rejected
-        int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
+        // settling one at a time (or a rejection back to OPEN) leaves the claim in no batch; a bulk settle
+        // sets the batch afterwards (assignBatch); approving keeps the batch that sent it to PENDING
+        Integer batch = (!approving && ClaimStatus.SETTLED.equals(transition.to())) || rejecting ? null : claim.batch();
+        int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ?, settle_batch = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
-                made.to(), number, settledDue, openedBy, id, sheetId, claim.status());
+                made.to(), number, settledDue, openedBy, batch, id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), batch);
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
+    }
+
+    /** Mark the claims as settled by the bulk settle numbered batch: the claims as they are now. */
+    public List<Claim> assignBatch(String sheetId, List<Claim> claims, int batch) {
+        List<Claim> out = new java.util.ArrayList<>();
+        for (Claim c : claims) {
+            jdbc.update("UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?", batch, c.id(), sheetId);
+            out.add(new Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), c.status(), c.number(), c.due(),
+                    c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.listed(), c.dueBy(), c.deferredUntil(),
+                    c.proofs(), c.splitFrom(), c.log(), c.lateEntry(), c.remindedOn(), c.ref(), c.tags(), c.comments(),
+                    batch));
+        }
+        return out;
     }
 
     /** Who last edited the claim (through its form or amount entry); null when never edited. */
@@ -366,7 +383,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -375,7 +392,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -719,7 +736,7 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy, boolean lateEntry) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref(), fields.tags(), List.of());
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, 0, null, List.of(), lateEntry, null, fields.ref(), fields.tags(), List.of(), null);
     }
 
     /**

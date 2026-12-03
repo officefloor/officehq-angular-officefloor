@@ -25,6 +25,7 @@ export class Session {
   private readonly sheetState = signal<string | null>(null);
   private readonly todayState = signal<string | null>(null);
   private readonly archivedState = signal(false);
+  private readonly lastBatchState = signal<number | null>(null);
   private readonly loadsState = signal(0);
   private readonly floorState = signal(DEFAULT_FLOOR);
   private readonly latePctState = signal(DEFAULT_LATE_PCT);
@@ -40,6 +41,8 @@ export class Session {
   readonly today = this.todayState.asReadonly();
   /** Whether the active sheet is archived: it stays visible and every change to it is refused. */
   readonly archived = this.archivedState.asReadonly();
+  /** The number of the active sheet's last settle batch (bulk settle that settled any); null when none. */
+  readonly lastBatch = this.lastBatchState.asReadonly();
   /**
    * The date this user's screen shows the sheet as of (yyyy-mm-dd), null: as it is now. While set, every
    * read is of the sheet as it stood at the end of that date (its today standing in as the sheet's today),
@@ -94,6 +97,7 @@ export class Session {
     const seq = ++this.loadSeq;
     this.todayState.set(null);
     this.archivedState.set(false);
+    this.lastBatchState.set(null);
     this.floorState.set(DEFAULT_FLOOR);
     this.latePctState.set(DEFAULT_LATE_PCT);
     this.policyDateState.set(null);
@@ -179,6 +183,12 @@ export class Session {
     this.sheetState.set(sheet.id);
     this.todayState.set(sheet.today);
     this.archivedState.set(sheet.archived === true);
+    this.lastBatchState.set(sheet.lastBatch ?? null);
+  }
+
+  /** A bulk settle just made the batch numbered batch. */
+  setLastBatch(batch: number): void {
+    this.lastBatchState.set(batch);
   }
 }
 

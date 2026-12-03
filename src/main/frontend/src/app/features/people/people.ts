@@ -228,6 +228,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </p>
       <p>
         <button type="button" data-testid="bulk-settle" (click)="bulkSettle()">Settle selected claims</button>
+        <span>Last batch: <strong data-testid="bulk-settle-batch">{{ session.lastBatch() ?? '' }}</strong></span>
         @if (bulkSettleResult(); as r) {
           <span role="status">
             Settled: <strong data-testid="bulk-settled">{{ r.settled }}</strong>
@@ -447,7 +448,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
   `,
 })
 export class People {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   private readonly api = inject(PeopleApi);
   private readonly claimsApi = inject(ClaimsApi);
   private readonly ratesApi = inject(RatesApi);
@@ -720,6 +721,7 @@ export class People {
         if (this.session.sheetId() !== sheet) return;
         for (const c of r.claims) this.claimSaved(c);
         this.selection.clear();
+        if (r.batch != null) this.session.setLastBatch(r.batch);
         this.bulkSettleResult.set({ settled: r.settled, refused: r.refused });
       },
       error: (e: unknown) => {

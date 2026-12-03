@@ -21,10 +21,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * order (people in the order they were added, newest claim first within a person), by exactly the rules of
  * settling one claim. A claim that goes to PENDING counts as settled; one that cannot be settled is left as
  * it is and counted as refused. Each settled claim is audited as a single settle is.
+ * A bulk settle that settles at least one claim is a batch: each claim it settled carries the batch's number.
  */
 public class BulkSettleClaims {
     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
-            ClaimStore store, PeriodStore periods,
+            ClaimStore store, PeriodStore periods, net.officefloor.hq.app.sheet.SheetStore sheets,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             net.officefloor.hq.app.person.WatchStore watches,
             net.officefloor.hq.app.settings.SettingsStore settings,
@@ -39,7 +40,7 @@ public class BulkSettleClaims {
         }
         if (settings.isViewer(sheet, by) || settings.isArchived(sheet)) {
             // a viewer, or anyone on an archived sheet, changes nothing: every selected claim is refused
-            response.send(new BulkSettleResult(0, ids.size(), List.of()));
+            response.send(new BulkSettleResult(0, ids.size(), List.of(), null));
             return;
         }
         List<Claim> found = new ArrayList<>();
@@ -76,6 +77,12 @@ public class BulkSettleClaims {
             rollup.report(sheet, by, before);
             settled.add(changed);
         }
-        response.send(new BulkSettleResult(settled.size(), refused, settled));
+        Integer batch = null;
+        if (!settled.isEmpty()) {
+            // a bulk settle that settles at least one claim is the sheet's next batch
+            batch = sheets.nextBatch(sheet);
+            settled = store.assignBatch(sheet, settled, batch);
+        }
+        response.send(new BulkSettleResult(settled.size(), refused, settled, batch));
     }
 }

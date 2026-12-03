@@ -52,6 +52,6 @@ public class SaveToday {
             }
         }
         rollup.report(id, by, before);
-        response.send(new SheetResponse(id, store.today(id).toString(), store.archived(id)));
+        response.send(SheetResponse.of(id, store));
     }
 }

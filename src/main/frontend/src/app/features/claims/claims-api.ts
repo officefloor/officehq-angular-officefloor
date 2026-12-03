@@ -47,6 +47,8 @@ export interface Claim {
   log: string[];
   /** The claim's comments in the order written, each `<user> on <date>: <text>`. */
   comments?: string[];
+  /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
+  batch?: number | null;
 }
 
 /** A claim's tags, sorted (none when it has none). */
@@ -143,11 +145,12 @@ export interface BulkOpenResult {
   claims: Claim[];
 }
 
-/** The answer to a bulk settle: how many were settled (or went to PENDING) and refused, and those claims. */
+/** The answer to a bulk settle: how many were settled (or went to PENDING) and refused, those claims, and its batch number (null: it settled none). */
 export interface BulkSettleResult {
   settled: number;
   refused: number;
   claims: Claim[];
+  batch: number | null;
 }
 
 /** The answer to a bulk reassign: how many were moved and refused, and the claims moved. */
