@@ -49,7 +49,7 @@ import { Rates } from '../rates/rates';
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of people(); track p.id) {
@@ -65,6 +65,17 @@ import { Rates } from '../rates/rates';
                   [rates]="rates()"
                   (saved)="claimSaved($event)"
                 />
+              </td>
+              <td>
+                <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>
+                <p>Last stated due: <span data-testid="person-stated-total">{{ statedTotalOf(p) }}</span></p>
+                <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
+                <button type="button" data-testid="person-statement" (click)="takeStatement(p)">
+                  Take statement<span class="visually-hidden"> for {{ p.name }}</span>
+                </button>
+                @if (rowError()?.id === p.id) {
+                  <p role="alert" data-testid="person-error">{{ rowError()?.text }}</p>
+                }
               </td>
               <td>
                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
@@ -116,6 +127,10 @@ export class People {
   /** The version of the person the editor loaded. */
   private editingVersion: number | null = null;
   protected readonly error = signal<string | null>(null);
+  /** The refusal of the last action taken on a person's row, shown on that row. */
+  protected readonly rowError = signal<{ id: number; text: string } | null>(null);
+  /** People whose statement is waiting for its answer: a second press is ignored until it comes. */
+  private readonly stating = new Set<number>();
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
   private busy = false;
   private listSeq = 0;
@@ -128,6 +143,7 @@ export class People {
       this.people.set([]);
       this.claims.set([]);
       this.rates.set([]);
+      this.rowError.set(null);
       this.reset();
       if (id) this.reload(id);
     });
@@ -149,6 +165,39 @@ export class People {
     );
   }
 
+  /** The last statement's due-total: blank before any statement, n/a when it had none. */
+  protected statedTotalOf(p: Person): string {
+    if (p.statementCount === 0) return '';
+    return p.statedTotal ?? 'n/a';
+  }
+
+  /** Take a person's statement: their row and claims then show what it bound. */
+  protected takeStatement(p: Person): void {
+    this.rowError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.stating.has(p.id)) return;
+    this.stating.add(p.id);
+    this.api.statement(sheet, p.id).subscribe({
+      next: ({ person, claims }) => {
+        this.stating.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        this.claims.update((list) =>
+          [...list.filter((c) => c.personId !== person.id), ...claims].sort((a, b) => b.id - a.id),
+        );
+      },
+      error: (e: unknown) => {
+        this.stating.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
   protected rateSaved(saved: Rate): void {
     this.rates.update((list) => withRate(list, saved));
   }
@@ -158,6 +207,7 @@ export class People {
   }
 
   protected edit(p: Person): void {
+    this.rowError.set(null);
     this.editingId.set(p.id);
     this.editingVersion = p.version;
     this.name.set(p.name);

@@ -1,0 +1,3 @@
+take:
+  class: net.officefloor.hq.app.statement.TakeStatement
+  govern: [ transaction ]

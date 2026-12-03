@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { Claim } from '../claims/claims-api';
 
 export const GRADES = ['A', 'B', 'C'] as const;
 
@@ -11,6 +12,18 @@ export interface Person {
   grade: string;
   /** Goes up by one each time the person is saved. */
   version: number;
+  /** How many statements were taken for them. */
+  statementCount: number;
+  /** The last statement's due-total (two decimals); null when none was taken or it was n/a. */
+  statedTotal: string | null;
+  /** The last statement's date (the sheet's today when taken); null when none was taken. */
+  statementDate: string | null;
+}
+
+/** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
+export interface StatementResult {
+  person: Person;
+  claims: Claim[];
 }
 
 export interface PersonInput {
@@ -44,6 +57,11 @@ export class PeopleApi {
 
   add(sheetId: string, person: PersonInput): Observable<Person> {
     return this.http.post<Person>(this.base(sheetId), person);
+  }
+
+  /** Take a person's statement. */
+  statement(sheetId: string, id: number): Observable<StatementResult> {
+    return this.http.post<StatementResult>(`${this.base(sheetId)}/${id}/statement`, {});
   }
 
   update(sheetId: string, id: number, person: PersonInput): Observable<Person> {

@@ -30,12 +30,13 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class),
-                due(rs.getBigDecimal(8)), rs.getString(9));
+                due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
+                due(rs.getBigDecimal(11)));
     }
 
     /**
@@ -79,7 +80,7 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
-                transition.to(), number, due(settledDue), openedBy));
+                transition.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue()));
     }
 
     /**
@@ -88,6 +89,46 @@ public class ClaimStore {
      * start) divided by 100, rounded half to even to cents; null when no rate applies.
      */
     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
+        if (claim.stated()) {
+            return claim.statedDue() == null ? null : new java.math.BigDecimal(claim.statedDue());
+        }
+        return liveDue(sheetId, claim);
+    }
+
+    /**
+     * The figure a claim shows now: the due fixed when it was settled, else the figure its person's
+     * last statement bound it to, else its live due. Null when it has none.
+     */
+    public java.math.BigDecimal figure(String sheetId, Claim claim) {
+        if (claim.due() != null) {
+            return new java.math.BigDecimal(claim.due());
+        }
+        return currentDue(sheetId, claim);
+    }
+
+    /** Whether the person's grade has a rate in force on the date. */
+    public boolean hasRate(String sheetId, long personId, java.time.LocalDate date) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person p JOIN grade_rate r "
+                + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ? "
+                + "AND (r.from_date IS NULL OR r.from_date <= ?)", Integer.class, personId, sheetId,
+                java.sql.Date.valueOf(date));
+        return n != null && n > 0;
+    }
+
+    /** A person's claims on the sheet, newest first. */
+    public List<Claim> listOfPerson(String sheetId, long personId) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+                ClaimStore::row, sheetId, personId);
+    }
+
+    /** Bind a claim to a figure (stated), or unbind it (live again) when not stated. */
+    public void bind(String sheetId, long id, boolean stated, java.math.BigDecimal figure) {
+        jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?", stated,
+                stated ? figure : null, id, sheetId);
+    }
+
+    /** A claim's due at its grade's rate in force on its date; null when no rate applies. */
+    private java.math.BigDecimal liveDue(String sheetId, Claim claim) {
         List<java.math.BigDecimal> rate = jdbc.query("SELECT r.rate FROM person p JOIN grade_rate r "
                 + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ? "
                 + "AND (r.from_date IS NULL OR r.from_date <= ?) ORDER BY r.from_date DESC NULLS LAST LIMIT 1",
@@ -132,7 +173,7 @@ public class ClaimStore {
             ps.setString(5, fields.note());
             return ps;
         }, keys);
-        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null);
+        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null, false, null);
     }
 
     /** Change a claim on the sheet; null when the sheet has no such claim. */
@@ -145,7 +186,7 @@ public class ClaimStore {
         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
         return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
-                owner.get(0).due(), owner.get(0).openedBy());
+                owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue());
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -155,9 +196,9 @@ public class ClaimStore {
     }
 
     private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number,
-            String due, String openedBy) {
+            String due, String openedBy, boolean stated, String statedDue) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy);
+                fields.note(), status, number, due, openedBy, stated, statedDue);
     }
 
     /** Remove every claim (test reset). */
