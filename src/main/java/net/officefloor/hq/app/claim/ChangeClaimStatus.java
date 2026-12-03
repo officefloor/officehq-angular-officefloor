@@ -42,15 +42,9 @@ public class ChangeClaimStatus {
         Rollup.Snapshot before = rollup.snapshot(sheet);
         ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));
         Claim changed = change.after();
-        // a voided claim keeps its number, and its line carries it
-        String number = changed.number();
         String event = change.made().event();
-        audit.record(event + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
-                + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
-                + changed.date() + (number != null ? " number=" + number : "")
-                + (ClaimStatus.SETTLED.equals(changed.status()) ? " due=" + (changed.due() != null ? changed.due() : "n/a")
-                        : "")
-                + ("CLAIM_REJECTED".equals(event) ? " reason=" + reason : ""));
+        audit.record(ClaimAudit.statusLine(event, sheet, SignedInUser.name(user),
+                store.personName(sheet, changed.personId()), changed, reason));
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(changed);
     }

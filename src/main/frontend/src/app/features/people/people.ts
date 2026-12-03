@@ -158,6 +158,18 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
         }
       </p>
       <p>
+        <button type="button" data-testid="bulk-settle" (click)="bulkSettle()">Settle selected claims</button>
+        @if (bulkSettleResult(); as r) {
+          <span role="status">
+            Settled: <strong data-testid="bulk-settled">{{ r.settled }}</strong>
+            Refused: <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkSettleError(); as err) {
+          <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
+        }
+      </p>
+      <p>
         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
       </p>
       <table data-testid="people-list">
@@ -419,6 +431,38 @@ export class People {
       },
     });
   }
+  /** The counts of the last bulk settle; gone while the next one runs. */
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+  protected readonly bulkSettleError = signal<string | null>(null);
+  private bulkSettleBusy = false;
+
+  /** Settle every selected claim that can be settled, in list order; the rest are left as they are. */
+  protected bulkSettle(): void {
+    if (this.bulkSettleBusy) return;
+    this.bulkSettleResult.set(null);
+    this.bulkSettleError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.bulkSettleError.set('Load a sheet first.');
+      return;
+    }
+    const ids = [...this.selection.ids()];
+    this.bulkSettleBusy = true;
+    this.claimsApi.bulkSettle(sheet, ids).subscribe({
+      next: (r) => {
+        this.bulkSettleBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const c of r.claims) this.claimSaved(c);
+        this.selection.clear();
+        this.bulkSettleResult.set({ settled: r.settled, refused: r.refused });
+      },
+      error: (e: unknown) => {
+        this.bulkSettleBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.bulkSettleError.set(errorText(e));
+      },
+    });
+  }
   /** The refusal of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; text: string } | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
@@ -446,6 +490,8 @@ export class People {
       this.selection.clear();
       this.bulkOpenResult.set(null);
       this.bulkOpenError.set(null);
+      this.bulkSettleResult.set(null);
+      this.bulkSettleError.set(null);
       this.reset();
       if (id) this.reload(id);
     });

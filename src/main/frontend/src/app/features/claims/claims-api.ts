@@ -95,6 +95,13 @@ export interface BulkOpenResult {
   claims: Claim[];
 }
 
+/** The answer to a bulk settle: how many were settled (or went to PENDING) and refused, and those claims. */
+export interface BulkSettleResult {
+  settled: number;
+  refused: number;
+  claims: Claim[];
+}
+
 /** A claim as entered: a blank date takes the sheet's today. */
 export interface ClaimInput {
   amount: string;
@@ -129,6 +136,11 @@ export class ClaimsApi {
   /** Open the selected claims that can be opened, numbered in list order; the rest are refused. */
   bulkOpen(sheetId: string, ids: readonly number[]): Observable<BulkOpenResult> {
     return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });
+  }
+
+  /** Settle the selected claims in list order by the rules of settling one; the rest are refused. */
+  bulkSettle(sheetId: string, ids: readonly number[]): Observable<BulkSettleResult> {
+    return this.http.post<BulkSettleResult>(`${this.sheet(sheetId)}/claims/bulk-settle`, { ids });
   }
 
   /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only). */
