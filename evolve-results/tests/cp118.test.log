@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp118-5hnee1qa
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp118_import-rates.spec.ts:6:7 › import rates › import rates (11.0s)
+  ✓  2 [chromium] › cp118_import-rates.spec.ts:91:7 › import rates › import rates scenario 1 (17.9s)
+  ✘  3 [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 (12.6s)
+  ✓  4 [chromium] › cp118_import-rates.spec.ts:870:7 › import rates › import rates scenario 3 (14.1s)
+
+
+  1) [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 ────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      499 |     const c_ben_1 = ui.must(await ui.addClaim(pg_uma, p_ben, {"amount": "0.40", "note": "n"}));
+      500 |     const pg_vic = await ui.userPage(browser, "vic", sheet);
+    > 501 |     expect(await ui.transfer(pg_vic, p_eve, `${sheet}-t`)).toBe(true);
+          |                                                            ^
+      502 |     expect(await ui.claimAction(pg_vic, c_ben_1, "open")).toBe(true);
+      503 |     expect(await ui.claimAction(pg_vic, c_ada_0, "open")).toBe(true);
+      504 |     const c_ada_1 = ui.must(await ui.addClaim(pg_vic, p_ada, {"amount": "3.33", "date": "2026-04-02"}));
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp118_import-rates.spec.ts:501:60
+
+  1 failed
+    [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 ─────────
+  3 passed (58.0s)

@@ -1,0 +1,60 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp136-bw31sdel
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp136_bindings-follow.spec.ts:6:7 › bindings follow › bindings follow (8.7s)
+  ✘  2 [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 (22.0s)
+  ✓  3 [chromium] › cp136_bindings-follow.spec.ts:664:7 › bindings follow › bindings follow scenario 2 (13.5s)
+  ✓  4 [chromium] › cp136_bindings-follow.spec.ts:1110:7 › bindings follow › bindings follow scenario 3 (23.6s)
+
+
+  1) [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('rollup-cut-total')
+    Expected string: [32m"0.00"[39m
+    Received string: [31m"[7m10[27m0.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('rollup-cut-total')[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+    [2m  -   locator resolved to <strong _ngcontent-ng-c3394038926="" data-testid="rollup-cut-total">100.00</strong>[22m
+    [2m  -   unexpected value "100.00"[22m
+
+
+      266 |     await expect(pg_uma.getByTestId("rollup-open-total")).toHaveText("0.00");
+      267 |     await expect(pg_uma.getByTestId("bulk-settle-batch")).toHaveText("");
+    > 268 |     await expect(pg_uma.getByTestId("rollup-cut-total")).toHaveText("0.00");
+          |                                                          ^
+      269 |     await expect(pg_uma.getByTestId("header-people-count")).toHaveText("0");
+      270 |     await expect(pg_uma.getByTestId("header-claims-DRAFT-count")).toHaveText("0");
+      271 |     await expect(pg_uma.getByTestId("header-claims-OPEN-count")).toHaveText("0");
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp136_bindings-follow.spec.ts:268:58
+
+  1 failed
+    [chromium] › cp136_bindings-follow.spec.ts:101:7 › bindings follow › bindings follow scenario 1 
+  3 passed (1.2m)

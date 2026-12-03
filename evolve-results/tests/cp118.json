@@ -1,0 +1,66 @@
+{
+  "checkpoint": 118,
+  "checkpoint_id": "cp118_import-rates",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 7,
+  "branch": "evolve/202611221-ao/just-solve/chain7",
+  "commit_sha": "6b4af297b207d7ccce0269cf381c6cf9324e3997",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-03T04:26:08",
+  "seconds": 110,
+  "build_log_file": "cp118.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp118_import-rates.spec.ts::import rates": true,
+      "cp118_import-rates.spec.ts::import rates scenario 1": true,
+      "cp118_import-rates.spec.ts::import rates scenario 2": false,
+      "cp118_import-rates.spec.ts::import rates scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11048,
+        "failure": ""
+      },
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17942,
+        "failure": ""
+      },
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 12617,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  499 |     const c_ben_1 = ui.must(await ui.addClaim(pg_uma, p_ben, {\"amount\": \"0.40\", \"note\": \"n\"}));\n  500 |     const pg_vic = await ui.userPage(browser, \"vic\", sheet);\n> 501 |     expect(await ui.transfer(pg_vic, p_eve, `${sheet}-t`)).toBe(true);\n      |                                                            ^\n  502 |     expect(await ui.claimAction(pg_vic, c_ben_1, \"open\")).toBe(true);\n  503 |     expect(await ui.claimAction(pg_vic, c_ada_0, \"open\")).toBe(true);\n  504 |     const c_ada_1 = ui.must(await ui.addClaim(pg_vic, p_ada, {\"amount\": \"3.33\", \"date\": \"2026-04-02\"}));\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp118_import-rates.spec.ts:501:60 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m"
+      },
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14094,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

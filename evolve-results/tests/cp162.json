@@ -1,0 +1,66 @@
+{
+  "checkpoint": 162,
+  "checkpoint_id": "cp162_claim-timeline",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 7,
+  "branch": "evolve/202611221-ao/just-solve/chain7",
+  "commit_sha": "d1725e345c564ac21609cdc5089d225d24f11f97",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-12-03T10:03:19",
+  "seconds": 126,
+  "build_log_file": "cp162.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp162_claim-timeline.spec.ts::claim timeline": true,
+      "cp162_claim-timeline.spec.ts::claim timeline scenario 1": true,
+      "cp162_claim-timeline.spec.ts::claim timeline scenario 2": true,
+      "cp162_claim-timeline.spec.ts::claim timeline scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp162_claim-timeline.spec.ts::claim timeline",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 8131,
+        "failure": ""
+      },
+      {
+        "test_id": "cp162_claim-timeline.spec.ts::claim timeline scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14793,
+        "failure": ""
+      },
+      {
+        "test_id": "cp162_claim-timeline.spec.ts::claim timeline scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 21680,
+        "failure": ""
+      },
+      {
+        "test_id": "cp162_claim-timeline.spec.ts::claim timeline scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19692,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

@@ -1,0 +1,39 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp116-7w7r_7di
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp116_import-upserts.spec.ts:6:7 › import upserts › import upserts (3.7s)
+  ✓  2 [chromium] › cp116_import-upserts.spec.ts:87:7 › import upserts › import upserts scenario 1 (13.6s)
+  ✓  3 [chromium] › cp116_import-upserts.spec.ts:379:7 › import upserts › import upserts scenario 2 (23.6s)
+  ✘  4 [chromium] › cp116_import-upserts.spec.ts:690:7 › import upserts › import upserts scenario 3 (14.1s)
+
+
+  1) [chromium] › cp116_import-upserts.spec.ts:690:7 › import upserts › import upserts scenario 3 ──
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      755 |     const c_dot_1 = await ui.claimAt(pg_wes, p_dot, 1);
+      756 |     await ui.refresh(pg_wes);
+    > 757 |     expect(await ui.transfer(pg_wes, p_ben, `${sheet}-t`)).toBe(true);
+          |                                                            ^
+      758 |     await ui.refresh(pg_wes);
+      759 |     expect(await ui.reassign(pg_wes, c_dot_0, "Cam")).toBe(true);
+      760 |     expect(await ui.editInline(pg_wes, c_dot_0, "25.00")).toBe(true);
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp116_import-upserts.spec.ts:757:60
+
+  Slow test file: [chromium] › cp116_import-upserts.spec.ts (55.0s)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp116_import-upserts.spec.ts:690:7 › import upserts › import upserts scenario 3 ───
+  3 passed (56.5s)
