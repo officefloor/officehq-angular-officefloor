@@ -1,0 +1,31 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 9ebce0320..e9268e29b 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -861,6 +861,11 @@ export class Claims {
+     return formatCents(trimmedSum(figures));
+   }
+ 
++  /** How many of a person's claims have the given status. */
++  statusCount(personId: number, status: string): number {
++    return (this.byPerson().get(personId) ?? []).filter((c) => (c.status as string) === status).length;
++  }
++
+   claimed(personId: number): string {
+     return formatCents(this.claimedCents().get(personId) ?? 0);
+   }
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index bdcf9f56b..e3bc1db4f 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -24,6 +24,10 @@ import { ClaimTimeline } from './claim-timeline';
+       Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) | fig }}</strong>,
+       open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) | fig }}</strong>
+     </p>
++    <p>
++      Open claims <strong data-testid="person-claims-OPEN-count">{{ claims.statusCount(personId(), 'OPEN') }}</strong>,
++      settled claims <strong data-testid="person-claims-SETTLED-count">{{ claims.statusCount(personId(), 'SETTLED') }}</strong>
++    </p>
+     <ul aria-label="Due total by period">
+       @for (period of periods.list(); track period.name) {
+         <li>
