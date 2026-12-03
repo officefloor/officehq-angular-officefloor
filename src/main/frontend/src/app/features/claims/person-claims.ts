@@ -102,7 +102,9 @@ export class PersonClaims {
     dueCents(countedCents(this.claims()), this.rate()),
   ));
 
+  /** A settled claim shows the due fixed when it was settled; any other follows the current rate. */
   protected dueOf(c: Claim): string {
+    if (c.due !== null) return c.due;
     return showDue(dueCents(toCents(c.amount), this.rate()));
   }
 

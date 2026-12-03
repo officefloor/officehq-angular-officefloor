@@ -30,11 +30,12 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ClaimStore::row, sheetId);
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class));
+                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getObject(7, Long.class),
+                due(rs.getBigDecimal(8)));
     }
 
     /**
@@ -57,18 +58,42 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         Long number = claim.number();
+        java.math.BigDecimal settledDue = null;
+        if (ClaimStatus.SETTLED.equals(transition.to())) {
+            settledDue = currentDue(sheetId, claim);
+        }
         if (ClaimStatus.OPEN.equals(transition.to())) {
             number = nextNumber(sheetId);
         } else if (ClaimStatus.VOID.equals(transition.to())) {
             number = null;
         }
-        int n = jdbc.update("UPDATE claim SET status = ?, number = ? WHERE id = ? AND sheet_id = ? AND status = ?",
-                transition.to(), number, id, sheetId, claim.status());
+        int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ? "
+                + "WHERE id = ? AND sheet_id = ? AND status = ?",
+                transition.to(), number, settledDue, id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException(transition.refusal());
         }
         return new Changed(claim, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
-                transition.to(), number));
+                transition.to(), number, due(settledDue)));
+    }
+
+    /**
+     * A claim's due as it stands now: its amount times its person's grade rate divided by 100, rounded
+     * half up to cents; null when the grade has no rate.
+     */
+    private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
+        List<java.math.BigDecimal> rate = jdbc.query("SELECT r.rate FROM person p JOIN grade_rate r "
+                + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ?",
+                (rs, i) -> rs.getBigDecimal(1), claim.personId(), sheetId);
+        if (rate.isEmpty()) {
+            return null;
+        }
+        return new java.math.BigDecimal(claim.amount()).multiply(rate.get(0))
+                .divide(java.math.BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private static String due(java.math.BigDecimal due) {
+        return due == null ? null : due.setScale(2).toPlainString();
     }
 
     /**
@@ -99,7 +124,7 @@ public class ClaimStore {
             ps.setString(5, fields.note());
             return ps;
         }, keys);
-        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null);
+        return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null);
     }
 
     /** Change a claim on the sheet; null when the sheet has no such claim. */
@@ -111,7 +136,8 @@ public class ClaimStore {
         }
         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
-        return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number());
+        return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
+                owner.get(0).due());
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -120,9 +146,10 @@ public class ClaimStore {
                 personId, sheetId);
     }
 
-    private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number) {
+    private static Claim claim(long id, long personId, ClaimFields fields, String status, Long number,
+            String due) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number);
+                fields.note(), status, number, due);
     }
 
     /** Remove every claim (test reset). */

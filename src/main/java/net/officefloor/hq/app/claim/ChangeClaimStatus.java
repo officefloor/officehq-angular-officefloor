@@ -33,7 +33,9 @@ public class ChangeClaimStatus {
         Long number = changed.number() != null ? changed.number() : change.before().number();
         audit.record(transition.event() + " sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
-                + changed.date() + (number != null ? " number=" + number : ""));
+                + changed.date() + (number != null ? " number=" + number : "")
+                + (ClaimStatus.SETTLED.equals(changed.status()) ? " due=" + (changed.due() != null ? changed.due() : "n/a")
+                        : ""));
         response.send(changed);
     }
 }

@@ -12,6 +12,11 @@ export interface Claim {
   status: ClaimStatus;
   /** The claim's number on the sheet, given when it is opened; null for a draft or a voided claim. */
   number: number | null;
+  /**
+   * The due fixed when the claim was settled (two decimals); null while its due is live (not settled,
+   * or settled while its grade had no rate) and follows the current rate.
+   */
+  due: string | null;
 }
 
 /** A claim starts DRAFT, is opened (OPEN) then settled (SETTLED); a DRAFT or OPEN claim can be voided (VOID). */
