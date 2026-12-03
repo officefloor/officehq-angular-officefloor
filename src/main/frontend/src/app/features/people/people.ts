@@ -10,6 +10,7 @@ import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, per
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { Holidays } from '../holidays/holidays';
+import { AuditViewer } from '../audit/audit-viewer';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
 import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { Settings } from '../settings/settings';
@@ -22,7 +23,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Rates, Periods, Holidays, VoidReasonsList, Settings, SheetHeader],
+  imports: [PersonClaims, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Settings, SheetHeader],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -35,6 +36,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
     <app-holidays />
     <app-void-reasons />
+    <app-audit-viewer />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">

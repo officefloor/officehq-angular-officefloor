@@ -6,6 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -80,6 +84,58 @@ public class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** A field's key at a word start: "<key>=" (a field value runs up to the next one, or the end). */
+    private static final Pattern FIELD = Pattern.compile("(?:^| )([A-Za-z][A-Za-z0-9_-]*)=");
+
+    /**
+     * The audit lines of one sheet exactly as the file holds them, newest first. With a non-blank
+     * name, only the lines whose name= or person= field is that name (case and surrounding spaces ignored).
+     */
+    public synchronized List<String> lines(String sheet, String name) {
+        List<String> all;
+        try {
+            all = Files.exists(file) ? Files.readAllLines(file, StandardCharsets.UTF_8) : List.of();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        String wanted = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String line : all) {
+            Matcher m = HEAD.matcher(line);
+            if (!m.matches() || !m.group(2).equals(sheet)) {
+                continue;
+            }
+            if (!wanted.isEmpty() && !aboutPerson(line, wanted)) {
+                continue;
+            }
+            out.add(line);
+        }
+        Collections.reverse(out);
+        return out;
+    }
+
+    private static boolean aboutPerson(String line, String wanted) {
+        Matcher m = FIELD.matcher(line);
+        List<int[]> keys = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        while (m.find()) {
+            keys.add(new int[] { m.start(), m.end() });
+            names.add(m.group(1));
+        }
+        for (int i = 0; i < keys.size(); i++) {
+            String key = names.get(i);
+            if (!key.equals("name") && !key.equals("person")) {
+                continue;
+            }
+            int end = i + 1 < keys.size() ? keys.get(i + 1)[0] : line.length();
+            String value = line.substring(keys.get(i)[1], end).trim().toLowerCase(Locale.ROOT);
+            if (value.equals(wanted)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
