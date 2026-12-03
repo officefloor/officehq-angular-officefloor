@@ -49,6 +49,8 @@ export interface Settings {
   dated: Record<string, DatedValue[]>;
   /** The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles that may do it, comma separated; blank: the standing rule. */
   permissions: Record<string, string>;
+  /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
+  graceDays: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -80,6 +82,8 @@ export interface SettingsChange {
   proofThresholdFrom: string | null;
   /** Each permission entry to change, by action (a blank one keeps the standing rule); an action left out is left as it is. */
   permissions: Record<string, string>;
+  /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
+  graceDays: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

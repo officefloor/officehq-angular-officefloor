@@ -1,25 +1,47 @@
 package net.officefloor.hq.app.sheet;
 
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
+import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.period.Period;
+import net.officefloor.hq.app.period.PeriodCloser;
+import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * PUT /api/sheets/{sheetId}/today: store the sheet's new today, audit the figures it moved (no line of
- * its own) and answer with the sheet.
+ * PUT /api/sheets/{sheetId}/today: store the sheet's new today; when the sheet has grace days, close
+ * (in order of their to-dates, as a close by hand would) every open period whose to-date plus the grace
+ * days is before the new today, auditing each with auto=yes; then audit the figures the change moved
+ * (no line of its own) and answer with the sheet.
  */
 public class SaveToday {
     public void save(@PathVariable("sheetId") String sheetId, @Val LocalDate today, SheetStore store,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Rollup rollup,
+            SettingsStore settings, PeriodStore periods, PeriodCloser closer, Audit audit,
             ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
         String id = SheetIds.check(sheetId);
+        String by = SignedInUser.name(user);
         Rollup.Snapshot before = rollup.snapshot(id);
         store.setToday(id, today);
-        rollup.report(id, SignedInUser.name(user), before);
+        Integer grace = settings.graceDays(id);
+        if (grace != null) {
+            List<Period> due = periods.list(id).stream().filter(p -> !p.closed())
+                    .filter(p -> LocalDate.parse(p.to()).plusDays(grace).isBefore(today))
+                    .sorted(Comparator.comparing(Period::to)).toList();
+            for (Period p : due) {
+                Period closed = closer.close(id, periods.lockForClose(id, p.name()));
+                audit.record("PERIOD_CLOSED sheet=" + id + " by=" + by + " period=" + closed.name() + " total="
+                        + closed.closedTotal() + " auto=yes");
+            }
+        }
+        rollup.report(id, by, before);
         response.send(new SheetResponse(id, store.today(id).toString()));
     }
 }

@@ -38,6 +38,9 @@ public class SettingsStore {
     /** The due above which a claim needs a proof to be settled or approved (two decimals); blank: none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
 
+    /** Whole days after a period's to-date before a today change closes it; blank: off (not dated). */
+    public static final String GRACE_DAYS = "grace-days";
+
     /** The actions whose roles the permission matrix sets (key perm-<action>; not dated). */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The standing rule of each action: the roles that may do it while its entry is blank. */
@@ -80,7 +83,8 @@ public class SettingsStore {
                 periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString(),
                 gradeTermsText(sheetId, "A", today), gradeTermsText(sheetId, "B", today),
                 gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(),
-                proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId));
+                proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId),
+                graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -252,6 +256,20 @@ public class SettingsStore {
     public void setPeriodNumberingFrom(String sheetId, java.time.LocalDate date) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, PERIOD_NUMBERING_FROM, date == null ? null : date.toString());
+    }
+
+    /** The grace days; null when blank (off). */
+    public Integer graceDays(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, GRACE_DAYS);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    public void setGraceDays(String sheetId, Integer days) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, GRACE_DAYS, days == null ? null : String.valueOf(days));
     }
 
     /** The cap in force on the sheet's today (two decimals): the most a person's due-total can be; null when there is none. */

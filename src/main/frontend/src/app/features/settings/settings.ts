@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {}, permissions: NO_PERMS };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -127,6 +127,15 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (focus)="periodNumberingFromDirty = true"
           (input)="periodNumberingFrom.set(asValue($event)); periodNumberingFromDirty = true; settingsError.set(null)"
         />
+        <label for="setting-grace-days">Grace days (whole days after a period's to-date before a today change closes it; blank: off)</label>
+        <input
+          id="setting-grace-days"
+          data-testid="setting-grace-days"
+          inputmode="numeric"
+          [value]="graceDays()"
+          (focus)="graceDaysDirty = true"
+          (input)="graceDays.set(asValue($event)); graceDaysDirty = true; settingsError.set(null)"
+        />
         <label for="setting-cap">Cap (the most a person's due-total can be; blank: none)</label>
         <input
           id="setting-cap"
@@ -186,6 +195,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ inForce().latePct }}</strong></p>
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
+      <p>Grace days: <strong data-testid="setting-grace-days-current">{{ current().graceDays ?? '' }}</strong></p>
       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
       <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{{ inForce().proofThreshold ?? '' }}</strong></p>
       @for (a of permActions; track a) {
@@ -275,6 +285,7 @@ export class Settings {
   protected readonly gradeTermsValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
+  protected readonly graceDays = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
@@ -285,6 +296,7 @@ export class Settings {
   protected gradeTermsDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
   protected policyDateDirty = false;
   protected periodNumberingFromDirty = false;
+  protected graceDaysDirty = false;
   protected capDirty = false;
   protected proofThresholdDirty = false;
   protected readonly user = signal('');
@@ -331,6 +343,8 @@ export class Settings {
     this.gradeTermsValue.set({ A: s.termsA ?? '', B: s.termsB ?? '', C: s.termsC ?? '' });
     this.gradeTermsDirty = { A: false, B: false, C: false };
     this.session.setLatePct(s.latePct);
+    this.graceDays.set(s.graceDays ?? '');
+    this.graceDaysDirty = false;
     this.cap.set(s.cap ?? '');
     this.capDirty = false;
     this.session.setCap(s.cap);
@@ -427,6 +441,11 @@ export class Settings {
       this.settingsError.set('Enter a period numbering from-date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    const graceDays = this.graceDays().trim();
+    if (this.graceDaysDirty && graceDays && !DAYS.test(graceDays)) {
+      this.settingsError.set('Enter grace days as a whole number of days (0 or more), or leave it blank.');
+      return;
+    }
     const cap = this.cap().trim();
     if (this.capDirty && cap && !LIMIT.test(cap)) {
       this.settingsError.set('Enter a cap with up to two decimals, or leave it blank.');
@@ -458,7 +477,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !gradeTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !gradeTouched && !this.capDirty
       && !this.proofThresholdDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -483,6 +502,7 @@ export class Settings {
       proofThreshold: this.proofThresholdDirty ? threshold : null,
       proofThresholdFrom: from('proof-threshold', this.proofThresholdDirty),
       permissions,
+      graceDays: this.graceDaysDirty ? graceDays : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

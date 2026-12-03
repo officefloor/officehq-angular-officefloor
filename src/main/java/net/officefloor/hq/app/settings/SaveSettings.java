@@ -127,6 +127,14 @@ public class SaveSettings {
             String grade = SettingsStore.GRADES.get(g);
             gradeFrom.put(grade, from(rawGradeFrom[g], "grade " + grade + " terms"));
         }
+        String rawGrace = request == null || request.graceDays() == null ? null : request.graceDays().trim();
+        Integer grace = null;
+        if (rawGrace != null && !rawGrace.isEmpty()) {
+            if (!DAYS.matcher(rawGrace).matches()) {
+                throw new InvalidSheetRequestException("Enter grace days as a whole number of days (0 or more), or leave it blank.");
+            }
+            grace = Integer.parseInt(rawGrace);
+        }
         // each permission entry: a comma separated list of roles (clerk, steward); blank keeps the standing rule
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         java.util.Map<String, String> rawPerms = request == null || request.permissions() == null ? java.util.Map.of()
@@ -224,6 +232,12 @@ public class SaveSettings {
             store.setPermission(sheet, e.getKey(), e.getValue());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.permKey(e.getKey())
                     + " value=" + e.getValue());
+        }
+        // grace days only decide when a today change closes periods: they move no figure, so no roll-up lines follow
+        if (rawGrace != null) {
+            store.setGraceDays(sheet, grace);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.GRACE_DAYS
+                    + " value=" + (grace == null ? "" : String.valueOf(grace)));
         }
         response.send(store.load(sheet));
     }
