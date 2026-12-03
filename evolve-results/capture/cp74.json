@@ -1,0 +1,64 @@
+{
+  "checkpoint": 74,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp74_as-of-view",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6ff611f792218f10d597a44a6a84e1c7866f8602",
+  "reset_sha": "",
+  "preagent_sha": "8248e42ae2b1bfbc14a85ca1a769e440858283b6",
+  "prev_sha": "8248e42ae2b1bfbc14a85ca1a769e440858283b6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.8244906000000007,
+    "input_tokens": 54,
+    "output_tokens": 31049,
+    "cache_read_tokens": 1977233,
+    "cache_creation_tokens": 100981,
+    "num_turns": 28,
+    "duration_ms": 491627,
+    "duration_api_ms": 298976,
+    "model": "claude-opus-5-5",
+    "session_id": "cc134e77-f9d2-4a26-8996-e2f9a95e91f0",
+    "stop_reason": "success",
+    "result_text": "I added the as-of date: each user can now view the sheet as it stood at the end of a chosen date. `bin/e2e` passes all 4 tests in the spec, and the server log has no errors or exceptions.\n\n**How it works**\n\n- **Keeping the past:** before each change, a filter checks whether the sheet's today has moved since the last change. If it has, the server saves a copy of everything stored for that sheet, labelled with the date of that last change. Before a sheet's first change, the copy is the empty starting state. The new table and a `changed_on` column on the sheet are added in `V40__as_of_view.sql`.\n- **Showing a past date:** while an as-of date is set, the front end sends it with every request. To answer a read, the server puts the right copy in place of the sheet's current rows (or keeps the current rows if nothing has changed since that date) and sets today to the as-of date. It then runs the normal read and rolls everything back, so nothing is written. Because the app's own code works out every figure, the header, periods, rates, summary and overdue, late, hold and retirement flags all follow \u2014 and so will panels added later.\n- **Refusing changes:** while the date is set, every change (setting today, statements as of a date, archiving, watching, bulk actions) gets a 400 with an `{error}` message. That message shows in each action's usual error element, and nothing is written to the store or the audit file.\n- **Per user:** the date lives only in that user's browser session, and the server keeps no record of who is in as-of mode, so other users see the sheet as it is now.\n\n**Screen:** the controls are `asof-date`, `asof-set` and `asof-clear`, and `sheet-asof` shows the date (empty when none is set). An invalid date shows `asof-error`.\n\n**Files:** new `asof/AsOfHistory.java` and `asof/AsOfChangeFilter.java`. The seven read steps (`LoadSheet`, `ListPeople`, `ListClaims`, `ListPeriods`, `ListRates`, `ListSettings`, `ListWatches`) now read through the history. On the front end, I changed `session.ts`, `user-header.ts` and `home.ts`.\n\n**Limits to know about:**\n- If the sheet's today is moved backwards and changes are made, a past date shows the whole sheet as of the most recent matching change, so changes made earlier under a later today can show too. Each change is not tracked separately.\n- The list of which claim editors you have open is still read live, not as of the date. It isn't a figure, so I left it out.\n- While a past date is being read, the sheet's rows are briefly locked, so another user's change to the same sheet can wait a moment.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.8244906000000007,
+        "num_turns": 28,
+        "duration_ms": 491627,
+        "duration_api_ms": 298976,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp74.agent.jsonl",
+  "agent_diff_file": "cp74.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
