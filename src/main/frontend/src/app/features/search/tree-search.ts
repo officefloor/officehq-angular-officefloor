@@ -7,6 +7,10 @@ interface SearchResult {
   lines: string[];
 }
 
+interface TreeExport {
+  rows: string[][];
+}
+
 /** Search the sheet's tree: every person on this sheet and every other sheet of its tree whose name or an
  *  alias contains the text (case ignored), as "<sheet id> <name> <due-total>" — this sheet's people first in
  *  list order, then the other sheets' by sheet id. */
@@ -29,6 +33,10 @@ interface SearchResult {
           <li data-testid="search-line">{{ line }}</li>
         }
       </ul>
+      <button type="button" data-testid="export-tree" (click)="exportTree()">Export the tree's people as CSV</button>
+      @if (exportError(); as err) {
+        <p role="alert" data-testid="export-tree-error">{{ err }}</p>
+      }
     </section>
   `,
 })
@@ -40,6 +48,7 @@ export class TreeSearchSection {
   protected readonly count = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly exportError = signal<string | null>(null);
 
   constructor() {
     // A newly loaded sheet starts with no results.
@@ -49,6 +58,7 @@ export class TreeSearchSection {
         this.lines.set([]);
         this.count.set('');
         this.error.set(null);
+        this.exportError.set(null);
       });
     });
   }
@@ -78,6 +88,33 @@ export class TreeSearchSection {
       this.error.set('The search could not be run.');
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  /**
+   * Download the people of the whole tree as CSV: a header "sheet,name,grade,due-total", then this sheet's
+   * people in list order, then the other sheets' of the tree by sheet id.
+   */
+  protected async exportTree(): Promise<void> {
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.exportError.set(null);
+    await this.session.settled();
+    try {
+      const res = await firstValueFrom(
+        this.http.get<TreeExport>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree-export`),
+      );
+      const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      const lines = [['sheet', 'name', 'grade', 'due-total'], ...res.rows];
+      const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tree-${sheet.id}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      this.exportError.set('The tree could not be exported.');
     }
   }
 }

@@ -1,0 +1,9 @@
+# The people of the sheet's whole tree (GET /api/sheets/{sheetId}/tree-export), for a CSV download:
+# this sheet's people first in list order, then the other sheets' by sheet id, each [sheet, name, grade, due-total].
+load:
+  class: net.officefloor.hq.app.statement.LoadTreeExport
+  govern: [ readonly-transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.statement.RespondWithTreeExport
+  govern: [ readonly-transaction ]
