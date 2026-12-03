@@ -428,6 +428,15 @@ import { Grades } from '../grades/grades.service';
                 }
               </ul>
             }
+            @if (timeline(p); as lines) {
+              @if (lines.length > 0) {
+                <ul aria-label="Timeline">
+                  @for (l of lines; track $index) {
+                    <li data-testid="person-timeline-line">{{ l }}</li>
+                  }
+                </ul>
+              }
+            }
             @if ((p.snapshots ?? []).length > 0) {
               <ul aria-label="Snapshots">
                 @for (s of p.snapshots; track $index) {
@@ -1134,6 +1143,33 @@ export class PeopleSection {
   /** The grade in force on the sheet's today, as the row shows it. */
   protected gradeNow(p: Person): Grade {
     return (gradeOn(p.grades, this.session.figureToday() ?? '') ?? p.grade) as Grade;
+  }
+
+  /**
+   * The person's timeline: one line per dated thing about them, by date; on one date their grade changes come
+   * first, then their claims, then their holds, then their retirements, then their unretirements.
+   */
+  protected timeline(p: Person): string[] {
+    const entries: { date: string; kind: number; text: string; seq: number }[] = [];
+    const add = (date: string | null | undefined, kind: number, text: string) => {
+      if (date) entries.push({ date, kind, text: `${date} ${text}`, seq: entries.length });
+    };
+    // the grades come the one from the start first, then by from-date: a change is a grade other than the last
+    let was: string | null = null;
+    for (const g of p.grades ?? []) {
+      if (was !== null && g.grade !== was) add(g.from, 0, `grade ${g.grade}`);
+      was = g.grade;
+    }
+    for (const c of this.claims.byPerson().get(p.id) ?? []) add(c.date, 1, `claim ${c.amount} ${c.status}`);
+    for (const h of p.holds ?? []) add(h.from, 2, h.to ? `hold to ${h.to}` : 'hold');
+    for (const r of p.retirements ?? []) add(r.from, 3, 'retired');
+    add(p.retiredFrom, 3, 'retired');
+    for (const r of p.retirements ?? []) add(r.to, 4, 'unretired');
+    return entries
+      .sort((a, b) =>
+        a.date < b.date ? -1 : a.date > b.date ? 1
+          : a.kind - b.kind || (a.kind === 1 ? (a.text < b.text ? -1 : a.text > b.text ? 1 : 0) : 0) || a.seq - b.seq)
+      .map((e) => e.text);
   }
 
   /** The name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */

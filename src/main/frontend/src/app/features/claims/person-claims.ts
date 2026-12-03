@@ -481,6 +481,13 @@ export class PersonClaims {
   }
 
   protected onField(e: Event, field: WritableSignal<string>): void {
+    const refused = this.refusedSave;
+    this.refusedSave = null;
+    if (refused !== null && this.editingId() === refused) {
+      // the store refused the editor's save: changing the form starts a new claim, and the claim is let go
+      this.editingId.set(null);
+      this.claims.unlock(refused).catch(() => undefined);
+    }
     field.set((e.target as HTMLInputElement).value);
     this.typed.add(field);
     this.error.set(null);
@@ -1046,6 +1053,10 @@ export class PersonClaims {
    *  so it saves nothing (and adds nothing) rather than adding the typed values as a new claim. */
   private refusedOpen = false;
 
+  /** The claim whose editor's save the store last refused: the editor stays open showing why, until the form is
+   *  changed (the form then adds a claim) or the editor is cancelled. */
+  private refusedSave: number | null = null;
+
   private readonly host = inject(ElementRef<HTMLElement>);
 
   /** A press anywhere outside these claims is a new action: a refused editor no longer waits for its save. */
@@ -1085,6 +1096,7 @@ export class PersonClaims {
   }
 
   private fill(c: Claim, keep: ReadonlySet<WritableSignal<string>> = new Set()): void {
+    this.refusedSave = null;
     this.editingId.set(c.id);
     const set = (field: WritableSignal<string>, value: string) => {
       if (!keep.has(field)) field.set(value);
@@ -1177,6 +1189,7 @@ export class PersonClaims {
       return;
     }
     const id = this.editingId();
+    this.refusedSave = null;
     this.busy.set(true);
     try {
       if (id === null) await this.claims.add(this.personId(), { amount, date, note, corrects, ref, tags });
@@ -1187,6 +1200,7 @@ export class PersonClaims {
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' && err.error
           ? err.error
           : null;
+      if (id !== null && this.editingId() === id) this.refusedSave = id;
       this.error.set(refusal ?? (id === null ? 'The claim could not be added.' : 'The claim could not be saved.'));
     } finally {
       this.busy.set(false);
@@ -1194,6 +1208,7 @@ export class PersonClaims {
   }
 
   protected reset(): void {
+    this.refusedSave = null;
     this.editingId.set(null);
     this.amount.set('');
     this.date.set('');
