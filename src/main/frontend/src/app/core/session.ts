@@ -71,10 +71,12 @@ export class Session {
   /** What a late charge follows: the sheet's today and the late percent in force on a claim's date. */
   readonly late = computed<LateTerms>(() => {
     const pcts = this.datedState()['late-pct'];
+    const dated = this.datedState();
     return {
       today: this.todayState(),
       pctOn: (date: string) => valueOn(pcts, date) ?? DEFAULT_LATE_PCT,
       policyDate: this.policyDateState(),
+      graceOn: (grade: string, date: string) => Number(valueOn(dated[`grace-${grade}`], date) || 0),
     };
   });
 

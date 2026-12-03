@@ -60,7 +60,7 @@ public class SettingsStore {
 
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
-            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
+            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"));
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -92,7 +92,9 @@ public class SettingsStore {
                 proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId),
                 graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)), delegations(sheetId),
                 noteThreshold == null ? null : noteThreshold.toPlainString(),
-                entryDate(sheetId) == null ? null : entryDate(sheetId).toString());
+                entryDate(sheetId) == null ? null : entryDate(sheetId).toString(),
+                gradeGraceText(sheetId, "A", today), gradeGraceText(sheetId, "B", today),
+                gradeGraceText(sheetId, "C", today));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -271,6 +273,34 @@ public class SettingsStore {
     public int termsOf(String sheetId, String grade, LocalDate date) {
         Integer own = grade == null ? null : gradeTerms(sheetId, grade, date);
         return own != null ? own : terms(sheetId, date);
+    }
+
+    /** The key of a grade's grace days (dated like the floor; blank: none). */
+    public static String graceKey(String grade) {
+        return "grace-" + grade;
+    }
+
+    /** A grade's grace days in force on a date (whole days); null when it has none (a null grade has none). */
+    public Integer gradeGrace(String sheetId, String grade, LocalDate date) {
+        return grade == null ? null : history(sheetId, graceKey(grade)).daysOn(date, null);
+    }
+
+    private String gradeGraceText(String sheetId, String grade, LocalDate date) {
+        Integer g = gradeGrace(sheetId, grade, date);
+        return g == null ? null : String.valueOf(g);
+    }
+
+    /**
+     * The date a claim's overdue days count from: its due-by plus the grace days of the grade its person holds on
+     * the claim's date in force on that date (none: the due-by). {@code graceOn} gives a grade's grace on a date.
+     */
+    public static String overdueFrom(String dueBy, String claimDate, String grade,
+            java.util.function.BiFunction<String, LocalDate, Integer> graceOn) {
+        if (dueBy == null || claimDate == null || grade == null) {
+            return dueBy;
+        }
+        Integer grace = graceOn.apply(grade, LocalDate.parse(claimDate));
+        return grace == null || grace == 0 ? dueBy : LocalDate.parse(dueBy).plusDays(grace).toString();
     }
 
     /** The late percent in force on a date (two decimals), charged per full 30 days a claim is overdue; 0.00 before any is set. */

@@ -10,6 +10,20 @@ export interface LateTerms {
   pctOn: (date: string) => string;
   /** The sheet's policy date (yyyy-mm-dd); null: the sheet's today. */
   policyDate: string | null;
+  /** A grade's grace days in force on a date (0: none); left out: no grace. */
+  graceOn?: (grade: string, date: string) => number;
+}
+
+/**
+ * The date (yyyy-mm-dd) a claim's overdue days count from: its due-by plus the grace days, in force on the
+ * claim's date, of the grade its person held on that date (`grades`). Its shown due-by is unchanged.
+ */
+export function overdueFrom(c: Claim, grades: readonly GradeFrom[], late: LateTerms): string {
+  if (!late.graceOn || !c.dueBy) return c.dueBy;
+  const grade = gradeOn(grades, c.date);
+  if (grade === null) return c.dueBy;
+  const grace = late.graceOn(grade, c.date);
+  return grace > 0 ? addDays(c.dueBy, grace) : c.dueBy;
 }
 
 /**
@@ -51,7 +65,7 @@ export function claimDueCents(
   const figure = figureCents(c, rates, grades, halfUp);
   if (figure === null) return null;
   if (isCorrection(c)) return figure; // a correction has no floor and no charge
-  return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp)); // the floor last
+  return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp, overdueFrom(c, grades, late))); // the floor last
 }
 
 /** The figure under a claim's late charge: bound by a statement (not while PENDING), else its rate figure (no floor). */
@@ -69,13 +83,13 @@ function figureCents(
 
 /**
  * The late charge in cents on an OPEN or PENDING, overdue claim's figure, worked out per 30-day boundary:
- * for each full 30 days it is overdue (the days from its due-by date to the sheet's today), the late percent
- * in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure, rounded like a due, and
- * the charges added up; a boundary whose percent is 0.00 adds nothing.
+ * for each full 30 days it is overdue (the days from `from` — its due-by plus its grade's grace — to the sheet's
+ * today), the late percent in force on that boundary date (from plus 30, 60, 90 ... days) of the figure, rounded
+ * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
  */
-export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean): number {
+export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean, from: string = c.dueBy): number {
   if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
-  const [y, m, d] = c.dueBy.split('-').map(Number);
+  const [y, m, d] = from.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const dueByDay = toDayNumber(y, m, d);
   const days = toDayNumber(ty, tm, td) - dueByDay;
@@ -146,9 +160,13 @@ export function excessCents(total: number | null, capCents: number | null): numb
   return total === null || capCents === null ? 0 : Math.max(0, total - capCents);
 }
 
-/** Whether a claim is overdue: OPEN or PENDING, not deferred, and due by a date before the sheet's today. */
-export function isOverdue(c: Claim, today: string | null): boolean {
-  return isOpen(c) && today !== null && !isDeferred(c, today) && c.dueBy < today;
+/**
+ * Whether a claim is overdue: OPEN or PENDING, not deferred, and its due-by (plus the grace of its person's
+ * grade on its date, `grades`) before the sheet's today.
+ */
+export function isOverdue(c: Claim, late: LateTerms, grades: readonly GradeFrom[] = []): boolean {
+  const today = late.today;
+  return isOpen(c) && today !== null && !isDeferred(c, today) && overdueFrom(c, grades, late) < today;
 }
 
 /**
@@ -166,7 +184,7 @@ export function personOverdue(
   let count = 0;
   let cents = 0;
   for (const c of claims) {
-    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today)) || !isOverdue(c, late.today)) continue;
+    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today)) || !isOverdue(c, late, grades)) continue;
     count++;
     cents += claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
   }

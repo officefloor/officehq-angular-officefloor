@@ -11,13 +11,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [] };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
-const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
+const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
 type DatedKey = (typeof DATED_KEYS)[number];
-const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
+const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '' };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
 // floor, the terms (the sheet's, and each grade's own), the late percent, the cap, the proof threshold and the note threshold — each recorded from a
@@ -93,6 +93,23 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
             [attr.data-testid]="'setting-terms-' + g + '-from'"
             [value]="gradeFrom(g)"
             (input)="setFrom(gradeKey(g), asValue($event))"
+          />
+        }
+        @for (g of gradeTerms; track g) {
+          <label [for]="'setting-grace-' + g">Grade {{ g }} grace (days after a claim's due-by before it is overdue; blank: none)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGraceValue()[g]"
+            (input)="setGradeGrace(g, asValue($event)); settingsError.set(null)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">Grade {{ g }} grace from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            [value]="fromValue()[graceKey(g)]"
+            (input)="setFrom(graceKey(g), asValue($event))"
           />
         }
         <label for="setting-late-pct">Late percent (charged per full 30 days a claim is overdue)</label>
@@ -216,6 +233,9 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       @for (g of gradeTerms; track g) {
         <p>Grade {{ g }} terms: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTermsOf(inForce(), g) ?? '' }}</strong></p>
       }
+      @for (g of gradeTerms; track g) {
+        <p>Grade {{ g }} grace: <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ gradeGraceOf(inForce(), g) ?? '' }}</strong></p>
+      }
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ inForce().latePct }}</strong></p>
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
@@ -334,6 +354,9 @@ export class Settings {
       cap: on('cap'),
       proofThreshold: on('proof-threshold'),
       noteThreshold: on('note-threshold'),
+      graceA: on('grace-A'),
+      graceB: on('grace-B'),
+      graceC: on('grace-C'),
     };
   });
   protected readonly limit = signal('');
@@ -355,6 +378,9 @@ export class Settings {
   protected termsDirty = false;
   protected latePctDirty = false;
   protected gradeTermsDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
+  /** Each grade's grace days as typed (blank: none). */
+  protected readonly gradeGraceValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
+  protected gradeGraceDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
   protected policyDateDirty = false;
   protected periodNumberingFromDirty = false;
   protected graceDaysDirty = false;
@@ -411,6 +437,8 @@ export class Settings {
     this.session.setFloor(s.floor);
     this.gradeTermsValue.set({ A: s.termsA ?? '', B: s.termsB ?? '', C: s.termsC ?? '' });
     this.gradeTermsDirty = { A: false, B: false, C: false };
+    this.gradeGraceValue.set({ A: s.graceA ?? '', B: s.graceB ?? '', C: s.graceC ?? '' });
+    this.gradeGraceDirty = { A: false, B: false, C: false };
     this.session.setLatePct(s.latePct);
     this.graceDays.set(s.graceDays ?? '');
     this.graceDaysDirty = false;
@@ -450,6 +478,19 @@ export class Settings {
 
   protected gradeTermsOf(s: SheetSettings, g: Grade): string | null {
     return g === 'A' ? s.termsA : g === 'B' ? s.termsB : s.termsC;
+  }
+
+  protected graceKey(g: Grade): DatedKey {
+    return `grace-${g}`;
+  }
+
+  protected gradeGraceOf(s: SheetSettings, g: Grade): string | null {
+    return g === 'A' ? s.graceA : g === 'B' ? s.graceB : s.graceC;
+  }
+
+  protected setGradeGrace(g: Grade, value: string): void {
+    this.gradeGraceValue.update((v) => ({ ...v, [g]: value }));
+    this.gradeGraceDirty[g] = true;
   }
 
   protected setGradeTerms(g: Grade, value: string): void {
@@ -499,6 +540,16 @@ export class Settings {
       }
     }
     const gradeTouched = GRADE_TERMS.some((g) => gradeChange(g) !== null);
+    // a grade's grace is sent once touched; blank means none
+    const graceChange = (g: Grade): string | null => (this.gradeGraceDirty[g] ? this.gradeGraceValue()[g].trim() : null);
+    for (const g of GRADE_TERMS) {
+      const v = graceChange(g);
+      if (v && !DAYS.test(v)) {
+        this.settingsError.set(`Enter grade ${g} grace days as a whole number of days (0 or more), or leave it blank.`);
+        return;
+      }
+    }
+    const graceTouched = GRADE_TERMS.some((g) => graceChange(g) !== null);
     const latePct = this.latePct().trim();
     if (this.latePctDirty && !PCT.test(latePct)) {
       this.settingsError.set('Enter a late percent of 0.00 or more with up to two decimals.');
@@ -560,7 +611,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.entryDateDirty && !gradeTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -589,6 +640,12 @@ export class Settings {
       permissions,
       graceDays: this.graceDaysDirty ? graceDays : null,
       entryDate: this.entryDateDirty ? entryDate : null,
+      graceA: graceChange('A'),
+      graceB: graceChange('B'),
+      graceC: graceChange('C'),
+      graceAFrom: from('grace-A', graceChange('A') !== null),
+      graceBFrom: from('grace-B', graceChange('B') !== null),
+      graceCFrom: from('grace-C', graceChange('C') !== null),
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

@@ -72,6 +72,10 @@ export interface Settings {
   entryDate: string | null;
   /** Every delegation of the steward role made on the sheet, in the order made. */
   delegations: Delegation[];
+  /** Each grade's grace days (whole days) in force on the sheet's today; null: none. */
+  graceA: string | null;
+  graceB: string | null;
+  graceC: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -110,6 +114,14 @@ export interface SettingsChange {
   graceDays: string | null;
   /** The default date of a new claim (yyyy-mm-dd); blank: off (the sheet's today); null: left as it is. */
   entryDate: string | null;
+  /** Each grade's grace days (whole days; blank: none); null: left as it is. */
+  graceA: string | null;
+  graceB: string | null;
+  graceC: string | null;
+  /** Each grade's grace from-date (yyyy-mm-dd); blank or null: the sheet's today. */
+  graceAFrom: string | null;
+  graceBFrom: string | null;
+  graceCFrom: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

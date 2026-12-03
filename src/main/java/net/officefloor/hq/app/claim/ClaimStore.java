@@ -387,10 +387,23 @@ public class ClaimStore {
         if (claim.correction()) {
             return figure; // a correction carries no late charge and no floor
         }
-        java.math.BigDecimal charged = LateCharge.withCharge(figure, claim.status(), claim.dueBy(),
+        java.math.BigDecimal charged = LateCharge.withCharge(figure, claim.status(), overdueFrom(sheetId, claim),
                 sheets.today(sheetId), d -> settings.latePct(sheetId, d), rounding(sheetId, claim));
         // the floor is applied last
         return SettingsStore.floored(charged, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
+    }
+
+    /**
+     * The date a claim's overdue days count from: its due-by plus the grace days of the grade its person holds on
+     * the claim's date, in force on that date. The due-by itself is unchanged.
+     */
+    public String overdueFrom(String sheetId, Claim claim) {
+        if (claim.dueBy() == null || claim.date() == null) {
+            return claim.dueBy();
+        }
+        String grade = gradeOn(sheetId, claim.personId(), java.time.LocalDate.parse(claim.date()));
+        return SettingsStore.overdueFrom(claim.dueBy(), claim.date(), grade,
+                (g, d) -> settings.gradeGrace(sheetId, g, d));
     }
 
     /** A claim's rate figure at the given rate (no floor, no late charge); null when no rate applies. */
@@ -413,7 +426,7 @@ public class ClaimStore {
         if (claim.correction()) {
             return figure;
         }
-        java.math.BigDecimal charged = LateCharge.withCharge(figure, status, claim.dueBy(), day, latePct,
+        java.math.BigDecimal charged = LateCharge.withCharge(figure, status, overdueFrom(sheetId, claim), day, latePct,
                 rounding(sheetId, claim));
         return SettingsStore.floored(charged, floor);
     }

@@ -66,6 +66,15 @@ public class Rollup {
         SettingsStore.History floors = settings.history(sheetId, SettingsStore.FLOOR);
         SettingsStore.History latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
         BigDecimal cap = settings.cap(sheetId);
+        // a grade's grace in force on a claim's date shifts when it is overdue (its due-by stays as it is)
+        Map<String, SettingsStore.History> graces = new java.util.HashMap<>();
+        for (String g : SettingsStore.GRADES) {
+            graces.put(g, settings.history(sheetId, SettingsStore.graceKey(g)));
+        }
+        java.util.function.BiFunction<String, java.time.LocalDate, Integer> graceOn = (g, d) -> {
+            SettingsStore.History h = graces.get(g);
+            return h == null ? null : h.daysOn(d, null);
+        };
         java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
         java.time.LocalDate policy = claims.policyDate(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
@@ -84,17 +93,19 @@ public class Rollup {
                 claimed = claimed.add(new BigDecimal(c.amount()));
                 RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
                 java.time.LocalDate claimDate = java.time.LocalDate.parse(c.date());
-                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), rounding);
+                String grade = GradeFrom.on(p.grades(), c.date());
+                BigDecimal figure = figure(c, rateList, grade, rounding);
+                String overdueFrom = SettingsStore.overdueFrom(c.dueBy(), c.date(), grade, graceOn);
                 if (c.due() == null && !c.correction()) {
                     // the late charge on the rate (or stated) figure, then the floor in force on its date last
-                    figure = LateCharge.withCharge(figure, c.status(), c.dueBy(), todayDate,
+                    figure = LateCharge.withCharge(figure, c.status(), overdueFrom, todayDate,
                             d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
                     figure = SettingsStore.floored(figure, floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR));
                 }
                 if (figure != null) {
                     due = due.add(figure);
                     anyFigure = true;
-                    if (overdue(c, today)) {
+                    if (overdue(c, overdueFrom, today)) {
                         overdue = overdue.add(figure);
                     }
                 }
@@ -146,9 +157,9 @@ public class Rollup {
         }
     }
 
-    /** Whether a claim is overdue: OPEN or PENDING and due by a date before the sheet's today. */
-    private static boolean overdue(Claim c, String today) {
-        return ClaimStatus.open(c.status()) && !c.deferredOn(today) && c.dueBy() != null && c.dueBy().compareTo(today) < 0;
+    /** Whether a claim is overdue: OPEN or PENDING and due by a date (plus its grade's grace) before the sheet's today. */
+    private static boolean overdue(Claim c, String overdueFrom, String today) {
+        return ClaimStatus.open(c.status()) && !c.deferredOn(today) && overdueFrom != null && overdueFrom.compareTo(today) < 0;
     }
 
     /** The figure under a claim's late charge: settled due, else stated due, else its rate figure (no floor); null when none. */

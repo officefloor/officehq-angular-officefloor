@@ -145,6 +145,26 @@ public class SaveSettings {
             }
             grace = Integer.parseInt(rawGrace);
         }
+        // each grade's grace days (dated): blank means none
+        java.util.Map<String, String> gradeGrace = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.time.LocalDate> graceFrom = new java.util.HashMap<>();
+        String[] rawGradeGrace = request == null ? new String[3]
+                : new String[] { request.graceA(), request.graceB(), request.graceC() };
+        String[] rawGraceFrom = request == null ? new String[3]
+                : new String[] { request.graceAFrom(), request.graceBFrom(), request.graceCFrom() };
+        for (int g = 0; g < SettingsStore.GRADES.size(); g++) {
+            String raw = rawGradeGrace[g] == null ? null : rawGradeGrace[g].trim();
+            if (raw == null) {
+                continue;
+            }
+            String grade = SettingsStore.GRADES.get(g);
+            if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
+                throw new InvalidSheetRequestException(
+                        "Enter grade " + grade + " grace days as a whole number of days (0 or more), or leave it blank.");
+            }
+            gradeGrace.put(grade, raw.isEmpty() ? "" : String.valueOf(Integer.parseInt(raw)));
+            graceFrom.put(grade, from(rawGraceFrom[g], "grade " + grade + " grace"));
+        }
         String rawEntry = request == null || request.entryDate() == null ? null : request.entryDate().trim();
         java.time.LocalDate entryDate = null;
         if (rawEntry != null && !rawEntry.isEmpty()) {
@@ -253,6 +273,16 @@ public class SaveSettings {
                     noteThreshold == null ? null : noteThreshold.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.NOTE_THRESHOLD
                     + " value=" + (noteThreshold == null ? "" : noteThreshold.toPlainString()) + fromText(noteThresholdFrom));
+        }
+        // a grade's grace moves when its claims are overdue and their late charges, so the roll-up lines follow
+        for (java.util.Map.Entry<String, String> e : gradeGrace.entrySet()) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            java.time.LocalDate given = graceFrom.get(e.getKey());
+            store.setDated(sheet, SettingsStore.graceKey(e.getKey()), or(given, today),
+                    e.getValue().isEmpty() ? null : e.getValue());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.graceKey(e.getKey())
+                    + " value=" + e.getValue() + fromText(given));
+            rollup.report(sheet, by, before);
         }
         // a permission decides only who may act: it moves no figure, so no roll-up lines follow
         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {

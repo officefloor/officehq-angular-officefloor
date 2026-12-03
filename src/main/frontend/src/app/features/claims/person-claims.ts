@@ -295,7 +295,7 @@ export class PersonClaims implements OnInit {
   }
 
   protected overdueOf(c: Claim): boolean {
-    return isOverdue(c, this.session.today());
+    return isOverdue(c, this.session.late(), this.grades());
   }
 
   /** Whether the claim is deferred on the sheet's today (OPEN and deferred to a date after it). */
