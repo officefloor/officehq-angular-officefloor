@@ -35,14 +35,9 @@ public class LoadSnapshotCompare {
             } else {
                 now = snapshot(p, toDay);
             }
-            StringBuilder line = new StringBuilder(p.name());
-            if (!then.isEmpty()) {
-                line.append(' ').append(then);
-            }
-            if (!now.isEmpty()) {
-                line.append(' ').append(now);
-            }
-            lines.add(line.toString().trim());
+            // "<name> <then> <now>": a missing figure leaves its place empty, so the columns stay apart
+            String line = p.name() + ' ' + then + ' ' + now;
+            lines.add(line.stripTrailing());
         }
         out.set(new SnapshotCompareResponse(lines));
     }

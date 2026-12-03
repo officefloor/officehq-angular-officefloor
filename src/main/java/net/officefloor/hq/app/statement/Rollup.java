@@ -10,6 +10,8 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.pool.PoolCuts;
+import net.officefloor.hq.app.pool.PoolRepository;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.settings.SettingsRepository;
@@ -43,9 +45,11 @@ public class Rollup {
     private final RateRepository rates;
     private final Audit audit;
     private final SettingsRepository settings;
+    private final PoolRepository pools;
 
     public Rollup(SheetRepository sheets, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            Audit audit, SettingsRepository settings) {
+            Audit audit, SettingsRepository settings, PoolRepository pools) {
+        this.pools = pools;
         this.settings = settings;
         this.sheets = sheets;
         this.people = people;
@@ -66,6 +70,9 @@ public class Rollup {
         List<BigDecimal> overdueFigures = new ArrayList<>();
         List<PersonResponse> everyone = people.list(sheetId);
         Map<Long, BigDecimal> parts = Dues.shareParts(all, everyone, dues, today);
+        // the cap covers each person's due-total plus their cut total
+        Map<Long, BigDecimal> cuts = cap == null ? Map.of()
+                : PoolCuts.personTotals(pools.list(sheetId), everyone, settings.pot(sheetId).orElse(null), today);
         for (PersonResponse p : everyone) {
             List<ClaimResponse> mine = new ArrayList<>();
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
@@ -107,7 +114,7 @@ public class Rollup {
                 if (part != null) { // the parts of shared claims: a holder's added, the claim's own person's taken off
                     sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
                 }
-                due = Dues.capped(sum, cap);
+                due = Dues.capped(sum, cap, cuts.getOrDefault(p.id(), BigDecimal.ZERO));
             }
             claimedTotal = claimedTotal.add(claimed);
             overdueFigures.add(overdue);

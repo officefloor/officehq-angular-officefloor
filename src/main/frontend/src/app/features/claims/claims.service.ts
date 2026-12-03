@@ -1,11 +1,12 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, Injector, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Rates } from '../rates/rates.service';
 import { Settings } from '../settings/settings.service';
 import { GradeHistory, HoldFrom, gradeOn, heldOn } from '../people/grades';
 import { dueCents, formatCents, toCents } from './money';
+import { PoolCuts } from '../pools/pool-cuts';
 
 export interface Claim {
   id: number;
@@ -169,6 +170,7 @@ export class Claims {
   private readonly session = inject(Session);
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
+  private readonly injector = inject(Injector);
 
   readonly list = signal<Claim[]>([]);
   /** Every tag the store holds as ever used on the active sheet, sorted. */
@@ -495,8 +497,19 @@ export class Claims {
    */
   private personDueCents(personId: number, grades: GradeHistory): number | null {
     const sum = this.personSumCents(personId, grades);
-    const cap = this.capCents();
+    const cap = this.personCapCents(personId);
     return sum === null || cap === null || sum <= cap ? sum : cap;
+  }
+
+  /** What a person's due-total is held to: the sheet's cap less their cut total, not below 0.00; null when no cap. */
+  private personCapCents(personId: number): number | null {
+    const cap = this.capCents();
+    return cap === null ? null : Math.max(0, cap - this.cutCents(personId));
+  }
+
+  /** A person's cut total in cents (resolved lazily: the cuts depend on people, which depend on claims). */
+  private cutCents(personId: number): number {
+    return toCents(this.injector.get(PoolCuts).personTotal(personId));
   }
 
   /** The sheet's cap in cents; null when there is none. */
@@ -505,11 +518,13 @@ export class Claims {
     return cap === null || cap === '' ? null : toCents(cap);
   }
 
-  /** What a person's figures add up to over the cap, two decimals; 0.00 when not over it or n/a. */
+  /** What a person's figures and their cut total add up to over the cap, two decimals; 0.00 when not over it or n/a. */
   excess(personId: number, grades: GradeHistory): string {
     const sum = this.personSumCents(personId, grades);
     const cap = this.capCents();
-    return formatCents(sum === null || cap === null || sum <= cap ? 0 : sum - cap);
+    if (sum === null || cap === null) return formatCents(0);
+    const total = sum + this.cutCents(personId);
+    return formatCents(total <= cap ? 0 : total - cap);
   }
 
   /** The sum of a person's figures before the cap; null (n/a) as for the due-total. */

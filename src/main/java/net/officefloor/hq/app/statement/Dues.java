@@ -182,6 +182,17 @@ public final class Dues {
         return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
     }
 
+    /**
+     * A due-total held to the cap less the person's cut total (not below 0.00); null cap: no cap; n/a (null) is
+     * not capped.
+     */
+    public static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, BigDecimal cutTotal) {
+        if (cap == null || cutTotal == null) {
+            return capped(dueTotal, cap);
+        }
+        return capped(dueTotal, cap.subtract(cutTotal).max(BigDecimal.ZERO));
+    }
+
     /** Only open (OPEN or PENDING) and settled claims count toward claimed, due-total and the totals. */
     public static boolean counts(ClaimResponse c) {
         return open(c) || "SETTLED".equals(c.status());
