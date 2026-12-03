@@ -2,6 +2,7 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, validAmount } from './claims-api';
 import { Rate } from '../rates/rates-api';
+import { Period, periodOf } from '../periods/periods-api';
 import { claimDueCents, personDueCents } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
@@ -53,6 +54,7 @@ import { claimDueCents, personDueCents } from './claim-due';
             <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
             <span>Opened by: <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
             <span>Stated: <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
+            <span>Period: <span data-testid="claim-period">{{ periodNameOf(c) }}</span></span>
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -89,6 +91,8 @@ export class PersonClaims {
   readonly grade = input.required<string>();
   /** The sheet's rates, each from a date or from the start. */
   readonly rates = input.required<readonly Rate[]>();
+  /** The sheet's periods: a claim belongs to the one containing its date, or none. */
+  readonly periods = input.required<readonly Period[]>();
   /** A claim the form added or changed. */
   readonly saved = output<Claim>();
 
@@ -116,6 +120,11 @@ export class PersonClaims {
    */
   protected dueOf(c: Claim): string {
     return showDue(claimDueCents(c, this.rates(), this.grade()));
+  }
+
+  /** The name of the period containing the claim's date; blank when none. */
+  protected periodNameOf(c: Claim): string {
+    return periodOf(this.periods(), c.date)?.name ?? '';
   }
 
   /** Open, settle or void a claim; the server refuses a change its status does not allow. */

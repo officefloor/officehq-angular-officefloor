@@ -1,0 +1,39 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+
+/** A period of a sheet: a name unique on the sheet, from and to dates (yyyy-mm-dd), inclusive. */
+export interface Period {
+  name: string;
+  from: string;
+  to: string;
+}
+
+/** The periods endpoints of a sheet. */
+@Injectable({ providedIn: 'root' })
+export class PeriodsApi {
+  private readonly http = inject(HttpClient);
+
+  private base(sheetId: string): string {
+    return `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
+  }
+
+  /** The sheet's periods, by from-date. */
+  list(sheetId: string): Observable<Period[]> {
+    return this.http.get<Period[]>(this.base(sheetId));
+  }
+
+  add(sheetId: string, period: Period): Observable<Period> {
+    return this.http.post<Period>(this.base(sheetId), period);
+  }
+}
+
+/** The period whose dates (inclusive) contain the date; null when none does. */
+export function periodOf(periods: readonly Period[], date: string): Period | null {
+  return periods.find((p) => p.from <= date && date <= p.to) ?? null;
+}
+
+/** A sheet's periods with one added, kept by from-date. */
+export function withPeriod(periods: readonly Period[], added: Period): Period[] {
+  return [...periods.filter((p) => p.name !== added.name), added].sort((a, b) => a.from.localeCompare(b.from));
+}

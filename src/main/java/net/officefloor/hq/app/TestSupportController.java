@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import java.util.Map;
 import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.RateStore;
 import net.officefloor.hq.app.sheet.SheetStore;
@@ -27,14 +28,16 @@ public class TestSupportController {
     private final PersonStore people;
     private final ClaimStore claims;
     private final RateStore rates;
+    private final PeriodStore periods;
 
     public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims,
-            RateStore rates) {
+            RateStore rates, PeriodStore periods) {
         this.audit = audit;
         this.sheets = sheets;
         this.people = people;
         this.claims = claims;
         this.rates = rates;
+        this.periods = periods;
     }
 
     /** Truncate all domain tables and clear the audit file so each spec starts clean. */
@@ -42,6 +45,7 @@ public class TestSupportController {
     public void reset() {
         audit.clear();
         claims.clear();
+        periods.clear();
         rates.clear();
         people.clear();
         sheets.clear();

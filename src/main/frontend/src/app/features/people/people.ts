@@ -2,18 +2,21 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, countedCents, formatCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, counts, countedCents, formatCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { Rate, RatesApi, withRate } from '../rates/rates-api';
-import { personDueCents } from '../claims/claim-due';
+import { claimDueCents, personDueCents } from '../claims/claim-due';
+import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
+import { PeriodTotal, Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Rates],
+  imports: [PersonClaims, Rates, Periods],
   template: `
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+    <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">
@@ -63,6 +66,7 @@ import { Rates } from '../rates/rates';
                   [claims]="claimsOf(p.id)"
                   [grade]="p.grade"
                   [rates]="rates()"
+                  [periods]="periods()"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -94,6 +98,9 @@ export class People {
   private readonly api = inject(PeopleApi);
   private readonly claimsApi = inject(ClaimsApi);
   private readonly ratesApi = inject(RatesApi);
+  private readonly periodsApi = inject(PeriodsApi);
+  /** The sheet's periods, by from-date. */
+  protected readonly periods = signal<readonly Period[]>([]);
   /** The sheet's rates, by grade then from-date. */
   protected readonly rates = signal<readonly Rate[]>([]);
 
@@ -121,6 +128,19 @@ export class People {
     }
     return formatCents(total);
   });
+  /** Each period's due-total: the figures of the counted claims dated in it (none: 0). */
+  protected readonly periodTotals = computed<PeriodTotal[]>(() => {
+    const cents = new Map<string, number>();
+    const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
+    for (const c of this.claims()) {
+      if (!counts(c)) continue;
+      const period = periodOf(this.periods(), c.date);
+      const grade = gradeOf.get(c.personId);
+      if (period === null || grade === undefined) continue;
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grade) ?? 0));
+    }
+    return this.periods().map((period) => ({ period, dueTotal: formatCents(cents.get(period.name) ?? 0) }));
+  });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
@@ -143,6 +163,7 @@ export class People {
       this.people.set([]);
       this.claims.set([]);
       this.rates.set([]);
+      this.periods.set([]);
       this.rowError.set(null);
       this.reset();
       if (id) this.reload(id);
@@ -196,6 +217,10 @@ export class People {
         this.rowError.set({ id: p.id, text: errorText(e) });
       },
     });
+  }
+
+  protected periodAdded(added: Period): void {
+    this.periods.update((list) => withPeriod(list, added));
   }
 
   protected rateSaved(saved: Rate): void {
@@ -276,10 +301,12 @@ export class People {
       people: this.api.list(sheet),
       claims: this.claimsApi.list(sheet),
       rates: this.ratesApi.list(sheet),
+      periods: this.periodsApi.list(sheet),
     }).subscribe({
-      next: ({ people, claims, rates }) => {
+      next: ({ people, claims, rates, periods }) => {
         if (seq !== this.listSeq) return;
         this.rates.set(rates);
+        this.periods.set(periods);
         this.claims.set(claims);
         this.people.set(people);
       },
