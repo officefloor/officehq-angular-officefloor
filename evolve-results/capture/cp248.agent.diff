@@ -1,0 +1,343 @@
+diff --git a/.tmp/e2e-pv.log b/.tmp/e2e-pv.log
+new file mode 100644
+index 000000000..c46349496
+--- /dev/null
++++ b/.tmp/e2e-pv.log
+@@ -0,0 +1,13 @@
++Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/202611221-ao/tmp
++
++Running 4 tests using 1 worker
++
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › policy versions › policy versions (24.0s)
++  ✓  2 [chromium] › acceptance.spec.ts:152:7 › policy versions › policy versions scenario 1 (1.1m)
++  ✓  3 [chromium] › acceptance.spec.ts:677:7 › policy versions › policy versions scenario 2 (38.9s)
++  ✓  4 [chromium] › acceptance.spec.ts:1299:7 › policy versions › policy versions scenario 3 (1.1m)
++
++  Slow test file: [chromium] › acceptance.spec.ts (3.2m)
++  Consider splitting slow test files to speed up parallel execution
++  4 passed (3.3m)
++ 2218404
+\ No newline at end of file
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index e9268e29b..20105f6a2 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -523,9 +523,10 @@ export class Claims {
+     return sum === null || cap === null || sum <= cap ? sum : cap;
+   }
+ 
+-  /** What a person's due-total is held to: the sheet's cap less their cut total, not below 0.00; null when no cap. */
++  /** What a person's due-total is held to: the cap in force on the date of their latest claim that counts (the
++   *  sheet's today when none) less their cut total, not below 0.00; null when no cap. */
+   private personCapCents(personId: number): number | null {
+-    const cap = this.capCents();
++    const cap = this.capCents(personId);
+     return cap === null ? null : Math.max(0, cap - this.cutCents(personId));
+   }
+ 
+@@ -534,9 +535,14 @@ export class Claims {
+     return toCents(this.injector.get(PoolCuts).personTotal(personId));
+   }
+ 
+-  /** The sheet's cap in cents; null when there is none. */
+-  private capCents(): number | null {
+-    const cap = this.settings.cap();
++  /** A person's cap in cents: the one in force on the date of their latest claim that counts toward their
++   *  due-total, else on the sheet's today; null when there is none. */
++  private capCents(personId: number): number | null {
++    let latest: string | null = null;
++    for (const c of this.byPerson().get(personId) ?? []) {
++      if (this.live(c) && (latest === null || c.date > latest)) latest = c.date;
++    }
++    const cap = latest === null ? this.settings.cap() : this.settings.capOn(latest);
+     return cap === null || cap === '' ? null : toCents(cap);
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index e3bc1db4f..69a6e1d82 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -117,6 +117,7 @@ import { ClaimTimeline } from './claim-timeline';
+           <span class="claim-number" aria-label="Claim number" data-testid="claim-number">{{ c.number ?? '' }}</span>
+           <span data-testid="claim-amount">{{ c.amount | fig }}</span>
+           on <span data-testid="claim-date">{{ c.date }}</span>
++          — policy <span data-testid="claim-policy">{{ settings.policyVersionOn(c.date) }}</span>
+           — period <span data-testid="claim-period">{{ periods.of(c.dueBy)?.name ?? '' }}</span>
+           <span data-testid="claim-note">{{ c.note }}</span>
+           — ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
+diff --git a/src/main/frontend/src/app/features/settings/settings.service.ts b/src/main/frontend/src/app/features/settings/settings.service.ts
+index 4d7800150..376868923 100644
+--- a/src/main/frontend/src/app/features/settings/settings.service.ts
++++ b/src/main/frontend/src/app/features/settings/settings.service.ts
+@@ -37,6 +37,8 @@ export interface SheetSettings {
+   noteThreshold?: string | null;
+   /** Every value recorded for each dated setting, by key (floor, late-pct, terms, terms-A/B/C, clerk-limit, cap), oldest first. */
+   history: Record<string, DatedValue[]>;
++  /** The from-date (yyyy-mm-dd; null: none, counts on every date) of each policy version, in the order made. */
++  policyVersions?: (string | null)[];
+   /** The permission entries set, by action (comma separated roles); an action left out keeps the standing rule. */
+   permissions?: Record<string, string>;
+   /** The grace days (whole days) before an open period closes itself; null when off. */
+@@ -194,6 +196,10 @@ export class Settings {
+   readonly roles = signal<RoleAssignment[]>([]);
+   /** Every value recorded for each dated setting, by key; null while the sheet's settings are being read. */
+   private readonly history = signal<Record<string, DatedValue[]> | null>(null);
++  /** The from-date of each policy version (null: none), in the order made; empty while being read. */
++  private readonly policyVersions = signal<(string | null)[]>([]);
++  /** The current policy version: the number of versions made (0: none). */
++  readonly policyVersion = computed(() => this.policyVersions().length);
+   /** The policy date as set; null when blank (the sheet's today stands in) or while being read. */
+   readonly policyDate = signal<string | null>(null);
+   /** The date period numbering runs from; null when off or while being read. */
+@@ -323,6 +329,17 @@ export class Settings {
+     return v === null || v === '' ? 0 : Number(v);
+   }
+ 
++  /** The policy version in force on a date: the number of versions whose from-date is on or before it (one
++   *  with no from-date counts always). */
++  policyVersionOn(date: string): number {
++    return this.policyVersions().filter((from) => from === null || from <= date).length;
++  }
++
++  /** The cap in force on a date; null when there is none. */
++  capOn(date: string): string | null {
++    return this.valueOn('cap', date);
++  }
++
+   /** A dated setting's value recorded latest on or before the date; null when none (or blank). */
+   private valueOn(key: string, date: string | null): string | null {
+     const values = this.history()?.[key] ?? [];
+@@ -358,6 +375,7 @@ export class Settings {
+     this.roles.set(s?.roles ?? []);
+     this.history.set(s ? (s.history ?? {}) : null);
+     this.policyDate.set(s?.policyDate ?? null);
++    this.policyVersions.set(s?.policyVersions ?? []);
+     this.periodNumberingFrom.set(s?.periodNumberingFrom ?? null);
+     this.entryDate.set(s?.entryDate ?? null);
+     this.graceDays.set(s?.graceDays === null || s?.graceDays === undefined ? null : String(s.graceDays));
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 4aa183f7b..f7e6c9601 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -605,6 +605,10 @@ const DATED_KEYS: Partial<Record<SettingKey, string>> = {
+           <span>(no cap)</span>
+         }
+       </p>
++      <p>
++        Policy version:
++        <span data-testid="policy-version">{{ settings.policyVersion() }}</span>
++      </p>
+       <p>
+         Rounding mode in force:
+         <span data-testid="setting-rounding-current">{{ settings.rounding() ?? '' }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index e0edd2b40..49dc7e266 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -165,9 +165,9 @@ public class ApplyClaimStatus {
+             throw new InvalidClaimException("Only a steward or the person's approver can approve a PENDING claim.");
+         }
+         if (settle && !steward) {
+-            java.time.LocalDate today = sheets.today(id).orElse(null);
+-            String grade = today == null ? null : claims.gradeOn(id, current.personId(), today);
+-            BigDecimal limit = settings.clerkLimit(id, grade).orElse(null);
++            // the clerk limit in force on the claim's own date (the grade's own, of the grade held then, else the sheet's)
++            String grade = claims.gradeOn(id, current.personId(), java.time.LocalDate.parse(current.date()));
++            BigDecimal limit = settings.clerkLimitOn(id, grade, current.date()).orElse(null);
+             BigDecimal due = then != null ? then.due() : claims.due(id, cid);
+             if (limit != null && due != null && due.compareTo(limit) > 0) {
+                 // above the clerk limit: the claim waits for a steward's approval
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java b/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
+index b87319056..cd9e9d398 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/ApplySettings.java
+@@ -168,7 +168,11 @@ public class ApplySettings {
+     private static void dated(String id, ValidSettings request, String key, String value, java.time.LocalDate today,
+             SettingsRepository settings, Audit audit) {
+         java.time.LocalDate given = request.fromOf(key);
+-        settings.setDated(id, key, given == null ? today : given, value);
++        java.time.LocalDate from = given == null ? today : given;
++        settings.setDated(id, key, from, value);
++        if (SettingsRepository.POLICY.contains(key)) {
++            settings.addPolicyVersion(id, key, value, from);
++        }
+         String shown = "value=" + (value == null ? "" : value);
+         if (given == null) {
+             audit.change("SETTING_CHANGED", id, request.user(), "key=" + key, shown);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+index dacc260cd..24b974979 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRepository.java
+@@ -233,6 +233,50 @@ public class SettingsRepository {
+         return text == null || text.isEmpty() ? Optional.empty() : Optional.of(new BigDecimal(text).setScale(2));
+     }
+ 
++    /** The keys of the policy settings, versioned together: every change to one of them is a new policy version. */
++    public static final java.util.Set<String> POLICY = java.util.Set.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
++
++    /** The from-date (yyyy-mm-dd; null: none) of each of the sheet's policy versions, in the order made. */
++    public List<String> policyVersions(String sheetId) {
++        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY version_no",
++                (rs, n) -> rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(),
++                sheetId);
++    }
++
++    /** Record a change to a policy setting as the sheet's next policy version (from: null for none). */
++    public void addPolicyVersion(String sheetId, String key, String value, java.time.LocalDate from) {
++        Integer last = jdbc.queryForObject("SELECT COALESCE(MAX(version_no), 0) FROM policy_version WHERE sheet_id = ?",
++                Integer.class, sheetId);
++        jdbc.update("INSERT INTO policy_version (sheet_id, version_no, setting_key, setting_value, from_date) "
++                + "VALUES (?, ?, ?, ?, ?)", sheetId, (last == null ? 0 : last) + 1, key, value,
++                from == null ? null : java.sql.Date.valueOf(from));
++    }
++
++    /** The sheet's cap on each date (yyyy-mm-dd; null: none on that date). */
++    public java.util.function.Function<String, BigDecimal> caps(String sheetId) {
++        Dated d = dated(sheetId, CAP);
++        return date -> money(d.on(date)).orElse(null);
++    }
++
++    /** The sheet's cap in force on a date (yyyy-mm-dd); empty when there is none. */
++    public Optional<BigDecimal> capOn(String sheetId, String date) {
++        return money(dated(sheetId, CAP).on(date));
++    }
++
++    /**
++     * The clerk limit in force for a claim of the given date, of a person of the grade: the grade's own limit in
++     * force on that date when one is set, else the sheet's in force on it; empty when there is none.
++     */
++    public Optional<BigDecimal> clerkLimitOn(String sheetId, String grade, String date) {
++        if (grade != null) {
++            Optional<BigDecimal> own = money(dated(sheetId, gradeClerkLimitKey(grade)).on(date));
++            if (own.isPresent()) {
++                return own;
++            }
++        }
++        return money(dated(sheetId, CLERK_LIMIT).on(date));
++    }
++
+     /** The sheet's clerk limit in force on its today; empty when there is none. */
+     public Optional<BigDecimal> clerkLimit(String sheetId) {
+         return money(dated(sheetId, CLERK_LIMIT).on(today(sheetId)));
+@@ -667,7 +711,7 @@ public class SettingsRepository {
+                 parent(sheetId).orElse(null), fiscalStartMonth(sheetId), escalateAfter(sheetId).orElse(null),
+                 reviewSla(sheetId).orElse(null), proofKinds(sheetId), storedDefaultGrade(sheetId),
+                 scoreMid(sheetId).orElse(null), scoreHigh(sheetId).orElse(null), scoreLog(sheetId),
+-                maxOpen(sheetId).orElse(null), pendingSla(sheetId).orElse(null));
++                maxOpen(sheetId).orElse(null), pendingSla(sheetId).orElse(null), policyVersions(sheetId));
+     }
+ 
+     /** The sheet's void reasons, in the order added. */
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java
+index d721a3ad0..6fb02f7ac 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsResponse.java
+@@ -2,12 +2,12 @@ package net.officefloor.hq.app.settings;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings: the roles assigned, by user name, the clerk limit (two decimals; null: no limit) and the floor (two decimals) and the terms in days, the late percent and the policy date (yyyy-mm-dd; null: blank, the sheet's today) and the date period numbering runs from (yyyy-mm-dd; null: off), and the proof threshold and the note threshold (two decimals; null: none), the terms of each grade that has its own, by grade; the figures are those in force on the sheet's today, and history holds every value recorded for each dated setting, by key, oldest from-date first; permissions holds the permission entries set, by action (comma separated roles), a blank one left out; graceDays is the whole days of grace before a period closes itself (null: off); delegations holds the delegations of the steward role, in the order made; entryDate is the default date of a new claim (yyyy-mm-dd; null: off, the sheet's today); holidays holds the sheet's holidays (yyyy-mm-dd), earliest first; gradeGrace holds the grace days of each grade that has some in force on the sheet's today, by grade; voidReasons holds the sheet's void reasons, in the order added; templates holds the sheet's claim templates, by name; fiscalStartMonth is the month (1 to 12) each fiscal year starts on; alertThreshold is the amount a person's due-total must rise above to be alerted (two decimals; null: off); pot is the amount shared out among the members of each balanced pool (two decimals; null: none); parent is the id of the sheet whose rates a grade with none in force falls back to (null: none); escalateAfter is the escalation gap in whole days (null: off); reviewSla is the review SLA in whole days (null: none); proofKinds holds the proof kinds each claim above the proof threshold needs a proof of (empty: none); defaultGrade is the grade a quick-added person or an import line with a blank grade takes (null: blank, A); scoreMid and scoreHigh are the score thresholds, whole numbers (null: unset); scoreLog is whether the score log is on; maxOpen is the most OPEN or PENDING claims a person may have at once (null: none); pendingSla is the pending SLA in whole days (null: none). */
++/** A sheet's settings: the roles assigned, by user name, the clerk limit (two decimals; null: no limit) and the floor (two decimals) and the terms in days, the late percent and the policy date (yyyy-mm-dd; null: blank, the sheet's today) and the date period numbering runs from (yyyy-mm-dd; null: off), and the proof threshold and the note threshold (two decimals; null: none), the terms of each grade that has its own, by grade; the figures are those in force on the sheet's today, and history holds every value recorded for each dated setting, by key, oldest from-date first; permissions holds the permission entries set, by action (comma separated roles), a blank one left out; graceDays is the whole days of grace before a period closes itself (null: off); delegations holds the delegations of the steward role, in the order made; entryDate is the default date of a new claim (yyyy-mm-dd; null: off, the sheet's today); holidays holds the sheet's holidays (yyyy-mm-dd), earliest first; gradeGrace holds the grace days of each grade that has some in force on the sheet's today, by grade; voidReasons holds the sheet's void reasons, in the order added; templates holds the sheet's claim templates, by name; fiscalStartMonth is the month (1 to 12) each fiscal year starts on; alertThreshold is the amount a person's due-total must rise above to be alerted (two decimals; null: off); pot is the amount shared out among the members of each balanced pool (two decimals; null: none); parent is the id of the sheet whose rates a grade with none in force falls back to (null: none); escalateAfter is the escalation gap in whole days (null: off); reviewSla is the review SLA in whole days (null: none); proofKinds holds the proof kinds each claim above the proof threshold needs a proof of (empty: none); defaultGrade is the grade a quick-added person or an import line with a blank grade takes (null: blank, A); scoreMid and scoreHigh are the score thresholds, whole numbers (null: unset); scoreLog is whether the score log is on; maxOpen is the most OPEN or PENDING claims a person may have at once (null: none); pendingSla is the pending SLA in whole days (null: none); policyVersions holds the from-date (yyyy-mm-dd; null: none, counts on every date) of each policy version, in the order made, so the current version is their number. */
+ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms, String cap, String proofThreshold, String noteThreshold,
+         java.util.Map<String, List<DatedValue>> history,
+         java.util.Map<String, String> permissions, Integer graceDays, List<DelegationResponse> delegations, String entryDate, List<String> holidays,
+         java.util.Map<String, Integer> gradeGrace, List<String> voidReasons, List<TemplateResponse> templates,
+         String pot, String alertThreshold, String parent, int fiscalStartMonth, Integer escalateAfter,
+         Integer reviewSla, List<String> proofKinds, String defaultGrade, Integer scoreMid, Integer scoreHigh,
+-        boolean scoreLog, Integer maxOpen, Integer pendingSla) {
++        boolean scoreLog, Integer maxOpen, Integer pendingSla, List<String> policyVersions) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index ab46af33e..3e0fce573 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -177,6 +177,20 @@ public final class Dues {
+         return due == null || floor == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
+     }
+ 
++    /**
++     * The date a person's cap is taken on: the date of their latest claim that counts among those given, else the
++     * fallback (the sheet's today).
++     */
++    public static String capDate(java.util.Collection<ClaimResponse> claims, String fallback) {
++        String latest = null;
++        for (ClaimResponse c : claims) {
++            if (counts(c) && c.date() != null && (latest == null || c.date().compareTo(latest) > 0)) {
++                latest = c.date();
++            }
++        }
++        return latest == null ? fallback : latest;
++    }
++
+     /** A due-total held to the cap (null: no cap); n/a (null) is not capped. */
+     public static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+         return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index a39e479e7..0fc800af2 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -63,7 +63,7 @@ public class Rollup {
+     public Snapshot take(String sheetId) {
+         String today = sheets.today(sheetId).map(Object::toString).orElse(null);
+         Dues dues = new Dues(rates.effective(sheetId), settings.floors(sheetId), settings.late(sheetId, sheets.today(sheetId).orElse(null)), claims.numberDates(sheetId));
+-        BigDecimal cap = settings.cap(sheetId).orElse(null);
++        java.util.function.Function<String, BigDecimal> caps = settings.caps(sheetId);
+         List<ClaimResponse> all = claims.list(sheetId);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+@@ -130,6 +130,8 @@ public class Rollup {
+                 if (part != null) { // the parts of shared claims: a holder's added, the claim's own person's taken off
+                     sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
+                 }
++                // the cap in force on the date of the person's latest claim that counts
++                BigDecimal cap = caps.apply(Dues.capDate(mine, today));
+                 due = Dues.capped(sum, cap, cuts.getOrDefault(p.id(), BigDecimal.ZERO));
+             }
+             claimedTotal = claimedTotal.add(claimed);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 930b5320e..2820a858c 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -82,7 +82,7 @@ public class TakeStatement {
+             if (part != null) {
+                 sum = (sum == null ? BigDecimal.ZERO.setScale(2) : sum).add(part);
+             }
+-            BigDecimal total = Dues.capped(sum, settings.cap(id).orElse(null));
++            BigDecimal total = Dues.capped(sum, settings.caps(id).apply(Dues.capDate(live, today.toString())));
+             dueTotal = total == null ? "n/a" : total.toPlainString();
+             for (ClaimResponse c : live) {
+                 bound.put(c.id(), dues.due(c, person.grades()));
+@@ -133,7 +133,7 @@ public class TakeStatement {
+                 }
+             }
+             BigDecimal total = Dues.capped(dues.dueTotal(live, was.grades(), end),
+-                    money(setting.apply(SettingsRepository.CAP).on(end), null));
++                    money(setting.apply(SettingsRepository.CAP).on(Dues.capDate(live, end)), null));
+             dueTotal = total == null ? "n/a" : total.toPlainString();
+             for (ClaimResponse c : live) {
+                 bound.put(c.id(), dues.due(c, was.grades()));
+diff --git a/src/main/resources/db/migration/V120__policy_version.sql b/src/main/resources/db/migration/V120__policy_version.sql
+new file mode 100644
+index 000000000..15b0c2638
+--- /dev/null
++++ b/src/main/resources/db/migration/V120__policy_version.sql
+@@ -0,0 +1,19 @@
++-- Policy versions: the policy settings (rounding, floor, cap, terms, late-pct, clerk-limit) are versioned
++-- together. Every change to one of them is a new version, numbered from 1 per sheet in the order made, with
++-- the setting changed, its value and its from-date (NULL: no from-date, the version counts on every date).
++-- A claim is under the number of versions whose from-date is on or before its date.
++CREATE TABLE policy_version (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    version_no INT NOT NULL,
++    setting_key VARCHAR(20) NOT NULL,
++    setting_value VARCHAR(40),
++    from_date DATE,
++    PRIMARY KEY (sheet_id, version_no)
++);
++
++-- the values already recorded become the sheet's first versions, oldest from-date first
++INSERT INTO policy_version (sheet_id, version_no, setting_key, setting_value, from_date)
++SELECT sheet_id, ROW_NUMBER() OVER (PARTITION BY sheet_id ORDER BY from_date, setting_key), setting_key,
++       setting_value, from_date
++FROM sheet_setting
++WHERE setting_key IN ('rounding', 'floor', 'cap', 'terms', 'late-pct', 'clerk-limit');
