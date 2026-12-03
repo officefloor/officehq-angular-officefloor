@@ -62,7 +62,7 @@ export interface Settings {
   proofThreshold: string | null;
   /** The note threshold (two decimals): a claim due above it cannot be opened with an empty note; null: none. */
   noteThreshold: string | null;
-  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold, note-threshold), every value recorded, oldest from-date first. */
+  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold, note-threshold, grace-A/B/C, proof-threshold-A/B/C), every value recorded, oldest from-date first. */
   dated: Record<string, DatedValue[]>;
   /** The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles that may do it, comma separated; blank: the standing rule. */
   permissions: Record<string, string>;
@@ -76,6 +76,10 @@ export interface Settings {
   graceA: string | null;
   graceB: string | null;
   graceC: string | null;
+  /** Each grade's own proof threshold (two decimals) in force on the sheet's today; null: none (the sheet's applies). */
+  proofThresholdA: string | null;
+  proofThresholdB: string | null;
+  proofThresholdC: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -122,6 +126,14 @@ export interface SettingsChange {
   graceAFrom: string | null;
   graceBFrom: string | null;
   graceCFrom: string | null;
+  /** Each grade's own proof threshold (two decimals; blank: none); null: left as it is. */
+  proofThresholdA: string | null;
+  proofThresholdB: string | null;
+  proofThresholdC: string | null;
+  /** Each grade's proof threshold from-date (yyyy-mm-dd); blank or null: the sheet's today. */
+  proofThresholdAFrom: string | null;
+  proofThresholdBFrom: string | null;
+  proofThresholdCFrom: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

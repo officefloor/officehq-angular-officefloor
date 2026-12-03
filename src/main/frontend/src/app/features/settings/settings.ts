@@ -11,13 +11,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
-const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
+const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
 type DatedKey = (typeof DATED_KEYS)[number];
-const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '' };
+const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '' };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
 // floor, the terms (the sheet's, and each grade's own), the late percent, the cap, the proof threshold and the note threshold — each recorded from a
@@ -193,6 +193,23 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="fromValue()['proof-threshold']"
           (input)="setFrom('proof-threshold', asValue($event))"
         />
+        @for (g of gradeTerms; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Grade {{ g }} proof threshold (in place of the sheet's for its claims; blank: none)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeThresholdValue()[g]"
+            (input)="setGradeThreshold(g, asValue($event)); settingsError.set(null)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">Grade {{ g }} proof threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            [value]="fromValue()[thresholdKey(g)]"
+            (input)="setFrom(thresholdKey(g), asValue($event))"
+          />
+        }
         <label for="setting-note-threshold">Note threshold (a claim due above it cannot be opened with an empty note; blank: none)</label>
         <input
           id="setting-note-threshold"
@@ -243,6 +260,9 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Entry date: <strong data-testid="setting-entry-date-current">{{ current().entryDate ?? '' }}</strong></p>
       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
       <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{{ inForce().proofThreshold ?? '' }}</strong></p>
+      @for (g of gradeTerms; track g) {
+        <p>Grade {{ g }} proof threshold: <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeThresholdOf(inForce(), g) ?? '' }}</strong></p>
+      }
       <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{{ inForce().noteThreshold ?? '' }}</strong></p>
       @for (a of permActions; track a) {
         <p>Who may {{ a }}: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ current().permissions[a] ?? '' }}</strong></p>
@@ -357,6 +377,9 @@ export class Settings {
       graceA: on('grace-A'),
       graceB: on('grace-B'),
       graceC: on('grace-C'),
+      proofThresholdA: on('proof-threshold-A'),
+      proofThresholdB: on('proof-threshold-B'),
+      proofThresholdC: on('proof-threshold-C'),
     };
   });
   protected readonly limit = signal('');
@@ -381,6 +404,9 @@ export class Settings {
   /** Each grade's grace days as typed (blank: none). */
   protected readonly gradeGraceValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
   protected gradeGraceDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
+  /** Each grade's own proof threshold as typed (blank: none). */
+  protected readonly gradeThresholdValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
+  protected gradeThresholdDirty: Record<Grade, boolean> = { A: false, B: false, C: false };
   protected policyDateDirty = false;
   protected periodNumberingFromDirty = false;
   protected graceDaysDirty = false;
@@ -439,6 +465,8 @@ export class Settings {
     this.gradeTermsDirty = { A: false, B: false, C: false };
     this.gradeGraceValue.set({ A: s.graceA ?? '', B: s.graceB ?? '', C: s.graceC ?? '' });
     this.gradeGraceDirty = { A: false, B: false, C: false };
+    this.gradeThresholdValue.set({ A: s.proofThresholdA ?? '', B: s.proofThresholdB ?? '', C: s.proofThresholdC ?? '' });
+    this.gradeThresholdDirty = { A: false, B: false, C: false };
     this.session.setLatePct(s.latePct);
     this.graceDays.set(s.graceDays ?? '');
     this.graceDaysDirty = false;
@@ -491,6 +519,19 @@ export class Settings {
   protected setGradeGrace(g: Grade, value: string): void {
     this.gradeGraceValue.update((v) => ({ ...v, [g]: value }));
     this.gradeGraceDirty[g] = true;
+  }
+
+  protected thresholdKey(g: Grade): DatedKey {
+    return `proof-threshold-${g}`;
+  }
+
+  protected gradeThresholdOf(s: SheetSettings, g: Grade): string | null {
+    return g === 'A' ? s.proofThresholdA : g === 'B' ? s.proofThresholdB : s.proofThresholdC;
+  }
+
+  protected setGradeThreshold(g: Grade, value: string): void {
+    this.gradeThresholdValue.update((v) => ({ ...v, [g]: value }));
+    this.gradeThresholdDirty[g] = true;
   }
 
   protected setGradeTerms(g: Grade, value: string): void {
@@ -550,6 +591,17 @@ export class Settings {
       }
     }
     const graceTouched = GRADE_TERMS.some((g) => graceChange(g) !== null);
+    // a grade's proof threshold is sent once touched; blank means none
+    const thresholdChange = (g: Grade): string | null =>
+      this.gradeThresholdDirty[g] ? this.gradeThresholdValue()[g].trim() : null;
+    for (const g of GRADE_TERMS) {
+      const v = thresholdChange(g);
+      if (v && !LIMIT.test(v)) {
+        this.settingsError.set(`Enter a grade ${g} proof threshold with up to two decimals, or leave it blank.`);
+        return;
+      }
+    }
+    const thresholdTouched = GRADE_TERMS.some((g) => thresholdChange(g) !== null);
     const latePct = this.latePct().trim();
     if (this.latePctDirty && !PCT.test(latePct)) {
       this.settingsError.set('Enter a late percent of 0.00 or more with up to two decimals.');
@@ -611,7 +663,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -646,6 +698,12 @@ export class Settings {
       graceAFrom: from('grace-A', graceChange('A') !== null),
       graceBFrom: from('grace-B', graceChange('B') !== null),
       graceCFrom: from('grace-C', graceChange('C') !== null),
+      proofThresholdA: thresholdChange('A'),
+      proofThresholdB: thresholdChange('B'),
+      proofThresholdC: thresholdChange('C'),
+      proofThresholdAFrom: from('proof-threshold-A', thresholdChange('A') !== null),
+      proofThresholdBFrom: from('proof-threshold-B', thresholdChange('B') !== null),
+      proofThresholdCFrom: from('proof-threshold-C', thresholdChange('C') !== null),
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

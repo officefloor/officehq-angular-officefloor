@@ -60,7 +60,8 @@ public class SettingsStore {
 
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
-            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"));
+            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
+            proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"));
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -94,7 +95,8 @@ public class SettingsStore {
                 noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate(sheetId) == null ? null : entryDate(sheetId).toString(),
                 gradeGraceText(sheetId, "A", today), gradeGraceText(sheetId, "B", today),
-                gradeGraceText(sheetId, "C", today));
+                gradeGraceText(sheetId, "C", today), gradeProofThresholdText(sheetId, "A", today),
+                gradeProofThresholdText(sheetId, "B", today), gradeProofThresholdText(sheetId, "C", today));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -378,6 +380,30 @@ public class SettingsStore {
     /** The proof threshold in force on a date (two decimals); null when there is none. */
     public BigDecimal proofThreshold(String sheetId, LocalDate date) {
         return history(sheetId, PROOF_THRESHOLD).decimalOn(date, null);
+    }
+
+    /** The key of a grade's own proof threshold (dated like the floor; blank: none). */
+    public static String proofThresholdKey(String grade) {
+        return PROOF_THRESHOLD + "-" + grade;
+    }
+
+    /** A grade's own proof threshold in force on a date (two decimals); null when it has none (a null grade has none). */
+    public BigDecimal gradeProofThreshold(String sheetId, String grade, LocalDate date) {
+        return grade == null ? null : history(sheetId, proofThresholdKey(grade)).decimalOn(date, null);
+    }
+
+    private String gradeProofThresholdText(String sheetId, String grade, LocalDate date) {
+        BigDecimal t = gradeProofThreshold(sheetId, grade, date);
+        return t == null ? null : t.toPlainString();
+    }
+
+    /**
+     * The proof threshold in force for a claim of a grade on a date: the grade's own when one is set, else the
+     * sheet's (null: none).
+     */
+    public BigDecimal proofThresholdOf(String sheetId, String grade, LocalDate date) {
+        BigDecimal own = gradeProofThreshold(sheetId, grade, date);
+        return own != null ? own : proofThreshold(sheetId, date);
     }
 
     /** The note threshold in force on a date (two decimals); null when there is none. */

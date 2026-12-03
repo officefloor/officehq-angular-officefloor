@@ -165,6 +165,26 @@ public class SaveSettings {
             gradeGrace.put(grade, raw.isEmpty() ? "" : String.valueOf(Integer.parseInt(raw)));
             graceFrom.put(grade, from(rawGraceFrom[g], "grade " + grade + " grace"));
         }
+        // each grade's own proof threshold (dated): blank means none (the sheet's applies)
+        java.util.Map<String, String> gradeThreshold = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.time.LocalDate> gradeThresholdFrom = new java.util.HashMap<>();
+        String[] rawGradeThreshold = request == null ? new String[3]
+                : new String[] { request.proofThresholdA(), request.proofThresholdB(), request.proofThresholdC() };
+        String[] rawGradeThresholdFrom = request == null ? new String[3]
+                : new String[] { request.proofThresholdAFrom(), request.proofThresholdBFrom(), request.proofThresholdCFrom() };
+        for (int g = 0; g < SettingsStore.GRADES.size(); g++) {
+            String raw = rawGradeThreshold[g] == null ? null : rawGradeThreshold[g].trim();
+            if (raw == null) {
+                continue;
+            }
+            String grade = SettingsStore.GRADES.get(g);
+            if (!raw.isEmpty() && !AMOUNT.matcher(raw).matches()) {
+                throw new InvalidSheetRequestException(
+                        "Enter a grade " + grade + " proof threshold with up to two decimals, or leave it blank.");
+            }
+            gradeThreshold.put(grade, raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString());
+            gradeThresholdFrom.put(grade, from(rawGradeThresholdFrom[g], "grade " + grade + " proof threshold"));
+        }
         String rawEntry = request == null || request.entryDate() == null ? null : request.entryDate().trim();
         java.time.LocalDate entryDate = null;
         if (rawEntry != null && !rawEntry.isEmpty()) {
@@ -266,6 +286,14 @@ public class SaveSettings {
                     threshold == null ? null : threshold.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PROOF_THRESHOLD
                     + " value=" + (threshold == null ? "" : threshold.toPlainString()) + fromText(thresholdFrom));
+        }
+        // a grade's proof threshold only decides whether a settle needs a proof: it moves no figure, so no roll-up lines follow
+        for (java.util.Map.Entry<String, String> e : gradeThreshold.entrySet()) {
+            java.time.LocalDate given = gradeThresholdFrom.get(e.getKey());
+            store.setDated(sheet, SettingsStore.proofThresholdKey(e.getKey()), or(given, today),
+                    e.getValue().isEmpty() ? null : e.getValue());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key="
+                    + SettingsStore.proofThresholdKey(e.getKey()) + " value=" + e.getValue() + fromText(given));
         }
         if (rawNoteThreshold != null) {
             // the note threshold only decides whether an open needs a note: it moves no figure, so no roll-up lines follow

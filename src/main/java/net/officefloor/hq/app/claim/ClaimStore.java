@@ -154,7 +154,10 @@ public class ClaimStore {
             settledDue = withLateCharge(sheetId, claim, currentDue(sheetId, claim));
             // a claim whose due is above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING
-            java.math.BigDecimal threshold = settings.proofThreshold(sheetId, java.time.LocalDate.parse(claim.date()));
+            // (its person's grade's own threshold when one is set, else the sheet's)
+            java.time.LocalDate claimDate = java.time.LocalDate.parse(claim.date());
+            java.math.BigDecimal threshold = settings.proofThresholdOf(sheetId,
+                    gradeOn(sheetId, claim.personId(), claimDate), claimDate);
             if (threshold != null && settledDue != null && settledDue.compareTo(threshold) > 0 && claim.proofs() == 0) {
                 throw new InvalidSheetRequestException("This claim's due (" + settledDue.setScale(2).toPlainString()
                         + ") is above the proof threshold (" + threshold.toPlainString()
