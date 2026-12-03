@@ -136,6 +136,42 @@ public class ClaimStore {
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
 
+    /** A re-settle: the claim as it was and as it is now. */
+    public record Resettled(Claim before, Claim after) {
+    }
+
+    /**
+     * Re-settle a SETTLED claim on the sheet: freeze it again at the figure it would have today as an OPEN
+     * claim bound by no statement (today's rates, grades, floor and late charge), and log a SETTLED line.
+     * Refused (nothing written) when there is no such claim or it is not SETTLED.
+     */
+    public Resettled resettle(String sheetId, long id, String user) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        String refusal = "Only a settled claim can be re-settled.";
+        if (!ClaimStatus.SETTLED.equals(claim.status())) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
+                claim.listed(), claim.dueBy(), List.of());
+        java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
+        int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                settledDue, id, sheetId, ClaimStatus.SETTLED);
+        if (n != 1) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
+                claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
+                claim.corrects(), claim.listed(), claim.dueBy(), List.of());
+        log(sheetId, after, user);
+        return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
+    }
+
     /**
      * A claim's due as it stands now: its amount times the rate of the grade its person held on the
      * claim's date, in force on that date (the one with the latest from-date on or before it; no from-date applies from the

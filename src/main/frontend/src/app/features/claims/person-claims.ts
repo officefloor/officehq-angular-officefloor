@@ -92,6 +92,9 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
               Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
+              Re-settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <button type="button" data-testid="claim-void" (click)="act(c, 'void')">
               Void<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -242,6 +245,26 @@ export class PersonClaims {
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.reassignTo.update((r) => ({ ...r, [c.id]: '' }));
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Re-settle a SETTLED claim at today's figure (a steward only; the server refuses anything else). */
+  protected resettle(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    this.api.resettle(sheet, c.id).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

@@ -1,0 +1,3 @@
+resettle:
+  class: net.officefloor.hq.app.claim.ResettleClaim
+  govern: [ transaction ]

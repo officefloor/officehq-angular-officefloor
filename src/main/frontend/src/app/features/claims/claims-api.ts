@@ -148,6 +148,11 @@ export class ClaimsApi {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/person`, { personId });
   }
 
+  /** Re-settle a SETTLED claim at the figure it would have today as an open, unbound claim (a steward only). */
+  resettle(sheetId: string, id: number): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/resettle`, {});
+  }
+
   /** Change a claim's status; a reject carries its reason. */
   changeStatus(sheetId: string, id: number, action: ClaimAction, reason?: string): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action, reason: reason ?? null });
