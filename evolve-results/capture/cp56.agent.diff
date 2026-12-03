@@ -1,0 +1,146 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index b30057fbc..76a0c63a6 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -4,7 +4,7 @@ import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
+ /** The floor in cents in force on a claim's date (yyyy-mm-dd). */
+ export type FloorOn = (date: string) => number;
+ 
+-/** What a late charge follows: the sheet's today and the late percent (two decimals) in force on a claim's date; a claim's due-by is its own. */
++/** What a late charge follows: the sheet's today and the late percent (two decimals) in force on a date (each 30-day boundary after a claim's due-by); a claim's due-by is its own. */
+ export interface LateTerms {
+   today: string | null;
+   pctOn: (date: string) => string;
+@@ -68,16 +68,25 @@ function figureCents(
+ }
+ 
+ /**
+- * The late charge in cents on an OPEN or PENDING, overdue claim's figure: the late percent in force on its date of it for every full
+- * 30 days it is overdue (the days from its due-by date to the sheet's today), rounded like a due.
++ * The late charge in cents on an OPEN or PENDING, overdue claim's figure, worked out per 30-day boundary:
++ * for each full 30 days it is overdue (the days from its due-by date to the sheet's today), the late percent
++ * in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure, rounded like a due, and
++ * the charges added up; a boundary whose percent is 0.00 adds nothing.
+  */
+ export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean): number {
+   if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
+   const [y, m, d] = c.dueBy.split('-').map(Number);
+   const [ty, tm, td] = late.today.split('-').map(Number);
+-  const days = toDayNumber(ty, tm, td) - toDayNumber(y, m, d);
++  const dueByDay = toDayNumber(y, m, d);
++  const days = toDayNumber(ty, tm, td) - dueByDay;
+   const periods = days > 0 ? Math.floor(days / LATE_PERIOD_DAYS) : 0;
+-  return periods === 0 ? 0 : (dueCents(figure * periods, late.pctOn(c.date), halfUp) ?? 0);
++  let total = 0;
++  for (let i = 1; i <= periods; i++) {
++    const pct = late.pctOn(fromDayNumber(dueByDay + i * LATE_PERIOD_DAYS));
++    if (Number(pct) === 0) continue;
++    total += dueCents(figure, pct, halfUp) ?? 0;
++  }
++  return total;
+ }
+ 
+ /**
+@@ -149,3 +158,8 @@ function toDayNumber(y: number, m: number, d: number): number {
+   const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+   return era * 146097 + doe - 719468;
+ }
++
++/** The civil date (yyyy-mm-dd) of a day number since 1970-01-01. */
++function fromDayNumber(n: number): string {
++  return new Date(n * 86_400_000).toISOString().slice(0, 10);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 6811307e3..a127b593b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -298,7 +298,7 @@ public class ClaimStore {
+             return figure; // a correction carries no late charge
+         }
+         return LateCharge.withCharge(figure, claim.status(), claim.dueBy(),
+-                sheets.today(sheetId), settings.latePct(sheetId, java.time.LocalDate.parse(claim.date())), rounding(sheetId, claim));
++                sheets.today(sheetId), d -> settings.latePct(sheetId, d), rounding(sheetId, claim));
+     }
+ 
+     /** Whether the person's grade in force on the date has a rate in force on that date. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/LateCharge.java b/src/main/java/net/officefloor/hq/app/claim/LateCharge.java
+index b449ca715..a2bb924c2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/LateCharge.java
++++ b/src/main/java/net/officefloor/hq/app/claim/LateCharge.java
+@@ -4,11 +4,14 @@ import java.math.BigDecimal;
+ import java.math.RoundingMode;
+ import java.time.LocalDate;
+ import java.time.temporal.ChronoUnit;
++import java.util.function.Function;
+ 
+ /**
+- * The late charge on an overdue claim: the sheet's late percent of the claim's figure for every full
+- * 30 days it is overdue, rounded to cents like the claim's due (see {@link Rounding}). Never bound by a statement — it
+- * follows the sheet's today until settling freezes it into the claim's due.
++ * The late charge on an overdue claim, worked out per 30-day boundary: for each full 30 days it is
++ * overdue, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of
++ * the claim's figure, rounded to cents like the claim's due (see {@link Rounding}), and the charges
++ * added up; a boundary whose percent is 0.00 adds nothing. Never bound by a statement — it follows
++ * the sheet's today until settling freezes it into the claim's due.
+  */
+ public final class LateCharge {
+     private LateCharge() {
+@@ -19,23 +22,27 @@ public final class LateCharge {
+ 
+     /** The charge on a figure (null: none) for a claim; zero unless it is OPEN or PENDING and overdue. */
+     public static BigDecimal of(BigDecimal figure, String status, String dueByDate, LocalDate today,
+-            BigDecimal latePct, RoundingMode rounding) {
+-        if (figure == null || !ClaimStatus.open(status) || latePct.signum() == 0) {
+-            return BigDecimal.ZERO.setScale(2);
++            Function<LocalDate, BigDecimal> pctOn, RoundingMode rounding) {
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        if (figure == null || !ClaimStatus.open(status) || dueByDate == null) {
++            return total;
+         }
+         LocalDate dueBy = LocalDate.parse(dueByDate);
+         long days = ChronoUnit.DAYS.between(dueBy, today);
+         long periods = days > 0 ? days / PERIOD_DAYS : 0;
+-        if (periods == 0) {
+-            return BigDecimal.ZERO.setScale(2);
++        for (long i = 1; i <= periods; i++) {
++            BigDecimal pct = pctOn.apply(dueBy.plusDays(i * PERIOD_DAYS));
++            if (pct == null || pct.signum() == 0) {
++                continue;
++            }
++            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, rounding));
+         }
+-        return figure.multiply(latePct).multiply(BigDecimal.valueOf(periods)).divide(BigDecimal.valueOf(100))
+-                .setScale(2, rounding);
++        return total;
+     }
+ 
+     /** A figure with the charge added on top; null stays null. */
+     public static BigDecimal withCharge(BigDecimal figure, String status, String dueBy,
+-            LocalDate today, BigDecimal latePct, RoundingMode rounding) {
+-        return figure == null ? null : figure.add(of(figure, status, dueBy, today, latePct, rounding));
++            LocalDate today, Function<LocalDate, BigDecimal> pctOn, RoundingMode rounding) {
++        return figure == null ? null : figure.add(of(figure, status, dueBy, today, pctOn, rounding));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index b78e62b03..4f7d6d72c 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -62,7 +62,7 @@ public class Rollup {
+         String today = sheets.today(sheetId).toString();
+         List<Rate> rateList = rates.list(sheetId);
+         List<Claim> claimList = claims.list(sheetId);
+-        // a claim's floor and late percent are the ones in force on its date
++        // a claim's floor is the one in force on its date; its late percent the one in force on each 30-day boundary
+         SettingsStore.History floors = settings.history(sheetId, SettingsStore.FLOOR);
+         SettingsStore.History latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
+         BigDecimal cap = settings.cap(sheetId);
+@@ -88,7 +88,7 @@ public class Rollup {
+                         floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR), rounding);
+                 if (c.due() == null && !c.correction()) {
+                     figure = LateCharge.withCharge(figure, c.status(), c.dueBy(), todayDate,
+-                            latePcts.decimalOn(claimDate, SettingsStore.DEFAULT_LATE_PCT), rounding);
++                            d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
+                 }
+                 if (figure != null) {
+                     due = due.add(figure);
