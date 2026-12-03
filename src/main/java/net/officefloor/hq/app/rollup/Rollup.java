@@ -70,8 +70,8 @@ public class Rollup {
         java.time.LocalDate policy = claims.policyDate(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> dueFigures = new java.util.ArrayList<>();
+        List<BigDecimal> overdueFigures = new java.util.ArrayList<>();
         for (Person p : people.list(sheetId)) {
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal due = BigDecimal.ZERO.setScale(2);
@@ -102,13 +102,26 @@ public class Rollup {
             boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
             due = SettingsStore.capped(due, cap); // a due-total is at most the cap
             claimedTotal = claimedTotal.add(claimed);
-            overdueTotal = overdueTotal.add(overdue);
+            overdueFigures.add(overdue);
             if (!na) {
-                dueTotal = dueTotal.add(due);
+                dueFigures.add(due);
             }
             figures.put(p.id(), new Figures(p.name(), text(claimed), na ? "n/a" : text(due), text(overdue)));
         }
-        return new Snapshot(figures, text(claimedTotal), text(dueTotal), text(overdueTotal));
+        return new Snapshot(figures, text(claimedTotal), text(trimmedSum(dueFigures)),
+                text(trimmedSum(overdueFigures)));
+    }
+
+    /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
+    private static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : figures) {
+            sum = sum.add(f);
+        }
+        if (figures.size() >= 3) {
+            sum = sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
+        }
+        return sum;
     }
 
     /** Audit the figures that moved since the snapshot taken before the change. */

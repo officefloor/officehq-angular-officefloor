@@ -359,29 +359,30 @@ export class People {
     const holds = this.holdsById();
     return formatCents(countedCents(this.claims(), (c) => this.heldClaim(c, holds)));
   });
-  /** Everyone's due-total added up, skipping those with none (n/a). */
+  /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
   protected readonly dueTotal = computed(() => {
-    let total = 0;
+    const figures: number[] = [];
     const floor = this.session.floorOn();
     const late = this.session.late();
     const cap = this.session.capCents();
     for (const p of this.people()) {
-      total += cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap) ?? 0;
+      const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, p.holds), cap);
+      if (due !== null) figures.push(due);
     }
-    return formatCents(total);
+    return formatCents(trimmedSum(figures));
   });
-  /** Everyone's overdue claims that count: how many, and their dues in cents. */
+  /** Everyone's overdue claims that count: how many, and their dues in cents (trimmed of the highest and lowest person). */
   protected readonly overdue = computed(() => {
     let count = 0;
-    let cents = 0;
+    const figures: number[] = [];
     const floor = this.session.floorOn();
     const late = this.session.late();
     for (const p of this.people()) {
       const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.holds);
       count += o.count;
-      cents += o.cents;
+      figures.push(o.cents);
     }
-    return { count, cents };
+    return { count, cents: trimmedSum(figures) };
   });
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
   /** Each person's live due-total per period in cents: the dues (as shown now) of their claims dated in it that counted at its end. */
@@ -967,4 +968,10 @@ export class People {
 /** A CSV value: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
 function csvField(v: string): string {
   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
+/** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
+function trimmedSum(figures: readonly number[]): number {
+  const sum = figures.reduce((a, b) => a + b, 0);
+  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
 }
