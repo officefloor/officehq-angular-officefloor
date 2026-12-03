@@ -3,7 +3,8 @@ import { Session, errorText } from '../../core/session';
 import { GRADES } from '../people/people-api';
 import { Rate, RatesApi, rateOn, validFrom, validRate } from './rates-api';
 
-// The sheet's rates (per grade, each from a date or from the start), the rate in force on the
+// The sheet's rates (per grade, each from a date or from the start, and
+// optionally through a to-date), the rate in force on the
 // sheet's today per grade, and one form to set a grade's rate.
 @Component({
   selector: 'app-rates',
@@ -38,6 +39,14 @@ import { Rate, RatesApi, rateOn, validFrom, validRate } from './rates-api';
           [value]="from()"
           (input)="from.set(asValue($event)); error.set(null)"
         />
+        <label for="rate-form-to">To (yyyy-mm-dd, blank: open-ended)</label>
+        <input
+          id="rate-form-to"
+          data-testid="rate-form-to"
+          placeholder="yyyy-mm-dd"
+          [value]="to()"
+          (input)="to.set(asValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -60,13 +69,14 @@ import { Rate, RatesApi, rateOn, validFrom, validRate } from './rates-api';
       <table data-testid="rate-list">
         <caption>All rates</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">Rate (%)</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th></tr>
         </thead>
         <tbody>
           @for (r of rates(); track r.grade + '-' + (r.from ?? 'start')) {
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
+              <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
             </tr>
           }
@@ -88,6 +98,7 @@ export class Rates {
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
+  protected readonly to = signal('');
   /** The rate in force on the sheet's today, per grade (absent: none applies). */
   private readonly current = computed(() => {
     const today = this.session.today();
@@ -119,7 +130,7 @@ export class Rates {
       this.error.set('Load a sheet first.');
       return;
     }
-    const input = { grade: this.grade(), rate: this.pct().trim(), from: this.from().trim() };
+    const input = { grade: this.grade(), rate: this.pct().trim(), from: this.from().trim(), to: this.to().trim() };
     if (!input.rate) {
       this.error.set('Enter a rate.');
       return;
@@ -132,6 +143,14 @@ export class Rates {
       this.error.set('Enter a from-date as yyyy-mm-dd.');
       return;
     }
+    if (!validFrom(input.to)) {
+      this.error.set('Enter a to-date as yyyy-mm-dd.');
+      return;
+    }
+    if (input.to && input.from && input.to < input.from) {
+      this.error.set('The to-date cannot be before the from-date.');
+      return;
+    }
     this.busy = true;
     this.api.set(sheet, input).subscribe({
       next: (rate) => {
@@ -140,6 +159,7 @@ export class Rates {
         this.saved.emit(rate);
         this.pct.set('');
         this.from.set('');
+        this.to.set('');
       },
       error: (e: unknown) => {
         this.busy = false;

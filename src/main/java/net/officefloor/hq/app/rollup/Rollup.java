@@ -133,7 +133,8 @@ public class Rollup {
         return c.correction() ? due : SettingsStore.floored(due, floor); // a correction has no floor
     }
 
-    /** The grade's rate in force on the date (latest from-date on or before it; none = from the start). */
+    /** The grade's rate in force on the date (latest from-date on or before it; none = from the start),
+     * null when none applies or that rate's to-date is before the date. */
     private static BigDecimal rateOn(List<Rate> rateList, String grade, String date) {
         if (grade == null) {
             return null;
@@ -148,7 +149,10 @@ public class Rollup {
                 best = r;
             }
         }
-        return best == null ? null : new BigDecimal(best.rate());
+        if (best == null || (best.to() != null && best.to().compareTo(date) < 0)) {
+            return null; // none, or the one that would apply ended before the date
+        }
+        return new BigDecimal(best.rate());
     }
 
     private static String text(BigDecimal v) {

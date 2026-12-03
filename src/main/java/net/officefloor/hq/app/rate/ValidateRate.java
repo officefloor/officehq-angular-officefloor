@@ -41,6 +41,18 @@ public class ValidateRate {
                 throw new InvalidSheetRequestException("Enter a from-date as yyyy-mm-dd.");
             }
         }
-        fields.set(new RateFields(grade, new BigDecimal(rate).setScale(2), from));
+        String rawTo = request.to() == null ? "" : request.to().trim();
+        LocalDate to = null;
+        if (!rawTo.isEmpty()) {
+            try {
+                to = LocalDate.parse(rawTo, ISO);
+            } catch (DateTimeParseException e) {
+                throw new InvalidSheetRequestException("Enter a to-date as yyyy-mm-dd.");
+            }
+            if (from != null && to.isBefore(from)) {
+                throw new InvalidSheetRequestException("The to-date cannot be before the from-date.");
+            }
+        }
+        fields.set(new RateFields(grade, new BigDecimal(rate).setScale(2), from, to));
     }
 }

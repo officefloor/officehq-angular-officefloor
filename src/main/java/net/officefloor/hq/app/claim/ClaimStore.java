@@ -198,9 +198,14 @@ public class ClaimStore {
         if (grade == null) {
             return null;
         }
-        List<java.math.BigDecimal> rate = jdbc.query("SELECT rate FROM grade_rate WHERE sheet_id = ? AND grade = ? "
+        java.sql.Date on = java.sql.Date.valueOf(date);
+        // the rate that would apply (latest from-date on or before the date) applies through its to-date only
+        List<java.math.BigDecimal> rate = jdbc.query("SELECT rate, to_date FROM grade_rate WHERE sheet_id = ? AND grade = ? "
                 + "AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST LIMIT 1",
-                (rs, i) -> rs.getBigDecimal(1), sheetId, grade, java.sql.Date.valueOf(date));
+                (rs, i) -> {
+                    java.sql.Date to = rs.getDate(2);
+                    return to != null && to.before(on) ? null : rs.getBigDecimal(1);
+                }, sheetId, grade, on);
         return rate.isEmpty() ? null : rate.get(0);
     }
 

@@ -17,26 +17,31 @@ public class RateStore {
 
     /** The sheet's rates, by grade then from-date (the one from the start first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT grade, rate, from_date FROM grade_rate WHERE sheet_id = ? "
+        return jdbc.query("SELECT grade, rate, from_date, to_date FROM grade_rate WHERE sheet_id = ? "
                 + "ORDER BY grade, from_date NULLS FIRST",
                 (rs, i) -> {
                     Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
                     return new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
-                            from == null ? null : from.toLocalDate().toString());
+                            from == null ? null : from.toLocalDate().toString(),
+                            to == null ? null : to.toLocalDate().toString());
                 }, sheetId);
     }
 
-    /** Set a grade's rate from a date, replacing any rate of that grade from that same date. */
+    /** Set a grade's rate from a date, replacing any rate of that grade from that same date
+     * (its to-date included). */
     public Rate set(String sheetId, RateFields fields) {
         Date from = fields.from() == null ? null : Date.valueOf(fields.from());
-        int n = jdbc.update("UPDATE grade_rate SET rate = ? WHERE sheet_id = ? AND grade = ? "
-                + "AND from_date IS NOT DISTINCT FROM ?", fields.rate(), sheetId, fields.grade(), from);
+        Date to = fields.to() == null ? null : Date.valueOf(fields.to());
+        int n = jdbc.update("UPDATE grade_rate SET rate = ?, to_date = ? WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ?", fields.rate(), to, sheetId, fields.grade(), from);
         if (n == 0) {
-            jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)",
-                    sheetId, fields.grade(), fields.rate(), from);
+            jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                    sheetId, fields.grade(), fields.rate(), from, to);
         }
         return new Rate(fields.grade(), fields.rate().toPlainString(),
-                fields.from() == null ? null : fields.from().toString());
+                fields.from() == null ? null : fields.from().toString(),
+                fields.to() == null ? null : fields.to().toString());
     }
 
     /** Remove every rate (test reset). */

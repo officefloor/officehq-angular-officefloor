@@ -10,13 +10,16 @@ export interface Rate {
   grade: string;
   rate: string;
   from: string | null;
+  /** The date it applies through (yyyy-mm-dd); null when open-ended. */
+  to: string | null;
 }
 
-/** What the form sends: a blank from-date means from the beginning of time. */
+/** What the form sends: a blank from-date means from the beginning of time, a blank to-date open-ended. */
 export interface RateInput {
   grade: string;
   rate: string;
   from: string;
+  to: string;
 }
 
 /** The rates endpoints of a sheet. */
@@ -40,7 +43,8 @@ export class RatesApi {
 /**
  * The rate of a grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or
  * before it, a rate with no from-date applying from the beginning of time. Null when none applies
- * (or there is no date to judge by).
+ * — none is in force, or the one that would apply ended (its to-date) before the date — or there
+ * is no date to judge by.
  */
 export function rateOn(rates: readonly Rate[], grade: string, date: string | null): string | null {
   if (date === null) return null;
@@ -50,7 +54,8 @@ export function rateOn(rates: readonly Rate[], grade: string, date: string | nul
     if (r.from !== null && r.from > date) continue;
     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
   }
-  return best?.rate ?? null;
+  if (best === null || (best.to !== null && best.to < date)) return null;
+  return best.rate;
 }
 
 /** A grade a person holds from a date (yyyy-mm-dd); a null from-date applies from the beginning of time. */

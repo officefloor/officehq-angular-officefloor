@@ -19,7 +19,8 @@ public class SetRate {
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Rate saved = store.set(sheet, fields);
         audit.record("RATE_SET sheet=" + sheet + " by=" + SignedInUser.name(user) + " grade=" + saved.grade()
-                + " rate=" + saved.rate() + (saved.from() == null ? "" : " from=" + saved.from()));
+                + " rate=" + saved.rate() + (saved.from() == null ? "" : " from=" + saved.from())
+                + (saved.to() == null ? "" : " to=" + saved.to()));
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(saved);
     }
