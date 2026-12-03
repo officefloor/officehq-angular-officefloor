@@ -191,6 +191,18 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
             }
           </tbody>
         </table>
+        <table>
+          <caption>By month (claim date)</caption>
+          <thead><tr><th scope="col">Month</th><th scope="col">Due total</th></tr></thead>
+          <tbody>
+            @for (m of monthTotals(); track m.month) {
+              <tr>
+                <th scope="row">{{ m.month }}</th>
+                <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.dueTotal }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
       </section>
       <p>
         <input
@@ -610,6 +622,22 @@ export class People {
       for (const t of tags) cents.set(t, (cents.get(t) ?? 0) + due);
     }
     return [...cents.entries()].map(([tag, total]) => ({ tag, dueTotal: formatCents(total) }));
+  });
+  /** Per calendar month (yyyy-mm) any claim is dated in, oldest first: the dues of the claims dated in it that count (not held, not deferred). */
+  protected readonly monthTotals = computed(() => {
+    const cents = new Map<string, number>();
+    const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
+    const holds = this.holdsById();
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    for (const c of this.claims()) {
+      const month = c.date.slice(0, 7);
+      if (!cents.has(month)) cents.set(month, 0);
+      if (!counts(c, this.heldClaim(c, holds))) continue;
+      const due = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
+      cents.set(month, (cents.get(month) ?? 0) + due);
+    }
+    return [...cents.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, total]) => ({ month, dueTotal: formatCents(total) }));
   });
   /** Per status: how many of the sheet's claims have it. */
   protected readonly voidReasons = inject(VoidReasons);
