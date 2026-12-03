@@ -2,6 +2,7 @@ package net.officefloor.hq.app.statement;
 
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 public class TakeStatement {
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             StatementStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
-            Audit audit, ObjectResponse<StatementResult> response) throws InvalidSheetRequestException {
+            Audit audit, Rollup rollup, ObjectResponse<StatementResult> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long id;
         try {
@@ -23,11 +24,13 @@ public class TakeStatement {
         } catch (NumberFormatException e) {
             throw new InvalidSheetRequestException(StatementStore.NO_PERSON);
         }
+        Rollup.Snapshot before = rollup.snapshot(sheet);
         StatementStore.Taken taken = store.take(sheet, id);
         audit.record("STATEMENT sheet=" + sheet + " by=" + SignedInUser.name(user) + " name="
                 + taken.result().person().name() + " due-total="
                 + (taken.dueTotal() == null ? "n/a" : taken.dueTotal().setScale(2).toPlainString()) + " claims="
                 + taken.claims());
+        rollup.report(sheet, SignedInUser.name(user), before);
         response.send(taken.result());
     }
 }

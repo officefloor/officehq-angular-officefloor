@@ -2,6 +2,7 @@ package net.officefloor.hq.app.person;
 
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.plugin.variable.Val;
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 public class UpdatePerson {
     public void update(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val PersonFields fields, PersonStore store,
-            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<Person> response)
             throws InvalidSheetRequestException, PersonConflictException {
         String sheet = SheetIds.check(sheetId);
@@ -23,12 +24,14 @@ public class UpdatePerson {
         } catch (NumberFormatException e) {
             throw new InvalidSheetRequestException("No such person on this sheet.");
         }
+        Rollup.Snapshot before = rollup.snapshot(sheet);
         Person updated = store.update(sheet, id, fields);
         if (updated == null) {
             throw new InvalidSheetRequestException("No such person on this sheet.");
         }
         audit.record("PERSON_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + updated.name()
                 + " grade=" + updated.grade());
+        rollup.report(sheet, SignedInUser.name(user), before);
         response.send(updated);
     }
 }

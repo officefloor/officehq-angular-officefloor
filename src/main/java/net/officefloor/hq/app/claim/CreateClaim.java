@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
 
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.SignedInUser;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetStore;
@@ -14,16 +15,18 @@ import org.springframework.web.bind.annotation.RequestHeader;
 public class CreateClaim {
     public void create(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val ClaimFields fields, ClaimStore store, SheetStore sheets,
-            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response)
             throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long person = Ids.parse(personId, ClaimStore.NO_PERSON);
         ClaimFields dated = fields.date() != null ? fields
                 : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
+        Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim added = store.add(sheet, person, dated);
         audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " person="
                 + store.personName(sheet, added.personId()) + " amount=" + added.amount() + " date=" + added.date());
+        rollup.report(sheet, SignedInUser.name(user), before);
         response.send(added);
     }
 }
