@@ -100,6 +100,16 @@ export class PeopleApi {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { from, to });
   }
 
+  /** The ids of the people on the sheet the signed-in user watches. */
+  watches(sheetId: string): Observable<number[]> {
+    return this.http.get<number[]>(`/api/sheets/${encodeURIComponent(sheetId)}/watches`);
+  }
+
+  /** Start (on) or stop the signed-in user watching a person. */
+  watch(sheetId: string, id: number, on: boolean): Observable<{ personId: number; watched: boolean }> {
+    return this.http.put<{ personId: number; watched: boolean }>(`${this.base(sheetId)}/${id}/watch`, { on });
+  }
+
   /** Name another person on the sheet as the person's patron. */
   addPatron(sheetId: string, id: number, patronId: number): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/patrons`, { patronId });

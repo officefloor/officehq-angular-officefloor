@@ -26,6 +26,7 @@ public class BulkSettleClaims {
     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
             ClaimStore store, PeriodStore periods,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+            net.officefloor.hq.app.person.WatchStore watches,
             net.officefloor.hq.app.settings.SettingsStore settings,
             ObjectResponse<BulkSettleResult> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
@@ -67,8 +68,11 @@ public class BulkSettleClaims {
                 continue;
             }
             Claim changed = change.after();
-            audit.record(ClaimAudit.statusLine(change.made().event(), sheet, by,
-                    store.personName(sheet, changed.personId()), changed, ""));
+            String person = store.personName(sheet, changed.personId());
+            audit.record(ClaimAudit.statusLine(change.made().event(), sheet, by, person, changed, ""));
+            if (ClaimStatus.SETTLED.equals(changed.status())) {
+                Notify.watchers(audit, watches, sheet, by, person, changed);
+            }
             rollup.report(sheet, by, before);
             settled.add(changed);
         }

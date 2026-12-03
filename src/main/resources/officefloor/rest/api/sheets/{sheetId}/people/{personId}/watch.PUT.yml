@@ -1,0 +1,3 @@
+watch:
+  class: net.officefloor.hq.app.person.WatchPerson
+  govern: [ transaction ]

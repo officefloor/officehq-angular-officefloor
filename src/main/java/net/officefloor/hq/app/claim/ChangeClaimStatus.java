@@ -22,6 +22,7 @@ public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+            net.officefloor.hq.app.person.WatchStore watches,
             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
@@ -43,8 +44,11 @@ public class ChangeClaimStatus {
         ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));
         Claim changed = change.after();
         String event = change.made().event();
-        audit.record(ClaimAudit.statusLine(event, sheet, SignedInUser.name(user),
-                store.personName(sheet, changed.personId()), changed, reason));
+        String person = store.personName(sheet, changed.personId());
+        audit.record(ClaimAudit.statusLine(event, sheet, SignedInUser.name(user), person, changed, reason));
+        if (ClaimStatus.SETTLED.equals(changed.status())) {
+            Notify.watchers(audit, watches, sheet, SignedInUser.name(user), person, changed);
+        }
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(changed);
     }

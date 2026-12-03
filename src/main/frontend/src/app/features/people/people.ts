@@ -223,6 +223,15 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                 <button type="button" data-testid="person-statement" (click)="takeStatement(p)">
                   Take statement<span class="visually-hidden"> for {{ p.name }}</span>
                 </button>
+                <p>Watched: <span data-testid="person-watched">{{ watchedIds().has(p.id) ? 'yes' : 'no' }}</span></p>
+                <button
+                  type="button"
+                  data-testid="person-watch"
+                  [attr.aria-pressed]="watchedIds().has(p.id)"
+                  (click)="toggleWatch(p)"
+                >
+                  {{ watchedIds().has(p.id) ? 'Unwatch' : 'Watch' }}<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
                 @if (rowError()?.id === p.id) {
                   <p role="alert" data-testid="person-error">{{ rowError()?.text }}</p>
                 }
@@ -520,6 +529,10 @@ export class People {
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
   private busy = false;
   private listSeq = 0;
+  /** The ids of the people the signed-in user watches. */
+  protected readonly watchedIds = signal<ReadonlySet<number>>(new Set());
+  /** People whose watch change is waiting for its answer: a second press is ignored until it comes. */
+  private readonly watching = new Set<number>();
 
   constructor() {
     // Re-read the people every time a sheet is (re-)loaded.
@@ -527,6 +540,7 @@ export class People {
       this.session.loads();
       const id = this.session.sheetId();
       this.people.set([]);
+      this.watchedIds.set(new Set());
       this.claims.set([]);
       this.rates.set([]);
       this.periods.set([]);
@@ -719,6 +733,36 @@ export class People {
     });
   }
 
+  /** Start or stop the signed-in user watching a person. */
+  protected toggleWatch(p: Person): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.watching.has(p.id)) return;
+    this.watching.add(p.id);
+    this.api.watch(sheet, p.id, !this.watchedIds().has(p.id)).subscribe({
+      next: (r) => {
+        this.watching.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.watchedIds.update((s) => {
+          const next = new Set(s);
+          if (r.watched) next.add(r.personId);
+          else next.delete(r.personId);
+          return next;
+        });
+      },
+      error: (e: unknown) => {
+        this.watching.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
   /** People whose hold change is waiting for its answer: a second press is ignored until it comes. */
   private readonly holding = new Set<number>();
 
@@ -903,9 +947,11 @@ export class People {
       claims: this.claimsApi.list(sheet),
       rates: this.ratesApi.list(sheet),
       periods: this.periodsApi.list(sheet),
+      watches: this.api.watches(sheet),
     }).subscribe({
-      next: ({ people, claims, rates, periods }) => {
+      next: ({ people, claims, rates, periods, watches }) => {
         if (seq !== this.listSeq) return;
+        this.watchedIds.set(new Set(watches));
         this.rates.set(rates);
         this.periods.set(periods);
         this.claims.set(claims);

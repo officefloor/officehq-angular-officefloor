@@ -21,6 +21,7 @@ public class ResettleClaim {
     public void resettle(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             ClaimStore store, PeriodStore periods, SettingsStore settings,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+            net.officefloor.hq.app.person.WatchStore watches,
             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
@@ -36,10 +37,12 @@ public class ResettleClaim {
         ClaimStore.Resettled resettled = store.resettle(sheet, id, by);
         Claim after = resettled.after();
         String old = resettled.before().due();
+        String person = store.personName(sheet, after.personId());
         audit.record("CLAIM_RESETTLED sheet=" + sheet + " by=" + by + " person="
-                + store.personName(sheet, after.personId()) + " amount=" + after.amount() + " date=" + after.date()
+                + person + " amount=" + after.amount() + " date=" + after.date()
                 + (after.number() != null ? " number=" + after.number() : "")
                 + " old=" + (old != null ? old : "n/a") + " new=" + (after.due() != null ? after.due() : "n/a"));
+        Notify.watchers(audit, watches, sheet, by, person, after);
         rollup.report(sheet, by, before);
         response.send(after);
     }

@@ -31,9 +31,12 @@ public class TestSupportController {
     private final RateStore rates;
     private final PeriodStore periods;
     private final SettingsStore settings;
+    private final net.officefloor.hq.app.person.WatchStore watches;
 
     public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims,
-            RateStore rates, PeriodStore periods, SettingsStore settings) {
+            RateStore rates, PeriodStore periods, SettingsStore settings,
+            net.officefloor.hq.app.person.WatchStore watches) {
+        this.watches = watches;
         this.settings = settings;
         this.audit = audit;
         this.sheets = sheets;
@@ -51,6 +54,7 @@ public class TestSupportController {
         periods.clear();
         rates.clear();
         settings.clear();
+        watches.clear();
         people.clear();
         sheets.clear();
     }
