@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6159d04be60422060b83c9b74a89c036b8643952",
+  "reset_sha": "",
+  "preagent_sha": "5bb979e788e02f452772b4a81d87413596baa03b",
+  "prev_sha": "5bb979e788e02f452772b4a81d87413596baa03b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.29323879999999997,
+    "input_tokens": 14,
+    "output_tokens": 3438,
+    "cache_read_tokens": 168674,
+    "cache_creation_tokens": 23836,
+    "num_turns": 8,
+    "duration_ms": 128220,
+    "duration_api_ms": 34159,
+    "model": "claude-opus-5-5",
+    "session_id": "281242c8-d67f-4e6a-8945-87d8a54649f6",
+    "stop_reason": "success",
+    "result_text": "I added sign-in by name and loading a sheet by id to the screen at `/`, and the test passes when run with `bin/e2e`.\n\n**What it does:**\n- **Sign-in:** you type a name and press Sign in. A blank name is refused with an error message. After signing in, the name is shown on screen.\n- **Sheets:** once signed in, you type a sheet id and press Load sheet. The active sheet id is then shown. A blank id is refused with its own error, and typing again clears either error.\n\n**Where it lives:**\n- A new shared service, `src/app/core/session.ts`, holds the signed-in name and the active sheet. Later features can read both from here to keep their data per sheet and to record who made a change.\n- The form itself is in `src/app/features/home/home.ts`.\n\n**Limits to know about:**\n- **No server or database changes.** The server isn't involved yet: the name and sheet are held only in the browser, and nothing is stored or written to the audit file. \"A new sheet starts empty\" is true because no feature stores anything per sheet yet. Later features will need server endpoints that take the sheet id and the user name.\n- **Not remembered across reloads.** Reloading the browser page signs you out and clears the sheet.\n- **Standard Angular forms not used.** I wired the inputs directly to signals. The project is on Angular 21, where the Signal Forms that `DESIGN.md` prefers are still experimental.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.29323879999999997,
+        "num_turns": 8,
+        "duration_ms": 128220,
+        "duration_api_ms": 34159,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
