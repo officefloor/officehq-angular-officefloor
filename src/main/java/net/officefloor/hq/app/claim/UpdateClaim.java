@@ -24,6 +24,9 @@ public class UpdateClaim {
         ClaimFields dated = fields.date() != null ? fields
                 : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
         Claim existing = store.find(sheet, id);
+        if (existing != null && !ClaimStatus.DRAFT.equals(existing.status())) {
+            throw new ClaimNotDraftException();
+        }
         if (existing != null) {
             periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.date()));
         }

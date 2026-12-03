@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, validAmount } from './claims-api';
@@ -18,7 +19,7 @@ import { claimDueCents, personDueCents } from './claim-due';
         data-testid="claim-form-amount"
         inputmode="decimal"
         [value]="amount()"
-        (input)="amount.set(asValue($event)); error.set(null)"
+        (input)="amount.set(asValue($event)); clearErrors()"
       />
       <label [for]="fieldId('date')">Date (yyyy-mm-dd)</label>
       <input
@@ -26,14 +27,14 @@ import { claimDueCents, personDueCents } from './claim-due';
         data-testid="claim-form-date"
         placeholder="yyyy-mm-dd"
         [value]="date()"
-        (input)="date.set(asValue($event)); error.set(null)"
+        (input)="date.set(asValue($event)); clearErrors()"
       />
       <label [for]="fieldId('note')">Note</label>
       <input
         [id]="fieldId('note')"
         data-testid="claim-form-note"
         [value]="note()"
-        (input)="note.set(asValue($event)); error.set(null)"
+        (input)="note.set(asValue($event)); clearErrors()"
       />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}<span class="visually-hidden"> for {{ personName() }}</span>
@@ -155,8 +156,14 @@ export class PersonClaims {
     return (event.target as HTMLInputElement).value;
   }
 
+  /** Only a draft can be edited: an open, settled or void claim is refused with an error on it. */
   protected edit(c: Claim): void {
     this.actionError.set(null);
+    if (c.status !== 'DRAFT') {
+      this.reset();
+      this.actionError.set({ id: c.id, text: NOT_DRAFT });
+      return;
+    }
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
@@ -164,7 +171,19 @@ export class PersonClaims {
     this.error.set(null);
   }
 
+  /** The form changed: its error, and a refused save's error on the claim being edited, go. */
+  protected clearErrors(): void {
+    this.error.set(null);
+    this.clearEditError();
+  }
+
+  private clearEditError(): void {
+    const editing = this.editingId();
+    if (editing !== null && this.actionError()?.id === editing) this.actionError.set(null);
+  }
+
   protected reset(): void {
+    this.clearEditError();
     this.editingId.set(null);
     this.amount.set('');
     this.date.set('');
@@ -175,7 +194,7 @@ export class PersonClaims {
   protected submit(event: Event): void {
     event.preventDefault();
     if (this.busy) return;
-    this.error.set(null);
+    this.clearErrors();
     const sheet = this.session.sheetId();
     if (!sheet) {
       this.error.set('Load a sheet first.');
@@ -203,10 +222,23 @@ export class PersonClaims {
       },
       error: (e: unknown) => {
         this.busy = false;
-        this.error.set(errorText(e));
+        if (this.session.sheetId() !== sheet) return;
+        // a refused edit of a claim that is no longer a draft is shown on the claim; the editor stays open
+        if (editing !== null && isConflict(e)) {
+          this.actionError.set({ id: editing, text: errorText(e) });
+        } else {
+          this.error.set(errorText(e));
+        }
       },
     });
   }
+}
+
+const NOT_DRAFT = 'Only a draft claim can be edited; void it and add a new one.';
+
+/** The server refused an edit because the claim is no longer a draft. */
+function isConflict(e: unknown): boolean {
+  return e instanceof HttpErrorResponse && e.status === 409;
 }
 
 function showDue(cents: number | null): string {

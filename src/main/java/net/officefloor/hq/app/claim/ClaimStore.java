@@ -70,9 +70,8 @@ public class ClaimStore {
         if (ClaimStatus.OPEN.equals(transition.to())) {
             number = nextNumber(sheetId);
             openedBy = user;
-        } else if (ClaimStatus.VOID.equals(transition.to())) {
-            number = null;
         }
+        // a voided claim keeps the number it had; numbers are never reused
         int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
                 transition.to(), number, settledDue, openedBy, id, sheetId, claim.status());
@@ -183,15 +182,25 @@ public class ClaimStore {
         return claim(keys.getKey().longValue(), personId, fields, ClaimStatus.DRAFT, null, null, null, false, null);
     }
 
-    /** Change a claim on the sheet; null when the sheet has no such claim. */
-    public Claim update(String sheetId, long id, ClaimFields fields) {
-        List<Claim> owner = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?",
+    /**
+     * Change a draft claim on the sheet; null when the sheet has no such claim. Refused (nothing
+     * written) when the claim is no longer a draft.
+     */
+    public Claim update(String sheetId, long id, ClaimFields fields) throws ClaimNotDraftException {
+        List<Claim> owner = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
         if (owner.isEmpty()) {
             return null;
         }
-        jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
-                fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
+        if (!ClaimStatus.DRAFT.equals(owner.get(0).status())) {
+            throw new ClaimNotDraftException();
+        }
+        int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? "
+                + "WHERE id = ? AND sheet_id = ? AND status = ?",
+                fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId, ClaimStatus.DRAFT);
+        if (n != 1) {
+            throw new ClaimNotDraftException();
+        }
         return claim(id, owner.get(0).personId(), fields, owner.get(0).status(), owner.get(0).number(),
                 owner.get(0).due(), owner.get(0).openedBy(), owner.get(0).stated(), owner.get(0).statedDue());
     }
