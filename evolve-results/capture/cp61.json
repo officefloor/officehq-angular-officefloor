@@ -1,0 +1,64 @@
+{
+  "checkpoint": 61,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp61_delegation",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can delegate the steward role to a user for a from-date and a to-date, inclusive, by the\nsheet's today (a form; DELEGATED user=<user> from=<date> to=<date>; anyone but a steward, or a\nto-date before the from-date, is refused with an error on the form). While the sheet's today is\ninside the range the user acts as a steward in every rule; every audit line of a change that user\nmakes then (not the ROLLUP and TOTALS lines, nor a later line that only reports figures, such as\nALERT) ends with for=<the steward who delegated>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can delegate the steward role to a user for a from-date and a to-date, inclusive, by the\nsheet's today (a form; DELEGATED user=<user> from=<date> to=<date>; anyone but a steward, or a\nto-date before the from-date, is refused with an error on the form). While the sheet's today is\ninside the range the user acts as a steward in every rule; every audit line of a change that user\nmakes then (not the ROLLUP and TOTALS lines, nor a later line that only reports figures, such as\nALERT) ends with for=<the steward who delegated>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2e4ff63a5b5bb5869f7c8c97a0d1478bbd4b5c71",
+  "reset_sha": "",
+  "preagent_sha": "507a4b4bf98c402f06ea5c865dd394de7ce9313c",
+  "prev_sha": "507a4b4bf98c402f06ea5c865dd394de7ce9313c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.099625,
+    "input_tokens": 46,
+    "output_tokens": 13413,
+    "cache_read_tokens": 1143665,
+    "cache_creation_tokens": 75306,
+    "num_turns": 24,
+    "duration_ms": 330181,
+    "duration_api_ms": 121513,
+    "model": "claude-opus-5-5",
+    "session_id": "8ca0ee7f-f203-40d7-ab82-16fe0e70834c",
+    "stop_reason": "success",
+    "result_text": "Stewards can now hand the steward role to another user for a range of dates. All 4 tests in `bin/e2e` pass: the delegation test and the three existing scenarios.\n\n**What it does**\n- **Who can delegate:** only a user whose assigned role is steward. Someone who is only acting as steward through a delegation is refused. The test requires this: in it, wes tries to delegate while delegated and gets an error.\n- **What's refused:** a to-date before the from-date, and an empty user name. Either shows an error on the form and writes nothing. A blank date means the sheet's today.\n- **What gets recorded:** each delegation is stored and audited as `DELEGATED sheet=\u2026 by=\u2026 user=\u2026 from=\u2026 to=\u2026`.\n- **How the role applies:** while the sheet's today is between the two dates (inclusive), the delegated user counts as a steward in every rule. That covers the permission matrix, approving and rejecting, re-settling, the clerk limit and reopening periods.\n- **Audit lines:** any audit line written by that user while the delegation is in effect ends with `for=<the steward who delegated>`. `ROLLUP`, `TOTALS` and `ALERT` lines don't get it.\n\n**Choices you may want to revisit**\n- `for=` is added in one place, the audit service (`Audit.java`), rather than in each feature. It reads the event name and the `sheet=` and `by=` fields from the line. So new features get it automatically, but it depends on every line starting with that event / `sheet=` / `by=` pattern.\n- `NOTIFY` lines do get `for=`, because they come from the user's change rather than only reporting figures. The request doesn't say either way.\n- A user who is already an assigned steward gets no `for=`, even if someone also delegated to them.\n- If several delegations to the same user cover today, `for=` names the steward from the most recent one.\n\n**Where the changes are**\n- **Stored data:** a new migration `V33__delegation.sql` adds a `sheet_delegation` table.\n- **Server:**\n  - `SettingsStore.role()` now returns steward while a delegation is in effect; a new `assignedRole()` gives the role as assigned.\n  - The new endpoint is `POST /api/sheets/{sheetId}/delegations`. Viewers are blocked from it as usual.\n  - The settings response now includes the list of delegations.\n- **Front end:** the Settings section has a delegate form (`delegate-user`, `delegate-from`, `delegate-to`, `delegate-submit`, `delegate-error`) and a list showing one `delegate-line` per delegation.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.099625,
+        "num_turns": 24,
+        "duration_ms": 330181,
+        "duration_api_ms": 121513,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp61.agent.jsonl",
+  "agent_diff_file": "cp61.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
