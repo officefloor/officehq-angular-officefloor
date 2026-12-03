@@ -1,0 +1,83 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 67959b0ce..5940b3c16 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -169,3 +169,39 @@ export function addDays(date: string, days: number): string {
+   const [y, m, d] = date.split('-').map(Number);
+   return fromDayNumber(toDayNumber(y, m, d) + days);
+ }
++
++/** A person's dues in cents by age on the sheet's today: aged 0 to 30 days, 31 to 60, and 61 or more. */
++export interface AgedCents {
++  upTo30: number;
++  upTo60: number;
++  over60: number;
++}
++
++/**
++ * A person's OPEN and PENDING claims that count (none held by a hold, none deferred), their dues in
++ * cents split by the claim's age on the sheet's today (the days from the claim's date): 0 to 30, 31 to
++ * 60, and 61 or more. A claim dated after today is 0 to 30; a claim with no figure adds nothing.
++ */
++export function personAgedCents(
++  claims: readonly Claim[],
++  rates: readonly Rate[],
++  grades: readonly GradeFrom[],
++  floorOn: FloorOn,
++  late: LateTerms,
++  holds: readonly HoldSpan[] = [],
++): AgedCents {
++  const aged: AgedCents = { upTo30: 0, upTo60: 0, over60: 0 };
++  if (late.today === null) return aged;
++  const [ty, tm, td] = late.today.split('-').map(Number);
++  const todayDay = toDayNumber(ty, tm, td);
++  for (const c of claims) {
++    if (!isOpen(c) || !counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
++    const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
++    const [y, m, d] = c.date.split('-').map(Number);
++    const age = todayDay - toDayNumber(y, m, d);
++    if (age <= 30) aged.upTo30 += due;
++    else if (age <= 60) aged.upTo60 += due;
++    else aged.over60 += due;
++  }
++  return aged;
++}
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 3483041ea..3c7b34149 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -5,7 +5,7 @@ import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCe
+ import { GradeFrom, Rate } from '../rates/rates-api';
+ import { Period, periodOf } from '../periods/periods-api';
+ import { ClaimSelection } from './claim-selection';
+-import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, personOverdue } from './claim-due';
++import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue } from './claim-due';
+ 
+ // One person's claims, newest first, with one form to add a claim or edit one of them.
+ @Component({
+@@ -16,6 +16,11 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
+     <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
+     <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
+     <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
++    <p>
++      Due by age: 0–30 days <strong data-testid="person-aged-0-30">{{ aged().upTo30 }}</strong>,
++      31–60 days <strong data-testid="person-aged-31-60">{{ aged().upTo60 }}</strong>,
++      61+ days <strong data-testid="person-aged-61">{{ aged().over60 }}</strong>
++    </p>
+     <form data-testid="claim-form" (submit)="submit($event)">
+       <label [for]="fieldId('amount')">Amount</label>
+       <input
+@@ -265,6 +270,13 @@ export class PersonClaims implements OnInit {
+   ));
+   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+ 
++  /** This person's OPEN and PENDING claims' dues that count, by age on the sheet's today. */
++  protected readonly aged = computed(() => {
++    const a = personAgedCents(this.claims(), this.rates(), this.grades(), this.session.floorOn(),
++      this.session.late(), this.holds());
++    return { upTo30: formatCents(a.upTo30), upTo60: formatCents(a.upTo60), over60: formatCents(a.over60) };
++  });
++
+   protected dueByOf(c: Claim): string {
+     return c.dueBy;
+   }
