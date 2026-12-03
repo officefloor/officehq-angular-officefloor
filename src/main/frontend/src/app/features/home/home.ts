@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 
-// The one screen: sign in by name, then choose a sheet by id.
+// The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
 @Component({
   selector: 'app-home',
   template: `
@@ -32,14 +32,29 @@ import { Session } from '../../core/session';
             (input)="sheetInput.set(asValue($event)); sheetError.set(null)"
           />
           <button type="submit" data-testid="sheet-load">Load sheet</button>
-          @if (sheetError(); as err) {
-            <p role="alert" data-testid="sheet-error">{{ err }}</p>
-          }
         </form>
         @if (session.sheetId(); as id) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ id }}</strong></p>
+          @if (session.today(); as today) {
+            <p>Today: <strong data-testid="sheet-today">{{ today }}</strong></p>
+          }
+          <form data-testid="sheet-today-form" (submit)="saveToday($event)">
+            <label for="sheet-today-input">Change today (yyyy-mm-dd)</label>
+            <input
+              id="sheet-today-input"
+              data-testid="sheet-today-input"
+              inputmode="numeric"
+              placeholder="yyyy-mm-dd"
+              [value]="todayInput()"
+              (input)="todayInput.set(asValue($event)); sheetError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-today-save">Set today</button>
+          </form>
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
+        }
+        @if (sheetError(); as err) {
+          <p role="alert" data-testid="sheet-error">{{ err }}</p>
         }
       </section>
     }
@@ -51,6 +66,7 @@ export class Home {
   protected readonly sheetInput = signal('');
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
+  protected readonly todayInput = signal('');
 
   protected asValue(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -63,6 +79,13 @@ export class Home {
 
   protected loadSheet(event: Event): void {
     event.preventDefault();
-    this.sheetError.set(this.session.loadSheet(this.sheetInput()) ? null : 'Enter a sheet id.');
+    this.sheetError.set(null);
+    this.session.loadSheet(this.sheetInput()).subscribe((err) => this.sheetError.set(err));
+  }
+
+  protected saveToday(event: Event): void {
+    event.preventDefault();
+    this.sheetError.set(null);
+    this.session.setToday(this.todayInput()).subscribe((err) => this.sheetError.set(err));
   }
 }

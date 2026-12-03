@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import java.util.Map;
+import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,16 +20,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class TestSupportController {
 
     private final Audit audit;
+    private final SheetStore sheets;
 
-    public TestSupportController(Audit audit) {
+    public TestSupportController(Audit audit, SheetStore sheets) {
         this.audit = audit;
+        this.sheets = sheets;
     }
 
     /** Truncate all domain tables and clear the audit file so each spec starts clean. */
     @PostMapping("/reset")
     public void reset() {
         audit.clear();
-        // TODO: TRUNCATE the domain tables that currently exist (inject a JdbcTemplate/repo).
+        sheets.clear();
     }
 
     /**

@@ -1,16 +1,26 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Observable, map, of, catchError } from 'rxjs';
+import { SheetApi, SheetInfo } from './sheet-api';
 
 /**
- * Who is signed in (a typed name, no password) and which sheet is active. Everything else in the
- * app is kept per sheet, so features read `sheetId()` and `user()` from here.
+ * Who is signed in (a typed name, no password), which sheet is active and that sheet's today.
+ * Everything else in the app is kept per sheet, so features read `sheetId()`, `user()` and
+ * `today()` from here. Every date-dependent decision and every default date uses `today()` — the
+ * sheet's today — never the browser's clock.
  */
 @Injectable({ providedIn: 'root' })
 export class Session {
+  private readonly api = inject(SheetApi);
   private readonly userState = signal<string | null>(null);
   private readonly sheetState = signal<string | null>(null);
+  private readonly todayState = signal<string | null>(null);
+  private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
   readonly sheetId = this.sheetState.asReadonly();
+  /** The active sheet's today (yyyy-mm-dd), null until it has been read from the store. */
+  readonly today = this.todayState.asReadonly();
   readonly signedIn = computed(() => this.userState() !== null);
 
   signIn(name: string): boolean {
@@ -20,10 +30,47 @@ export class Session {
     return true;
   }
 
-  loadSheet(id: string): boolean {
+  /** Load a sheet by id, re-reading it from the store. Emits null on success, else an error. */
+  loadSheet(id: string): Observable<string | null> {
     const trimmed = id.trim();
-    if (!trimmed) return false;
-    this.sheetState.set(trimmed);
-    return true;
+    if (!trimmed) return of('Enter a sheet id.');
+    const seq = ++this.loadSeq;
+    this.todayState.set(null);
+    return this.api.load(trimmed).pipe(
+      map((sheet) => {
+        if (seq === this.loadSeq) this.apply(sheet);
+        return null;
+      }),
+      catchError((e: unknown) => of(seq === this.loadSeq ? errorText(e) : null)),
+    );
   }
+
+  /** Change the active sheet's today. Emits null on success, else an error. */
+  setToday(date: string): Observable<string | null> {
+    const id = this.sheetState();
+    if (!id) return of('Load a sheet first.');
+    const trimmed = date.trim();
+    if (!trimmed) return of('Enter a date.');
+    const seq = this.loadSeq;
+    return this.api.setToday(id, trimmed).pipe(
+      map((sheet) => {
+        if (seq === this.loadSeq) this.apply(sheet);
+        return null;
+      }),
+      catchError((e: unknown) => of(errorText(e))),
+    );
+  }
+
+  private apply(sheet: SheetInfo): void {
+    this.sheetState.set(sheet.id);
+    this.todayState.set(sheet.today);
+  }
+}
+
+function errorText(e: unknown): string {
+  if (e instanceof HttpErrorResponse) {
+    const body = e.error as { error?: unknown } | null;
+    if (body && typeof body.error === 'string') return body.error;
+  }
+  return 'Something went wrong. Try again.';
 }
