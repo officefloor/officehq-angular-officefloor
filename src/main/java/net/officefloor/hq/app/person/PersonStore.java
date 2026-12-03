@@ -23,7 +23,7 @@ public class PersonStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
@@ -32,7 +32,7 @@ public class PersonStore {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString());
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
     }
 
     public List<Person> list(String sheetId) {
@@ -65,6 +65,16 @@ public class PersonStore {
     public Person retire(String sheetId, long id, java.time.LocalDate from) {
         int n = jdbc.update("UPDATE person SET retired_from = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
                 java.sql.Date.valueOf(from), id, sheetId);
+        return n == 0 ? null : find(sheetId, id);
+    }
+
+    /**
+     * Put a person on hold, or take them off hold (the opposite of what is stored now); null when
+     * there is no such person.
+     */
+    public Person toggleHold(String sheetId, long id) {
+        int n = jdbc.update("UPDATE person SET held = NOT held, version = version + 1 WHERE id = ? AND sheet_id = ?",
+                id, sheetId);
         return n == 0 ? null : find(sheetId, id);
     }
 
@@ -118,7 +128,7 @@ public class PersonStore {
         } catch (DuplicateKeyException e) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
-        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null);
+        return new Person(keys.getKey().longValue(), fields.name(), fields.grade(), 1, 0, null, null, null, false);
     }
 
     /**
@@ -153,7 +163,7 @@ public class PersonStore {
             throw new PersonConflictException(now);
         }
         return new Person(id, fields.name(), fields.grade(), current.version() + 1, current.statementCount(),
-                current.statedTotal(), current.statementDate(), current.retiredFrom());
+                current.statedTotal(), current.statementDate(), current.retiredFrom(), current.held());
     }
 
     /**

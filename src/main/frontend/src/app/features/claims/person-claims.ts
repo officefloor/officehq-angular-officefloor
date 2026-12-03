@@ -94,6 +94,8 @@ export class PersonClaims {
   readonly rates = input.required<readonly Rate[]>();
   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
   readonly periods = input.required<readonly Period[]>();
+  /** Whether the person is on hold: their OPEN claims then count in neither claimed nor due. */
+  readonly held = input(false);
   /** A claim the form added or changed. */
   readonly saved = output<Claim>();
 
@@ -107,12 +109,12 @@ export class PersonClaims {
   /** The refusal of the last status change, shown on its claim. */
   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
   protected readonly claimed = computed(() =>
-    formatCents(countedCents(this.claims())),
+    formatCents(countedCents(this.claims(), () => this.held())),
   );
 
   /** The sum of the counted claims' rounded figures (n/a when the grade has no rate today and nothing is frozen). */
   protected readonly dueTotal = computed(() => showDue(
-    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today()),
+    personDueCents(this.claims(), this.rates(), this.grade(), this.session.today(), this.held()),
   ));
 
   /**

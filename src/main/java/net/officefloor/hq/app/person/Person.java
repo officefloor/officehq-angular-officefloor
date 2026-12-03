@@ -6,7 +6,8 @@ package net.officefloor.hq.app.person;
  * due-total (two decimals; null when none was taken or it was n/a) and statementDate its date
  * (yyyy-mm-dd, the sheet's today when it was taken; null when none was taken). retiredFrom is the
  * date they are retired from (yyyy-mm-dd); null when not retired — set at all, they count as retired.
+ * held is whether they are on hold: their OPEN claims then count in no live total.
  */
 public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
-        String statementDate, String retiredFrom) {
+        String statementDate, String retiredFrom, boolean held) {
 }

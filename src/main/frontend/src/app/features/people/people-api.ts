@@ -20,6 +20,8 @@ export interface Person {
   statementDate: string | null;
   /** The date they are retired from; null when not retired. Set at all, they count as retired. */
   retiredFrom: string | null;
+  /** Whether they are on hold: their OPEN claims then count in no live total; SETTLED ones still do. */
+  held: boolean;
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
@@ -75,6 +77,11 @@ export class PeopleApi {
   /** Retire a person from a date (blank: the sheet's today). */
   retire(sheetId: string, id: number, from: string): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });
+  }
+
+  /** Put a person on hold, or take them off hold again. */
+  hold(sheetId: string, id: number): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, {});
   }
 
   /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */

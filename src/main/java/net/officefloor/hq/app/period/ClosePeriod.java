@@ -31,13 +31,17 @@ public class ClosePeriod {
         LocalDate from = LocalDate.parse(period.from());
         LocalDate to = LocalDate.parse(period.to());
         Set<Long> onSheet = new HashSet<>();
+        Set<Long> held = new HashSet<>();
         for (Person p : people.list(sheet)) {
             onSheet.add(p.id());
+            if (p.held()) {
+                held.add(p.id());
+            }
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(sheet)) {
             LocalDate date = LocalDate.parse(c.date());
-            if (!ClaimStatus.COUNTED.contains(c.status()) || !onSheet.contains(c.personId())
+            if (!ClaimStatus.counts(c.status(), held.contains(c.personId())) || !onSheet.contains(c.personId())
                     || date.isBefore(from) || date.isAfter(to)) {
                 continue;
             }

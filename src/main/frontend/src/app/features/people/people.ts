@@ -83,7 +83,7 @@ import { Rates } from '../rates/rates';
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
@@ -96,6 +96,7 @@ import { Rates } from '../rates/rates';
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
                   [grade]="p.grade"
+                  [held]="p.held"
                   [rates]="rates()"
                   [periods]="periods()"
                   (saved)="claimSaved($event)"
@@ -126,6 +127,12 @@ import { Rates } from '../rates/rates';
                 />
                 <button type="button" data-testid="person-retire" (click)="retire(p, retireDate.value)">
                   Retire<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
+              </td>
+              <td>
+                <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
+                <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)">
+                  {{ p.held ? 'Release' : 'Hold' }}<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
               </td>
               <td>
@@ -170,14 +177,17 @@ export class People {
     }
     return by;
   });
-  protected readonly claimedTotal = computed(() =>
-    formatCents(countedCents(this.claims())),
-  );
+  /** The ids of the people on hold: their OPEN claims count in no live total. */
+  private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
+  protected readonly claimedTotal = computed(() => {
+    const held = this.heldIds();
+    return formatCents(countedCents(this.claims(), (c) => held.has(c.personId)));
+  });
   /** Everyone's due-total added up, skipping those with none (n/a). */
   protected readonly dueTotal = computed(() => {
     let total = 0;
     for (const p of this.people()) {
-      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today()) ?? 0;
+      total += personDueCents(this.claimsOf(p.id), this.rates(), p.grade, this.session.today(), p.held) ?? 0;
     }
     return formatCents(total);
   });
@@ -185,8 +195,9 @@ export class People {
   protected readonly periodTotals = computed<PeriodTotal[]>(() => {
     const cents = new Map<string, number>();
     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
+    const held = this.heldIds();
     for (const c of this.claims()) {
-      if (!counts(c)) continue;
+      if (!counts(c, held.has(c.personId))) continue;
       const period = periodOf(this.periods(), c.date);
       const grade = gradeOf.get(c.personId);
       if (period === null || grade === undefined) continue;
@@ -309,6 +320,34 @@ export class People {
       },
       error: (e: unknown) => {
         this.retiring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** People whose hold change is waiting for its answer: a second press is ignored until it comes. */
+  private readonly holding = new Set<number>();
+
+  /** Put a person on hold, or take them off hold again. */
+  protected toggleHold(p: Person): void {
+    this.rowError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.holding.has(p.id)) return;
+    this.holding.add(p.id);
+    this.api.hold(sheet, p.id).subscribe({
+      next: (person) => {
+        this.holding.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        if (this.editingId() === person.id) this.editingVersion = person.version;
+      },
+      error: (e: unknown) => {
+        this.holding.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
         this.rowError.set({ id: p.id, text: errorText(e) });
       },

@@ -24,6 +24,11 @@ public final class ClaimStatus {
     /** Statuses that count toward claimed and due totals. */
     public static final Set<String> COUNTED = Set.of(OPEN, SETTLED);
 
+    /** Whether a claim of this status counts in the live totals: a held person's OPEN claims do not. */
+    public static boolean counts(String status, boolean held) {
+        return SETTLED.equals(status) || (OPEN.equals(status) && !held);
+    }
+
     private ClaimStatus() {
     }
 

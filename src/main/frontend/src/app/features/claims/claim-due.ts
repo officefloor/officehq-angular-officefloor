@@ -16,14 +16,16 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], grade: string): 
  * A person's due-total in cents: the sum of the already-rounded figures of the claims that count
  * (0 with none). Null (n/a) when the grade has no rate today, unless a counted claim keeps a
  * figure fixed by settling or by a statement: then it is the sum of the figures there are.
+ * While the person is on hold (`held`), their OPEN claims do not count.
  */
 export function personDueCents(
   claims: readonly Claim[],
   rates: readonly Rate[],
   grade: string,
   today: string | null,
+  held = false,
 ): number | null {
-  const counted = claims.filter(counts);
+  const counted = claims.filter((c) => counts(c, held));
   const rateToday = rateOn(rates, grade, today);
   if (rateToday === null && !counted.some(hasFixedFigure)) return null;
   return counted.reduce((sum, c) => sum + (claimDueCents(c, rates, grade) ?? 0), 0);

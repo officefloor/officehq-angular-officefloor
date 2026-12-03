@@ -60,7 +60,7 @@ public class Rollup {
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             boolean anyFixed = false;
             for (Claim c : claimList) {
-                if (c.personId() != p.id() || !ClaimStatus.COUNTED.contains(c.status())) {
+                if (c.personId() != p.id() || !ClaimStatus.counts(c.status(), p.held())) {
                     continue;
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
