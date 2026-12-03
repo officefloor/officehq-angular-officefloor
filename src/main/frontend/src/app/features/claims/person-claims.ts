@@ -24,6 +24,10 @@ import { ClaimTimeline } from './claim-timeline';
       Settled total <strong data-testid="person-settled-total">{{ claims.settledTotal(personId(), personGrades()) | fig }}</strong>,
       open total <strong data-testid="person-open-total">{{ claims.openTotal(personId(), personGrades()) | fig }}</strong>
     </p>
+    <p>
+      Open claims <strong data-testid="person-claims-OPEN-count">{{ claims.statusCount(personId(), 'OPEN') }}</strong>,
+      settled claims <strong data-testid="person-claims-SETTLED-count">{{ claims.statusCount(personId(), 'SETTLED') }}</strong>
+    </p>
     <ul aria-label="Due total by period">
       @for (period of periods.list(); track period.name) {
         <li>

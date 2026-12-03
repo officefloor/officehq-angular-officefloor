@@ -861,6 +861,11 @@ export class Claims {
     return formatCents(trimmedSum(figures));
   }
 
+  /** How many of a person's claims have the given status. */
+  statusCount(personId: number, status: string): number {
+    return (this.byPerson().get(personId) ?? []).filter((c) => (c.status as string) === status).length;
+  }
+
   claimed(personId: number): string {
     return formatCents(this.claimedCents().get(personId) ?? 0);
   }
