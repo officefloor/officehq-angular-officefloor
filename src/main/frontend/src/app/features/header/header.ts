@@ -79,15 +79,20 @@ export class HeaderCounters {
     return this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
   });
 
-  /** The steward's dashboard: the sheet's PENDING and REVIEW claims and its overdue claims that count (the
-   *  rollup's overdue count); null — the cells left empty — for a user who is not a steward. */
+  /** The steward's dashboard over the sheet and all its descendants: their PENDING and REVIEW claims and their
+   *  overdue claims that count (each sheet's rollup overdue count), added up; null — the cells left empty — for a
+   *  user who is not a steward of the sheet, or until the descendants' figures have been read. */
   protected readonly dash = computed(() => {
     if (!this.steward()) return null;
+    const d = this.people.descendants();
+    if (!d) return null;
     const claims = this.claims.list();
+    const count = (status: string) =>
+      claims.filter((c) => (c.status as string) === status).length + (d.statusCounts?.[status] ?? 0);
     return {
-      pending: claims.filter((c) => (c.status as string) === 'PENDING').length,
-      review: claims.filter((c) => (c.status as string) === 'REVIEW').length,
-      overdue: this.claims.sheetOverdueCount(this.people.list()),
+      pending: count('PENDING'),
+      review: count('REVIEW'),
+      overdue: this.claims.sheetOverdueCount(this.people.list()) + (d.overdueCount ?? 0),
     };
   });
 

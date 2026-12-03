@@ -45,6 +45,7 @@ public class LoadDescendants {
         }
         out.set(view.read(id, descendants, asOf, () -> {
             int people = 0;
+            int overdueCount = 0;
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             Map<String, BigDecimal> grades = new TreeMap<>();
@@ -55,6 +56,9 @@ public class LoadDescendants {
                 people += s.people().size();
                 for (PersonResponse p : personRepository.list(child)) {
                     Rollup.Figures f = s.people().get(p.id());
+                    if (f != null) {
+                        overdueCount += f.overdueCount();
+                    }
                     if (f != null) {
                         persons.add(new DescendantsResponse.DescendantPerson(child, p.name(),
                                 p.aliases() == null ? List.of() : p.aliases(), f.dueTotal(), f.overdueTotal()));
@@ -72,7 +76,8 @@ public class LoadDescendants {
             }
             Rollup.Snapshot own = rollup.take(id);
             return new DescendantsResponse(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
-                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses, persons);
+                    own.dueTotal(), own.overdueTotal(), gradeTotals(grades), statuses, persons,
+                    overdueCount);
         }));
     }
 

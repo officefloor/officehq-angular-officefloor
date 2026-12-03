@@ -30,7 +30,7 @@ public class Rollup {
      * A person's figures: claimed, due-total ("n/a" when none) and overdue-total, and their score (the due of their
      * SETTLED claims that count and correct nothing, divided by 100, minus 5 per overdue claim that counts, rounded half to even).
      */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score, int overdueCount) {
     }
 
     /** The figures of every person on a sheet, by id in the order they were added, and the sheet's totals. */
@@ -116,7 +116,7 @@ public class Rollup {
             }
             figures.put(p.id(), new Figures(p.name(), claimed.toPlainString(),
                     due == null ? "n/a" : due.toPlainString(), overdue.toPlainString(),
-                    score(settled, overdueCount)));
+                    score(settled, overdueCount), overdueCount));
         }
         return new Snapshot(figures, claimedTotal.toPlainString(), trimmedSum(dueFigures).toPlainString(),
                 trimmedSum(overdueFigures).toPlainString());

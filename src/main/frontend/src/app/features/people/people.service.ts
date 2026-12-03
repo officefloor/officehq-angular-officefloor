@@ -27,6 +27,8 @@ export interface DescendantFigures {
   statusCounts?: Record<string, number>;
   /** Each descendant person, every sheet's: name, aliases and their own figures as their sheet shows them. */
   people?: DescendantPerson[];
+  /** The descendants' overdue claims that count (each sheet's rollup overdue count), added up. */
+  overdueCount?: number;
 }
 
 /** A person on a descendant sheet, with their due-total ("n/a" when none) and overdue-total. */
