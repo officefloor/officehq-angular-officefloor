@@ -18,18 +18,19 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * PUT /api/sheets/{sheetId}/today: store the sheet's new today; when the sheet has grace days, close
  * (in order of their to-dates, as a close by hand would) every open period whose to-date plus the grace
- * days is before the new today, auditing each with auto=yes; then audit the figures the change moved
+ * days is before the new today; release every claim lock on the sheet, auditing each with auto=yes; then audit the figures the change moved
  * (no line of its own) and answer with the sheet.
  */
 public class SaveToday {
     public void save(@PathVariable("sheetId") String sheetId, @Val LocalDate today, SheetStore store,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Rollup rollup,
             SettingsStore settings, PeriodStore periods, PeriodCloser closer, Audit audit,
-            ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
+            net.officefloor.hq.app.claim.ClaimLockStore locks, ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
         String id = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
         Rollup.Snapshot before = rollup.snapshot(id);
         store.setToday(id, today);
+        locks.releaseAll(id);
         Integer grace = settings.graceDays(id);
         if (grace != null) {
             List<Period> due = periods.list(id).stream().filter(p -> !p.closed())

@@ -172,6 +172,21 @@ export class ClaimsApi {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}`, claim);
   }
 
+  /** Open a claim's editor: locks the claim for other users and answers with it as stored now; refused for a claim that cannot be edited or that another user is editing. */
+  lock(sheetId: string, id: number): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/lock`, {});
+  }
+
+  /** Cancel a claim's editor: releases the signed-in user's lock on it. */
+  unlock(sheetId: string, id: number): Observable<number[]> {
+    return this.http.delete<number[]>(`${this.sheet(sheetId)}/claims/${id}/lock`);
+  }
+
+  /** The ids of the claims whose editor the signed-in user holds open (locked). */
+  locks(sheetId: string): Observable<number[]> {
+    return this.http.get<number[]>(`${this.sheet(sheetId)}/claim-locks`);
+  }
+
   /** Open the selected claims that can be opened, numbered in list order; the rest are refused. */
   bulkOpen(sheetId: string, ids: readonly number[]): Observable<BulkOpenResult> {
     return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });

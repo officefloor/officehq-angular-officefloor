@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
@@ -172,7 +172,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
               Edit<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
             @if (editingId() === c.id) {
-              <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+              <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
             }
           </li>
         }
@@ -180,7 +180,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
     }
   `,
 })
-export class PersonClaims {
+export class PersonClaims implements OnInit {
   private readonly session = inject(Session);
   private readonly api = inject(ClaimsApi);
   protected readonly selection = inject(ClaimSelection);
@@ -199,6 +199,8 @@ export class PersonClaims {
   readonly holds = input<readonly HoldSpan[]>([]);
   /** Everyone on the sheet: a claim can be moved to any of them but its own person. */
   readonly people = input<readonly { id: number; name: string }[]>([]);
+  /** The ids of the claims whose editor the signed-in user held open when the sheet was loaded: the editor of this person's one reopens. */
+  readonly locked = input<readonly number[]>([]);
   /** A claim the form added or changed. */
   readonly saved = output<Claim>();
 
@@ -223,6 +225,25 @@ export class PersonClaims {
   /** The person each claim is to be moved to (a person id), by claim id. */
   protected readonly reassignTo = signal<Record<number, string>>({});
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
+  /** The sheet's today the editor was last seen under: a change of today releases every lock, so the editor closes. */
+  private seenToday: string | null = null;
+
+  constructor() {
+    effect(() => {
+      const today = this.session.today();
+      if (today === null) return;
+      if (this.seenToday !== null && this.seenToday !== today && this.editingId() !== null) this.reset();
+      this.seenToday = today;
+    });
+  }
+
+  /** Reopen the editor of a claim of this person whose lock the signed-in user still holds. */
+  ngOnInit(): void {
+    const mine = new Set(this.locked());
+    const held = this.claims().find((c) => mine.has(c.id) && c.status === 'DRAFT');
+    if (held) this.openEditor(held);
+  }
+
   protected readonly claimed = computed(() =>
     formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()) || isDeferred(c, this.session.today()))),
   );
@@ -480,14 +501,37 @@ export class PersonClaims {
     return (event.target as HTMLInputElement).value;
   }
 
-  /** Only a draft can be edited: an open, settled or void claim is refused with an error on it. */
+  /**
+   * Open a claim's editor, locking the claim for other users. The server refuses (with an error on the
+   * claim, taking no lock and leaving any editor open as it is) a claim that is not a draft, one in a
+   * closed period, one another user is editing, and any edit by a viewer.
+   */
   protected edit(c: Claim): void {
     this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
     if (c.status !== 'DRAFT') {
-      this.reset();
       this.actionError.set({ id: c.id, text: NOT_DRAFT });
       return;
     }
+    this.api.lock(sheet, c.id).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.saved.emit(claim);
+        this.openEditor(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Fill the form with the claim's values to edit it. */
+  private openEditor(c: Claim): void {
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
@@ -505,6 +549,14 @@ export class PersonClaims {
   private clearEditError(): void {
     const editing = this.editingId();
     if (editing !== null && this.actionError()?.id === editing) this.actionError.set(null);
+  }
+
+  /** The cancel button: close the editor and release its lock. */
+  protected cancel(): void {
+    const editing = this.editingId();
+    const sheet = this.session.sheetId();
+    this.reset();
+    if (editing !== null && sheet) this.api.unlock(sheet, editing).subscribe({ error: () => undefined });
   }
 
   protected reset(): void {
@@ -562,7 +614,7 @@ export class PersonClaims {
       error: (e: unknown) => {
         this.busy = false;
         if (this.session.sheetId() !== sheet) return;
-        // a refused edit of a claim that is no longer a draft is shown on the claim; the editor stays open
+        // a refused edit of a claim that is no longer a draft, or that another user is editing, is shown on the claim; the editor stays open
         if (editing !== null && isConflict(e)) {
           this.actionError.set({ id: editing, text: errorText(e) });
         } else {
@@ -575,7 +627,7 @@ export class PersonClaims {
 
 const NOT_DRAFT = 'Only a draft claim can be edited; void it and add a new one.';
 
-/** The server refused an edit because the claim is no longer a draft. */
+/** The server refused an edit because the claim is no longer a draft or another user is editing it. */
 function isConflict(e: unknown): boolean {
   return e instanceof HttpErrorResponse && e.status === 409;
 }

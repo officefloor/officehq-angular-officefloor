@@ -224,6 +224,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                   [rates]="rates()"
                   [periods]="periods()"
                   [people]="people()"
+                  [locked]="lockedIds()"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -561,6 +562,8 @@ export class People {
   private listSeq = 0;
   /** The ids of the people the signed-in user watches. */
   protected readonly watchedIds = signal<ReadonlySet<number>>(new Set());
+  /** The ids of the claims whose editor the signed-in user holds open (as loaded): their editors reopen. */
+  protected readonly lockedIds = signal<readonly number[]>([]);
   /** People whose watch change is waiting for its answer: a second press is ignored until it comes. */
   private readonly watching = new Set<number>();
 
@@ -571,6 +574,7 @@ export class People {
       const id = this.session.sheetId();
       this.people.set([]);
       this.watchedIds.set(new Set());
+      this.lockedIds.set([]);
       this.claims.set([]);
       this.rates.set([]);
       this.periods.set([]);
@@ -1001,10 +1005,12 @@ export class People {
       rates: this.ratesApi.list(sheet),
       periods: this.periodsApi.list(sheet),
       watches: this.api.watches(sheet),
+      locks: this.claimsApi.locks(sheet),
     }).subscribe({
-      next: ({ people, claims, rates, periods, watches }) => {
+      next: ({ people, claims, rates, periods, watches, locks }) => {
         if (seq !== this.listSeq) return;
         this.watchedIds.set(new Set(watches));
+        this.lockedIds.set(locks);
         this.rates.set(rates);
         this.periods.set(periods);
         this.claims.set(claims);
