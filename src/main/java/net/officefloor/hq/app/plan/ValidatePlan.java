@@ -53,7 +53,8 @@ public class ValidatePlan {
         if (end == null) {
             throw new InvalidPlanException("A plan needs an end date.");
         }
-        body.set(new ValidPlan(request.user().trim(), amount, start, every, day, end));
+        String sheet = request.sheet() == null || request.sheet().trim().isEmpty() ? null : request.sheet().trim();
+        body.set(new ValidPlan(request.user().trim(), amount, start, every, day, end, sheet));
     }
 
     private static LocalDate date(String value, String which) throws InvalidPlanException {

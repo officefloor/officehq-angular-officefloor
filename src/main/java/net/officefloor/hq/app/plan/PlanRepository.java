@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 /** Stores each sheet's plans and the dates each plan has made its claim for. */
 @Repository
 public class PlanRepository {
-    private static final String SELECT = "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date, "
+    private static final String SELECT = "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date, p.target_sheet, "
             + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated, "
             + "(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) AS sheet_today FROM plan p ";
 
@@ -30,7 +30,8 @@ public class PlanRepository {
                 rs.getBigDecimal("amount").setScale(2).toPlainString(),
                 rs.getDate("start_date").toLocalDate().toString(), (Integer) rs.getObject("every_days", Integer.class),
                 (Integer) rs.getObject("day_of_month", Integer.class),
-                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of(), false, List.of());
+                rs.getDate("end_date").toLocalDate().toString(), rs.getInt("generated"), List.of(), false, List.of(),
+                rs.getString("target_sheet"));
         List<PlanPause> pauses = pauses(plan.id());
         plan = plan.withPaused(pauses.stream().anyMatch(p -> p.resumedOn() == null)).withChanges(changes(plan.id()));
         Date today = rs.getDate("sheet_today");
@@ -44,11 +45,11 @@ public class PlanRepository {
     }
 
     public PlanResponse add(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
-            LocalDate end) {
+            LocalDate end, String targetSheet) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, day_of_month, end_date) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, day_of_month, end_date, target_sheet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -57,6 +58,7 @@ public class PlanRepository {
             ps.setObject(5, every, java.sql.Types.INTEGER);
             ps.setObject(6, day, java.sql.Types.INTEGER);
             ps.setDate(7, Date.valueOf(end));
+            ps.setString(8, targetSheet);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();

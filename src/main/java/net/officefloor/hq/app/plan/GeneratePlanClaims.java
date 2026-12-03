@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 /**
  * For every plan on the sheet, in the order added, a DRAFT claim of the plan's amount with an empty note for each plan
  * date (the start, then every N days; or the day of the month in every month from the start's) up to the end and the sheet's today that has none yet and that no pause skips (on or after the day paused and before the day resumed). A date the claim form
- * refuses (a closed period, a retirement) is skipped, to be tried again next time. A viewer's generate makes nothing (none made). Each claim is audited as CLAIM_ADDED.
+ * refuses (a closed period, a retirement) is skipped, to be tried again next time. A viewer's generate makes nothing (none made). Each claim is audited as CLAIM_ADDED. A plan naming a descendant sheet makes its claims on that sheet, for the person there of the same name (none when there is none), by that sheet's rules and in its audit; they count among those made.
  */
 public class GeneratePlanClaims {
     public void generate(@PathVariable("sheetId") String sheetId, @Val PlanGenerateRequest request,
@@ -41,10 +41,25 @@ public class GeneratePlanClaims {
             out.set(new PlansGenerated(0, List.of(), plans.list(id)));
             return;
         }
+        int count = 0;
         for (PlanResponse plan : plans.list(id)) {
             String name = people.name(id, plan.personId()).orElse(null);
             if (name == null) {
                 continue;
+            }
+            // a plan naming a descendant makes its claims there, for the person of the same name (none: nothing)
+            String on = plan.sheet() == null ? id : plan.sheet();
+            long personId;
+            String who = name;
+            if (plan.sheet() == null) {
+                personId = plan.personId();
+            } else {
+                java.util.Optional<net.officefloor.hq.app.person.PersonResponse> there = people.findByName(on, name);
+                if (there.isEmpty() || !name.trim().equalsIgnoreCase(there.get().name().trim())) {
+                    continue; // an alias is not the same name
+                }
+                personId = there.get().id();
+                who = there.get().name();
             }
             LocalDate end = LocalDate.parse(plan.end());
             LocalDate last = end.isBefore(today) ? end : today;
@@ -55,25 +70,37 @@ public class GeneratePlanClaims {
                     continue;
                 }
                 try {
-                    ClosedPeriods.refuse(periods, id, claims.dueByFor(id, plan.personId(), date));
-                    Retirement.refuse(people, id, plan.personId(), date);
+                    ClosedPeriods.refuse(periods, on, claims.dueByFor(on, personId, date));
+                    Retirement.refuse(people, on, personId, date);
                 } catch (InvalidClaimException e) {
                     continue;
                 }
                 // a change: refused, before anything is written, for a viewer or on an archived sheet
                 Viewers.refuse(settings, id, request.user());
-                Rollup.Snapshot before = rollup.take(id);
-                ClaimResponse claim = claims.add(id, plan.personId(), new java.math.BigDecimal(plan.amount()), date, "",
+                if (!on.equals(id)) {
+                    try {
+                        // the descendant's own guard: an archived sheet or a viewer there makes nothing on it
+                        Viewers.refuse(settings, on, request.user());
+                    } catch (ViewerRefusedException e) {
+                        continue;
+                    }
+                }
+                Rollup.Snapshot before = rollup.take(on);
+                ClaimResponse claim = claims.add(on, personId, new java.math.BigDecimal(plan.amount()), date, "",
                         null, null);
                 plans.recordMade(plan.id(), date, claim.id());
-                audit.change("CLAIM_ADDED", id, request.user(), ClaimRefs.addedFields(name, claim));
-                LateEntries.record(periods, claims, audit, id, request.user(), name, claim);
-                claims.log(id, claim.id(), request.user());
-                rollup.record(id, request.user(), before);
-                made.add(claims.find(id, claim.id()).orElse(claim));
+                audit.change("CLAIM_ADDED", on, request.user(), ClaimRefs.addedFields(who, claim));
+                LateEntries.record(periods, claims, audit, on, request.user(), who, claim);
+                claims.log(on, claim.id(), request.user());
+                rollup.record(on, request.user(), before);
+                count++;
+                if (on.equals(id)) {
+                    // the screen's claim list is this sheet's: a descendant's claims are shown there
+                    made.add(claims.find(id, claim.id()).orElse(claim));
+                }
             }
         }
-        out.set(new PlansGenerated(made.size(), List.copyOf(made), plans.list(id)));
+        out.set(new PlansGenerated(count, List.copyOf(made), plans.list(id)));
     }
 
     /**

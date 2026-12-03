@@ -23,6 +23,8 @@ export interface Plan {
   paused: boolean;
   /** The plan's amount changes, oldest first: the day made (yyyy-mm-dd) and the new amount. */
   changes: { date: string; amount: string }[];
+  /** The descendant sheet the plan's claims are made on, or null for its own sheet. */
+  sheet: string | null;
 }
 
 /** The plans on the active sheet, in the order they were added; re-read each time a sheet is loaded. */
@@ -54,7 +56,7 @@ export class Plans {
   }
 
   /** Add a plan to a person. Rejects when the store refuses it. */
-  async add(personId: number, f: { amount: string; start: string; every: string; day: string; end: string }): Promise<void> {
+  async add(personId: number, f: { amount: string; start: string; every: string; day: string; end: string; sheet: string }): Promise<void> {
     const { user, sheetId } = this.context();
     const plan = await firstValueFrom(
       this.http.post<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${personId}/plans`, { user, ...f }),
