@@ -1,0 +1,30 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.service.ts b/src/main/frontend/src/app/features/claims/claims.service.ts
+index 928dbf096..532b9f4dd 100644
+--- a/src/main/frontend/src/app/features/claims/claims.service.ts
++++ b/src/main/frontend/src/app/features/claims/claims.service.ts
+@@ -367,6 +367,13 @@ export class Claims {
+     return formatCents(people.reduce((s, person) => s + this.shownPersonPeriodCents(p, person), 0));
+   }
+ 
++  /** How many of the sheet's claims belong to a period (their due-by falls in it), VOID and DELETED left out. */
++  periodClaimsCount(p: { from: string; to: string }): number {
++    return this.list().filter(
++      (c) => c.dueBy >= p.from && c.dueBy <= p.to && c.status !== 'VOID' && c.status !== 'DELETED',
++    ).length;
++  }
++
+   /**
+    * A period's classic due-total: the figures (as shown now) of the claims whose due-by falls in it that
+    * count by the live rules at their status now (OPEN, PENDING and SETTLED), each already rounded, skipping
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 8fb9a9c73..b8ef1d622 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -144,6 +144,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             — cap <span data-testid="period-cap">{{ p.cap ?? '' | fig }}</span>
+             — due total
+             <span data-testid="period-due-total">{{ claims.shownPeriodDueTotal(p, people.list()) | fig }}</span>
++            — claims <span data-testid="period-claims-count">{{ claims.periodClaimsCount(p) }}</span>
+             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
+             <button
+               type="button"
