@@ -371,6 +371,23 @@ export class People {
   }
 
   /**
+   * Merge a grade into another (a steward only): everyone whose grade in force today is the merged grade is given
+   * the other from the sheet's today, as the person form would. Rejects when the store refuses it. Returns how many moved.
+   */
+  async mergeGrade(from: Grade, into: Grade): Promise<number> {
+    const { user, sheetId } = this.context();
+    const res = await firstValueFrom(
+      this.http.post<{ changed: number; people: Person[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/grades/merge`, {
+        user,
+        from,
+        into,
+      }),
+    );
+    for (const person of res.people) this.replace(sheetId, person);
+    return res.changed;
+  }
+
+  /**
    * Retire each of these people, in list order, from a date (blank: the sheet's today) as the row's
    * retire would; the whole action is refused when any of it is. Returns how many were retired.
    */
