@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.List;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -19,10 +20,12 @@ public class ClaimStore {
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
+    private final SettingsStore settings;
 
-    public ClaimStore(JdbcTemplate jdbc, SheetStore sheets) {
+    public ClaimStore(JdbcTemplate jdbc, SheetStore sheets, SettingsStore settings) {
         this.jdbc = jdbc;
         this.sheets = sheets;
+        this.settings = settings;
     }
 
     public List<Claim> list(String sheetId) {
@@ -66,6 +69,13 @@ public class ClaimStore {
         java.math.BigDecimal settledDue = null;
         if (ClaimStatus.SETTLED.equals(transition.to())) {
             settledDue = currentDue(sheetId, claim);
+            // a clerk settles only a claim whose due is within the clerk limit; an n/a due is within any
+            java.math.BigDecimal limit = settings.clerkLimit(sheetId);
+            if (limit != null && settledDue != null && settledDue.compareTo(limit) > 0
+                    && SettingsStore.CLERK.equals(settings.role(sheetId, user))) {
+                throw new InvalidSheetRequestException(
+                        "A clerk can settle a claim only when its due is at or below the clerk limit of " + limit + ".");
+            }
         }
         if (ClaimStatus.OPEN.equals(transition.to())) {
             number = nextNumber(sheetId);

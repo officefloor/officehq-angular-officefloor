@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.settings.ListSettings
+  govern: [ readonly-transaction ]

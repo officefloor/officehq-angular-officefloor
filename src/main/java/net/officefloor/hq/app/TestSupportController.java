@@ -5,6 +5,7 @@ import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.RateStore;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,9 +30,11 @@ public class TestSupportController {
     private final ClaimStore claims;
     private final RateStore rates;
     private final PeriodStore periods;
+    private final SettingsStore settings;
 
     public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims,
-            RateStore rates, PeriodStore periods) {
+            RateStore rates, PeriodStore periods, SettingsStore settings) {
+        this.settings = settings;
         this.audit = audit;
         this.sheets = sheets;
         this.people = people;
@@ -47,6 +50,7 @@ public class TestSupportController {
         claims.clear();
         periods.clear();
         rates.clear();
+        settings.clear();
         people.clear();
         sheets.clear();
     }

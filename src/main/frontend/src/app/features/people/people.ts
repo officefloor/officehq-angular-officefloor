@@ -8,13 +8,15 @@ import { Rate, RatesApi, withRate } from '../rates/rates-api';
 import { claimDueCents, personDueCents } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
+import { Settings } from '../settings/settings';
 import { Rates } from '../rates/rates';
 
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Rates, Periods],
+  imports: [PersonClaims, Rates, Periods, Settings],
   template: `
+    <app-settings />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" />
     <section aria-labelledby="people-heading">
