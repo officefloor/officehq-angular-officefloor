@@ -307,6 +307,12 @@ public class PersonRepository {
      * Record the person's grade from a date (null: from the beginning of time), replacing one from that same date;
      * a grade recorded from a later date is kept and takes over from its own from-date.
      */
+    /** Every grade record of the person on grade {@code from}, whatever its date, becomes grade {@code into}. */
+    public void regrade(String sheetId, long id, String from, String into) {
+        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?",
+                into, sheetId, id, from);
+    }
+
     public void setGrade(String sheetId, long id, String grade, java.time.LocalDate from) {
         java.sql.Date fromDate = from == null ? null : java.sql.Date.valueOf(from);
         int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ?"

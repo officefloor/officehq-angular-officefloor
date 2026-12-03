@@ -1,6 +1,8 @@
 # Merge a grade into another (POST /api/sheets/{sheetId}/grades/merge): GRADE_MERGED, then every person whose grade
 # in force on the sheet's today is the merged grade is given the other from the sheet's today, in list order, each
-# as the person form's save would (PERSON_EDITED and the rollup lines). Anyone but a steward, the same grade twice,
+# as the person form's save would (PERSON_EDITED and the rollup lines);
+# then, retroactively, every grade record of each moved person on the merged grade becomes the other grade, and the
+# rollup lines of the merge as a whole. Anyone but a steward, the same grade twice,
 # or a grade other than A, B or C is refused with 400 and writes nothing. Answers how many people moved.
 validate:
   class: net.officefloor.hq.app.grade.ValidateGradeMerge
