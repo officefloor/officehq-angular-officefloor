@@ -303,7 +303,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
@@ -319,6 +319,19 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                 <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
               </td>
               <td data-testid="person-name">{{ p.name }}</td>
+              <td>
+                <span data-testid="person-aliases">{{ aliasesOf(p) }}</span>
+                <label class="visually-hidden" [for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
+                <input
+                  #aliasInput
+                  [id]="'person-alias-input-' + p.id"
+                  data-testid="person-alias-input"
+                  (input)="clearRowError(p.id)"
+                />
+                <button type="button" data-testid="person-alias-add" (click)="addAlias(p, aliasInput)">
+                  Add alias<span class="visually-hidden"> for {{ p.name }}</span>
+                </button>
+              </td>
               <td data-testid="person-grade">{{ gradeShown(p) }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
@@ -1024,6 +1037,51 @@ export class People {
       }
     }
     return formatCents(total);
+  }
+
+  /** A person's aliases, sorted as names are compared, comma and space separated. */
+  protected aliasesOf(p: Person): string {
+    return [...(p.aliases ?? [])]
+      .sort((a, b) => {
+        const x = a.toLowerCase();
+        const y = b.toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+      })
+      .join(', ');
+  }
+
+  /** People whose alias add is waiting for its answer: a second press is ignored until it comes. */
+  private readonly aliasAdding = new Set<number>();
+
+  /** Give a person an alias; a blank one is refused on the row. */
+  protected addAlias(p: Person, input: HTMLInputElement): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const alias = input.value.trim();
+    if (!alias) {
+      this.rowError.set({ id: p.id, text: 'Enter an alias.' });
+      return;
+    }
+    if (this.aliasAdding.has(p.id)) return;
+    this.aliasAdding.add(p.id);
+    this.api.addAlias(sheet, p.id, alias).subscribe({
+      next: (person) => {
+        this.aliasAdding.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        input.value = '';
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+      },
+      error: (e: unknown) => {
+        this.aliasAdding.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
   }
 
   /** People whose patron add is waiting for its answer: a second press is ignored until it comes. */

@@ -365,9 +365,13 @@ export class PersonClaims implements OnInit {
     return isOverdue(c, this.session.late(), this.grades());
   }
 
-  /** Whether the claim is deferred on the sheet's today (OPEN and deferred to a date after it). */
+  /**
+   * Whether the claim shows as deferred: it was deferred to a date after the sheet's today (a deferral
+   * stays shown when the claim is voided; only an OPEN one is kept out of the totals, see isDeferred).
+   */
   protected deferredOf(c: Claim): boolean {
-    return isDeferred(c, this.session.today());
+    const today = this.session.today();
+    return isDeferred(c, today) || (c.status === 'VOID' && c.deferredUntil != null && today !== null && c.deferredUntil > today);
   }
 
   protected setDeferDate(id: number, date: string): void {

@@ -34,6 +34,8 @@ export interface Person {
   terms: number | null;
   /** Their contact (trimmed, lower-cased); null when they have none. */
   contact: string | null;
+  /** Their aliases (trimmed), sorted as names are compared. */
+  aliases: string[];
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
@@ -128,6 +130,11 @@ export class PeopleApi {
   /** Start (on) or stop the signed-in user watching a person. */
   watch(sheetId: string, id: number, on: boolean): Observable<{ personId: number; watched: boolean }> {
     return this.http.put<{ personId: number; watched: boolean }>(`${this.base(sheetId)}/${id}/watch`, { on });
+  }
+
+  /** Give the person an alias. */
+  addAlias(sheetId: string, id: number, alias: string): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/aliases`, { alias });
   }
 
   /** Name another person on the sheet as the person's patron. */

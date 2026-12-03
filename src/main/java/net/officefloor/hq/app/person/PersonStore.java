@@ -36,7 +36,7 @@ public class PersonStore {
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                (Integer) rs.getObject(9, Integer.class), rs.getString(10));
+                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of());
     }
 
     public List<Person> list(String sheetId) {
@@ -58,9 +58,15 @@ public class PersonStore {
                 (java.sql.ResultSet rs) -> {
                     holds.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(hold(rs));
                 }, sheetId);
+        java.util.Map<Long, List<String>> aliases = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY person_id, alias_key, alias",
+                (java.sql.ResultSet rs) -> {
+                    aliases.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getString(2));
+                }, sheetId);
         String today = sheets.today(sheetId).toString();
         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
-                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()), today)).toList();
+                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
+                aliases.getOrDefault(p.id(), List.of()), today)).toList();
     }
 
     private static GradeFrom grade(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -77,17 +83,43 @@ public class PersonStore {
 
     /** The person with their patrons, grades and holds, showing the grade in force on the sheet's today. */
     private static Person complete(Person p, List<Long> patronIds, List<GradeFrom> grades, List<HoldSpan> holds,
-            String today) {
+            List<String> aliases, String today) {
         String grade = grades.isEmpty() ? p.grade() : GradeFrom.on(grades, today);
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
-                List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact());
+                List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases));
     }
 
     /** A person's holds, oldest first. */
     private List<HoldSpan> holdsOf(String sheetId, long personId) {
         return jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ?"
                 + " ORDER BY id", (rs, i) -> hold(rs), sheetId, personId);
+    }
+
+    /** A person's aliases, sorted as names are compared. */
+    private List<String> aliasesOf(String sheetId, long personId) {
+        return jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY alias_key, alias", String.class, sheetId, personId);
+    }
+
+    static final String ALIAS_TAKEN = "That alias is already in use on this sheet.";
+
+    /** Give a person an alias (trimmed); refused when it equals, as names are compared, any name or alias on the sheet. */
+    public Person addAlias(String sheetId, Person person, String alias) throws InvalidSheetRequestException {
+        String key = nameKey(alias);
+        Integer n = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = ?)"
+                + " + (SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = ?)", Integer.class,
+                sheetId, key, sheetId, key);
+        if (n != null && n > 0) {
+            throw new InvalidSheetRequestException(ALIAS_TAKEN);
+        }
+        try {
+            jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, alias_key) VALUES (?, ?, ?, ?)",
+                    sheetId, person.id(), alias.trim(), key);
+        } catch (DuplicateKeyException e) {
+            throw new InvalidSheetRequestException(ALIAS_TAKEN);
+        }
+        return find(sheetId, person.id());
     }
 
     /** A person's grades, by from-date (the one from the start first). */
@@ -101,7 +133,7 @@ public class PersonStore {
                 : complete(p, jdbc.queryForList(
                         "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
                         Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
-                        sheets.today(sheetId).toString());
+                        aliasesOf(sheetId, p.id()), sheets.today(sheetId).toString());
     }
 
     /** Record a grade for a person from a date (null: from the start), replacing one from that same date. */
@@ -145,10 +177,15 @@ public class PersonStore {
         return found.isEmpty() ? null : withPatrons(sheetId, found.get(0));
     }
 
-    /** The person on the sheet with this name (compared trimmed, without regard to case); null when none. */
+    /**
+     * The person on the sheet with this name or alias (compared trimmed, without regard to case); null
+     * when none.
+     */
     public Person findByName(String sheetId, String name) {
-        List<Person> found = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = ?",
-                PersonStore::row, sheetId, nameKey(name));
+        String key = nameKey(name);
+        List<Person> found = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND (name_key = ?"
+                + " OR id IN (SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = ?))",
+                PersonStore::row, sheetId, key, sheetId, key);
         return found.isEmpty() ? null : withPatrons(sheetId, found.get(0));
     }
 
@@ -209,6 +246,11 @@ public class PersonStore {
                 : jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = ? AND id <> ?",
                         Integer.class, sheetId, nameKey, exceptId);
         if (n != null && n > 0) {
+            throw new InvalidSheetRequestException(NAME_TAKEN);
+        }
+        Integer a = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = ?",
+                Integer.class, sheetId, nameKey);
+        if (a != null && a > 0) {
             throw new InvalidSheetRequestException(NAME_TAKEN);
         }
     }
@@ -348,6 +390,7 @@ public class PersonStore {
     /** Remove every person (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM person_patron");
+        jdbc.update("DELETE FROM person_alias");
         jdbc.update("DELETE FROM person_grade");
         jdbc.update("DELETE FROM person_grade_history");
         jdbc.update("DELETE FROM person_hold");
