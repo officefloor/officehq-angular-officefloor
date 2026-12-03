@@ -183,7 +183,7 @@ export class PersonClaims {
 
   /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
   private readonly uncappedCents = computed(() =>
-    personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), toCents(this.session.floor()),
+    personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), this.session.floorOn(),
       this.session.late(), this.holds()),
   );
   /** The due-total: the sum, at most the cap. */
@@ -193,7 +193,7 @@ export class PersonClaims {
 
   /** This person's overdue claims that count: how many, and their dues in cents. */
   protected readonly overdue = computed(() => personOverdue(
-    this.claims(), this.rates(), this.grades(), toCents(this.session.floor()), this.session.late(), this.holds(),
+    this.claims(), this.rates(), this.grades(), this.session.floorOn(), this.session.late(), this.holds(),
   ));
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
 
@@ -210,7 +210,7 @@ export class PersonClaims {
    * force on the claim's date (n/a when the claim is dated before every rate that could apply).
    */
   protected dueOf(c: Claim): string {
-    return showDue(claimDueCents(c, this.rates(), this.grades(), toCents(this.session.floor()), this.session.late(), this.claims()));
+    return showDue(claimDueCents(c, this.rates(), this.grades(), this.session.floorOn(), this.session.late(), this.claims()));
   }
 
   /** The name of the period containing the claim's date; blank when none. */

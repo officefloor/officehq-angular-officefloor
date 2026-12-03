@@ -1,18 +1,24 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
-import { Role, Settings as SheetSettings, SettingsApi } from './settings-api';
+import { Role, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
 
 const ROLES = ['clerk', 'steward'];
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, dated: {} };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
+/** The settings recorded from a from-date. */
+const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'] as const;
+type DatedKey = (typeof DATED_KEYS)[number];
+const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
-// floor, the terms (the sheet's, and each grade's own) and the late percent. The setting fields show the values in force; saving sends only the fields touched since.
+// floor, the terms (the sheet's, and each grade's own), the late percent and the cap — each recorded from a
+// from-date (blank: the sheet's today). The setting fields and the display show the values in force on the
+// sheet's today; saving sends only the fields touched since.
 @Component({
   selector: 'app-settings',
   template: `
@@ -28,6 +34,13 @@ type Grade = (typeof GRADE_TERMS)[number];
           (focus)="limitDirty = true"
           (input)="limit.set(asValue($event)); limitDirty = true; settingsError.set(null)"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          [value]="fromValue()['clerk-limit']"
+          (input)="setFrom('clerk-limit', asValue($event))"
+        />
         <label for="setting-floor">Floor (the least a claim's live due can be)</label>
         <input
           id="setting-floor"
@@ -37,6 +50,13 @@ type Grade = (typeof GRADE_TERMS)[number];
           (focus)="floorDirty = true"
           (input)="floor.set(asValue($event)); floorDirty = true; settingsError.set(null)"
         />
+        <label for="setting-floor-from">Floor from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          [value]="fromValue()['floor']"
+          (input)="setFrom('floor', asValue($event))"
+        />
         <label for="setting-terms">Terms (days after a claim's date it is due by)</label>
         <input
           id="setting-terms"
@@ -45,6 +65,13 @@ type Grade = (typeof GRADE_TERMS)[number];
           [value]="terms()"
           (focus)="termsDirty = true"
           (input)="terms.set(asValue($event)); termsDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-terms-from">Terms from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          [value]="fromValue()['terms']"
+          (input)="setFrom('terms', asValue($event))"
         />
         @for (g of gradeTerms; track g) {
           <label [for]="'setting-terms-' + g">Grade {{ g }} terms (days; blank: the sheet's terms)</label>
@@ -56,6 +83,13 @@ type Grade = (typeof GRADE_TERMS)[number];
             (focus)="gradeTermsDirty[g] = true"
             (input)="setGradeTerms(g, asValue($event)); settingsError.set(null)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Grade {{ g }} terms from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            [value]="gradeFrom(g)"
+            (input)="setFrom(gradeKey(g), asValue($event))"
+          />
         }
         <label for="setting-late-pct">Late percent (charged per full 30 days a claim is overdue)</label>
         <input
@@ -65,6 +99,13 @@ type Grade = (typeof GRADE_TERMS)[number];
           [value]="latePct()"
           (focus)="latePctDirty = true"
           (input)="latePct.set(asValue($event)); latePctDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-late-pct-from">Late percent from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          [value]="fromValue()['late-pct']"
+          (input)="setFrom('late-pct', asValue($event))"
         />
         <label for="setting-policy-date">Policy date (yyyy-mm-dd; claims dated before it round half up, others half to even; blank: the sheet's today)</label>
         <input
@@ -91,21 +132,28 @@ type Grade = (typeof GRADE_TERMS)[number];
           (focus)="capDirty = true"
           (input)="cap.set(asValue($event)); capDirty = true; settingsError.set(null)"
         />
+        <label for="setting-cap-from">Cap from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          [value]="fromValue()['cap']"
+          (input)="setFrom('cap', asValue($event))"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
         }
       </form>
-      <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ current().clerkLimit ?? '' }}</strong></p>
-      <p>Floor in force: <strong data-testid="setting-floor-current">{{ current().floor }}</strong></p>
-      <p>Terms in force: <strong data-testid="setting-terms-current">{{ current().terms }}</strong></p>
+      <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ inForce().clerkLimit ?? '' }}</strong></p>
+      <p>Floor in force: <strong data-testid="setting-floor-current">{{ inForce().floor }}</strong></p>
+      <p>Terms in force: <strong data-testid="setting-terms-current">{{ inForce().terms }}</strong></p>
       @for (g of gradeTerms; track g) {
-        <p>Grade {{ g }} terms: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTermsOf(current(), g) ?? '' }}</strong></p>
+        <p>Grade {{ g }} terms: <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTermsOf(inForce(), g) ?? '' }}</strong></p>
       }
-      <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ current().latePct }}</strong></p>
+      <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ inForce().latePct }}</strong></p>
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
-      <p>Cap in force: <strong data-testid="setting-cap-current">{{ current().cap ?? '' }}</strong></p>
+      <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
       <form data-testid="role-form" (submit)="saveRole($event)">
         <label for="role-form-user">User name</label>
         <input
@@ -156,6 +204,27 @@ export class Settings {
   protected readonly gradeTerms = GRADE_TERMS;
 
   protected readonly current = signal<SheetSettings>(EMPTY);
+  /** Each dated setting's from-date as typed (blank: the sheet's today). */
+  protected readonly fromValue = signal<Record<DatedKey, string>>(NO_FROM);
+  /** The settings in force on the sheet's today: for a dated key the value recorded latest on or before it,
+   *  else the sheet's starting value (floor, late percent, terms) or nothing. */
+  protected readonly inForce = computed<SheetSettings>(() => {
+    const s = this.current();
+    const today = this.session.today();
+    if (today === null) return s;
+    const on = (key: DatedKey): string | null => valueOn(s.dated[key], today) ?? null;
+    return {
+      ...s,
+      clerkLimit: on('clerk-limit'),
+      floor: on('floor') ?? DEFAULT_FLOOR,
+      terms: on('terms') ?? DEFAULT_TERMS,
+      termsA: on('terms-A'),
+      termsB: on('terms-B'),
+      termsC: on('terms-C'),
+      latePct: on('late-pct') ?? DEFAULT_LATE_PCT,
+      cap: on('cap'),
+    };
+  });
   protected readonly limit = signal('');
   protected readonly floor = signal(DEFAULT_FLOOR);
   protected readonly terms = signal(DEFAULT_TERMS);
@@ -221,6 +290,21 @@ export class Settings {
     this.cap.set(s.cap ?? '');
     this.capDirty = false;
     this.session.setCap(s.cap);
+    this.session.setDated(s.dated ?? {});
+    this.fromValue.set(NO_FROM);
+  }
+
+  protected gradeKey(g: Grade): DatedKey {
+    return `terms-${g}`;
+  }
+
+  protected gradeFrom(g: Grade): string {
+    return this.fromValue()[this.gradeKey(g)];
+  }
+
+  protected setFrom(key: DatedKey, value: string): void {
+    this.fromValue.update((v) => ({ ...v, [key]: value }));
+    this.settingsError.set(null);
   }
 
   protected gradeTermsOf(s: SheetSettings, g: Grade): string | null {
@@ -294,6 +378,15 @@ export class Settings {
       this.settingsError.set('Enter a cap with up to two decimals, or leave it blank.');
       return;
     }
+    const froms = this.fromValue();
+    for (const key of DATED_KEYS) {
+      const f = froms[key].trim();
+      if (f && !DATE.test(f)) {
+        this.settingsError.set(`Enter the ${key} from-date as yyyy-mm-dd, or leave it blank.`);
+        return;
+      }
+    }
+    const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
       && !this.periodNumberingFromDirty && !gradeTouched && !this.capDirty) return;
     this.savingSettings = true;
@@ -308,6 +401,14 @@ export class Settings {
       termsB: gradeChange('B'),
       termsC: gradeChange('C'),
       cap: this.capDirty ? cap : null,
+      clerkLimitFrom: from('clerk-limit', this.limitDirty),
+      floorFrom: from('floor', this.floorDirty),
+      termsFrom: from('terms', this.termsDirty),
+      latePctFrom: from('late-pct', this.latePctDirty),
+      termsAFrom: from('terms-A', gradeChange('A') !== null),
+      termsBFrom: from('terms-B', gradeChange('B') !== null),
+      termsCFrom: from('terms-C', gradeChange('C') !== null),
+      capFrom: from('cap', this.capDirty),
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

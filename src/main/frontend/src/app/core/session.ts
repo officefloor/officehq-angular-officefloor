@@ -2,7 +2,8 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, map, of, catchError } from 'rxjs';
 import { SheetApi, SheetInfo } from './sheet-api';
-import type { LateTerms } from '../features/claims/claim-due';
+import type { FloorOn, LateTerms } from '../features/claims/claim-due';
+import { DatedValue, valueOn } from '../features/settings/settings-api';
 
 /**
  * Who is signed in (a typed name, no password), which sheet is active and that sheet's today.
@@ -28,6 +29,7 @@ export class Session {
   private readonly latePctState = signal(DEFAULT_LATE_PCT);
   private readonly policyDateState = signal<string | null>(null);
   private readonly capState = signal<string | null>(null);
+  private readonly datedState = signal<Record<string, DatedValue[]>>({});
   private loadSeq = 0;
 
   readonly user = this.userState.asReadonly();
@@ -41,19 +43,30 @@ export class Session {
   readonly floor = this.floorState.asReadonly();
   /** The active sheet's late percent (two decimals), charged per full 30 days a claim is overdue. */
   readonly latePct = this.latePctState.asReadonly();
-  /** The active sheet's cap (two decimals) on a person's due-total; null: none. */
-  readonly cap = this.capState.asReadonly();
+  /** The active sheet's cap (two decimals) on a person's due-total in force on its today; null: none. */
+  readonly cap = computed(() => {
+    const dated = valueOn(this.datedState()['cap'], this.todayState());
+    return dated === undefined ? this.capState() : dated;
+  });
   /** The cap in cents; null: none. */
   readonly capCents = computed(() => {
-    const cap = this.capState();
+    const cap = this.cap();
     return cap === null ? null : Math.round(Number(cap) * 100);
   });
-  /** What a late charge follows: the sheet's today and late percent. */
-  readonly late = computed<LateTerms>(() => ({
-    today: this.todayState(),
-    pct: this.latePctState(),
-    policyDate: this.policyDateState(),
-  }));
+  /** The floor in cents in force on a claim's date: the latest recorded on or before it, else the sheet's starting floor. */
+  readonly floorOn = computed<FloorOn>(() => {
+    const floors = this.datedState()['floor'];
+    return (date: string) => Math.round(Number(valueOn(floors, date) ?? DEFAULT_FLOOR) * 100);
+  });
+  /** What a late charge follows: the sheet's today and the late percent in force on a claim's date. */
+  readonly late = computed<LateTerms>(() => {
+    const pcts = this.datedState()['late-pct'];
+    return {
+      today: this.todayState(),
+      pctOn: (date: string) => valueOn(pcts, date) ?? DEFAULT_LATE_PCT,
+      policyDate: this.policyDateState(),
+    };
+  });
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -72,6 +85,7 @@ export class Session {
     this.latePctState.set(DEFAULT_LATE_PCT);
     this.policyDateState.set(null);
     this.capState.set(null);
+    this.datedState.set({});
     return this.api.load(trimmed).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) {
@@ -118,6 +132,11 @@ export class Session {
   /** The cap as read from (or just saved to) the store; null: none. */
   setCap(cap: string | null): void {
     this.capState.set(cap);
+  }
+
+  /** Every value recorded for each dated setting, as read from (or just saved to) the store. */
+  setDated(dated: Record<string, DatedValue[]>): void {
+    this.datedState.set(dated);
   }
 
   private apply(sheet: SheetInfo): void {

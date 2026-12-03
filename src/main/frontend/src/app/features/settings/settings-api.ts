@@ -8,7 +8,21 @@ export interface Role {
   role: string;
 }
 
-/** A sheet's settings: assigned roles, the clerk limit (two decimals; null: no limit) and the floor (two decimals). */
+/** A value recorded for a dated setting from a from-date (yyyy-mm-dd); null: blank (no limit, no cap). */
+export interface DatedValue {
+  from: string;
+  value: string | null;
+}
+
+/** The value of a dated setting in force on a date: the latest from-date on or before it; undefined when none is recorded by then. */
+export function valueOn(entries: readonly DatedValue[] | undefined, date: string | null): string | null | undefined {
+  if (!entries || date === null) return undefined;
+  let found: DatedValue | undefined;
+  for (const e of entries) if (e.from <= date && (!found || e.from >= found.from)) found = e;
+  return found ? found.value : undefined;
+}
+
+/** A sheet's settings (each figure the one in force on the sheet's today): assigned roles, the clerk limit (two decimals; null: no limit) and the floor (two decimals). */
 export interface Settings {
   roles: Role[];
   clerkLimit: string | null;
@@ -29,6 +43,8 @@ export interface Settings {
   termsC: string | null;
   /** The cap (two decimals) on a person's due-total; null: none. */
   cap: string | null;
+  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap), every value recorded, oldest from-date first. */
+  dated: Record<string, DatedValue[]>;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -46,6 +62,15 @@ export interface SettingsChange {
   termsC: string | null;
   /** A blank cap means none. */
   cap: string | null;
+  /** Each dated setting's from-date (yyyy-mm-dd); blank or null: the sheet's today. */
+  clerkLimitFrom: string | null;
+  floorFrom: string | null;
+  termsFrom: string | null;
+  latePctFrom: string | null;
+  termsAFrom: string | null;
+  termsBFrom: string | null;
+  termsCFrom: string | null;
+  capFrom: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

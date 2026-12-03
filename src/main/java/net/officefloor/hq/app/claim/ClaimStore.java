@@ -212,7 +212,7 @@ public class ClaimStore {
             return figure; // a correction carries no late charge
         }
         return LateCharge.withCharge(figure, claim.status(), claim.dueBy(),
-                sheets.today(sheetId), settings.latePct(sheetId), rounding(sheetId, claim));
+                sheets.today(sheetId), settings.latePct(sheetId, java.time.LocalDate.parse(claim.date())), rounding(sheetId, claim));
     }
 
     /** Whether the person's grade in force on the date has a rate in force on that date. */
@@ -273,7 +273,7 @@ public class ClaimStore {
         java.math.BigDecimal due = new java.math.BigDecimal(claim.amount()).multiply(rate)
                 .divide(java.math.BigDecimal.valueOf(100)).setScale(2, rounding(sheetId, claim));
         // a correction's due has no floor
-        return claim.correction() ? due : SettingsStore.floored(due, settings.floor(sheetId));
+        return claim.correction() ? due : SettingsStore.floored(due, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
     }
 
     /** The policy date in force on the sheet: the one set, else the sheet's today. */
@@ -330,7 +330,7 @@ public class ClaimStore {
         }
         refuseBadCorrection(sheetId, personId, fields);
         // the due-by is fixed now, from the terms of the person's grade on the claim's date
-        java.time.LocalDate dueBy = fields.date().plusDays(settings.termsOf(sheetId, gradeOn(sheetId, personId, fields.date())));
+        java.time.LocalDate dueBy = fields.date().plusDays(settings.termsOf(sheetId, gradeOn(sheetId, personId, fields.date()), fields.date()));
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(

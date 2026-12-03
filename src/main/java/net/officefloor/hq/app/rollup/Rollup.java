@@ -62,8 +62,9 @@ public class Rollup {
         String today = sheets.today(sheetId).toString();
         List<Rate> rateList = rates.list(sheetId);
         List<Claim> claimList = claims.list(sheetId);
-        BigDecimal floor = settings.floor(sheetId);
-        BigDecimal latePct = settings.latePct(sheetId);
+        // a claim's floor and late percent are the ones in force on its date
+        SettingsStore.History floors = settings.history(sheetId, SettingsStore.FLOOR);
+        SettingsStore.History latePcts = settings.history(sheetId, SettingsStore.LATE_PCT);
         BigDecimal cap = settings.cap(sheetId);
         java.time.LocalDate todayDate = java.time.LocalDate.parse(today);
         java.time.LocalDate policy = claims.policyDate(sheetId);
@@ -82,9 +83,12 @@ public class Rollup {
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
                 RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
-                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()), floor, rounding);
+                java.time.LocalDate claimDate = java.time.LocalDate.parse(c.date());
+                BigDecimal figure = figure(c, rateList, GradeFrom.on(p.grades(), c.date()),
+                        floors.decimalOn(claimDate, SettingsStore.DEFAULT_FLOOR), rounding);
                 if (c.due() == null && !c.correction()) {
-                    figure = LateCharge.withCharge(figure, c.status(), c.dueBy(), todayDate, latePct, rounding);
+                    figure = LateCharge.withCharge(figure, c.status(), c.dueBy(), todayDate,
+                            latePcts.decimalOn(claimDate, SettingsStore.DEFAULT_LATE_PCT), rounding);
                 }
                 if (figure != null) {
                     due = due.add(figure);

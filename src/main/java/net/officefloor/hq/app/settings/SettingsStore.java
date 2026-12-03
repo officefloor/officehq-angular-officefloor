@@ -1,7 +1,11 @@
 package net.officefloor.hq.app.settings;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -30,22 +34,35 @@ public class SettingsStore {
     /** The most a person's due-total can be (two decimals); blank: no cap. */
     public static final String CAP = "cap";
 
-    private final JdbcTemplate jdbc;
+    /** The keys whose values are dated: each is recorded from a from-date. */
+    public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
+            termsKey("C"), LATE_PCT, CAP);
 
-    public SettingsStore(JdbcTemplate jdbc) {
+    private final JdbcTemplate jdbc;
+    private final SheetStore sheets;
+
+    public SettingsStore(JdbcTemplate jdbc, SheetStore sheets) {
         this.jdbc = jdbc;
+        this.sheets = sheets;
     }
 
     public Settings load(String sheetId) {
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString(1), rs.getString(2)), sheetId);
+        LocalDate today = sheets.today(sheetId);
         BigDecimal limit = clerkLimit(sheetId);
-        return new Settings(roles, limit == null ? null : limit.toPlainString(), floor(sheetId).toPlainString(),
-                String.valueOf(terms(sheetId)), latePct(sheetId).toPlainString(),
+        BigDecimal cap = cap(sheetId);
+        Map<String, List<DatedValue>> dated = new LinkedHashMap<>();
+        for (String key : DATED_KEYS) {
+            dated.put(key, history(sheetId, key).entries());
+        }
+        return new Settings(roles, limit == null ? null : limit.toPlainString(),
+                floor(sheetId, today).toPlainString(), String.valueOf(terms(sheetId, today)),
+                latePct(sheetId, today).toPlainString(),
                 policyDate(sheetId) == null ? null : policyDate(sheetId).toString(),
                 periodNumberingFrom(sheetId) == null ? null : periodNumberingFrom(sheetId).toString(),
-                gradeTermsText(sheetId, "A"), gradeTermsText(sheetId, "B"), gradeTermsText(sheetId, "C"),
-                cap(sheetId) == null ? null : cap(sheetId).toPlainString());
+                gradeTermsText(sheetId, "A", today), gradeTermsText(sheetId, "B", today),
+                gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(), dated);
     }
 
     /** The user's role on the sheet: clerk unless assigned otherwise. */
@@ -60,46 +77,75 @@ public class SettingsStore {
                 sheetId, user, role);
     }
 
-    /** The clerk limit (two decimals); null when there is no limit. */
+    /** A value recorded for a dated key from a from-date (yyyy-mm-dd); a null value is a blank one. */
+    public record DatedValue(String from, String value) {
+    }
+
+    /** The values recorded for a dated key, oldest from-date first. */
+    public record History(List<DatedValue> entries) {
+
+        /** Whether any value is recorded on or before the date. */
+        public boolean has(LocalDate date) {
+            return find(date) != null;
+        }
+
+        /** The value in force on the date (latest from-date on or before it); null when blank or none. */
+        public String on(LocalDate date) {
+            DatedValue v = find(date);
+            return v == null ? null : v.value();
+        }
+
+        private DatedValue find(LocalDate date) {
+            String d = date.toString();
+            DatedValue best = null;
+            for (DatedValue v : entries) {
+                if (v.from().compareTo(d) <= 0) {
+                    best = v;
+                }
+            }
+            return best;
+        }
+
+        /** A decimal in force on the date (two decimals), else the starting value. */
+        public BigDecimal decimalOn(LocalDate date, BigDecimal start) {
+            String v = on(date);
+            return v == null || v.isEmpty() ? start : new BigDecimal(v).setScale(2);
+        }
+
+        /** Whole days in force on the date, else the starting value (null: none). */
+        public Integer daysOn(LocalDate date, Integer start) {
+            String v = on(date);
+            return v == null || v.isEmpty() ? start : Integer.valueOf(v);
+        }
+    }
+
+    /** Every value recorded for a dated key on the sheet. */
+    public History history(String sheetId, String key) {
+        return new History(jdbc.query("SELECT from_date, setting_value FROM sheet_setting_dated "
+                + "WHERE sheet_id = ? AND setting_key = ? ORDER BY from_date",
+                (rs, i) -> new DatedValue(rs.getDate(1).toLocalDate().toString(), rs.getString(2)), sheetId, key));
+    }
+
+    /** Record a dated key's value from a date; a value already recorded from that date is replaced. */
+    public void setDated(String sheetId, String key, LocalDate from, String value) {
+        jdbc.update("MERGE INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_value) "
+                + "KEY (sheet_id, setting_key, from_date) VALUES (?, ?, ?, ?)", sheetId, key,
+                java.sql.Date.valueOf(from), value);
+    }
+
+    /** The clerk limit in force on the sheet's today (two decimals); null when there is no limit. */
     public BigDecimal clerkLimit(String sheetId) {
-        List<String> found = jdbc.query(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
-                (rs, i) -> rs.getString(1), sheetId, CLERK_LIMIT);
-        String v = found.isEmpty() ? null : found.get(0);
-        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+        return history(sheetId, CLERK_LIMIT).decimalOn(sheets.today(sheetId), null);
     }
 
-    public void setClerkLimit(String sheetId, BigDecimal limit) {
-        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
-                + "VALUES (?, ?, ?)", sheetId, CLERK_LIMIT, limit == null ? null : limit.toPlainString());
+    /** The floor in force on a date (two decimals): the least a claim's live due can be; 1.00 before any is set. */
+    public BigDecimal floor(String sheetId, LocalDate date) {
+        return history(sheetId, FLOOR).decimalOn(date, DEFAULT_FLOOR);
     }
 
-    /** The floor (two decimals): the least a claim's live due can be; 1.00 until it is set. */
-    public BigDecimal floor(String sheetId) {
-        List<String> found = jdbc.query(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
-                (rs, i) -> rs.getString(1), sheetId, FLOOR);
-        String v = found.isEmpty() ? null : found.get(0);
-        return v == null || v.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
-    }
-
-    public void setFloor(String sheetId, BigDecimal floor) {
-        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
-                + "VALUES (?, ?, ?)", sheetId, FLOOR, floor.setScale(2).toPlainString());
-    }
-
-    /** The terms: the days after a claim's date it is due by; 14 until it is set. */
-    public int terms(String sheetId) {
-        List<String> found = jdbc.query(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
-                (rs, i) -> rs.getString(1), sheetId, TERMS);
-        String v = found.isEmpty() ? null : found.get(0);
-        return v == null || v.isEmpty() ? DEFAULT_TERMS : Integer.parseInt(v);
-    }
-
-    public void setTerms(String sheetId, int terms) {
-        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
-                + "VALUES (?, ?, ?)", sheetId, TERMS, String.valueOf(terms));
+    /** The terms in force on a date: the days after a claim's date it is due by; 14 before any is set. */
+    public int terms(String sheetId, LocalDate date) {
+        return history(sheetId, TERMS).daysOn(date, DEFAULT_TERMS);
     }
 
     /** The key of a grade's own terms. */
@@ -107,43 +153,25 @@ public class SettingsStore {
         return TERMS + "-" + grade;
     }
 
-    /** A grade's own terms (whole days); null when the grade has none (it uses the sheet's terms). */
-    public Integer gradeTerms(String sheetId, String grade) {
-        List<String> found = jdbc.query(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
-                (rs, i) -> rs.getString(1), sheetId, termsKey(grade));
-        String v = found.isEmpty() ? null : found.get(0);
-        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    /** A grade's own terms in force on a date (whole days); null when it has none (it uses the sheet's terms). */
+    public Integer gradeTerms(String sheetId, String grade, LocalDate date) {
+        return history(sheetId, termsKey(grade)).daysOn(date, null);
     }
 
-    private String gradeTermsText(String sheetId, String grade) {
-        Integer t = gradeTerms(sheetId, grade);
+    private String gradeTermsText(String sheetId, String grade, LocalDate date) {
+        Integer t = gradeTerms(sheetId, grade, date);
         return t == null ? null : String.valueOf(t);
     }
 
-    public void setGradeTerms(String sheetId, String grade, int terms) {
-        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
-                + "VALUES (?, ?, ?)", sheetId, termsKey(grade), String.valueOf(terms));
+    /** The terms in force for a grade on a date: its own, else the sheet's (a null grade takes the sheet's). */
+    public int termsOf(String sheetId, String grade, LocalDate date) {
+        Integer own = grade == null ? null : gradeTerms(sheetId, grade, date);
+        return own != null ? own : terms(sheetId, date);
     }
 
-    /** The terms in force for a grade: its own, else the sheet's (a null grade takes the sheet's). */
-    public int termsOf(String sheetId, String grade) {
-        Integer own = grade == null ? null : gradeTerms(sheetId, grade);
-        return own != null ? own : terms(sheetId);
-    }
-
-    /** The late percent (two decimals) charged per full 30 days a claim is overdue; 0.00 until it is set. */
-    public BigDecimal latePct(String sheetId) {
-        List<String> found = jdbc.query(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
-                (rs, i) -> rs.getString(1), sheetId, LATE_PCT);
-        String v = found.isEmpty() ? null : found.get(0);
-        return v == null || v.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
-    }
-
-    public void setLatePct(String sheetId, BigDecimal pct) {
-        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
-                + "VALUES (?, ?, ?)", sheetId, LATE_PCT, pct.setScale(2).toPlainString());
+    /** The late percent in force on a date (two decimals), charged per full 30 days a claim is overdue; 0.00 before any is set. */
+    public BigDecimal latePct(String sheetId, LocalDate date) {
+        return history(sheetId, LATE_PCT).decimalOn(date, DEFAULT_LATE_PCT);
     }
 
     /** The policy date set on the sheet; null when blank (the sheet's today is the policy date). */
@@ -174,18 +202,9 @@ public class SettingsStore {
                 + "VALUES (?, ?, ?)", sheetId, PERIOD_NUMBERING_FROM, date == null ? null : date.toString());
     }
 
-    /** The cap (two decimals): the most a person's due-total can be; null when there is none. */
+    /** The cap in force on the sheet's today (two decimals): the most a person's due-total can be; null when there is none. */
     public BigDecimal cap(String sheetId) {
-        List<String> found = jdbc.query(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
-                (rs, i) -> rs.getString(1), sheetId, CAP);
-        String v = found.isEmpty() ? null : found.get(0);
-        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
-    }
-
-    public void setCap(String sheetId, BigDecimal cap) {
-        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
-                + "VALUES (?, ?, ?)", sheetId, CAP, cap == null ? null : cap.setScale(2).toPlainString());
+        return history(sheetId, CAP).decimalOn(sheets.today(sheetId), null);
     }
 
     /** A due-total held to the cap: the cap when it is above it; null (n/a) or no cap leaves it as it is. */
@@ -202,5 +221,6 @@ public class SettingsStore {
     public void clear() {
         jdbc.update("DELETE FROM sheet_role");
         jdbc.update("DELETE FROM sheet_setting");
+        jdbc.update("DELETE FROM sheet_setting_dated");
     }
 }

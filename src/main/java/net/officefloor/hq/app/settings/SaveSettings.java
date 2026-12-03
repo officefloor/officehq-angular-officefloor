@@ -7,6 +7,7 @@ import net.officefloor.hq.app.SignedInUser;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -14,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * PUT /api/sheets/{sheetId}/settings: save each setting the request carries (a null one is left as it
- * is) — the clerk limit (blank: no limit), the floor, the terms and each grade's own terms — audit each and answer with the settings. Every
+ * is; a dated one is recorded from its from-date, blank: the sheet's today) — the clerk limit (blank: no limit), the floor, the terms and each grade's own terms — audit each and answer with the settings. Every
  * value is checked before anything is written, so a refusal writes nothing. A floor or late
  * percent change moves dues, so the roll-up lines follow its audit line.
  */
@@ -24,7 +25,7 @@ public class SaveSettings {
 
     public void save(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
             SettingsStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
-            Audit audit, Rollup rollup, ObjectResponse<Settings> response) throws InvalidSheetRequestException {
+            Audit audit, Rollup rollup, SheetStore sheets, ObjectResponse<Settings> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
         String rawLimit = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
@@ -103,34 +104,50 @@ public class SaveSettings {
                 throw new InvalidSheetRequestException("Enter a period numbering from-date as yyyy-mm-dd, or leave it blank.");
             }
         }
+        // each dated setting's from-date: blank (or left out) is the sheet's today, and then no from= is audited
+        java.time.LocalDate limitFrom = from(request == null ? null : request.clerkLimitFrom(), "clerk limit");
+        java.time.LocalDate floorFrom = from(request == null ? null : request.floorFrom(), "floor");
+        java.time.LocalDate termsFrom = from(request == null ? null : request.termsFrom(), "terms");
+        java.time.LocalDate lateFrom = from(request == null ? null : request.latePctFrom(), "late percent");
+        java.time.LocalDate capFrom = from(request == null ? null : request.capFrom(), "cap");
+        java.util.Map<String, java.time.LocalDate> gradeFrom = new java.util.HashMap<>();
+        String[] rawGradeFrom = request == null ? new String[3]
+                : new String[] { request.termsAFrom(), request.termsBFrom(), request.termsCFrom() };
+        for (int g = 0; g < SettingsStore.GRADES.size(); g++) {
+            String grade = SettingsStore.GRADES.get(g);
+            gradeFrom.put(grade, from(rawGradeFrom[g], "grade " + grade + " terms"));
+        }
+        java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
-            store.setClerkLimit(sheet, limit);
+            store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
+                    limit == null ? null : limit.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CLERK_LIMIT
-                    + " value=" + (limit == null ? "" : limit.toPlainString()));
+                    + " value=" + (limit == null ? "" : limit.toPlainString()) + fromText(limitFrom));
         }
         if (floor != null) {
             Rollup.Snapshot before = rollup.snapshot(sheet);
-            store.setFloor(sheet, floor);
+            store.setDated(sheet, SettingsStore.FLOOR, or(floorFrom, today), floor.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.FLOOR + " value="
-                    + floor.toPlainString());
+                    + floor.toPlainString() + fromText(floorFrom));
             rollup.report(sheet, by, before);
         }
         // a claim's due-by is fixed when it is created, so changing terms moves no due: no roll-up lines follow
         if (terms != null) {
-            store.setTerms(sheet, terms);
+            store.setDated(sheet, SettingsStore.TERMS, or(termsFrom, today), String.valueOf(terms));
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.TERMS + " value="
-                    + terms);
+                    + terms + fromText(termsFrom));
         }
         for (java.util.Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
-            store.setGradeTerms(sheet, e.getKey(), e.getValue());
+            java.time.LocalDate given = gradeFrom.get(e.getKey());
+            store.setDated(sheet, SettingsStore.termsKey(e.getKey()), or(given, today), String.valueOf(e.getValue()));
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.termsKey(e.getKey())
-                    + " value=" + e.getValue());
+                    + " value=" + e.getValue() + fromText(given));
         }
         if (latePct != null) {
             Rollup.Snapshot before = rollup.snapshot(sheet);
-            store.setLatePct(sheet, latePct);
+            store.setDated(sheet, SettingsStore.LATE_PCT, or(lateFrom, today), latePct.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.LATE_PCT
-                    + " value=" + latePct.toPlainString());
+                    + " value=" + latePct.toPlainString() + fromText(lateFrom));
             rollup.report(sheet, by, before);
         }
         if (rawPolicy != null) {
@@ -150,11 +167,34 @@ public class SaveSettings {
         if (rawCap != null) {
             // the cap holds down due-totals, so the roll-up lines follow its audit line
             Rollup.Snapshot before = rollup.snapshot(sheet);
-            store.setCap(sheet, cap);
+            store.setDated(sheet, SettingsStore.CAP, or(capFrom, today), cap == null ? null : cap.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CAP + " value="
-                    + (cap == null ? "" : cap.toPlainString()));
+                    + (cap == null ? "" : cap.toPlainString()) + fromText(capFrom));
             rollup.report(sheet, by, before);
         }
         response.send(store.load(sheet));
+    }
+
+    /** A from-date as given (yyyy-mm-dd); null when blank or left out. */
+    private static java.time.LocalDate from(String raw, String what) throws InvalidSheetRequestException {
+        String v = raw == null ? "" : raw.trim();
+        if (v.isEmpty()) {
+            return null;
+        }
+        try {
+            return java.time.LocalDate.parse(v, java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd")
+                    .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new InvalidSheetRequestException("Enter the " + what + " from-date as yyyy-mm-dd, or leave it blank.");
+        }
+    }
+
+    private static java.time.LocalDate or(java.time.LocalDate given, java.time.LocalDate today) {
+        return given != null ? given : today;
+    }
+
+    /** The audit field of a from-date that was given; nothing when it was left blank. */
+    private static String fromText(java.time.LocalDate given) {
+        return given == null ? "" : " from=" + given;
     }
 }

@@ -336,7 +336,7 @@ export class People {
   /** Everyone's due-total added up, skipping those with none (n/a). */
   protected readonly dueTotal = computed(() => {
     let total = 0;
-    const floor = toCents(this.session.floor());
+    const floor = this.session.floorOn();
     const late = this.session.late();
     const cap = this.session.capCents();
     for (const p of this.people()) {
@@ -348,7 +348,7 @@ export class People {
   protected readonly overdue = computed(() => {
     let count = 0;
     let cents = 0;
-    const floor = toCents(this.session.floor());
+    const floor = this.session.floorOn();
     const late = this.session.late();
     for (const p of this.people()) {
       const o = personOverdue(this.claimsOf(p.id), this.rates(), p.grades, floor, late, p.holds);
@@ -363,7 +363,7 @@ export class People {
     const byPerson = new Map<number, Map<string, number>>();
     const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
     const holds = this.holdsById();
-    const floor = toCents(this.session.floor());
+    const floor = this.session.floorOn();
     const late = this.session.late();
     for (const c of this.claims()) {
       if (!counts(c, this.heldClaim(c, holds))) continue;
@@ -582,7 +582,7 @@ export class People {
   /** Each person's due-total in cents, held to the cap; null when n/a. */
   private readonly dueCentsById = computed(() => {
     const cap = this.session.capCents();
-    const floor = toCents(this.session.floor());
+    const floor = this.session.floorOn();
     const late = this.session.late();
     const today = this.session.today();
     const by = new Map<number, number | null>();
