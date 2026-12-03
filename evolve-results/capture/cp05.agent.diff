@@ -1,0 +1,673 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+new file mode 100644
+index 000000000..27f7b6ee3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -0,0 +1,62 @@
++import { Injectable, inject } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { Observable } from 'rxjs';
++
++/** A claim as the server returns it: amount with two decimals, date as yyyy-mm-dd. */
++export interface Claim {
++  id: number;
++  personId: number;
++  amount: string;
++  date: string;
++  note: string;
++}
++
++/** A claim as entered: a blank date takes the sheet's today. */
++export interface ClaimInput {
++  amount: string;
++  date: string;
++  note: string;
++}
++
++/** The claims endpoints of a sheet. */
++@Injectable({ providedIn: 'root' })
++export class ClaimsApi {
++  private readonly http = inject(HttpClient);
++
++  private sheet(sheetId: string): string {
++    return `/api/sheets/${encodeURIComponent(sheetId)}`;
++  }
++
++  /** Every claim on the sheet, newest first. */
++  list(sheetId: string): Observable<Claim[]> {
++    return this.http.get<Claim[]>(`${this.sheet(sheetId)}/claims`);
++  }
++
++  add(sheetId: string, personId: number, claim: ClaimInput): Observable<Claim> {
++    return this.http.post<Claim>(`${this.sheet(sheetId)}/people/${personId}/claims`, claim);
++  }
++
++  update(sheetId: string, id: number, claim: ClaimInput): Observable<Claim> {
++    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}`, claim);
++  }
++}
++
++const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
++
++/** Whether an entered amount is 0.00 or more with up to two decimals. */
++export function validAmount(amount: string): boolean {
++  return AMOUNT.test(amount.trim());
++}
++
++/** An amount ("12.5", "3.40") in whole cents, so sums stay exact. */
++export function toCents(amount: string): number {
++  const [whole, frac = ''] = amount.trim().split('.');
++  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
++}
++
++/** Whole cents shown with two decimals. */
++export function formatCents(cents: number): string {
++  const whole = Math.floor(cents / 100);
++  const frac = String(cents % 100).padStart(2, '0');
++  return `${whole}.${frac}`;
++}
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+new file mode 100644
+index 000000000..67bc23e05
+--- /dev/null
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -0,0 +1,133 @@
++import { Component, computed, inject, input, output, signal } from '@angular/core';
++import { Session, errorText } from '../../core/session';
++import { Claim, ClaimsApi, formatCents, toCents, validAmount } from './claims-api';
++
++// One person's claims, newest first, with one form to add a claim or edit one of them.
++@Component({
++  selector: 'app-person-claims',
++  template: `
++    <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
++    <form data-testid="claim-form" (submit)="submit($event)">
++      <label [for]="fieldId('amount')">Amount</label>
++      <input
++        [id]="fieldId('amount')"
++        data-testid="claim-form-amount"
++        inputmode="decimal"
++        [value]="amount()"
++        (input)="amount.set(asValue($event)); error.set(null)"
++      />
++      <label [for]="fieldId('date')">Date (yyyy-mm-dd)</label>
++      <input
++        [id]="fieldId('date')"
++        data-testid="claim-form-date"
++        placeholder="yyyy-mm-dd"
++        [value]="date()"
++        (input)="date.set(asValue($event)); error.set(null)"
++      />
++      <label [for]="fieldId('note')">Note</label>
++      <input
++        [id]="fieldId('note')"
++        data-testid="claim-form-note"
++        [value]="note()"
++        (input)="note.set(asValue($event)); error.set(null)"
++      />
++      <button type="submit" data-testid="claim-form-submit">
++        {{ editingId() === null ? 'Add claim' : 'Save claim' }}<span class="visually-hidden"> for {{ personName() }}</span>
++      </button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="claim-form-error">{{ err }}</p>
++      }
++    </form>
++    @if (claims().length > 0) {
++      <ul [attr.aria-label]="'Claims of ' + personName()">
++        @for (c of claims(); track c.id) {
++          <li [attr.data-testid]="'claim-row-' + c.id">
++            <span data-testid="claim-amount">{{ c.amount }}</span>
++            <span data-testid="claim-date">{{ c.date }}</span>
++            <span data-testid="claim-note">{{ c.note }}</span>
++            <button type="button" data-testid="claim-edit" (click)="edit(c)">
++              Edit<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
++            @if (editingId() === c.id) {
++              <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
++            }
++          </li>
++        }
++      </ul>
++    }
++  `,
++})
++export class PersonClaims {
++  private readonly session = inject(Session);
++  private readonly api = inject(ClaimsApi);
++
++  readonly personId = input.required<number>();
++  readonly personName = input.required<string>();
++  /** This person's claims, newest first. */
++  readonly claims = input.required<Claim[]>();
++  /** A claim the form added or changed. */
++  readonly saved = output<Claim>();
++
++  protected readonly amount = signal('');
++  protected readonly date = signal('');
++  protected readonly note = signal('');
++  protected readonly editingId = signal<number | null>(null);
++  protected readonly error = signal<string | null>(null);
++  protected readonly claimed = computed(() =>
++    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
++  );
++
++  protected fieldId(field: string): string {
++    return `claim-form-${field}-${this.personId()}`;
++  }
++
++  protected asValue(event: Event): string {
++    return (event.target as HTMLInputElement).value;
++  }
++
++  protected edit(c: Claim): void {
++    this.editingId.set(c.id);
++    this.amount.set(c.amount);
++    this.date.set(c.date);
++    this.note.set(c.note);
++    this.error.set(null);
++  }
++
++  protected reset(): void {
++    this.editingId.set(null);
++    this.amount.set('');
++    this.date.set('');
++    this.note.set('');
++    this.error.set(null);
++  }
++
++  protected submit(event: Event): void {
++    event.preventDefault();
++    this.error.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const input = { amount: this.amount().trim(), date: this.date().trim(), note: this.note() };
++    if (!input.amount) {
++      this.error.set('Enter an amount.');
++      return;
++    }
++    if (!validAmount(input.amount)) {
++      this.error.set('Enter an amount of 0.00 or more with up to two decimals.');
++      return;
++    }
++    const editing = this.editingId();
++    const call =
++      editing === null ? this.api.add(sheet, this.personId(), input) : this.api.update(sheet, editing, input);
++    call.subscribe({
++      next: (claim) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.saved.emit(claim);
++        this.reset();
++      },
++      error: (e: unknown) => this.error.set(errorText(e)),
++    });
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 9119d8fdc..3de495f28 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,10 +1,14 @@
+-import { Component, effect, inject, signal } from '@angular/core';
++import { Component, computed, effect, inject, signal } from '@angular/core';
++import { forkJoin } from 'rxjs';
+ import { Session, errorText } from '../../core/session';
+ import { GRADES, PeopleApi, Person } from './people-api';
++import { Claim, ClaimsApi, formatCents, toCents } from '../claims/claims-api';
++import { PersonClaims } from '../claims/person-claims';
+ 
+ // The sheet's people, in the order they were added, with one form to add a person or edit one.
+ @Component({
+   selector: 'app-people',
++  imports: [PersonClaims],
+   template: `
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+@@ -37,15 +41,24 @@ import { GRADES, PeopleApi, Person } from './people-api';
+           <p role="alert" data-testid="person-form-error">{{ err }}</p>
+         }
+       </form>
++      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+       <table data-testid="people-list">
+         <thead>
+-          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
++          <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claims</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (p of people(); track p.id) {
+             <tr [attr.data-testid]="'person-row-' + p.id">
+               <td data-testid="person-name">{{ p.name }}</td>
+               <td data-testid="person-grade">{{ p.grade }}</td>
++              <td>
++                <app-person-claims
++                  [personId]="p.id"
++                  [personName]="p.name"
++                  [claims]="claimsOf(p.id)"
++                  (saved)="claimSaved($event)"
++                />
++              </td>
+               <td>
+                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
+                   Edit<span class="visually-hidden"> {{ p.name }}</span>
+@@ -61,8 +74,23 @@ import { GRADES, PeopleApi, Person } from './people-api';
+ export class People {
+   private readonly session = inject(Session);
+   private readonly api = inject(PeopleApi);
++  private readonly claimsApi = inject(ClaimsApi);
+   protected readonly grades = GRADES;
+   protected readonly people = signal<Person[]>([]);
++  /** Every claim on the sheet, newest first. */
++  private readonly claims = signal<Claim[]>([]);
++  private readonly claimsByPerson = computed(() => {
++    const by = new Map<number, Claim[]>();
++    for (const c of this.claims()) {
++      const list = by.get(c.personId);
++      if (list) list.push(c);
++      else by.set(c.personId, [c]);
++    }
++    return by;
++  });
++  protected readonly claimedTotal = computed(() =>
++    formatCents(this.claims().reduce((sum, c) => sum + toCents(c.amount), 0)),
++  );
+   protected readonly name = signal('');
+   protected readonly grade = signal<string>('A');
+   protected readonly editingId = signal<number | null>(null);
+@@ -75,11 +103,27 @@ export class People {
+       this.session.loads();
+       const id = this.session.sheetId();
+       this.people.set([]);
++      this.claims.set([]);
+       this.reset();
+       if (id) this.reload(id);
+     });
+   }
+ 
++  private static readonly NO_CLAIMS: Claim[] = [];
++
++  protected claimsOf(personId: number): Claim[] {
++    return this.claimsByPerson().get(personId) ?? People.NO_CLAIMS;
++  }
++
++  /** A claim was added (goes first: newest first) or changed (stays in place). */
++  protected claimSaved(saved: Claim): void {
++    this.claims.update((list) =>
++      list.some((c) => c.id === saved.id)
++        ? list.map((c) => (c.id === saved.id ? saved : c))
++        : [saved, ...list].sort((a, b) => b.id - a.id),
++    );
++  }
++
+   protected asValue(event: Event): string {
+     return (event.target as HTMLInputElement | HTMLSelectElement).value;
+   }
+@@ -127,9 +171,11 @@ export class People {
+ 
+   private reload(sheet: string): void {
+     const seq = ++this.listSeq;
+-    this.api.list(sheet).subscribe({
+-      next: (list) => {
+-        if (seq === this.listSeq) this.people.set(list);
++    forkJoin({ people: this.api.list(sheet), claims: this.claimsApi.list(sheet) }).subscribe({
++      next: ({ people, claims }) => {
++        if (seq !== this.listSeq) return;
++        this.claims.set(claims);
++        this.people.set(people);
+       },
+       error: (e: unknown) => {
+         if (seq === this.listSeq) this.error.set(errorText(e));
+diff --git a/src/main/java/net/officefloor/hq/app/TestSupportController.java b/src/main/java/net/officefloor/hq/app/TestSupportController.java
+index 4b35bcbf7..fa9cf6ad3 100644
+--- a/src/main/java/net/officefloor/hq/app/TestSupportController.java
++++ b/src/main/java/net/officefloor/hq/app/TestSupportController.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app;
+ 
+ import java.util.Map;
++import net.officefloor.hq.app.claim.ClaimStore;
+ import net.officefloor.hq.app.person.PersonStore;
+ import net.officefloor.hq.app.sheet.SheetStore;
+ import org.springframework.context.annotation.Profile;
+@@ -23,17 +24,20 @@ public class TestSupportController {
+     private final Audit audit;
+     private final SheetStore sheets;
+     private final PersonStore people;
++    private final ClaimStore claims;
+ 
+-    public TestSupportController(Audit audit, SheetStore sheets, PersonStore people) {
++    public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims) {
+         this.audit = audit;
+         this.sheets = sheets;
+         this.people = people;
++        this.claims = claims;
+     }
+ 
+     /** Truncate all domain tables and clear the audit file so each spec starts clean. */
+     @PostMapping("/reset")
+     public void reset() {
+         audit.clear();
++        claims.clear();
+         people.clear();
+         sheets.clear();
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+new file mode 100644
+index 000000000..b23606dc1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** A claim as the screen sees it: its amount with two decimals, its date (yyyy-mm-dd) and note. */
++public record Claim(long id, long personId, String amount, String date, String note) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimFields.java b/src/main/java/net/officefloor/hq/app/claim/ClaimFields.java
+new file mode 100644
+index 000000000..8a2c918cf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimFields.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++
++/** A claim's fields once validated; date is null when it is to default to the sheet's today. */
++public record ClaimFields(BigDecimal amount, LocalDate date, String note) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRequest.java
+new file mode 100644
+index 000000000..5a1cef9d3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Body of an add or edit of a claim: amount (required), date (blank = sheet's today), note. */
++public record ClaimRequest(String amount, String date, String note) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+new file mode 100644
+index 000000000..0976a14a7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -0,0 +1,75 @@
++package net.officefloor.hq.app.claim;
++
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.Statement;
++import java.util.List;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.support.GeneratedKeyHolder;
++import org.springframework.stereotype.Service;
++
++/** The stored claims, kept per sheet, each belonging to a person on that sheet; listed newest first. */
++@Service
++public class ClaimStore {
++
++    static final String NO_PERSON = "No such person on this sheet.";
++    static final String NO_CLAIM = "No such claim on this sheet.";
++
++    private final JdbcTemplate jdbc;
++
++    public ClaimStore(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    public List<Claim> list(String sheetId) {
++        return jdbc.query(
++                "SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
++                (rs, i) -> new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
++                        rs.getDate(4).toLocalDate().toString(), rs.getString(5)),
++                sheetId);
++    }
++
++    public Claim add(String sheetId, long personId, ClaimFields fields) throws InvalidSheetRequestException {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",
++                Integer.class, personId, sheetId);
++        if (n == null || n == 0) {
++            throw new InvalidSheetRequestException(NO_PERSON);
++        }
++        GeneratedKeyHolder keys = new GeneratedKeyHolder();
++        jdbc.update(con -> {
++            PreparedStatement ps = con.prepareStatement(
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
++                    Statement.RETURN_GENERATED_KEYS);
++            ps.setString(1, sheetId);
++            ps.setLong(2, personId);
++            ps.setBigDecimal(3, fields.amount());
++            ps.setDate(4, Date.valueOf(fields.date()));
++            ps.setString(5, fields.note());
++            return ps;
++        }, keys);
++        return claim(keys.getKey().longValue(), personId, fields);
++    }
++
++    /** Change a claim on the sheet; null when the sheet has no such claim. */
++    public Claim update(String sheetId, long id, ClaimFields fields) {
++        List<Long> owner = jdbc.query("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?",
++                (rs, i) -> rs.getLong(1), id, sheetId);
++        if (owner.isEmpty()) {
++            return null;
++        }
++        jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
++                fields.amount(), Date.valueOf(fields.date()), fields.note(), id, sheetId);
++        return claim(id, owner.get(0), fields);
++    }
++
++    private static Claim claim(long id, long personId, ClaimFields fields) {
++        return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
++                fields.note());
++    }
++
++    /** Remove every claim (test reset). */
++    public void clear() {
++        jdbc.update("DELETE FROM claim");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java b/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
+new file mode 100644
+index 000000000..eb10656de
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
+@@ -0,0 +1,21 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** POST /api/sheets/{sheetId}/people/{personId}/claims: add a claim to a person and answer with it. */
++public class CreateClaim {
++    public void create(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @Val ClaimFields fields, ClaimStore store, SheetStore sheets, ObjectResponse<Claim> response)
++            throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long person = Ids.parse(personId, ClaimStore.NO_PERSON);
++        ClaimFields dated = fields.date() != null ? fields
++                : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
++        response.send(store.add(sheet, person, dated));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Ids.java b/src/main/java/net/officefloor/hq/app/claim/Ids.java
+new file mode 100644
+index 000000000..89a49f261
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/Ids.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++
++/** Parses a numeric id taken from the path. */
++final class Ids {
++    private Ids() {
++    }
++
++    static long parse(String raw, String missing) throws InvalidSheetRequestException {
++        try {
++            return Long.parseLong(raw == null ? "" : raw.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetRequestException(missing);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+new file mode 100644
+index 000000000..0365053e9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** GET /api/sheets/{sheetId}/claims: every claim on the sheet, newest first. */
++public class ListClaims {
++    public void list(@PathVariable("sheetId") String sheetId, ClaimStore store,
++            ObjectResponse<List<Claim>> response) throws InvalidSheetRequestException {
++        response.send(store.list(SheetIds.check(sheetId)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+new file mode 100644
+index 000000000..88ce5ba04
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/UpdateClaim.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim and answer with it. */
++public class UpdateClaim {
++    public void update(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @Val ClaimFields fields, ClaimStore store, SheetStore sheets, ObjectResponse<Claim> response)
++            throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
++        ClaimFields dated = fields.date() != null ? fields
++                : new ClaimFields(fields.amount(), sheets.today(sheet), fields.note());
++        Claim updated = store.update(sheet, id, dated);
++        if (updated == null) {
++            throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
++        }
++        response.send(updated);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+new file mode 100644
+index 000000000..5ae749581
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+@@ -0,0 +1,43 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validate a claim's fields before anything is written. */
++public class ValidateClaim {
++    private static final Pattern AMOUNT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody ClaimRequest request, Out<ClaimFields> fields)
++            throws InvalidSheetRequestException {
++        String amount = request == null || request.amount() == null ? "" : request.amount().trim();
++        if (amount.isEmpty()) {
++            throw new InvalidSheetRequestException("Enter an amount.");
++        }
++        if (!AMOUNT.matcher(amount).matches()) {
++            throw new InvalidSheetRequestException("Enter an amount of 0.00 or more with up to two decimals.");
++        }
++        String rawDate = request.date() == null ? "" : request.date().trim();
++        LocalDate date = null;
++        if (!rawDate.isEmpty()) {
++            try {
++                date = LocalDate.parse(rawDate, ISO);
++            } catch (DateTimeParseException e) {
++                throw new InvalidSheetRequestException("Enter a date as yyyy-mm-dd.");
++            }
++        }
++        String note = request.note() == null ? "" : request.note();
++        if (note.length() > 2000) {
++            throw new InvalidSheetRequestException("Enter a note of at most 2000 characters.");
++        }
++        fields.set(new ClaimFields(new BigDecimal(amount).setScale(2), date, note));
++    }
++}
+diff --git a/src/main/resources/db/migration/V4__claim.sql b/src/main/resources/db/migration/V4__claim.sql
+new file mode 100644
+index 000000000..43bb88aa3
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__claim.sql
+@@ -0,0 +1,12 @@
++-- A person's claims. Listed newest first (id descending). amount is 0.00 or more with two decimals;
++-- claim_date defaults to the sheet's today when the claim is entered without one.
++CREATE TABLE claim (
++    id         BIGINT        GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id   VARCHAR(200)  NOT NULL,
++    person_id  BIGINT        NOT NULL REFERENCES person (id),
++    amount     DECIMAL(14,2) NOT NULL,
++    claim_date DATE          NOT NULL,
++    note       VARCHAR(2000) NOT NULL
++);
++CREATE INDEX claim_sheet ON claim (sheet_id, id);
++CREATE INDEX claim_person ON claim (person_id, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims.GET.yml
+new file mode 100644
+index 000000000..3cbbcecb2
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.claim.ListClaims
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+new file mode 100644
+index 000000000..0a25d647b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -0,0 +1,6 @@
++validate:
++  class: net.officefloor.hq.app.claim.ValidateClaim
++  next: update
++update:
++  class: net.officefloor.hq.app.claim.UpdateClaim
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+new file mode 100644
+index 000000000..e1255e820
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -0,0 +1,6 @@
++validate:
++  class: net.officefloor.hq.app.claim.ValidateClaim
++  next: create
++create:
++  class: net.officefloor.hq.app.claim.CreateClaim
++  govern: [ transaction ]
