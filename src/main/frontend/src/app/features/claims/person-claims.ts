@@ -5,7 +5,7 @@ import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCe
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
-import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, personOverdue } from './claim-due';
+import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -16,6 +16,11 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
     <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
     <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
     <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
+    <p>
+      Due by age: 0–30 days <strong data-testid="person-aged-0-30">{{ aged().upTo30 }}</strong>,
+      31–60 days <strong data-testid="person-aged-31-60">{{ aged().upTo60 }}</strong>,
+      61+ days <strong data-testid="person-aged-61">{{ aged().over60 }}</strong>
+    </p>
     <form data-testid="claim-form" (submit)="submit($event)">
       <label [for]="fieldId('amount')">Amount</label>
       <input
@@ -264,6 +269,13 @@ export class PersonClaims implements OnInit {
     this.claims(), this.rates(), this.grades(), this.session.floorOn(), this.session.late(), this.holds(),
   ));
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+
+  /** This person's OPEN and PENDING claims' dues that count, by age on the sheet's today. */
+  protected readonly aged = computed(() => {
+    const a = personAgedCents(this.claims(), this.rates(), this.grades(), this.session.floorOn(),
+      this.session.late(), this.holds());
+    return { upTo30: formatCents(a.upTo30), upTo60: formatCents(a.upTo60), over60: formatCents(a.over60) };
+  });
 
   protected dueByOf(c: Claim): string {
     return c.dueBy;

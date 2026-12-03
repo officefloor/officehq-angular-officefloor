@@ -169,3 +169,39 @@ export function addDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number);
   return fromDayNumber(toDayNumber(y, m, d) + days);
 }
+
+/** A person's dues in cents by age on the sheet's today: aged 0 to 30 days, 31 to 60, and 61 or more. */
+export interface AgedCents {
+  upTo30: number;
+  upTo60: number;
+  over60: number;
+}
+
+/**
+ * A person's OPEN and PENDING claims that count (none held by a hold, none deferred), their dues in
+ * cents split by the claim's age on the sheet's today (the days from the claim's date): 0 to 30, 31 to
+ * 60, and 61 or more. A claim dated after today is 0 to 30; a claim with no figure adds nothing.
+ */
+export function personAgedCents(
+  claims: readonly Claim[],
+  rates: readonly Rate[],
+  grades: readonly GradeFrom[],
+  floorOn: FloorOn,
+  late: LateTerms,
+  holds: readonly HoldSpan[] = [],
+): AgedCents {
+  const aged: AgedCents = { upTo30: 0, upTo60: 0, over60: 0 };
+  if (late.today === null) return aged;
+  const [ty, tm, td] = late.today.split('-').map(Number);
+  const todayDay = toDayNumber(ty, tm, td);
+  for (const c of claims) {
+    if (!isOpen(c) || !counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
+    const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
+    const [y, m, d] = c.date.split('-').map(Number);
+    const age = todayDay - toDayNumber(y, m, d);
+    if (age <= 30) aged.upTo30 += due;
+    else if (age <= 60) aged.upTo60 += due;
+    else aged.over60 += due;
+  }
+  return aged;
+}
