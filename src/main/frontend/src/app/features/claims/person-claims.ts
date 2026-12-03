@@ -89,6 +89,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
             <span>Split from: <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             <span>Late entry: <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
+            <span>Reminded: <span data-testid="claim-reminded">{{ c.remindedOn ?? '' }}</span></span>
             @if (c.log?.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -113,6 +114,9 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             </button>
             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')">
               Approve<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <button type="button" data-testid="claim-remind" (click)="remind(c)">
+              Remind<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
             <label [for]="'claim-defer-date-' + c.id">Defer until (yyyy-mm-dd)</label>
             <input
@@ -442,6 +446,26 @@ export class PersonClaims implements OnInit {
       return;
     }
     this.api.addProof(sheet, c.id).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Remind an OPEN or PENDING claim (once per sheet's today; the server refuses anything else). */
+  protected remind(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    this.api.remind(sheet, c.id).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.saved.emit(claim);

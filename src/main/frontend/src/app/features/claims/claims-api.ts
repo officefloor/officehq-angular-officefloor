@@ -37,6 +37,8 @@ export interface Claim {
   splitFrom: string | null;
   /** Whether the claim was added while the period its date lies in was soft-closed. */
   lateEntry?: boolean;
+  /** The sheet's today (yyyy-mm-dd) a reminder was last written for the claim; null when never reminded. */
+  remindedOn?: string | null;
   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
 }
@@ -212,6 +214,11 @@ export class ClaimsApi {
   /** Re-date an OPEN or PENDING claim (stewards only). */
   redate(sheetId: string, id: number, date: string): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/date`, { date });
+  }
+
+  /** Remind an OPEN or PENDING claim, once per sheet's today. */
+  remind(sheetId: string, id: number): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/remind`, {});
   }
 
   /** Defer an OPEN claim to a date after the sheet's today. */

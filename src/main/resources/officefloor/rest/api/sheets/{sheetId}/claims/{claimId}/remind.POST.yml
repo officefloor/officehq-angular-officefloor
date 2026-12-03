@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: remind
+remind:
+  class: net.officefloor.hq.app.claim.RemindClaim
+  govern: [ transaction ]
