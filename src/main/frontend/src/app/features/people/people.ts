@@ -4,7 +4,7 @@ import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person } from './people-api';
 import { Claim, ClaimsApi, countedCents, formatCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
-import { Rate, RatesApi, dueCents } from '../rates/rates-api';
+import { Rate, RatesApi, dueCents, rateOn, withRate } from '../rates/rates-api';
 import { Rates } from '../rates/rates';
 
 // The sheet's people, in the order they were added, with one form to add a person or edit one.
@@ -60,7 +60,8 @@ import { Rates } from '../rates/rates';
                   [personId]="p.id"
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
-                  [rate]="rates().get(p.grade) ?? null"
+                  [grade]="p.grade"
+                  [rates]="rates()"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -81,8 +82,9 @@ export class People {
   private readonly api = inject(PeopleApi);
   private readonly claimsApi = inject(ClaimsApi);
   private readonly ratesApi = inject(RatesApi);
-  /** The sheet's rate per grade; a grade with no rate is absent. */
-  protected readonly rates = signal<ReadonlyMap<string, string>>(new Map());
+  /** The sheet's rates, by grade then from-date. */
+  protected readonly rates = signal<readonly Rate[]>([]);
+
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
   /** Every claim on the sheet, newest first. */
@@ -99,12 +101,12 @@ export class People {
   protected readonly claimedTotal = computed(() =>
     formatCents(countedCents(this.claims())),
   );
-  /** Everyone's due-total added up, skipping those whose grade has no rate. */
+  /** Everyone's due-total (at their grade's rate in force today) added up, skipping those with none. */
   protected readonly dueTotal = computed(() => {
     let total = 0;
     for (const p of this.people()) {
       const claimed = countedCents(this.claimsOf(p.id));
-      total += dueCents(claimed, this.rates().get(p.grade) ?? null) ?? 0;
+      total += dueCents(claimed, rateOn(this.rates(), p.grade, this.session.today())) ?? 0;
     }
     return formatCents(total);
   });
@@ -121,13 +123,14 @@ export class People {
       const id = this.session.sheetId();
       this.people.set([]);
       this.claims.set([]);
-      this.rates.set(new Map());
+      this.rates.set([]);
       this.reset();
       if (id) this.reload(id);
     });
   }
 
   private static readonly NO_CLAIMS: Claim[] = [];
+
 
   protected claimsOf(personId: number): Claim[] {
     return this.claimsByPerson().get(personId) ?? People.NO_CLAIMS;
@@ -143,7 +146,7 @@ export class People {
   }
 
   protected rateSaved(saved: Rate): void {
-    this.rates.update((m) => new Map(m).set(saved.grade, saved.rate));
+    this.rates.update((list) => withRate(list, saved));
   }
 
   protected asValue(event: Event): string {
@@ -200,7 +203,7 @@ export class People {
     }).subscribe({
       next: ({ people, claims, rates }) => {
         if (seq !== this.listSeq) return;
-        this.rates.set(new Map(rates.map((r) => [r.grade, r.rate])));
+        this.rates.set(rates);
         this.claims.set(claims);
         this.people.set(people);
       },

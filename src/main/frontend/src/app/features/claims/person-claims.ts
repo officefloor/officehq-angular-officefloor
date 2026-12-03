@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, countedCents, formatCents, toCents, validAmount } from './claims-api';
-import { dueCents } from '../rates/rates-api';
+import { Rate, dueCents, rateOn } from '../rates/rates-api';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -82,8 +82,10 @@ export class PersonClaims {
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
-  /** The rate for this person's grade, null when the grade has none. */
-  readonly rate = input.required<string | null>();
+  /** This person's grade. */
+  readonly grade = input.required<string>();
+  /** The sheet's rates, each from a date or from the start. */
+  readonly rates = input.required<readonly Rate[]>();
   /** A claim the form added or changed. */
   readonly saved = output<Claim>();
 
@@ -98,14 +100,18 @@ export class PersonClaims {
     formatCents(countedCents(this.claims())),
   );
 
+  /** The counted claims' total at the grade's rate in force on the sheet's today. */
   protected readonly dueTotal = computed(() => showDue(
-    dueCents(countedCents(this.claims()), this.rate()),
+    dueCents(countedCents(this.claims()), rateOn(this.rates(), this.grade(), this.session.today())),
   ));
 
-  /** A settled claim shows the due fixed when it was settled; any other follows the current rate. */
+  /**
+   * A settled claim shows the due fixed when it was settled; any other follows the grade's rate in
+   * force on the claim's date (n/a when the claim is dated before every rate that could apply).
+   */
   protected dueOf(c: Claim): string {
     if (c.due !== null) return c.due;
-    return showDue(dueCents(toCents(c.amount), this.rate()));
+    return showDue(dueCents(toCents(c.amount), rateOn(this.rates(), this.grade(), c.date)));
   }
 
   /** Open, settle or void a claim; the server refuses a change its status does not allow. */

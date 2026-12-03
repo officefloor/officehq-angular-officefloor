@@ -2,10 +2,21 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
-/** A grade's rate as the server returns it: a percent with two decimals. */
+/**
+ * A grade's rate as the server returns it: a percent with two decimals, in force from a date
+ * (yyyy-mm-dd), or from the beginning of time when `from` is null.
+ */
 export interface Rate {
   grade: string;
   rate: string;
+  from: string | null;
+}
+
+/** What the form sends: a blank from-date means from the beginning of time. */
+export interface RateInput {
+  grade: string;
+  rate: string;
+  from: string;
 }
 
 /** The rates endpoints of a sheet. */
@@ -21,9 +32,43 @@ export class RatesApi {
     return this.http.get<Rate[]>(this.base(sheetId));
   }
 
-  set(sheetId: string, rate: Rate): Observable<Rate> {
+  set(sheetId: string, rate: RateInput): Observable<Rate> {
     return this.http.put<Rate>(this.base(sheetId), rate);
   }
+}
+
+/**
+ * The rate of a grade in force on a date (yyyy-mm-dd): the one with the latest from-date on or
+ * before it, a rate with no from-date applying from the beginning of time. Null when none applies
+ * (or there is no date to judge by).
+ */
+export function rateOn(rates: readonly Rate[], grade: string, date: string | null): string | null {
+  if (date === null) return null;
+  let best: Rate | null = null;
+  for (const r of rates) {
+    if (r.grade !== grade) continue;
+    if (r.from !== null && r.from > date) continue;
+    if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best?.rate ?? null;
+}
+
+/** A sheet's rates with one replaced or added: a grade and from-date that exist are replaced. */
+export function withRate(rates: readonly Rate[], saved: Rate): Rate[] {
+  return [...rates.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved].sort(
+    (a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''),
+  );
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Whether an entered from-date is blank or a yyyy-mm-dd date. */
+export function validFrom(from: string): boolean {
+  const t = from.trim();
+  if (!t) return true;
+  if (!DATE.test(t)) return false;
+  const d = new Date(t + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 }
 
 const RATE = /^\d{1,3}(\.\d{1,2})?$/;

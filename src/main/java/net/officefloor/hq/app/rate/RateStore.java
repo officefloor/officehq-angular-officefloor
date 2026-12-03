@@ -1,10 +1,11 @@
 package net.officefloor.hq.app.rate;
 
+import java.sql.Date;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-/** The stored rates, one per grade per sheet. */
+/** The stored rates: per sheet, per grade, one per from-date (a null from-date: from the start). */
 @Service
 public class RateStore {
 
@@ -14,17 +15,28 @@ public class RateStore {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's rates, by grade. */
+    /** The sheet's rates, by grade then from-date (the one from the start first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT grade, rate FROM grade_rate WHERE sheet_id = ? ORDER BY grade",
-                (rs, i) -> new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString()), sheetId);
+        return jdbc.query("SELECT grade, rate, from_date FROM grade_rate WHERE sheet_id = ? "
+                + "ORDER BY grade, from_date NULLS FIRST",
+                (rs, i) -> {
+                    Date from = rs.getDate(3);
+                    return new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            from == null ? null : from.toLocalDate().toString());
+                }, sheetId);
     }
 
-    /** Set (or replace) a grade's rate. */
+    /** Set a grade's rate from a date, replacing any rate of that grade from that same date. */
     public Rate set(String sheetId, RateFields fields) {
-        jdbc.update("MERGE INTO grade_rate (sheet_id, grade, rate) KEY (sheet_id, grade) VALUES (?, ?, ?)",
-                sheetId, fields.grade(), fields.rate());
-        return new Rate(fields.grade(), fields.rate().toPlainString());
+        Date from = fields.from() == null ? null : Date.valueOf(fields.from());
+        int n = jdbc.update("UPDATE grade_rate SET rate = ? WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ?", fields.rate(), sheetId, fields.grade(), from);
+        if (n == 0) {
+            jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)",
+                    sheetId, fields.grade(), fields.rate(), from);
+        }
+        return new Rate(fields.grade(), fields.rate().toPlainString(),
+                fields.from() == null ? null : fields.from().toString());
     }
 
     /** Remove every rate (test reset). */

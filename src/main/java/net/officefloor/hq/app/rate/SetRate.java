@@ -9,7 +9,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-/** PUT /api/sheets/{sheetId}/rates: set a grade's rate, audit it and answer with it. */
+/** PUT /api/sheets/{sheetId}/rates: set a grade's rate (from a date, if given), audit it and answer with it. */
 public class SetRate {
     public void set(@PathVariable("sheetId") String sheetId, @Val RateFields fields, RateStore store,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
@@ -17,7 +17,7 @@ public class SetRate {
         String sheet = SheetIds.check(sheetId);
         Rate saved = store.set(sheet, fields);
         audit.record("RATE_SET sheet=" + sheet + " by=" + SignedInUser.name(user) + " grade=" + saved.grade()
-                + " rate=" + saved.rate());
+                + " rate=" + saved.rate() + (saved.from() == null ? "" : " from=" + saved.from()));
         response.send(saved);
     }
 }

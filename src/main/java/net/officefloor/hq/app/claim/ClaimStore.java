@@ -78,13 +78,16 @@ public class ClaimStore {
     }
 
     /**
-     * A claim's due as it stands now: its amount times its person's grade rate divided by 100, rounded
-     * half up to cents; null when the grade has no rate.
+     * A claim's due as it stands now: its amount times the rate of its person's grade in force on the
+     * claim's date (the one with the latest from-date on or before it; no from-date applies from the
+     * start) divided by 100, rounded half up to cents; null when no rate applies.
      */
     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
         List<java.math.BigDecimal> rate = jdbc.query("SELECT r.rate FROM person p JOIN grade_rate r "
-                + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ?",
-                (rs, i) -> rs.getBigDecimal(1), claim.personId(), sheetId);
+                + "ON r.sheet_id = p.sheet_id AND r.grade = p.grade WHERE p.id = ? AND p.sheet_id = ? "
+                + "AND (r.from_date IS NULL OR r.from_date <= ?) ORDER BY r.from_date DESC NULLS LAST LIMIT 1",
+                (rs, i) -> rs.getBigDecimal(1), claim.personId(), sheetId,
+                java.sql.Date.valueOf(java.time.LocalDate.parse(claim.date())));
         if (rate.isEmpty()) {
             return null;
         }

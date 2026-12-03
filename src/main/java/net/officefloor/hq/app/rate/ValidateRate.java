@@ -1,6 +1,10 @@
 package net.officefloor.hq.app.rate;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
@@ -12,6 +16,8 @@ public class ValidateRate {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern RATE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final BigDecimal MAX = new BigDecimal("100");
+    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+            .withResolverStyle(ResolverStyle.STRICT);
 
     public void validate(@RequestBody RateRequest request, Out<RateFields> fields)
             throws InvalidSheetRequestException {
@@ -26,6 +32,15 @@ public class ValidateRate {
         if (!RATE.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
             throw new InvalidSheetRequestException("Enter a rate from 0.00 to 100.00 with up to two decimals.");
         }
-        fields.set(new RateFields(grade, new BigDecimal(rate).setScale(2)));
+        String rawFrom = request.from() == null ? "" : request.from().trim();
+        LocalDate from = null;
+        if (!rawFrom.isEmpty()) {
+            try {
+                from = LocalDate.parse(rawFrom, ISO);
+            } catch (DateTimeParseException e) {
+                throw new InvalidSheetRequestException("Enter a from-date as yyyy-mm-dd.");
+            }
+        }
+        fields.set(new RateFields(grade, new BigDecimal(rate).setScale(2), from));
     }
 }
