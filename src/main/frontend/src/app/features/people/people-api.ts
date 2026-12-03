@@ -53,6 +53,12 @@ export interface QuickAddResult {
   claim: Claim;
 }
 
+/** A paste done: how many claims were added, and the claims in the order of their lines. */
+export interface PasteResult {
+  added: number;
+  claims: Claim[];
+}
+
 /** The person as stored now, when a save was refused because someone else saved them first. */
 export function conflictCurrent(e: unknown): Person | null {
   if (e instanceof HttpErrorResponse && e.status === 409) {
@@ -102,6 +108,11 @@ export class PeopleApi {
   /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */
   quickAdd(sheetId: string, input: { name: string; amount: string }): Observable<QuickAddResult> {
     return this.http.post<QuickAddResult>(`/api/sheets/${encodeURIComponent(sheetId)}/quick-add`, input);
+  }
+
+  /** A DRAFT claim per line of name,amount,date,note, all or none. */
+  paste(sheetId: string, text: string): Observable<PasteResult> {
+    return this.http.post<PasteResult>(`/api/sheets/${encodeURIComponent(sheetId)}/paste`, { text });
   }
 
   update(sheetId: string, id: number, person: PersonInput): Observable<Person> {

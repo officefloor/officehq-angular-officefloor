@@ -91,6 +91,23 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <form data-testid="paste-form" aria-label="Paste claims" (submit)="pasteSubmit($event)">
+        <label for="paste-claims">Paste claims (one per line: name,amount,date,note)</label>
+        <textarea
+          id="paste-claims"
+          data-testid="paste-claims"
+          rows="4"
+          [value]="pasteText()"
+          (input)="pasteText.set(asValue($event)); pasteError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="paste-submit">Add pasted claims</button>
+        @if (pasteAdded() !== null) {
+          <span role="status">Added: <strong data-testid="paste-added">{{ pasteAdded() }}</strong></span>
+        }
+        @if (pasteError(); as err) {
+          <p role="alert" data-testid="paste-error">{{ err }}</p>
+        }
+      </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdue().count }}</strong></p>
@@ -420,6 +437,11 @@ export class People {
   protected readonly quickError = signal<string | null>(null);
   /** A quick-add is waiting for its answer: a second submit is ignored until it comes. */
   private quickBusy = false;
+  protected readonly pasteText = signal('');
+  /** How many the last paste added; gone while the next one runs. */
+  protected readonly pasteAdded = signal<number | null>(null);
+  protected readonly pasteError = signal<string | null>(null);
+  private pasteBusy = false;
   private readonly selection = inject(ClaimSelection);
   /** The counts of the last bulk open; gone while the next one runs. */
   protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
@@ -509,6 +531,9 @@ export class People {
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
+      this.pasteText.set('');
+      this.pasteAdded.set(null);
+      this.pasteError.set(null);
       this.selection.clear();
       this.bulkOpenResult.set(null);
       this.bulkOpenError.set(null);
@@ -835,6 +860,34 @@ export class People {
         this.quickBusy = false;
         if (this.session.sheetId() !== sheet) return;
         this.quickError.set(errorText(e));
+      },
+    });
+  }
+
+  /** Paste: a DRAFT claim per line, all added or none (the refusal shows on the box). */
+  protected pasteSubmit(event: Event): void {
+    event.preventDefault();
+    if (this.pasteBusy) return;
+    this.pasteAdded.set(null);
+    this.pasteError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.pasteError.set('Load a sheet first.');
+      return;
+    }
+    this.pasteBusy = true;
+    this.api.paste(sheet, this.pasteText()).subscribe({
+      next: (r) => {
+        this.pasteBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const c of r.claims) this.claimSaved(c);
+        this.pasteText.set('');
+        this.pasteAdded.set(r.added);
+      },
+      error: (e: unknown) => {
+        this.pasteBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.pasteError.set(errorText(e));
       },
     });
   }

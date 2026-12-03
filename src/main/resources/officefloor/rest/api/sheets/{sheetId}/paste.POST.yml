@@ -1,0 +1,6 @@
+validate:
+  class: net.officefloor.hq.app.paste.ValidatePaste
+  next: paste
+paste:
+  class: net.officefloor.hq.app.paste.PasteClaims
+  govern: [ transaction ]
