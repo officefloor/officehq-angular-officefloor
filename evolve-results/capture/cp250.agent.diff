@@ -1,0 +1,151 @@
+diff --git a/src/main/frontend/src/app/features/settings/policy-versions.ts b/src/main/frontend/src/app/features/settings/policy-versions.ts
+index 07b524eb4..dda7c365d 100644
+--- a/src/main/frontend/src/app/features/settings/policy-versions.ts
++++ b/src/main/frontend/src/app/features/settings/policy-versions.ts
+@@ -12,6 +12,8 @@ interface PolicyVersion {
+   value: string | null;
+   /** The number of the sheet's claims under this version. */
+   claims: number;
++  /** The due of this version's claims that count, added up (two decimals). */
++  dueTotal: string;
+ }
+ 
+ /** Shows the sheet's policy versions on request: one line per version, oldest first. */
+@@ -19,6 +21,7 @@ interface PolicyVersion {
+   selector: 'app-policy-versions',
+   template: `
+     <button type="button" data-testid="policy-show" (click)="show()">Show policy versions</button>
++    <button type="button" data-testid="export-policy" (click)="exportCsv()">Export policy versions as CSV</button>
+     @if (error()) {
+       <p role="alert" data-testid="policy-error">{{ error() }}</p>
+     }
+@@ -62,4 +65,34 @@ export class PolicyVersions {
+       if (token === this.request) this.error.set('The policy versions could not be read.');
+     }
+   }
++
++  /** Downloads the policy versions as CSV: version,from,key,value,claims,due-total, oldest first. */
++  protected async exportCsv(): Promise<void> {
++    this.error.set('');
++    await this.session.settled();
++    const sheet = this.session.sheet();
++    if (!sheet) return;
++    let versions: PolicyVersion[];
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ versions: PolicyVersion[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/policy-versions`),
++      );
++      versions = res.versions;
++    } catch {
++      this.error.set('The policy versions could not be read.');
++      return;
++    }
++    const lines = [['version', 'from', 'key', 'value', 'claims', 'due-total']];
++    for (const v of versions) {
++      lines.push([String(v.version), v.from ?? '', v.key, v.value ?? '', String(v.claims), v.dueTotal]);
++    }
++    const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
++    const csv = lines.map((l) => l.map(field).join(',') + '\n').join('');
++    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `policy-versions-${sheet.id}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/LoadPolicyVersions.java b/src/main/java/net/officefloor/hq/app/settings/LoadPolicyVersions.java
+index 74552f795..d9a68f2a8 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/LoadPolicyVersions.java
++++ b/src/main/java/net/officefloor/hq/app/settings/LoadPolicyVersions.java
+@@ -1,12 +1,67 @@
+ package net.officefloor.hq.app.settings;
+ 
++import java.math.BigDecimal;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.statement.Dues;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** A sheet's policy versions with their claim counts (GET /api/sheets/{sheetId}/policy-versions). */
++/**
++ * A sheet's policy versions with their claim counts and the due of their claims that count, added up
++ * (GET /api/sheets/{sheetId}/policy-versions).
++ */
+ public class LoadPolicyVersions {
+-    public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings,
+-            Out<PolicyVersionsResponse> out) {
+-        out.set(new PolicyVersionsResponse(settings.policyVersionLines(sheetId.trim())));
++    public void load(@PathVariable("sheetId") String sheetId, SettingsRepository settings, ClaimRepository claims,
++            PersonRepository people, RateRepository rates, SheetRepository sheets, Out<PolicyVersionsResponse> out) {
++        String id = sheetId.trim();
++        List<PolicyVersionResponse> versions = settings.policyVersionLines(id);
++        BigDecimal[] totals = new BigDecimal[versions.size() + 1];
++        if (!versions.isEmpty()) {
++            Dues dues = new Dues(rates.effective(id), settings.floors(id),
++                    settings.late(id, sheets.today(id).orElse(null)), claims.numberDates(id));
++            Map<Long, PersonResponse> byId = new HashMap<>();
++            for (PersonResponse p : people.list(id)) {
++                byId.put(p.id(), p);
++            }
++            for (ClaimResponse c : claims.list(id)) {
++                if (!Dues.counts(c)) {
++                    continue;
++                }
++                int under = 0;
++                for (PolicyVersionResponse v : versions) {
++                    if (v.from() == null || (c.date() != null && v.from().compareTo(c.date()) <= 0)) {
++                        under++;
++                    }
++                }
++                if (under == 0) {
++                    continue;
++                }
++                PersonResponse p = byId.get(c.personId());
++                if (p == null) {
++                    continue;
++                }
++                BigDecimal d = dues.due(c, p.grades());
++                if (d != null) {
++                    totals[under] = totals[under] == null ? d : totals[under].add(d);
++                }
++            }
++        }
++        List<PolicyVersionResponse> lines = new ArrayList<>();
++        for (PolicyVersionResponse v : versions) {
++            BigDecimal t = v.version() < totals.length && totals[v.version()] != null ? totals[v.version()]
++                    : BigDecimal.ZERO;
++            lines.add(new PolicyVersionResponse(v.version(), v.from(), v.key(), v.value(), v.claims(),
++                    t.setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString()));
++        }
++        out.set(new PolicyVersionsResponse(lines));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/PolicyVersionResponse.java b/src/main/java/net/officefloor/hq/app/settings/PolicyVersionResponse.java
+index 42358fd73..ade2be93c 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/PolicyVersionResponse.java
++++ b/src/main/java/net/officefloor/hq/app/settings/PolicyVersionResponse.java
+@@ -1,5 +1,12 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** A policy version: its number, from-date (yyyy-mm-dd; null: none), the setting changed, its value and its claim count. */
+-public record PolicyVersionResponse(int version, String from, String key, String value, int claims) {
++/**
++ * A policy version: its number, from-date (yyyy-mm-dd; null: none), the setting changed, its value, its claim count
++ * and the due of those of its claims that count, added up (two decimals).
++ */
++public record PolicyVersionResponse(int version, String from, String key, String value, int claims, String dueTotal) {
++
++    public PolicyVersionResponse(int version, String from, String key, String value, int claims) {
++        this(version, from, key, value, claims, "0.00");
++    }
+ }
