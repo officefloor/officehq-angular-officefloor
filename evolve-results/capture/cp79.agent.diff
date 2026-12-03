@@ -1,0 +1,348 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index d245b85f5..3c758595e 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -68,6 +68,8 @@ export interface Settings {
+   permissions: Record<string, string>;
+   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
+   graceDays: string | null;
++  /** The default date (yyyy-mm-dd) of a new claim in place of the sheet's today; null: off. */
++  entryDate: string | null;
+   /** Every delegation of the steward role made on the sheet, in the order made. */
+   delegations: Delegation[];
+ }
+@@ -106,6 +108,8 @@ export interface SettingsChange {
+   permissions: Record<string, string>;
+   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
+   graceDays: string | null;
++  /** The default date of a new claim (yyyy-mm-dd); blank: off (the sheet's today); null: left as it is. */
++  entryDate: string | null;
+ }
+ 
+ /** The roles and settings endpoints of a sheet. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 09bc2ebad..66f1d6e0d 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+ const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
+ const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, delegations: [] };
++const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [] };
+ const GRADE_TERMS = ['A', 'B', 'C'] as const;
+ type Grade = (typeof GRADE_TERMS)[number];
+ /** The settings recorded from a from-date. */
+@@ -136,6 +136,14 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+           (focus)="graceDaysDirty = true"
+           (input)="graceDays.set(asValue($event)); graceDaysDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-entry-date">Entry date (yyyy-mm-dd; the default date of a new claim; blank: off, the sheet's today)</label>
++        <input
++          id="setting-entry-date"
++          data-testid="setting-entry-date"
++          [value]="entryDate()"
++          (focus)="entryDateDirty = true"
++          (input)="entryDate.set(asValue($event)); entryDateDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-cap">Cap (the most a person's due-total can be; blank: none)</label>
+         <input
+           id="setting-cap"
+@@ -212,6 +220,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
+       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
+       <p>Grace days: <strong data-testid="setting-grace-days-current">{{ current().graceDays ?? '' }}</strong></p>
++      <p>Entry date: <strong data-testid="setting-entry-date-current">{{ current().entryDate ?? '' }}</strong></p>
+       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
+       <p>Proof threshold in force: <strong data-testid="setting-proof-threshold-current">{{ inForce().proofThreshold ?? '' }}</strong></p>
+       <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{{ inForce().noteThreshold ?? '' }}</strong></p>
+@@ -336,6 +345,7 @@ export class Settings {
+   protected readonly policyDate = signal('');
+   protected readonly periodNumberingFrom = signal('');
+   protected readonly graceDays = signal('');
++  protected readonly entryDate = signal('');
+   protected readonly cap = signal('');
+   protected readonly proofThreshold = signal('');
+   protected readonly noteThreshold = signal('');
+@@ -348,6 +358,7 @@ export class Settings {
+   protected policyDateDirty = false;
+   protected periodNumberingFromDirty = false;
+   protected graceDaysDirty = false;
++  protected entryDateDirty = false;
+   protected capDirty = false;
+   protected proofThresholdDirty = false;
+   protected noteThresholdDirty = false;
+@@ -403,6 +414,8 @@ export class Settings {
+     this.session.setLatePct(s.latePct);
+     this.graceDays.set(s.graceDays ?? '');
+     this.graceDaysDirty = false;
++    this.entryDate.set(s.entryDate ?? '');
++    this.entryDateDirty = false;
+     this.cap.set(s.cap ?? '');
+     this.capDirty = false;
+     this.session.setCap(s.cap);
+@@ -506,6 +519,11 @@ export class Settings {
+       this.settingsError.set('Enter grace days as a whole number of days (0 or more), or leave it blank.');
+       return;
+     }
++    const entryDate = this.entryDate().trim();
++    if (this.entryDateDirty && entryDate && !DATE.test(entryDate)) {
++      this.settingsError.set('Enter an entry date as yyyy-mm-dd, or leave it blank.');
++      return;
++    }
+     const cap = this.cap().trim();
+     if (this.capDirty && cap && !LIMIT.test(cap)) {
+       this.settingsError.set('Enter a cap with up to two decimals, or leave it blank.');
+@@ -542,7 +560,7 @@ export class Settings {
+     const permTouched = Object.keys(permissions).length > 0;
+     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
+     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
+-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !gradeTouched && !this.capDirty
++      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.entryDateDirty && !gradeTouched && !this.capDirty
+       && !this.proofThresholdDirty && !this.noteThresholdDirty && !permTouched) return;
+     this.savingSettings = true;
+     this.api.save(sheet, {
+@@ -570,6 +588,7 @@ export class Settings {
+       noteThresholdFrom: from('note-threshold', this.noteThresholdDirty),
+       permissions,
+       graceDays: this.graceDaysDirty ? graceDays : null,
++      entryDate: this.entryDateDirty ? entryDate : null,
+     }).subscribe({
+       next: (s) => {
+         this.savingSettings = false;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java b/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
+index ebac5c5d9..fe48cbe69 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/CreateClaim.java
+@@ -17,13 +17,14 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ public class CreateClaim {
+     public void create(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @Val ClaimFields fields, ClaimStore store, PeriodStore periods, SheetStore sheets, PersonStore people,
++            net.officefloor.hq.app.settings.SettingsStore settings,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+             ObjectResponse<Claim> response)
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         long person = Ids.parse(personId, ClaimStore.NO_PERSON);
+         ClaimFields dated = fields.date() != null ? fields
+-                : fields.dated(sheets.today(sheet));
++                : fields.dated(settings.claimDate(sheet)); // the entry date while set, else the sheet's today
+         periods.refuseIfClosed(sheet, dated.date());
+         people.refuseIfRetiredBefore(sheet, person, dated.date());
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java b/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java
+index 9858a72e3..2cc23be22 100644
+--- a/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java
+@@ -31,11 +31,12 @@ public class PasteClaims {
+ 
+     public void paste(@PathVariable("sheetId") String sheetId, @Val PasteLines lines, PersonStore people,
+             ClaimStore claims, PeriodStore periods, SheetStore sheets,
++            net.officefloor.hq.app.settings.SettingsStore settings,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+             ObjectResponse<PasteResult> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         String by = SignedInUser.name(user);
+-        LocalDate today = sheets.today(sheet);
++        LocalDate today = settings.claimDate(sheet); // the entry date while set, else the sheet's today
+ 
+         List<Planned> planned = new ArrayList<>();
+         for (PasteLine line : lines.lines()) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java b/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
+index 101fe2256..688860093 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
+@@ -19,15 +19,20 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * POST /api/sheets/{sheetId}/people/bulk-grade: give each selected person, in list order (the order
+  * they were added), the grade from the from-date, exactly as the person form would (keeping their
+  * name and terms), each audited and rolled up as a single edit is. The grade and date are checked
+- * first: when invalid, or nobody is selected, nothing is written.
++ * first: when invalid, or nobody is selected, nothing is written. Refused on an archived sheet; for a
++ * viewer it changes nobody (a count of 0), writing nothing.
+  */
+ public class BulkGradePeople {
+     public void grade(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
+             PersonStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
+-            Audit audit, Rollup rollup, ObjectResponse<BulkGradeResult> response)
++            Audit audit, Rollup rollup, net.officefloor.hq.app.settings.SettingsStore settings,
++            ObjectResponse<BulkGradeResult> response)
+             throws InvalidSheetRequestException, PersonConflictException {
+         String sheet = SheetIds.check(sheetId);
+         String by = SignedInUser.name(user);
++        if (settings.isArchived(sheet)) {
++            throw new InvalidSheetRequestException("The sheet is archived: nothing on it can be changed.");
++        }
+         Set<Long> ids = new LinkedHashSet<>();
+         if (request != null && request.ids() != null) {
+             for (Long id : request.ids()) {
+@@ -46,6 +51,11 @@ public class BulkGradePeople {
+         if (found.isEmpty()) {
+             throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
+         }
++        // a viewer changes nobody: the bulk grade answers that none was changed, writing nothing
++        if (settings.isViewer(sheet, by)) {
++            response.send(new BulkGradeResult(0, List.of()));
++            return;
++        }
+         List<Person> changed = new ArrayList<>();
+         for (Person p : found) {
+             PersonFields fields = new PersonFields(p.name(), check.grade(), check.gradeFrom(), null, p.terms());
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quickadd/QuickAdd.java
+index 28a1b27b5..8b6d00a0e 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/QuickAdd.java
+@@ -27,11 +27,12 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ public class QuickAdd {
+     public void add(@PathVariable("sheetId") String sheetId, @Val QuickAddFields fields, PersonStore people,
+             ClaimStore claims, PeriodStore periods, SheetStore sheets,
++            net.officefloor.hq.app.settings.SettingsStore settings,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+             ObjectResponse<QuickAddResult> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         String by = SignedInUser.name(user);
+-        LocalDate today = sheets.today(sheet);
++        LocalDate today = settings.claimDate(sheet); // the entry date while set, else the sheet's today
+         periods.refuseIfClosed(sheet, today);
+ 
+         Person person = people.findByName(sheet, fields.person().name());
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+index 6ba0dfb63..98ca61b13 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+@@ -145,6 +145,16 @@ public class SaveSettings {
+             }
+             grace = Integer.parseInt(rawGrace);
+         }
++        String rawEntry = request == null || request.entryDate() == null ? null : request.entryDate().trim();
++        java.time.LocalDate entryDate = null;
++        if (rawEntry != null && !rawEntry.isEmpty()) {
++            try {
++                entryDate = java.time.LocalDate.parse(rawEntry, java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd")
++                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidSheetRequestException("Enter an entry date as yyyy-mm-dd, or leave it blank.");
++            }
++        }
+         // each permission entry: a comma separated list of roles (clerk, steward); blank keeps the standing rule
+         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+         java.util.Map<String, String> rawPerms = request == null || request.permissions() == null ? java.util.Map.of()
+@@ -256,6 +266,12 @@ public class SaveSettings {
+             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.GRACE_DAYS
+                     + " value=" + (grace == null ? "" : String.valueOf(grace)));
+         }
++        // the entry date only decides the default date of a new claim: it moves no figure, so no roll-up lines follow
++        if (rawEntry != null) {
++            store.setEntryDate(sheet, entryDate);
++            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ENTRY_DATE
++                    + " value=" + (entryDate == null ? "" : entryDate.toString()));
++        }
+         response.send(store.load(sheet));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Settings.java b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+index f038a821d..47c2fecbc 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Settings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+@@ -2,10 +2,10 @@ package net.officefloor.hq.app.settings;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none). */
++/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none), and the entry date (yyyy-mm-dd; null: off — a new claim defaults to the sheet's today). */
+ public record Settings(List<Role> roles, String clerkLimit, String floor, String terms, String latePct,
+         String policyDate, String periodNumberingFrom, String termsA, String termsB, String termsC, String cap, String proofThreshold,
+         java.util.Map<String, List<SettingsStore.DatedValue>> dated,
+         java.util.Map<String, String> permissions, String graceDays, List<Delegation> delegations,
+-        String noteThreshold) {
++        String noteThreshold, String entryDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index 74f400ae3..df02b6fd2 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -1,10 +1,10 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. */
++/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. The entry date (yyyy-mm-dd; blank: off). */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         String termsA, String termsB, String termsC, String cap,
+         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
+         String termsBFrom, String termsCFrom, String capFrom, String proofThreshold, String proofThresholdFrom,
+         java.util.Map<String, String> permissions, String graceDays,
+-        String noteThreshold, String noteThresholdFrom) {
++        String noteThreshold, String noteThresholdFrom, String entryDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index b1b3ce6e6..ecd2fc93d 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -43,6 +43,9 @@ public class SettingsStore {
+     /** Whole days after a period's to-date before a today change closes it; blank: off (not dated). */
+     public static final String GRACE_DAYS = "grace-days";
+ 
++    /** The default date of a new claim in place of the sheet's today; blank: off (not dated). */
++    public static final String ENTRY_DATE = "entry-date";
++
+     /** The actions whose roles the permission matrix sets (key perm-<action>; not dated). */
+     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+     /** The standing rule of each action: the roles that may do it while its entry is blank. */
+@@ -88,7 +91,8 @@ public class SettingsStore {
+                 gradeTermsText(sheetId, "C", today), cap == null ? null : cap.toPlainString(),
+                 proofThreshold == null ? null : proofThreshold.toPlainString(), dated, permissions(sheetId),
+                 graceDays(sheetId) == null ? null : String.valueOf(graceDays(sheetId)), delegations(sheetId),
+-                noteThreshold == null ? null : noteThreshold.toPlainString());
++                noteThreshold == null ? null : noteThreshold.toPlainString(),
++                entryDate(sheetId) == null ? null : entryDate(sheetId).toString());
+     }
+ 
+     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
+@@ -316,6 +320,26 @@ public class SettingsStore {
+                 + "VALUES (?, ?, ?)", sheetId, GRACE_DAYS, days == null ? null : String.valueOf(days));
+     }
+ 
++    /** The entry date; null when blank (off). */
++    public LocalDate entryDate(String sheetId) {
++        List<String> found = jdbc.query(
++                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
++                (rs, i) -> rs.getString(1), sheetId, ENTRY_DATE);
++        String v = found.isEmpty() ? null : found.get(0);
++        return v == null || v.isEmpty() ? null : LocalDate.parse(v);
++    }
++
++    public void setEntryDate(String sheetId, LocalDate date) {
++        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
++                + "VALUES (?, ?, ?)", sheetId, ENTRY_DATE, date == null ? null : date.toString());
++    }
++
++    /** The default date of a new claim: the entry date while it is set, else the sheet's today. */
++    public LocalDate claimDate(String sheetId) {
++        LocalDate entry = entryDate(sheetId);
++        return entry != null ? entry : sheets.today(sheetId);
++    }
++
+     /** The cap in force on the sheet's today (two decimals): the most a person's due-total can be; null when there is none. */
+     public BigDecimal cap(String sheetId) {
+         return history(sheetId, CAP).decimalOn(sheets.today(sheetId), null);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+index 0c8417220..323f4c308 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+@@ -1,6 +1,3 @@
+-guard:
+-  class: net.officefloor.hq.app.settings.RefuseViewer
+-  next: grade
+ grade:
+   class: net.officefloor.hq.app.person.BulkGradePeople
+   govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml
+index dd17aedbf..d7874e691 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml
+@@ -1,3 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: watch
+ watch:
+   class: net.officefloor.hq.app.person.WatchPerson
+   govern: [ transaction ]
