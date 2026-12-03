@@ -45,10 +45,11 @@ public final class ClaimStatus {
 
     /**
      * Whether a person's claim counts in the live totals: a SETTLED one always; an OPEN or PENDING one
-     * unless it is dated within one of the person's holds and not bound by a statement.
+     * unless it is dated within one of the person's holds and not bound by a statement, or (OPEN) it is
+     * deferred to a date after the sheet's today (yyyy-mm-dd).
      */
-    public static boolean counts(Claim c, net.officefloor.hq.app.person.Person p) {
-        return counts(c.status(), p.heldOn(c.date()) && !bound(c));
+    public static boolean counts(Claim c, net.officefloor.hq.app.person.Person p, String today) {
+        return !c.deferredOn(today) && counts(c.status(), p.heldOn(c.date()) && !bound(c));
     }
 
     /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */

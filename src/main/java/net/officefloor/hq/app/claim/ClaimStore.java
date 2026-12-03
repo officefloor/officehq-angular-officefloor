@@ -32,14 +32,15 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6), rs.getString(7),
                 due(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
                 due(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
-                rs.getDate(14).toLocalDate().toString(), List.of());
+                rs.getDate(14).toLocalDate().toString(),
+                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), List.of());
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -94,6 +95,10 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(
                     "Only a steward can " + (approving ? "approve" : "reject") + " a pending claim.");
         }
+        if (ClaimStatus.SETTLED.equals(transition.to()) && claim.deferredOn(sheets.today(sheetId).toString())) {
+            throw new InvalidSheetRequestException(
+                    "This claim is deferred until " + claim.deferredUntil() + ": it cannot be settled before then.");
+        }
         if (approving && user.equals(claim.openedBy())) {
             throw new InvalidSheetRequestException("The user who opened a claim cannot approve it.");
         }
@@ -131,9 +136,46 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), List.of());
+                claim.dueBy(), claim.deferredUntil(), List.of());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
+    }
+
+    /** The sheet's today. */
+    public java.time.LocalDate today(String sheetId) {
+        return sheets.today(sheetId);
+    }
+
+    /** A deferral: the claim as it was and as it is now. */
+    public record Deferred(Claim before, Claim after) {
+    }
+
+    /**
+     * Defer an OPEN claim on the sheet to a date after the sheet's today: until then it counts in no total,
+     * is not overdue, cannot be settled and is not bound by a statement. Refused (nothing written) when
+     * there is no such claim, it is not OPEN, or the date is not after the sheet's today.
+     */
+    public Deferred defer(String sheetId, long id, java.time.LocalDate until) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        String refusal = "Only an open claim can be deferred.";
+        if (!ClaimStatus.OPEN.equals(claim.status())) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        java.time.LocalDate today = sheets.today(sheetId);
+        if (!until.isAfter(today)) {
+            throw new InvalidSheetRequestException("Defer a claim to a date after the sheet's today (" + today + ").");
+        }
+        int n = jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                Date.valueOf(until), id, sheetId, ClaimStatus.OPEN);
+        if (n != 1) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        return new Deferred(withLog(sheetId, claim), find(sheetId, id));
     }
 
     /** A re-settle: the claim as it was and as it is now. */
@@ -158,7 +200,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), List.of());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), List.of());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -167,7 +209,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), List.of());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), List.of());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -389,7 +431,7 @@ public class ClaimStore {
     private static Claim claim(long id, long personId, ClaimFields fields, String status, String number,
             String due, String openedBy, boolean stated, String statedDue, long listed, String dueBy) {
         return new Claim(id, personId, fields.amount().setScale(2).toPlainString(), fields.date().toString(),
-                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, List.of());
+                fields.note(), status, number, due, openedBy, stated, statedDue, fields.corrects(), listed, dueBy, null, List.of());
     }
 
     /**

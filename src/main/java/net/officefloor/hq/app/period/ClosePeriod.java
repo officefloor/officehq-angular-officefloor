@@ -35,10 +35,11 @@ public class ClosePeriod {
             personTotals.put(p.id(), BigDecimal.ZERO.setScale(2));
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
+        String today = claims.today(sheet).toString();
         for (Claim c : claims.list(sheet)) {
             LocalDate date = LocalDate.parse(c.date());
             Person person = onSheet.get(c.personId());
-            if (person == null || !ClaimStatus.counts(c, person) || date.isBefore(from) || date.isAfter(to)) {
+            if (person == null || !ClaimStatus.counts(c, person, today) || date.isBefore(from) || date.isAfter(to)) {
                 continue;
             }
             BigDecimal figure = claims.shown(sheet, c);

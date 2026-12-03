@@ -78,7 +78,7 @@ public class Rollup {
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             boolean anyFigure = false;
             for (Claim c : claimList) {
-                if (c.personId() != p.id() || !ClaimStatus.counts(c, p)) {
+                if (c.personId() != p.id() || !ClaimStatus.counts(c, p, today)) {
                     continue;
                 }
                 claimed = claimed.add(new BigDecimal(c.amount()));
@@ -134,7 +134,7 @@ public class Rollup {
 
     /** Whether a claim is overdue: OPEN or PENDING and due by a date before the sheet's today. */
     private static boolean overdue(Claim c, String today) {
-        return ClaimStatus.open(c.status()) && c.dueBy() != null && c.dueBy().compareTo(today) < 0;
+        return ClaimStatus.open(c.status()) && !c.deferredOn(today) && c.dueBy() != null && c.dueBy().compareTo(today) < 0;
     }
 
     /** The figure under a claim's late charge: settled due, else stated due, else live due (at least the floor); null when none. */

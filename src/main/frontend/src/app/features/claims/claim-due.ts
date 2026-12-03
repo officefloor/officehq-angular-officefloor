@@ -1,4 +1,4 @@
-import { Claim, HoldSpan, counts, heldBy, isCorrection, isOpen, toCents } from './claims-api';
+import { Claim, HoldSpan, counts, heldBy, isCorrection, isDeferred, isOpen, toCents } from './claims-api';
 import { GradeFrom, Rate, dueCents, gradeOn, rateOn } from '../rates/rates-api';
 
 /** The floor in cents in force on a claim's date (yyyy-mm-dd). */
@@ -95,7 +95,7 @@ export function personDueCents(
   late: LateTerms,
   holds: readonly HoldSpan[] = [],
 ): number | null {
-  const counted = claims.filter((c) => counts(c, heldBy(c, holds)));
+  const counted = claims.filter((c) => counts(c, heldBy(c, holds) || isDeferred(c, late.today)));
   const dues = counted.map((c) => claimDueCents(c, rates, grades, floorOn, late, claims));
   const gradeToday = gradeOn(grades, today);
   const rateToday = gradeToday === null ? null : rateOn(rates, gradeToday, today);
@@ -113,9 +113,9 @@ export function excessCents(total: number | null, capCents: number | null): numb
   return total === null || capCents === null ? 0 : Math.max(0, total - capCents);
 }
 
-/** Whether a claim is overdue: OPEN or PENDING and due by a date before the sheet's today. */
+/** Whether a claim is overdue: OPEN or PENDING, not deferred, and due by a date before the sheet's today. */
 export function isOverdue(c: Claim, today: string | null): boolean {
-  return isOpen(c) && today !== null && c.dueBy < today;
+  return isOpen(c) && today !== null && !isDeferred(c, today) && c.dueBy < today;
 }
 
 /**
@@ -133,7 +133,7 @@ export function personOverdue(
   let count = 0;
   let cents = 0;
   for (const c of claims) {
-    if (!counts(c, heldBy(c, holds)) || !isOverdue(c, late.today)) continue;
+    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today)) || !isOverdue(c, late.today)) continue;
     count++;
     cents += claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
   }

@@ -48,7 +48,7 @@ public class StatementStore {
         boolean anyFigure = false;
         int counted = 0;
         for (Claim c : claims.listOfPerson(sheetId, personId)) {
-            if (ClaimStatus.counts(c, person)) {
+            if (ClaimStatus.counts(c, person, today.toString())) {
                 // the statement binds the figure under the late charge; its total shows the charge too
                 BigDecimal figure = claims.figure(sheetId, c);
                 BigDecimal shown = claims.shown(sheetId, c);

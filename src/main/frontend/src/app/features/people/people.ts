@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { GRADES, PeopleApi, Person, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
@@ -342,9 +342,9 @@ export class People {
   });
   /** Each person's holds, by person id: their OPEN claims dated within one (and not bound) count in no live total. */
   private readonly holdsById = computed(() => new Map(this.people().map((p) => [p.id, p.holds] as const)));
-  /** Whether a claim is held by one of its person's holds. */
+  /** Whether a claim is kept out of the live totals: held by one of its person's holds, or deferred. */
   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
-    return heldBy(c, holds.get(c.personId) ?? []);
+    return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
   }
   protected readonly claimedTotal = computed(() => {
     const holds = this.holdsById();

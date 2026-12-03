@@ -29,6 +29,8 @@ export interface Claim {
   listed: number;
   /** The date (yyyy-mm-dd) the claim is due by: fixed when it was created, from the terms of its person's grade on its date. */
   dueBy: string;
+  /** The date (yyyy-mm-dd) an OPEN claim was last deferred to; null when never deferred (see `isDeferred`). */
+  deferredUntil: string | null;
   /** The claim's status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
 }
@@ -56,6 +58,14 @@ export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 /** Whether a claim is open in every total: OPEN, or PENDING a steward's approval. */
 export function isOpen(c: Pick<Claim, 'status'>): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/**
+ * Whether a claim is deferred on the sheet's today: OPEN and deferred to a date after it. Until then it
+ * counts in no total, is not overdue, cannot be settled and is not bound by a statement.
+ */
+export function isDeferred(c: Pick<Claim, 'status' | 'deferredUntil'>, today: string | null): boolean {
+  return c.status === 'OPEN' && c.deferredUntil != null && today !== null && c.deferredUntil > today;
 }
 
 /** A hold on a person: from a date to a date (yyyy-mm-dd, both inclusive); null from: the start, null to: open-ended. */
@@ -151,6 +161,11 @@ export class ClaimsApi {
   /** Re-settle a SETTLED claim at the figure it would have today as an open, unbound claim (a steward only). */
   resettle(sheetId: string, id: number): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/resettle`, {});
+  }
+
+  /** Defer an OPEN claim to a date after the sheet's today. */
+  defer(sheetId: string, id: number, until: string): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/defer`, { until });
   }
 
   /** Change a claim's status; a reject carries its reason. */

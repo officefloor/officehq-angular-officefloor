@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, toCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
@@ -79,6 +79,8 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             <span>Period: <span data-testid="claim-period">{{ periodNameOf(c) }}</span></span>
             <span>Due by: <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
             <span>Overdue: <span data-testid="claim-overdue">{{ overdueOf(c) ? 'yes' : 'no' }}</span></span>
+            <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
+            <span>Deferred until: <span data-testid="claim-deferred-until">{{ deferredOf(c) ? c.deferredUntil : '' }}</span></span>
             @if (c.log?.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -100,6 +102,17 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personDueCents, per
             </button>
             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')">
               Approve<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <label [for]="'claim-defer-date-' + c.id">Defer until (yyyy-mm-dd)</label>
+            <input
+              [id]="'claim-defer-date-' + c.id"
+              data-testid="claim-defer-date"
+              placeholder="yyyy-mm-dd"
+              [value]="deferDates()[c.id] ?? ''"
+              (input)="setDeferDate(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-defer" (click)="defer(c)">
+              Defer<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
@@ -174,11 +187,13 @@ export class PersonClaims {
   protected readonly actionError = signal<{ id: number; text: string } | null>(null);
   /** The reason typed to reject each pending claim, by claim id. */
   protected readonly rejectReasons = signal<Record<number, string>>({});
+  /** The date typed to defer each claim until, by claim id. */
+  protected readonly deferDates = signal<Record<number, string>>({});
   /** The person each claim is to be moved to (a person id), by claim id. */
   protected readonly reassignTo = signal<Record<number, string>>({});
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
   protected readonly claimed = computed(() =>
-    formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()))),
+    formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()) || isDeferred(c, this.session.today()))),
   );
 
   /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
@@ -203,6 +218,42 @@ export class PersonClaims {
 
   protected overdueOf(c: Claim): boolean {
     return isOverdue(c, this.session.today());
+  }
+
+  /** Whether the claim is deferred on the sheet's today (OPEN and deferred to a date after it). */
+  protected deferredOf(c: Claim): boolean {
+    return isDeferred(c, this.session.today());
+  }
+
+  protected setDeferDate(id: number, date: string): void {
+    this.deferDates.update((d) => ({ ...d, [id]: date }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Defer an OPEN claim to the date typed for it; the server refuses any other claim, a date not after today, or a closed period. */
+  protected defer(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const until = (this.deferDates()[c.id] ?? '').trim();
+    if (!until) {
+      this.actionError.set({ id: c.id, text: 'Enter the date to defer the claim until.' });
+      return;
+    }
+    this.api.defer(sheet, c.id, until).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.deferDates.update((d) => ({ ...d, [c.id]: '' }));
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
   }
 
   /**

@@ -1,0 +1,3 @@
+defer:
+  class: net.officefloor.hq.app.claim.DeferClaim
+  govern: [ transaction ]
