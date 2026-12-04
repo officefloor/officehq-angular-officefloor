@@ -31,6 +31,11 @@ public class SettingsStore {
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
     public static final String POLICY_DATE = "policy-date";
+    /** The rounding mode (half-up or half-even) a claim dated while it is in force rounds its live figures by
+     * (dated like the floor); blank: none (the policy date decides). */
+    public static final String ROUNDING = "rounding";
+    /** The rounding modes that can be set. */
+    public static final List<String> ROUNDING_MODES = List.of("half-up", "half-even");
     /** The date from which claims opened are numbered within their period; blank: off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The most a person's due-total can be (two decimals); blank: no cap. */
@@ -74,7 +79,7 @@ public class SettingsStore {
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
             termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
-            proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"));
+            proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"), ROUNDING);
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -117,7 +122,8 @@ public class SettingsStore {
                 gradeProofThresholdText(sheetId, "B", today), gradeProofThresholdText(sheetId, "C", today),
                 pot(sheetId) == null ? null : pot(sheetId).toPlainString(), parent(sheetId),
                 String.valueOf(fiscalStartMonth(sheetId)),
-                alertThreshold(sheetId) == null ? null : alertThreshold(sheetId).toPlainString());
+                alertThreshold(sheetId) == null ? null : alertThreshold(sheetId).toPlainString(),
+                history(sheetId, ROUNDING).on(today));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */

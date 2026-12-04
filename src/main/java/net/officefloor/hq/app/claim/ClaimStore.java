@@ -646,7 +646,8 @@ public class ClaimStore {
                 ? jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ?",
                         ClaimStore::row, sheetId, claim.personId(), claim.corrects())
                 : List.of();
-        return Rounding.of(Rounding.dateOf(claim, corrected), policyDate(sheetId));
+        return Rounding.of(Rounding.dateOf(claim, corrected), policyDate(sheetId),
+                settings.history(sheetId, SettingsStore.ROUNDING));
     }
 
     private static String due(java.math.BigDecimal due) {

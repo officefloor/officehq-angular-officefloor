@@ -212,6 +212,12 @@ public class SaveSettings {
             }
             alertThreshold = new BigDecimal(rawAlert).setScale(2);
         }
+        // the rounding mode (dated): half-up or half-even; blank means none (the policy date decides)
+        String rawRounding = request == null || request.rounding() == null ? null : request.rounding().trim();
+        if (rawRounding != null && !rawRounding.isEmpty() && !SettingsStore.ROUNDING_MODES.contains(rawRounding)) {
+            throw new InvalidSheetRequestException("Enter a rounding mode of half-up or half-even, or leave it blank.");
+        }
+        java.time.LocalDate roundingFrom = from(request == null ? null : request.roundingFrom(), "rounding");
         // each permission entry: a comma separated list of roles (clerk, steward); blank keeps the standing rule
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         java.util.Map<String, String> rawPerms = request == null || request.permissions() == null ? java.util.Map.of()
@@ -304,6 +310,15 @@ public class SaveSettings {
             store.setPolicyDate(sheet, policy);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.POLICY_DATE
                     + " value=" + (policy == null ? "" : policy.toString()));
+            rollup.report(sheet, by, before);
+        }
+        if (rawRounding != null) {
+            // the rounding mode decides how live figures round, so the roll-up lines follow its audit line
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setDated(sheet, SettingsStore.ROUNDING, or(roundingFrom, today),
+                    rawRounding.isEmpty() ? null : rawRounding);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ROUNDING
+                    + " value=" + rawRounding + fromText(roundingFrom));
             rollup.report(sheet, by, before);
         }
         if (rawNumbering != null) {

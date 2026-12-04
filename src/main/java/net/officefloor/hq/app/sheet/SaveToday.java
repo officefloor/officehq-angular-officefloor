@@ -36,14 +36,14 @@ public class SaveToday {
         for (Rollup.Figures f : before.people().values()) {
             audit.record("SNAPSHOT sheet=" + id + " by=" + by + " name=" + f.name() + " due-total=" + f.dueTotal());
         }
+        store.setToday(id, today);
+        // what follows (snapshot lines, auto-closes, lock releases) is made on the new today: keep the sheet
+        // as it stood before it, so a view as of an earlier date does not see it
+        history.beforeChange(id);
         // and keep each as a snapshot line on the person: the day being left and that due-total
         for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
             people.recordSnapshot(id, e.getKey(), dayLeft, e.getValue().dueTotal());
         }
-        store.setToday(id, today);
-        // what follows (auto-closes, lock releases) is made on the new today: keep the sheet as it stood
-        // before it, so a view as of an earlier date does not see it
-        history.beforeChange(id);
         locks.releaseAll(id);
         Integer grace = settings.graceDays(id);
         if (grace != null) {

@@ -68,6 +68,7 @@ public class Rollup {
         final SettingsStore.History latePcts;
         final java.util.function.BiFunction<String, java.time.LocalDate, Integer> graceOn;
         final java.time.LocalDate policy;
+        final SettingsStore.History roundings;
 
         Context(String sheetId) {
             today = sheets.today(sheetId).toString();
@@ -87,6 +88,7 @@ public class Rollup {
                 return h == null ? null : h.daysOn(d, null);
             };
             policy = claims.policyDate(sheetId);
+            roundings = settings.history(sheetId, SettingsStore.ROUNDING);
         }
 
         String overdueFrom(Claim c, String grade) {
@@ -95,7 +97,7 @@ public class Rollup {
 
         /** A claim's due under the given rates: its figure, late charge and floor; null when none. */
         BigDecimal due(Claim c, String grade, List<Rate> under) {
-            RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy);
+            RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy, roundings);
             BigDecimal figure = figure(c, under, grade, rounding);
             if (c.due() == null && !c.correction()) {
                 // the late charge on the rate (or stated) figure, then the floor in force on its date last

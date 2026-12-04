@@ -11,13 +11,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, rounding: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
-const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
+const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
 type DatedKey = (typeof DATED_KEYS)[number];
-const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '' };
+const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '' };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
 // floor, the terms (the sheet's, and each grade's own), the late percent, the cap, the proof threshold and the note threshold — each recorded from a
@@ -135,6 +135,21 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="policyDate()"
           (focus)="policyDateDirty = true"
           (input)="policyDate.set(asValue($event)); policyDateDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-rounding">Rounding mode (half-up or half-even; claims dated while it is in force round by it; blank: none, the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          [value]="rounding()"
+          (focus)="roundingDirty = true"
+          (input)="rounding.set(asValue($event)); roundingDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-rounding-from">Rounding mode from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          [value]="fromValue()['rounding']"
+          (input)="setFrom('rounding', asValue($event))"
         />
         <label for="setting-period-numbering-from">Period numbering from (yyyy-mm-dd; claims opened on or after it are numbered within their period; blank: off)</label>
         <input
@@ -290,6 +305,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       }
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ inForce().latePct }}</strong></p>
       <p>Policy date in force: <strong data-testid="setting-policy-date-current">{{ current().policyDate ?? '' }}</strong></p>
+      <p>Rounding mode in force: <strong data-testid="setting-rounding-current">{{ inForce().rounding ?? '' }}</strong></p>
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
       <p>Grace days: <strong data-testid="setting-grace-days-current">{{ current().graceDays ?? '' }}</strong></p>
       <p>Pot: <strong data-testid="setting-pot-current">{{ current().pot ?? '' }}</strong></p>
@@ -419,6 +435,7 @@ export class Settings {
       proofThresholdA: on('proof-threshold-A'),
       proofThresholdB: on('proof-threshold-B'),
       proofThresholdC: on('proof-threshold-C'),
+      rounding: on('rounding'),
     };
   });
   protected readonly limit = signal('');
@@ -438,6 +455,7 @@ export class Settings {
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
+  protected readonly rounding = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
   protected floorDirty = false;
@@ -461,6 +479,7 @@ export class Settings {
   protected capDirty = false;
   protected proofThresholdDirty = false;
   protected noteThresholdDirty = false;
+  protected roundingDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -513,6 +532,7 @@ export class Settings {
       [this.cap, () => this.capDirty, () => (this.capDirty = true)],
       [this.proofThreshold, () => this.proofThresholdDirty, () => (this.proofThresholdDirty = true)],
       [this.noteThreshold, () => this.noteThresholdDirty, () => (this.noteThresholdDirty = true)],
+      [this.rounding, () => this.roundingDirty, () => (this.roundingDirty = true)],
     ] as const;
     const kept = plain.filter(([, dirty]) => dirty()).map(([field, , mark]) => ({ field, value: field(), mark }));
     const graded = [
@@ -592,6 +612,8 @@ export class Settings {
     this.proofThresholdDirty = false;
     this.noteThreshold.set(s.noteThreshold ?? '');
     this.noteThresholdDirty = false;
+    this.rounding.set(s.rounding ?? '');
+    this.roundingDirty = false;
     this.session.setDated(s.dated ?? {});
     this.fromValue.set(NO_FROM);
     this.permValue.set({ ...NO_PERMS, ...(s.permissions ?? {}) });
@@ -775,6 +797,11 @@ export class Settings {
       this.settingsError.set('Enter a note threshold with up to two decimals, or leave it blank.');
       return;
     }
+    const rounding = this.rounding().trim();
+    if (this.roundingDirty && rounding && rounding !== 'half-up' && rounding !== 'half-even') {
+      this.settingsError.set('Enter a rounding mode of half-up or half-even, or leave it blank.');
+      return;
+    }
     const froms = this.fromValue();
     for (const key of DATED_KEYS) {
       const f = froms[key].trim();
@@ -797,7 +824,7 @@ export class Settings {
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
       && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
-      && !this.proofThresholdDirty && !this.noteThresholdDirty && !permTouched) return;
+      && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.roundingDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -822,6 +849,8 @@ export class Settings {
       proofThresholdFrom: from('proof-threshold', this.proofThresholdDirty),
       noteThreshold: this.noteThresholdDirty ? noteThreshold : null,
       noteThresholdFrom: from('note-threshold', this.noteThresholdDirty),
+      rounding: this.roundingDirty ? rounding : null,
+      roundingFrom: from('rounding', this.roundingDirty),
       permissions,
       graceDays: this.graceDaysDirty ? graceDays : null,
       entryDate: this.entryDateDirty ? entryDate : null,

@@ -12,6 +12,8 @@ export interface LateTerms {
   policyDate: string | null;
   /** A grade's grace days in force on a date (0: none); left out: no grace. */
   graceOn?: (grade: string, date: string) => number;
+  /** The rounding mode (half-up or half-even) in force on a date; null or left out: none (the policy date decides). */
+  roundingOn?: (date: string) => string | null;
 }
 
 /**
@@ -29,17 +31,19 @@ export function overdueFrom(c: Claim, grades: readonly GradeFrom[], late: LateTe
 /**
  * Whether a claim's live figures round half up: the date it rounds by (a correction's is that of the
  * claim it corrects, found among `siblings`) is before the policy date (blank: the sheet's today).
- * On or after it they round half to even.
+ * On or after it they round half to even. A rounding mode in force on that date decides in its place.
  */
 export function roundsHalfUp(c: Claim, late: LateTerms, siblings: readonly Claim[]): boolean {
   const policy = late.policyDate ?? late.today;
-  if (policy === null) return false;
   let date = c.date;
   if (isCorrection(c) && c.corrects !== null) {
     const corrected = siblings.find((s) => s.personId === c.personId && s.number === c.corrects && s.status === 'SETTLED');
     if (corrected) date = corrected.date;
   }
-  return date < policy;
+  const mode = late.roundingOn?.(date) ?? null;
+  if (mode === 'half-up') return true;
+  if (mode === 'half-even') return false;
+  return policy !== null && date < policy;
 }
 
 /** Days in one late period. */

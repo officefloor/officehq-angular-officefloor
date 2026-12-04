@@ -84,6 +84,7 @@ export class Session {
       pctOn: (date: string) => valueOn(pcts, date) ?? DEFAULT_LATE_PCT,
       policyDate: this.policyDateState(),
       graceOn: (grade: string, date: string) => Number(valueOn(dated[`grace-${grade}`], date) || 0),
+      roundingOn: (date: string) => valueOn(dated['rounding'], date) || null,
     };
   });
 
