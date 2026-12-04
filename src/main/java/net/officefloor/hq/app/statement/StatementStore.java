@@ -31,10 +31,12 @@ public class StatementStore {
     private final SheetStore sheets;
     private final SettingsStore settings;
     private final AsOfStore history;
+    private final net.officefloor.hq.app.pool.PoolStore pools;
 
     public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings,
-            AsOfStore history) {
+            AsOfStore history, net.officefloor.hq.app.pool.PoolStore pools) {
         this.history = history;
+        this.pools = pools;
         this.settings = settings;
         this.people = people;
         this.claims = claims;
@@ -66,9 +68,16 @@ public class StatementStore {
         }
         // n/a when the grade in force today has no rate today and no counted claim has a figure
         BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today)
-                ? SettingsStore.capped(total, settings.cap(sheetId)) : null; // at most the cap
+                ? SettingsStore.capped(total, settings.cap(sheetId), cutTotal(sheetId, personId, today))
+                : null; // at most the cap less their cut total
         Person now = people.recordStatement(sheetId, person, dueTotal, today);
         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
+    }
+
+    /** The person's cut total (two decimals) across the sheet's pools on the date: the cap covers it with their due-total. */
+    private BigDecimal cutTotal(String sheetId, long personId, LocalDate on) {
+        return net.officefloor.hq.app.pool.PoolCuts.personCuts(pools.list(sheetId), settings.pot(sheetId),
+                people.list(sheetId), on.toString()).getOrDefault(personId, BigDecimal.ZERO.setScale(2));
     }
 
     private static final java.util.regex.Pattern LOG_LINE =
@@ -163,7 +172,7 @@ public class StatementStore {
         }
         boolean hasRate = history.rateOn(sheetId, history.gradeOn(sheetId, personId, asOf, asOf), asOf, asOf, Long.MAX_VALUE) != null;
         BigDecimal cap = history.setting(sheetId, SettingsStore.CAP, asOf).decimalOn(asOf, null);
-        BigDecimal dueTotal = anyFigure || hasRate ? SettingsStore.capped(total, cap) : null;
+        BigDecimal dueTotal = anyFigure || hasRate ? SettingsStore.capped(total, cap, cutTotal(sheetId, personId, asOf)) : null;
         Person now = people.recordStatement(sheetId, person, dueTotal, asOf, today);
         return new Taken(new StatementResult(now, claims.listOfPerson(sheetId, personId)), dueTotal, counted);
     }

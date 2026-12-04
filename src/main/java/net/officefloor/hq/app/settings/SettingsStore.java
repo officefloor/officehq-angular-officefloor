@@ -757,6 +757,17 @@ public class SettingsStore {
         return dueTotal == null || cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
     }
 
+    /**
+     * A due-total held to the cap less the person's cut total (not below 0.00): the cap covers their due-total plus
+     * their cut total. null (n/a) or no cap leaves it as it is; a null cut total counts as 0.00.
+     */
+    public static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, BigDecimal cutTotal) {
+        if (cap == null || cutTotal == null) {
+            return capped(dueTotal, cap);
+        }
+        return capped(dueTotal, cap.subtract(cutTotal).max(BigDecimal.ZERO).setScale(2));
+    }
+
     /** A live due raised to the floor; null (no rate) stays null. */
     public static BigDecimal floored(BigDecimal due, BigDecimal floor) {
         return due == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);

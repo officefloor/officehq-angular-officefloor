@@ -175,14 +175,20 @@ export function personScore(settledCents: number, overdueCount: number): number 
   return whole === 0 ? 0 : whole;
 }
 
-/** A due-total in cents held to the cap (cents; null: no cap); n/a (null) is not capped. */
-export function cappedCents(total: number | null, capCents: number | null): number | null {
-  return total === null || capCents === null ? total : Math.min(total, capCents);
+/**
+ * A due-total in cents held to the cap (cents; null: no cap) less the person's cut total (cents), not below 0;
+ * n/a (null) is not capped.
+ */
+export function cappedCents(total: number | null, capCents: number | null, cutCents = 0): number | null {
+  return total === null || capCents === null ? total : Math.min(total, Math.max(0, capCents - cutCents));
 }
 
-/** How far a due-total in cents is above the cap (cents; null: no cap): 0 when it is not, or it is n/a. */
-export function excessCents(total: number | null, capCents: number | null): number {
-  return total === null || capCents === null ? 0 : Math.max(0, total - capCents);
+/**
+ * How far a due-total in cents plus the person's cut total (cents) is above the cap (cents; null: no cap):
+ * 0 when it is not, or the due-total is n/a.
+ */
+export function excessCents(total: number | null, capCents: number | null, cutCents = 0): number {
+  return total === null || capCents === null ? 0 : Math.max(0, total + cutCents - capCents);
 }
 
 /**

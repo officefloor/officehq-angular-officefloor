@@ -434,6 +434,8 @@ export class PersonClaims implements OnInit {
   readonly people = input<readonly { id: number; name: string }[]>([]);
   /** The person's net part of shared claims (cents): gained as a holder, less what their own shared claims give away. */
   readonly sharePart = input<SharePart | undefined>(undefined);
+  /** The person's cut total in cents: the cap covers their due-total plus it. */
+  readonly cutCents = input(0);
   /** The ids of the claims whose editor the signed-in user held open when the sheet was loaded: the editor of this person's one reopens. */
   readonly locked = input<readonly number[]>([]);
   /** A claim the form added or changed. */
@@ -509,10 +511,10 @@ export class PersonClaims implements OnInit {
     withSharePart(personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), this.session.floorOn(),
       this.session.late(), this.holds()), this.sharePart()),
   );
-  /** The due-total: the sum, at most the cap. */
-  protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents())));
-  /** How far the sum is above the cap (0.00 when it is not, there is no cap, or it is n/a). */
-  protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.session.capCents())));
+  /** The due-total: the sum, at most the cap less the cut total (not below 0). */
+  protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents(), this.cutCents())));
+  /** How far the sum plus the cut total is above the cap (0.00 when it is not, there is no cap, or it is n/a). */
+  protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.session.capCents(), this.cutCents())));
 
   /** The due-total before the cap split into its settled and open parts, in cents. */
   private readonly splitCents = computed(() => personSplitCents(

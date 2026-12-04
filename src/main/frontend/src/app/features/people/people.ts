@@ -569,6 +569,7 @@ type SortKey = (typeof SORT_KEYS)[number];
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
                   [sharePart]="sharePartOf(p.id)"
+                  [cutCents]="cutCentsOf(p.id)"
                   [grades]="p.grades"
                   [holds]="liveHolds(p)"
                   [retired]="retiredNow(p)"
@@ -920,6 +921,10 @@ export class People {
     const today = this.session.today();
     return personCutCents(list, poolCuts(list, this.session.pot(), retired, heldOnIds(this.people(), today), today));
   });
+  /** A person's cut total in cents (0 when they have none). */
+  protected cutCentsOf(id: number): number {
+    return Number(this.cutCents().get(id) ?? 0n);
+  }
   protected cutTotalOf(id: number): string {
     return formatBigCents(this.cutCents().get(id) ?? 0n);
   }
@@ -950,7 +955,7 @@ export class People {
     const late = this.session.late();
     const cap = this.session.capCents();
     for (const p of this.people()) {
-      const due = cappedCents(withSharePart(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), this.shareParts().get(p.id)), cap);
+      const due = cappedCents(withSharePart(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), this.shareParts().get(p.id)), cap, this.cutCentsOf(p.id));
       if (due !== null) figures.push(due);
     }
     return figures;
@@ -1720,7 +1725,7 @@ export class People {
     const today = this.session.today();
     const by = new Map<number, number | null>();
     for (const p of this.people()) {
-      by.set(p.id, cappedCents(withSharePart(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, this.liveHolds(p)), this.shareParts().get(p.id)), cap));
+      by.set(p.id, cappedCents(withSharePart(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, this.liveHolds(p)), this.shareParts().get(p.id)), cap, this.cutCentsOf(p.id)));
     }
     return by;
   });

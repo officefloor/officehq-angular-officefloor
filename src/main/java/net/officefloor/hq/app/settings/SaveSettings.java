@@ -487,11 +487,14 @@ public class SaveSettings {
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ENTRY_DATE
                     + " value=" + (entryDate == null ? "" : entryDate.toString()));
         }
-        // the pot only decides each balanced pool's cuts, shown on screen: it moves no due, so no roll-up lines follow
+        // the pot decides each balanced pool's cuts, and the cap covers a due-total plus the cut total, so the
+        // roll-up lines follow its audit line
         if (rawPot != null) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setPot(sheet, pot);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.POT
                     + " value=" + (pot == null ? "" : pot.toPlainString()));
+            rollup.report(sheet, by, before);
         }
         // the alert threshold only decides when later changes write ALERT lines: it moves no figure, so no roll-up lines follow
         if (rawAlert != null) {

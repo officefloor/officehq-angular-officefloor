@@ -59,10 +59,12 @@ public class Rollup {
     private final SheetStore sheets;
     private final Audit audit;
     private final SettingsStore settings;
+    private final net.officefloor.hq.app.pool.PoolStore pools;
 
     public Rollup(PersonStore people, ClaimStore claims, RateStore rates, SheetStore sheets, Audit audit,
-            SettingsStore settings) {
+            SettingsStore settings, net.officefloor.hq.app.pool.PoolStore pools) {
         this.settings = settings;
+        this.pools = pools;
         this.people = people;
         this.claims = claims;
         this.rates = rates;
@@ -186,6 +188,9 @@ public class Rollup {
         List<BigDecimal> overdueFigures = new java.util.ArrayList<>();
         List<Person> everyone = people.list(sheetId);
         Map<Long, BigDecimal> parts = shareParts(ctx, everyone);
+        // the cap covers each person's due-total plus their cut total
+        Map<Long, BigDecimal> cuts = net.officefloor.hq.app.pool.PoolCuts.personCuts(pools.list(sheetId),
+                settings.pot(sheetId), everyone, today);
         for (Person p : everyone) {
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal due = BigDecimal.ZERO.setScale(2);
@@ -231,7 +236,7 @@ public class Rollup {
             }
             // n/a when the grade in force today has no rate today and no counted claim has a figure
             boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
-            due = SettingsStore.capped(due, cap); // a due-total is at most the cap
+            due = SettingsStore.capped(due, cap, cuts.get(p.id())); // at most the cap less their cut total
             claimedTotal = claimedTotal.add(claimed);
             overdueFigures.add(overdue);
             if (!na) {
