@@ -21,6 +21,8 @@ export interface Plan {
   nextDates: string[];
   /** Whether the plan is paused now: its dates from the day paused to the day resumed are skipped. */
   paused: boolean;
+  /** Its amount changes, oldest first, each as `<date> amount=<amount>`. */
+  changes: string[];
 }
 
 /** A generate done: how many claims were made, those claims, and every plan as it is now. */
@@ -52,6 +54,11 @@ export class PlansApi {
   /** Pause a running plan from the sheet's today, or resume a paused one. */
   setPaused(sheetId: string, planId: number, paused: boolean): Observable<Plan> {
     return this.http.post<Plan>(`${this.sheet(sheetId)}/plans/${planId}/${paused ? 'pause' : 'resume'}`, {});
+  }
+
+  /** Change a plan's amount from the sheet's today. */
+  changeAmount(sheetId: string, planId: number, amount: string): Observable<Plan> {
+    return this.http.post<Plan>(`${this.sheet(sheetId)}/plans/${planId}/amount`, { amount });
   }
 
   /** Make the plans' due DRAFT claims. */

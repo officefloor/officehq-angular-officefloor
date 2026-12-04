@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** Validate a plan's fields before anything is written (the end against a defaulted start is checked on save). */
 public class ValidatePlan {
-    private static final Pattern AMOUNT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+    static final Pattern AMOUNT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern EVERY = Pattern.compile("\\d{1,9}");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);

@@ -40,6 +40,12 @@ public class PlanStore {
                     pauses.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Plan.Pause(
                             rs.getDate(2).toLocalDate(), until == null ? null : until.toLocalDate()));
                 }, sheetId);
+        Map<Long, List<String>> changes = new HashMap<>();
+        jdbc.query("SELECT x.plan_id, x.changed_on, x.amount FROM plan_change x JOIN plan p ON p.id = x.plan_id "
+                + "WHERE p.sheet_id = ? ORDER BY x.id", rs -> {
+                    changes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getDate(2).toLocalDate()
+                            + " amount=" + rs.getBigDecimal(3).setScale(2).toPlainString());
+                }, sheetId);
         return jdbc.query("SELECT " + COLUMNS + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, i) -> {
                     String start = rs.getDate(4).toLocalDate().toString();
@@ -50,7 +56,7 @@ public class PlanStore {
                     boolean paused = ps.stream().anyMatch(z -> z.until() == null);
                     return new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                             start, every, day, end, rs.getInt(7), Plan.nextDates(start, every, day, end, ps, today),
-                            paused, ps);
+                            paused, ps, List.copyOf(changes.getOrDefault(rs.getLong(1), List.of())));
                 },
                 sheetId);
     }
@@ -102,6 +108,13 @@ public class PlanStore {
     public void resume(long planId, LocalDate on) {
         jdbc.update("UPDATE plan_pause SET resumed_on = CASE WHEN paused_on > ? THEN paused_on ELSE ? END "
                 + "WHERE plan_id = ? AND resumed_on IS NULL", Date.valueOf(on), Date.valueOf(on), planId);
+    }
+
+    /** Change the plan's amount on the given day: claims generated from then on take it. */
+    public void changeAmount(long planId, LocalDate on, java.math.BigDecimal amount) {
+        jdbc.update("UPDATE plan SET amount = ? WHERE id = ?", amount, planId);
+        jdbc.update("INSERT INTO plan_change (plan_id, changed_on, amount) VALUES (?, ?, ?)", planId,
+                Date.valueOf(on), amount);
     }
 
     /** A plan id from its path segment. */

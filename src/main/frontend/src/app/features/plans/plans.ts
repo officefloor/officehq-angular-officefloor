@@ -17,6 +17,17 @@ import { PlansApi, PlansStore } from './plans-api';
             paused: <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
             <button type="button" data-testid="plan-pause" (click)="setPaused(pl.id, true)">Pause<span class="visually-hidden"> plan from {{ pl.start }}</span></button>
             <button type="button" data-testid="plan-resume" (click)="setPaused(pl.id, false)">Resume<span class="visually-hidden"> plan from {{ pl.start }}</span></button>
+            <label [for]="'plan-new-amount-' + pl.id">New amount<span class="visually-hidden"> of plan from {{ pl.start }}</span></label>
+            <input [id]="'plan-new-amount-' + pl.id" data-testid="plan-amount" inputmode="decimal"
+              [value]="newAmounts()[pl.id] ?? ''" (input)="setNewAmount(pl.id, asValue($event))" />
+            <button type="button" data-testid="plan-amount-save" (click)="saveAmount(pl.id)">Save amount<span class="visually-hidden"> of plan from {{ pl.start }}</span></button>
+            @if (pl.changes.length > 0) {
+              <ol [attr.aria-label]="'Amount changes of plan from ' + pl.start">
+                @for (c of pl.changes; track $index) {
+                  <li data-testid="plan-change-line">{{ c }}</li>
+                }
+              </ol>
+            }
             @if (rowErrors()[pl.id]; as err) {
               <p role="alert" data-testid="plan-error">{{ err }}</p>
             }
@@ -62,6 +73,7 @@ export class PersonPlans {
   protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
+  protected readonly newAmounts = signal<Readonly<Record<number, string>>>({});
   protected readonly rowErrors = signal<Readonly<Record<number, string>>>({});
   private busy = false;
   private readonly rowBusy = new Set<number>();
@@ -80,6 +92,35 @@ export class PersonPlans {
         this.rowBusy.delete(planId);
         if (this.session.sheetId() !== sheet) return;
         this.store.changed(plan);
+      },
+      error: (e: unknown) => {
+        this.rowBusy.delete(planId);
+        if (this.session.sheetId() !== sheet) return;
+        this.setRowError(planId, errorText(e));
+      },
+    });
+  }
+
+  protected setNewAmount(planId: number, value: string): void {
+    this.newAmounts.update((m) => ({ ...m, [planId]: value }));
+    this.setRowError(planId, null);
+  }
+
+  protected saveAmount(planId: number): void {
+    if (this.rowBusy.has(planId)) return;
+    this.setRowError(planId, null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.setRowError(planId, 'Load a sheet first.');
+      return;
+    }
+    this.rowBusy.add(planId);
+    this.api.changeAmount(sheet, planId, (this.newAmounts()[planId] ?? '').trim()).subscribe({
+      next: (plan) => {
+        this.rowBusy.delete(planId);
+        if (this.session.sheetId() !== sheet) return;
+        this.store.changed(plan);
+        this.newAmounts.update((m) => ({ ...m, [planId]: '' }));
       },
       error: (e: unknown) => {
         this.rowBusy.delete(planId);
