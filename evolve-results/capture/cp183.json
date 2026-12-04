@@ -1,0 +1,64 @@
+{
+  "checkpoint": 183,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp183_period-lock",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "af37d481f282bc383776ca1491d1071da39624d6",
+  "reset_sha": "",
+  "preagent_sha": "6b4162e281491eab10c8b38e55965c9758a52de6",
+  "prev_sha": "6b4162e281491eab10c8b38e55965c9758a52de6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5888953999999998,
+    "input_tokens": 30,
+    "output_tokens": 7170,
+    "cache_read_tokens": 548197,
+    "cache_creation_tokens": 41967,
+    "num_turns": 15,
+    "duration_ms": 336286,
+    "duration_api_ms": 67014,
+    "model": "claude-opus-5-5",
+    "session_id": "3a670566-24af-442e-bf03-fdb81f924aee",
+    "stop_reason": "success",
+    "result_text": "Stewards can now lock and unlock a period, a locked period can't be reopened, and each period shows \"Locked yes/no\". All 4 acceptance tests pass with `bin/e2e`.\n\n**What it does:**\n- **Who can lock:** only a steward. That includes someone who is acting as steward through a delegation. Anyone else gets an error on the period's row.\n- **Refusals:** locking a period that is already locked, or unlocking one that isn't, shows that error too. In both cases nothing is saved and nothing goes in the audit file.\n- **Reopening:** a locked period can't be reopened. The error asks you to unlock it first.\n- **Audit records:** a successful lock or unlock writes `PERIOD_LOCKED` or `PERIOD_UNLOCKED`, followed by `sheet=\u2026`, `by=\u2026` and `period=<name>`.\n\n**Changes, by layer:**\n- **Database:** a new migration `V89__period_locked.sql` adds a `locked` column to periods (default false).\n- **Server:**\n  - A `locked` field on `Period`.\n  - New `LockPeriod` and `UnlockPeriod` steps.\n  - New endpoints `POST \u2026/periods/{periodName}/lock` and `\u2026/unlock`, both behind the existing viewer/archived guard.\n  - In `PeriodStore`, the reopen check now refuses locked periods.\n- **Front end:** a \"Locked\" column (`period-locked`) and Lock/Unlock buttons (`period-lock`, `period-unlock`) on each period row. They report errors through the row's existing `period-error`.\n\n**Two choices of mine the request doesn't settle:**\n- **Locking an open period is allowed.** The request doesn't say whether only closed periods can be locked, so I didn't require it. It has no effect until the period is closed, because only reopening is blocked.\n- **Copying a sheet:** the existing sheet-copy feature doesn't copy whether a period is closed, so copied periods also start unlocked.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5888953999999998,
+        "num_turns": 15,
+        "duration_ms": 336286,
+        "duration_api_ms": 67014,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp183.agent.jsonl",
+  "agent_diff_file": "cp183.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
