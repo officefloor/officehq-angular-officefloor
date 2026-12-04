@@ -1,0 +1,228 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index bba0c4e49..e16b4a032 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,11 +1,12 @@
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { People } from '../people/people';
++import { TreeSearch } from '../search/tree-search';
+ 
+ // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
+ @Component({
+   selector: 'app-home',
+-  imports: [People],
++  imports: [People, TreeSearch],
+   template: `
+     @if (!session.signedIn()) {
+       <form data-testid="signin-form" (submit)="signIn($event)">
+@@ -84,6 +85,7 @@ import { People } from '../people/people';
+             }
+           </form>
+           <app-people />
++          <app-tree-search />
+         } @else {
+           <p data-testid="sheet-none">No sheet loaded.</p>
+         }
+diff --git a/src/main/frontend/src/app/features/search/search-api.ts b/src/main/frontend/src/app/features/search/search-api.ts
+new file mode 100644
+index 000000000..ea69cb545
+--- /dev/null
++++ b/src/main/frontend/src/app/features/search/search-api.ts
+@@ -0,0 +1,22 @@
++import { Injectable, inject } from '@angular/core';
++import { HttpClient, HttpParams } from '@angular/common/http';
++import { Observable } from 'rxjs';
++
++/** A person found by a tree search: their sheet, name and due-total as that sheet shows it now. */
++export interface SearchHit {
++  sheet: string;
++  name: string;
++  dueTotal: string;
++}
++
++/** The tree search endpoint of a sheet. */
++@Injectable({ providedIn: 'root' })
++export class SearchApi {
++  private readonly http = inject(HttpClient);
++
++  search(sheetId: string, text: string): Observable<SearchHit[]> {
++    return this.http.get<SearchHit[]>(`/api/sheets/${encodeURIComponent(sheetId)}/search`, {
++      params: new HttpParams().set('q', text),
++    });
++  }
++}
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+new file mode 100644
+index 000000000..ddbcb6468
+--- /dev/null
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -0,0 +1,82 @@
++import { Component, effect, inject, signal } from '@angular/core';
++import { Session, errorText } from '../../core/session';
++import { SearchApi, SearchHit } from './search-api';
++
++// Search the sheet and every other sheet of its tree for people whose name or an alias contains the text.
++@Component({
++  selector: 'app-tree-search',
++  template: `
++    <section aria-labelledby="search-heading">
++      <h2 id="search-heading">Search the sheet tree</h2>
++      <form data-testid="search-form" (submit)="submit($event)">
++        <label for="search-name">Name or alias contains</label>
++        <input
++          id="search-name"
++          data-testid="search-name"
++          [value]="text()"
++          (input)="text.set(asValue($event)); error.set(null)"
++        />
++        <button type="submit" data-testid="search">Search</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="search-error">{{ err }}</p>
++        }
++      </form>
++      <p>Found: <strong data-testid="search-count">{{ count() ?? '' }}</strong></p>
++      <ul aria-label="Search results">
++        @for (h of hits(); track $index) {
++          <li data-testid="search-line">{{ h.sheet }} {{ h.name }} {{ h.dueTotal }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class TreeSearch {
++  private readonly session = inject(Session);
++  private readonly api = inject(SearchApi);
++
++  protected readonly text = signal('');
++  protected readonly hits = signal<readonly SearchHit[]>([]);
++  protected readonly count = signal<number | null>(null);
++  protected readonly error = signal<string | null>(null);
++  private seq = 0;
++
++  constructor() {
++    // A (re-)loaded sheet clears the last search's results.
++    effect(() => {
++      this.session.loads();
++      this.session.sheetId();
++      this.seq++;
++      this.hits.set([]);
++      this.count.set(null);
++      this.error.set(null);
++    });
++  }
++
++  protected asValue(event: Event): string {
++    return (event.target as HTMLInputElement).value;
++  }
++
++  protected submit(event: Event): void {
++    event.preventDefault();
++    this.error.set(null);
++    this.hits.set([]);
++    this.count.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const seq = ++this.seq;
++    this.api.search(sheet, this.text().trim()).subscribe({
++      next: (found) => {
++        if (seq !== this.seq) return;
++        this.hits.set(found);
++        this.count.set(found.length);
++      },
++      error: (e: unknown) => {
++        if (seq !== this.seq) return;
++        this.error.set(errorText(e));
++      },
++    });
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/search/SearchTree.java b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+new file mode 100644
+index 000000000..9b193a441
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+@@ -0,0 +1,71 @@
++package net.officefloor.hq.app.search;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * GET /api/sheets/{sheetId}/search?q=: every person, over the sheet and every other sheet of its tree, whose
++ * name or an alias contains the text (case ignored), with their due-total as their sheet shows it now. The
++ * sheet's own people come first in list order, then the other sheets' people by sheet id (each in list order).
++ */
++public class SearchTree {
++
++    public record Hit(String sheet, String name, String dueTotal) {
++    }
++
++    public void search(@PathVariable("sheetId") String sheetId,
++            @RequestParam(name = "q", required = false) String q, SettingsStore settings, PersonStore people,
++            Rollup rollup, ObjectResponse<List<Hit>> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        String text = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
++        List<String> sheets = new ArrayList<>();
++        sheets.add(sheet);
++        for (String other : SettingsStore.tree(settings.jdbc(), sheet)) {
++            if (!other.equals(sheet)) {
++                sheets.add(other);
++            }
++        }
++        List<Hit> hits = new ArrayList<>();
++        for (String at : sheets) {
++            List<Person> matched = new ArrayList<>();
++            for (Person p : people.list(at)) {
++                if (matches(p, text)) {
++                    matched.add(p);
++                }
++            }
++            if (matched.isEmpty()) {
++                continue;
++            }
++            Rollup.Snapshot snap = rollup.snapshot(at);
++            for (Person p : matched) {
++                Rollup.Figures f = snap.people().get(p.id());
++                hits.add(new Hit(at, p.name(), f == null ? "n/a" : f.dueTotal()));
++            }
++        }
++        response.send(hits);
++    }
++
++    private static boolean matches(Person p, String text) {
++        if (text.isEmpty() || p.name().toLowerCase(Locale.ROOT).contains(text)) {
++            return true;
++        }
++        if (p.aliases() != null) {
++            for (String a : p.aliases()) {
++                if (a.toLowerCase(Locale.ROOT).contains(text)) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+new file mode 100644
+index 000000000..32e29d9eb
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+@@ -0,0 +1,3 @@
++search:
++  class: net.officefloor.hq.app.search.SearchTree
++  govern: [ readonly-transaction ]
