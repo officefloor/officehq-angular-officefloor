@@ -136,9 +136,10 @@ export function statusAt(c: Pick<Claim, 'status' | 'log'>, date: string): ClaimS
   return status;
 }
 
-/** The whole cents of the claims that count toward the totals (`held`: whether the claim is held). */
+/** The whole cents of the claims that count toward claimed, leaving out corrections (`held`: whether the claim is held). */
 export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
-  return claims.reduce((sum, c) => (counts(c, held(c)) ? sum + toCents(c.amount) : sum), 0);
+  // a correction (a claim that corrects another) is left out of claimed
+  return claims.reduce((sum, c) => (counts(c, held(c)) && !c.corrects ? sum + toCents(c.amount) : sum), 0);
 }
 
 /** The answer to a bulk open: how many were opened and refused, and the claims opened. */

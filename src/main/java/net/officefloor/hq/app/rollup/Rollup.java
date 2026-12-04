@@ -169,7 +169,9 @@ public class Rollup {
                 if (c.personId() != p.id() || !ClaimStatus.counts(c, p, today)) {
                     continue;
                 }
-                claimed = claimed.add(new BigDecimal(c.amount()));
+                if (c.corrects() == null || c.corrects().isBlank()) { // corrections are left out of claimed
+                    claimed = claimed.add(new BigDecimal(c.amount()));
+                }
                 String grade = GradeFrom.on(p.grades(), c.date());
                 BigDecimal figure = ctx.due(c, grade, rateList);
                 String overdueFrom = ctx.overdueFrom(c, grade);
