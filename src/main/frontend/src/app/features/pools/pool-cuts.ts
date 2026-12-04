@@ -36,23 +36,44 @@ export function totalShareOf(pool: Pool, retired: ReadonlySet<number>): number {
   return pool.members.reduce((s, m) => s + (isRetiredMember(m, retired) ? 0 : toHundredths(m.share)), 0);
 }
 
+/** The ids of the people with a hold in force on the date (yyyy-mm-dd): a hold whose dates include it. */
+export function heldOnIds(
+  people: readonly { id: number; holds: readonly { from: string | null; to: string | null }[] }[],
+  today: string | null,
+): Set<number> {
+  const out = new Set<number>();
+  if (today === null) return out;
+  for (const p of people) {
+    if (p.holds.some((h) => (h.from === null || h.from <= today) && (h.to === null || today <= h.to))) out.add(p.id);
+  }
+  return out;
+}
+
+/** Whether a member gets a cut: not retired, and no hold in force on the sheet's today. */
+function hasCut(m: PoolMember, retired: ReadonlySet<number>, held: ReadonlySet<number>): boolean {
+  return !isRetiredMember(m, retired) && !(m.personId !== null && held.has(m.personId));
+}
+
 /**
- * Each member's cut of the pot in cents, by member key: the pot times their share / 100, rounded half to even;
- * a retired member cuts 0; the remainder goes to the (non-retired) member with the largest share, the earliest
- * added on a tie, so the cuts total exactly the pot.
+ * Each member's cut of the pot in cents, by member key: the pot times their share divided by the shares of the
+ * members with a cut added up, rounded half to even; a retired or held member cuts 0; the remainder goes to the
+ * member with a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot (when
+ * no member has a cut, each cuts 0).
  */
-function cutsOf(pool: Pool, potCents: bigint, retired: ReadonlySet<number>): Map<string, bigint> {
+function cutsOf(pool: Pool, potCents: bigint, retired: ReadonlySet<number>, held: ReadonlySet<number>): Map<string, bigint> {
   const cuts = new Map<string, bigint>();
+  let base = 0n;
+  for (const m of pool.members) if (hasCut(m, retired, held)) base += BigInt(toHundredths(m.share));
   let sum = 0n;
   let top: { id: string; share: number } | null = null;
   for (const m of pool.members) {
     const key = memberKey(m);
-    if (isRetiredMember(m, retired)) {
+    if (!hasCut(m, retired, held) || base === 0n) {
       cuts.set(key, 0n);
       continue;
     }
     const share = toHundredths(m.share);
-    const cut = divHalfEven(potCents * BigInt(share), 10000n);
+    const cut = divHalfEven(potCents * BigInt(share), base);
     cuts.set(key, cut);
     sum += cut;
     if (top === null || share > top.share) top = { id: key, share };
@@ -69,6 +90,7 @@ export function poolCuts(
   list: readonly Pool[],
   pot: string | null,
   retired: ReadonlySet<number>,
+  held: ReadonlySet<number> = new Set(),
 ): Map<string, Map<string, bigint> | null> {
   const parent = new Map<string, Pool>();
   for (const p of list) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p);
@@ -79,7 +101,7 @@ export function poolCuts(
     const above = parent.get(pool.name);
     if (above === undefined) potCents = pot === null ? null : toCents(pot);
     else if (depth < 10) potCents = cutsFor(above, depth + 1)?.get(`pool-${pool.name}`) ?? null;
-    const cuts = totalShareOf(pool, retired) === 10000 && potCents !== null ? cutsOf(pool, potCents, retired) : null;
+    const cuts = totalShareOf(pool, retired) === 10000 && potCents !== null ? cutsOf(pool, potCents, retired, held) : null;
     memo.set(pool.name, cuts);
     return cuts;
   };

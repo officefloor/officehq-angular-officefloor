@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { Session, errorText } from '../../core/session';
 import { Person } from '../people/people-api';
 import { Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
-import { formatCents, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
+import { formatCents, heldOnIds, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
 
 const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 
@@ -113,7 +113,7 @@ export class Pools {
     const retired = this.retiredIds();
     const pot = this.session.pot();
     const list = this.pools.list();
-    const all = poolCuts(list, pot, retired);
+    const all = poolCuts(list, pot, retired, heldOnIds(this.people(), this.session.today()));
     return list.map((pool) => {
       const total = totalShareOf(pool, retired);
       const cuts = new Map<string, string>();

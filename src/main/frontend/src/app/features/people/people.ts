@@ -19,7 +19,7 @@ import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
 import { Pools } from '../pools/pools';
 import { PoolsApi } from '../pools/pools-api';
-import { formatCents as formatBigCents, personCutCents, poolCuts } from '../pools/pool-cuts';
+import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
 
 /** The statuses the summary counts, in order; PENDING is listed but no claim takes it yet, so it shows 0. */
 const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
@@ -585,7 +585,7 @@ export class People {
   private readonly cutCents = computed(() => {
     const list = this.poolsApi.list();
     const retired = new Set(this.people().filter((p) => p.retiredFrom !== null).map((p) => p.id));
-    return personCutCents(list, poolCuts(list, this.session.pot(), retired));
+    return personCutCents(list, poolCuts(list, this.session.pot(), retired, heldOnIds(this.people(), this.session.today())));
   });
   protected cutTotalOf(id: number): string {
     return formatBigCents(this.cutCents().get(id) ?? 0n);
