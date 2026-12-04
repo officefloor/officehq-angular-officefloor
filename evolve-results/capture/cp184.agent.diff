@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 0290d69bb..5f1c6696d 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -140,7 +140,7 @@ export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
+ }
+ 
+ /**
+- * Whether a claim counts toward claimed, due and every total: only OPEN, PENDING and SETTLED ones do,
++ * Whether a claim counts toward due and every due total (claimed: see `outOfClaimed`): only OPEN, PENDING and SETTLED ones do,
+  * and an OPEN or PENDING one only while it is not held (see `heldBy`).
+  */
+ export function counts(c: Claim, held = false): boolean {
+@@ -166,6 +166,14 @@ export function statusAt(c: Pick<Claim, 'status' | 'log'>, date: string): ClaimS
+   return status;
+ }
+ 
++/**
++ * Whether a claim is kept out of claimed: a hold (the person's or the claim's) does not take it out —
++ * only its person's retirement reached on the sheet's today does (unless bound by a statement), or a deferral.
++ */
++export function outOfClaimed(c: Claim, retired: boolean, today: string | null): boolean {
++  return (retired && !isBound(c)) || isDeferred(c, today);
++}
++
+ /** The whole cents of the claims that count toward claimed, leaving out corrections (`held`: whether the claim is held). */
+ export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
+   // a correction (a claim that corrects another) is left out of claimed
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 25e6e55ed..88b6bc87a 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,7 +1,7 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+-import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, isReviewLate, tagList, toCents, validAmount } from './claims-api';
++import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isReviewLate, tagList, toCents, validAmount } from './claims-api';
+ import { GradeFrom, Rate } from '../rates/rates-api';
+ import { Period, periodOf } from '../periods/periods-api';
+ import { ClaimSelection } from './claim-selection';
+@@ -371,8 +371,10 @@ export class PersonClaims implements OnInit {
+   readonly rates = input.required<readonly Rate[]>();
+   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
+   readonly periods = input.required<readonly Period[]>();
+-  /** The person's holds: their OPEN and PENDING claims dated within one (unless bound by a statement) count in neither claimed nor due. */
++  /** The person's holds: their OPEN and PENDING claims dated within one (unless bound by a statement) stay in claimed but count in no due figure. */
+   readonly holds = input<readonly HoldSpan[]>([]);
++  /** Whether the person's retirement date is reached on the sheet's today: their unbound OPEN and PENDING claims leave claimed (a hold does not). */
++  readonly retired = input(false);
+   /** Everyone on the sheet: a claim can be moved to any of them but its own person. */
+   readonly people = input<readonly { id: number; name: string }[]>([]);
+   /** The ids of the claims whose editor the signed-in user held open when the sheet was loaded: the editor of this person's one reopens. */
+@@ -432,7 +434,7 @@ export class PersonClaims implements OnInit {
+   }
+ 
+   protected readonly claimed = computed(() =>
+-    formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()) || isDeferred(c, this.session.today()))),
++    formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, this.retired(), this.session.today()))),
+   );
+ 
+   /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 0c65545c6..127ace2fc 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,7 +3,7 @@ import { Observable, forkJoin } from 'rxjs';
+ import { Session, errorText } from '../../core/session';
+ import { csvField, downloadCsv } from '../../core/csv';
+ import { Consolidated, GRADES, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
+-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
++import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, outOfClaimed, isOpen, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
+ import { PersonClaims } from '../claims/person-claims';
+ import { PersonPlans, PlanGenerate } from '../plans/plans';
+ import { ClaimSelection } from '../claims/claim-selection';
+@@ -505,6 +505,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+                   [claims]="claimsOf(p.id)"
+                   [grades]="p.grades"
+                   [holds]="liveHolds(p)"
++                  [retired]="retiredNow(p)"
+                   [rates]="rates()"
+                   [periods]="periods()"
+                   [people]="people()"
+@@ -822,9 +823,16 @@ export class People {
+     for (const p of this.people()) sum += cuts.get(p.id) ?? 0n;
+     return formatBigCents(sum);
+   });
++  /** Whether a person's retirement date is reached on the sheet's today. */
++  protected retiredNow(p: Person): boolean {
++    const today = this.session.today();
++    return p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
++  }
++  /** Everyone's claimed added up: a held claim stays in it (only its due leaves the totals). */
+   protected readonly claimedTotal = computed(() => {
+-    const holds = this.holdsById();
+-    return formatCents(countedCents(this.claims(), (c) => this.heldClaim(c, holds)));
++    const today = this.session.today();
++    const retired = new Set(this.people().filter((p) => this.retiredNow(p)).map((p) => p.id));
++    return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today)));
+   });
+   /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
+   protected readonly dueTotal = computed(() => {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index f1e32eb2f..3614a8013 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -70,6 +70,15 @@ public final class ClaimStatus {
+         return !c.deferredOn(today) && counts(c.status(), (p.heldOn(c.date(), today) || c.held()) && !bound(c));
+     }
+ 
++    /**
++     * Whether a person's claim counts toward claimed (and the claimed-total): as {@link #counts(Claim,
++     * net.officefloor.hq.app.person.Person, String)}, except a hold (the person's or the claim's) does not
++     * take it out of claimed — only the due figures leave the totals while it is held.
++     */
++    public static boolean countsClaimed(Claim c, net.officefloor.hq.app.person.Person p, String today) {
++        return !c.deferredOn(today) && counts(c.status(), p.retiredOn(today) && !bound(c));
++    }
++
+     private static final java.util.regex.Pattern LOG_LINE =
+             java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=\\S*$");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 80d67116f..808ac324a 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -178,12 +178,16 @@ public class Rollup {
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             boolean anyFigure = false;
+             for (Claim c : claimList) {
+-                if (c.personId() != p.id() || !ClaimStatus.counts(c, p, today)) {
++                if (c.personId() != p.id()) {
+                     continue;
+                 }
+-                if (c.corrects() == null || c.corrects().isBlank()) { // corrections are left out of claimed
++                // a held claim stays in claimed; corrections are left out of claimed
++                if (ClaimStatus.countsClaimed(c, p, today) && (c.corrects() == null || c.corrects().isBlank())) {
+                     claimed = claimed.add(new BigDecimal(c.amount()));
+                 }
++                if (!ClaimStatus.counts(c, p, today)) {
++                    continue;
++                }
+                 String grade = GradeFrom.on(p.grades(), c.date());
+                 BigDecimal figure = ctx.due(c, grade, ctx.ratesOf(c));
+                 String overdueFrom = ctx.overdueFrom(c, grade);
