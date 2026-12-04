@@ -1,7 +1,8 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable, map, of, catchError } from 'rxjs';
+import { Observable, forkJoin, map, of, catchError } from 'rxjs';
 import { SheetApi, SheetInfo } from './sheet-api';
+import { DEFAULT_LOCALE, Locale, LocaleApi } from './locale-api';
 import type { FloorOn, LateTerms } from '../features/claims/claim-due';
 import { DatedValue, valueOn } from '../features/settings/settings-api';
 
@@ -21,6 +22,8 @@ export const DEFAULT_LATE_PCT = '0.00';
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly api = inject(SheetApi);
+  private readonly localeApi = inject(LocaleApi);
+  private readonly localeState = signal<Locale>(DEFAULT_LOCALE);
   private readonly userState = signal<string | null>(null);
   private readonly sheetState = signal<string | null>(null);
   private readonly todayState = signal<string | null>(null);
@@ -53,6 +56,8 @@ export class Session {
    * and the server refuses every change.
    */
   readonly asOf = this.asOfState.asReadonly();
+  /** The signed-in user's locale on the active sheet: the figures the screen shows are in it. */
+  readonly locale = this.localeState.asReadonly();
   readonly signedIn = computed(() => this.userState() !== null);
   /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
   readonly loads = this.loadsState.asReadonly();
@@ -111,9 +116,10 @@ export class Session {
     this.fiscalStartMonthState.set(1);
     this.parentState.set(null);
     this.datedState.set({});
-    return this.api.load(trimmed).pipe(
-      map((sheet) => {
+    return forkJoin([this.api.load(trimmed), this.localeApi.load(trimmed)]).pipe(
+      map(([sheet, mine]) => {
         if (seq === this.loadSeq) {
+          this.localeState.set(mine.locale);
           this.apply(sheet);
           this.loadsState.update((n) => n + 1);
         }
@@ -142,6 +148,20 @@ export class Session {
     return this.api.setToday(id, trimmed).pipe(
       map((sheet) => {
         if (seq === this.loadSeq) this.apply(sheet);
+        return null;
+      }),
+      catchError((e: unknown) => of(errorText(e))),
+    );
+  }
+
+  /** Save the signed-in user's locale on the active sheet. Emits null on success, else an error. */
+  saveLocale(locale: string): Observable<string | null> {
+    const id = this.sheetState();
+    if (!id) return of('Load a sheet first.');
+    const seq = this.loadSeq;
+    return this.localeApi.save(id, locale).pipe(
+      map((mine) => {
+        if (seq === this.loadSeq) this.localeState.set(mine.locale);
         return null;
       }),
       catchError((e: unknown) => of(errorText(e))),

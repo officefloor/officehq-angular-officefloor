@@ -154,12 +154,12 @@ export function validFrom(from: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 }
 
-const RATE = /^\d{1,3}(\.\d{1,2})?$/;
+const RATE = /^\d{1,5}(\.\d{1,2})?$/;
 
-/** Whether an entered rate is a percent from 0.00 to 100.00 with up to two decimals. */
+/** Whether an entered rate is a percent from 0.00 to 99999.99 with up to two decimals. */
 export function validRate(rate: string): boolean {
   const t = rate.trim();
-  return RATE.test(t) && Number(t) <= 100;
+  return RATE.test(t) && Number(t) <= 99999.99;
 }
 
 /**

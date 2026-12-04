@@ -207,7 +207,7 @@ export class Rates {
       return;
     }
     if (!validRate(input.rate)) {
-      this.error.set('Enter a rate from 0.00 to 100.00 with up to two decimals.');
+      this.error.set('Enter a rate from 0.00 to 99999.99 with up to two decimals.');
       return;
     }
     if (!validFrom(input.from)) {
@@ -251,7 +251,7 @@ export class Rates {
     }
     const rate = this.previewPct().trim();
     if (!validRate(rate)) {
-      this.previewError.set('Enter a rate from 0.00 to 100.00 with up to two decimals.');
+      this.previewError.set('Enter a rate from 0.00 to 99999.99 with up to two decimals.');
       return;
     }
     this.previewBusy = true;

@@ -15,8 +15,8 @@ public final class RateRules {
     }
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
-    private static final Pattern RATE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
-    private static final BigDecimal MAX = new BigDecimal("100");
+    private static final Pattern RATE = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+    private static final BigDecimal MAX = new BigDecimal("99999.99");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
@@ -31,7 +31,7 @@ public final class RateRules {
             throw new InvalidSheetRequestException("Enter a rate.");
         }
         if (!RATE.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
-            throw new InvalidSheetRequestException("Enter a rate from 0.00 to 100.00 with up to two decimals.");
+            throw new InvalidSheetRequestException("Enter a rate from 0.00 to 99999.99 with up to two decimals.");
         }
         String rawFrom = request.from() == null ? "" : request.from().trim();
         LocalDate from = null;

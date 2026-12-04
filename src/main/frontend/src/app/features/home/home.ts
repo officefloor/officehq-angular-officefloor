@@ -1,12 +1,14 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
 import { TreeSearch } from '../search/tree-search';
+import { LOCALES } from '../../core/locale-api';
+import { LocaleFigures } from '../../core/locale-figures';
 
 // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
 @Component({
   selector: 'app-home',
-  imports: [People, TreeSearch],
+  imports: [People, TreeSearch, LocaleFigures],
   template: `
     @if (!session.signedIn()) {
       <form data-testid="signin-form" (submit)="signIn($event)">
@@ -24,7 +26,7 @@ import { TreeSearch } from '../search/tree-search';
         }
       </form>
     } @else {
-      <section aria-label="Session">
+      <section aria-label="Session" [appLocaleFigures]="session.locale()">
         <p>Signed in as <strong data-testid="current-user">{{ session.user() }}</strong></p>
         <form data-testid="sheet-form" (submit)="loadSheet($event)">
           <label for="sheet-id-input">Sheet id</label>
@@ -54,6 +56,24 @@ import { TreeSearch } from '../search/tree-search';
             />
             <button type="submit" data-testid="sheet-clone">Clone sheet</button>
             <p>Cloned to: <strong data-testid="sheet-cloned-to">{{ clonedTo() ?? '' }}</strong></p>
+          </form>
+          <form data-testid="user-locale-form" (submit)="saveLocale($event)">
+            <label for="user-locale">Your locale</label>
+            <select
+              id="user-locale"
+              data-testid="user-locale"
+              [value]="localeInput()"
+              (change)="localeInput.set(asValue($event)); localeError.set(null)"
+            >
+              @for (l of locales; track l) {
+                <option [value]="l" [selected]="l === localeInput()">{{ l }}</option>
+              }
+            </select>
+            <button type="submit" data-testid="user-locale-save">Save locale</button>
+            <p>Locale: <strong data-testid="user-locale-current">{{ session.locale() }}</strong></p>
+            @if (localeError(); as err) {
+              <p role="alert" data-testid="user-locale-error">{{ err }}</p>
+            }
           </form>
           <form data-testid="sheet-today-form" (submit)="saveToday($event)">
             <label for="sheet-today-input">Change today (yyyy-mm-dd)</label>
@@ -106,6 +126,10 @@ export class Home {
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
   protected readonly cloneInput = signal('');
+  protected readonly locales = LOCALES;
+  /** The locale chosen in the select: the user's saved locale until they pick another. */
+  protected readonly localeInput = linkedSignal<string>(() => this.session.locale());
+  protected readonly localeError = signal<string | null>(null);
   /** The id the last clone went to; cleared while a clone runs. */
   protected readonly clonedTo = signal<string | null>(null);
   /** A clone is waiting for its answer: a second press is ignored until it comes. */
@@ -128,6 +152,12 @@ export class Home {
     event.preventDefault();
     this.sheetError.set(null);
     this.session.loadSheet(this.sheetInput()).subscribe((err) => this.sheetError.set(err));
+  }
+
+  protected saveLocale(event: Event): void {
+    event.preventDefault();
+    this.localeError.set(null);
+    this.session.saveLocale(this.localeInput()).subscribe((err) => this.localeError.set(err));
   }
 
   protected archive(): void {

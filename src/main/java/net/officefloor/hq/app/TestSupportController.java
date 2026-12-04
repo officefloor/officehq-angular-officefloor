@@ -33,11 +33,14 @@ public class TestSupportController {
     private final SettingsStore settings;
     private final net.officefloor.hq.app.person.WatchStore watches;
     private final net.officefloor.hq.app.claim.ClaimLockStore locks;
+    private final net.officefloor.hq.app.locale.LocaleStore locales;
 
     public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims,
             RateStore rates, PeriodStore periods, SettingsStore settings,
-            net.officefloor.hq.app.person.WatchStore watches, net.officefloor.hq.app.claim.ClaimLockStore locks) {
+            net.officefloor.hq.app.person.WatchStore watches, net.officefloor.hq.app.claim.ClaimLockStore locks,
+            net.officefloor.hq.app.locale.LocaleStore locales) {
         this.locks = locks;
+        this.locales = locales;
         this.watches = watches;
         this.settings = settings;
         this.audit = audit;
@@ -53,6 +56,7 @@ public class TestSupportController {
     public void reset() {
         audit.clear();
         locks.clear();
+        locales.clear();
         claims.clear();
         periods.clear();
         rates.clear();

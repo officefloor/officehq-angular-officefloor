@@ -12,6 +12,8 @@ import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.settings.RefuseViewer;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -22,16 +24,21 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * POST /api/sheets/{sheetId}/plans/generate: for every plan on the sheet, in the order added, a DRAFT claim
  * of the plan's amount (empty note) for each plan date (the start, then every N days; or the plan's day in each month) up to its end and the
  * sheet's today that the plan has not made one for yet. Each is added by the claim form's rules: a date they
- * refuse is skipped (and tried again next time).
+ * refuse is skipped (and tried again next time). A press that has nothing to make changes nothing, so it
+ * answers 0 for anyone; one that would make claims is refused, writing nothing, for a viewer or on an
+ * archived sheet.
  */
 public class GeneratePlans {
     public void generate(@PathVariable("sheetId") String sheetId, PlanStore plans, ClaimStore claims,
-            PeriodStore periods, PersonStore people,
+            PeriodStore periods, PersonStore people, SettingsStore settings,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             ObjectResponse<GenerateResult> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
         LocalDate today = claims.today(sheet);
+        if (anyDue(plans, sheet, today)) {
+            new RefuseViewer().refuse(sheetId, user, settings);
+        }
         List<Claim> made = new ArrayList<>();
         for (Plan plan : plans.list(sheet)) {
             Set<LocalDate> done = plans.madeDates(plan.id());
@@ -64,5 +71,19 @@ public class GeneratePlans {
             }
         }
         response.send(new GenerateResult(made.size(), made, plans.list(sheet)));
+    }
+
+    /** Whether any plan on the sheet has a date up to its end and today it has not made a claim for. */
+    private static boolean anyDue(PlanStore plans, String sheet, LocalDate today) {
+        for (Plan plan : plans.list(sheet)) {
+            Set<LocalDate> done = plans.madeDates(plan.id());
+            LocalDate end = LocalDate.parse(plan.end());
+            for (LocalDate d : plan.datesUpTo(end.isBefore(today) ? end : today)) {
+                if (!done.contains(d)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
