@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: add
+add:
+  class: net.officefloor.hq.app.grade.AddGrade
+  govern: [ transaction ]

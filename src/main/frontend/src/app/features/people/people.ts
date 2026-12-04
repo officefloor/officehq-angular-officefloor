@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { csvField, downloadCsv } from '../../core/csv';
-import { Consolidated, GRADES, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
+import { Consolidated, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, outOfClaimed, isOpen, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonPlans, PlanGenerate } from '../plans/plans';
@@ -15,6 +15,7 @@ import { OpeningImport } from '../periods/opening-import';
 import { Rollover } from '../periods/rollover';
 import { Holidays } from '../holidays/holidays';
 import { Grades } from '../grades/grades';
+import { SheetGrades } from '../grades/sheet-grades';
 import { AuditViewer } from '../audit/audit-viewer';
 import { ActivityView } from '../audit/activity';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
@@ -84,7 +85,7 @@ type SortKey = (typeof SORT_KEYS)[number];
           [value]="grade()"
           (change)="grade.set(asValue($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -451,7 +452,7 @@ type SortKey = (typeof SORT_KEYS)[number];
           [value]="bulkGradeValue()"
           (change)="bulkGradeValue.set(asValue($event)); rowError.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
           }
         </select>
@@ -541,7 +542,7 @@ type SortKey = (typeof SORT_KEYS)[number];
                   data-testid="person-inline-grade"
                   (change)="clearRowError(p.id)"
                 >
-                  @for (g of grades; track g) {
+                  @for (g of grades(); track g) {
                     <option [value]="g" [selected]="g === gradeShown(p)">{{ g }}</option>
                   }
                 </select>
@@ -819,7 +820,7 @@ export class People {
   /** The sheet's rates, by grade then from-date. */
   protected readonly rates = signal<readonly Rate[]>([]);
 
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(SheetGrades).codes;
   protected readonly people = signal<Person[]>([]);
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   protected readonly showRetired = signal(false);
@@ -1190,7 +1191,7 @@ export class People {
   /** Per grade: the people not retired on it today, and their due-totals added up (n/a adds nothing). */
   protected readonly gradeSummary = computed(() => {
     const due = this.dueCentsById();
-    return GRADES.map((grade) => {
+    return this.grades().map((grade) => {
       const on = this.people().filter((p) => p.retiredFrom === null && this.gradeShown(p) === grade);
       const cents = on.reduce((sum, p) => sum + (due.get(p.id) ?? 0), 0);
       const active = on.filter((p) => this.activeIds().has(p.id)).length;

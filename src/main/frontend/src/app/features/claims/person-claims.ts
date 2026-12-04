@@ -513,7 +513,7 @@ export class PersonClaims implements OnInit {
   );
   /** The due-total: the sum, at most the cap less the cut total (not below 0). */
   protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents(), this.cutCents())));
-  /** How far the sum plus the cut total is above the cap (0.00 when it is not, there is no cap, or it is n/a). */
+  /** How much of the sum the cap takes off (0.00 when nothing is, there is no cap, or it is n/a). */
   protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.session.capCents(), this.cutCents())));
 
   /** The due-total before the cap split into its settled and open parts, in cents. */

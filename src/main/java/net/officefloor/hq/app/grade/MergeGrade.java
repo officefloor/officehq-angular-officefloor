@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * then every person whose grade in force on the sheet's today is the merged grade is given the other from
  * the sheet's today, in list order, exactly as the person form would (PERSON_EDITED and the roll-up lines),
  * then the roll-up lines of the merge as a whole.
- * Refused, writing nothing, for anyone but a steward, the same grade twice, a grade that is not A, B or C,
+ * Refused, writing nothing, for anyone but a steward, the same grade twice, a grade that is not one of the sheet's,
  * a retired grade to merge into, or an archived sheet.
  */
 public class MergeGrade {
@@ -37,8 +37,8 @@ public class MergeGrade {
         if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
             throw new InvalidSheetRequestException("Only a steward can merge grades.");
         }
-        String from = grade(request == null ? null : request.from());
-        String into = grade(request == null ? null : request.into());
+        String from = grade(grades, sheet, request == null ? null : request.from());
+        String into = grade(grades, sheet, request == null ? null : request.into());
         if (from.equals(into)) {
             throw new InvalidSheetRequestException("Choose two different grades to merge.");
         }
@@ -64,11 +64,9 @@ public class MergeGrade {
         response.send(new GradeMergeResult(merged));
     }
 
-    private static String grade(String raw) throws InvalidSheetRequestException {
+    private static String grade(GradeStore grades, String sheet, String raw) throws InvalidSheetRequestException {
         String g = raw == null ? "" : raw.trim().toUpperCase();
-        if (!GradeStore.GRADES.contains(g)) {
-            throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
-        }
+        grades.refuseUnknown(sheet, g);
         return g;
     }
 }

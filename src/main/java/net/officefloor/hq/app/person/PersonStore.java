@@ -595,8 +595,13 @@ public class PersonStore {
         return fields.gradeFrom() != null || !fields.grade().equals(current.grade());
     }
 
-    /** Refuse, writing nothing, a grade retired on the sheet as a choice for a person. */
+    /** Refuse, writing nothing, a grade the sheet does not have, or one retired on it, as a choice for a person. */
     private void refuseRetiredGrade(String sheetId, String grade) throws InvalidSheetRequestException {
+        if (grade == null || !(net.officefloor.hq.app.grade.GradeStore.GRADES.contains(grade)
+                || jdbc.queryForObject("SELECT COUNT(*) FROM grade_added WHERE sheet_id = ? AND grade = ?",
+                        Integer.class, sheetId, grade) > 0)) {
+            throw new InvalidSheetRequestException("Choose one of the sheet's grades.");
+        }
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM grade_retired WHERE sheet_id = ? AND grade = ?",
                 Integer.class, sheetId, grade);
         if (n != null && n > 0) {

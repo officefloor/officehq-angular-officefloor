@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { GRADES } from '../people/people-api';
+import { SheetGrades } from '../grades/sheet-grades';
 import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } from './rates-api';
 
 // The sheet's rates (per grade, each from a date or from the start, and
@@ -20,7 +20,7 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
           [value]="grade()"
           (change)="grade.set(asValue($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -78,7 +78,7 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
           [value]="previewGrade()"
           (change)="previewGrade.set(asValue($event)); previewError.set(null); preview.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
           }
         </select>
@@ -107,7 +107,7 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
           <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th></tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               <td [attr.data-testid]="'rate-current-' + g">{{ currentOf(g) ?? 'n/a' }}</td>
@@ -127,7 +127,7 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
             </tr>
           </thead>
           <tbody>
-            @for (g of grades; track g) {
+            @for (g of grades(); track g) {
               <tr>
                 <th scope="row">{{ g }}</th>
                 @for (m of months(); track m) {
@@ -161,7 +161,7 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
 export class Rates {
   private readonly session = inject(Session);
   private readonly api = inject(RatesApi);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(SheetGrades).codes;
 
   /** The sheet's rates, by grade then from-date. */
   readonly rates = input.required<readonly Rate[]>();
@@ -178,7 +178,7 @@ export class Rates {
   private readonly current = computed(() => {
     const today = this.session.today();
     const m = new Map<string, string>();
-    for (const g of this.grades) {
+    for (const g of this.grades()) {
       const r = rateOn(this.rates(), g, today);
       if (r !== null) m.set(g, r);
     }
@@ -195,7 +195,7 @@ export class Rates {
   /** The rate in force on the first day of each month, per grade (key grade|yyyy-mm; absent: none). */
   protected readonly calendar = computed(() => {
     const m = new Map<string, string>();
-    for (const g of this.grades) {
+    for (const g of this.grades()) {
       for (const month of this.months()) {
         const r = rateOn(this.rates(), g, `${month}-01`);
         if (r !== null) m.set(`${g}|${month}`, r);

@@ -1,7 +1,7 @@
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { GRADES } from '../people/people-api';
-import { Grade, GradesApi } from './grades-api';
+import { GradesApi } from './grades-api';
+import { SheetGrades } from './sheet-grades';
 
 // The sheet's grades, whether each is retired, and a select and button to retire one.
 @Component({
@@ -9,6 +9,17 @@ import { Grade, GradesApi } from './grades-api';
   template: `
     <section aria-labelledby="grades-heading">
       <h2 id="grades-heading">Grades</h2>
+      <form data-testid="grade-add-form" (submit)="add($event)">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input
+          id="grade-add-code"
+          data-testid="grade-add-code"
+          maxlength="10"
+          [value]="newCode()"
+          (input)="newCode.set(asValue($event)); error.set(null)"
+        />
+        <button type="submit" data-testid="grade-add">Add grade</button>
+      </form>
       <form data-testid="grade-retire-form" (submit)="submit($event)">
         <label for="grade-retire-select">Grade to retire</label>
         <select
@@ -17,7 +28,7 @@ import { Grade, GradesApi } from './grades-api';
           [value]="grade()"
           (change)="grade.set(asValue($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -34,7 +45,7 @@ import { Grade, GradesApi } from './grades-api';
           [value]="mergeFrom()"
           (change)="mergeFrom.set(asValue($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
           }
         </select>
@@ -45,7 +56,7 @@ import { Grade, GradesApi } from './grades-api';
           [value]="mergeInto()"
           (change)="mergeInto.set(asValue($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
           }
         </select>
@@ -74,9 +85,11 @@ import { Grade, GradesApi } from './grades-api';
 export class Grades {
   private readonly session = inject(Session);
   private readonly api = inject(GradesApi);
-  protected readonly grades = GRADES;
-
-  protected readonly list = signal<readonly Grade[]>([]);
+  private readonly sheetGrades = inject(SheetGrades);
+  protected readonly grades = this.sheetGrades.codes;
+  protected readonly list = this.sheetGrades.list;
+  protected readonly newCode = signal('');
+  private addBusy = false;
   protected readonly grade = signal<string>('A');
   protected readonly error = signal<string | null>(null);
   protected readonly mergeFrom = signal<string>('A');
@@ -86,29 +99,54 @@ export class Grades {
   private mergeBusy = false;
   /** A retire is waiting for its answer: a second press is ignored until it comes. */
   private busy = false;
-  private listSeq = 0;
 
   constructor() {
-    // Re-read the grades every time a sheet is (re-)loaded.
+    // A (re-)loaded sheet starts with no error and no merge count shown.
     effect(() => {
       this.session.loads();
-      const sheet = this.session.sheetId();
-      this.list.set([]);
+      this.session.sheetId();
       this.error.set(null);
       this.merged.set(null);
-      const seq = ++this.listSeq;
-      if (!sheet) return;
-      this.api.list(sheet).subscribe({
-        next: (list) => {
-          if (seq === this.listSeq && this.session.sheetId() === sheet) this.list.set(list);
-        },
-        error: () => undefined,
-      });
+    });
+  }
+
+  /** Add a grade: one to three capital letters (surrounding spaces dropped) not yet a grade of the sheet. */
+  protected add(event: Event): void {
+    event.preventDefault();
+    if (this.addBusy) return;
+    this.error.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const code = this.newCode().trim();
+    if (!/^[A-Z]{1,3}$/.test(code)) {
+      this.error.set('Enter a grade of one to three capital letters.');
+      return;
+    }
+    if (this.grades().includes(code)) {
+      this.error.set(`Grade ${code} already exists.`);
+      return;
+    }
+    this.addBusy = true;
+    this.api.add(sheet, code).subscribe({
+      next: (added) => {
+        this.addBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.sheetGrades.put(added);
+        this.newCode.set('');
+      },
+      error: (e: unknown) => {
+        this.addBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.error.set(errorText(e));
+      },
     });
   }
 
   protected asValue(event: Event): string {
-    return (event.target as HTMLSelectElement).value;
+    return (event.target as HTMLInputElement | HTMLSelectElement).value;
   }
 
   protected submit(event: Event): void {
@@ -130,10 +168,7 @@ export class Grades {
       next: (retired) => {
         this.busy = false;
         if (this.session.sheetId() !== sheet) return;
-        this.list.update((list) => {
-          const others = list.filter((g) => g.grade !== retired.grade);
-          return [...others, retired].sort((a, b) => a.grade.localeCompare(b.grade));
-        });
+        this.sheetGrades.put(retired);
       },
       error: (e: unknown) => {
         this.busy = false;

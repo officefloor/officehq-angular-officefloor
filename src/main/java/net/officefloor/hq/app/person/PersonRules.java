@@ -1,6 +1,5 @@
 package net.officefloor.hq.app.person;
 
-import java.util.Set;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 
 /** The person form's rules, shared by every way a person is added or changed. */
@@ -8,7 +7,8 @@ public final class PersonRules {
     private PersonRules() {
     }
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** The form of a grade code (whether the sheet has it is checked where the sheet is known). */
+    private static final java.util.regex.Pattern GRADE = java.util.regex.Pattern.compile("[A-Z]{1,3}");
     private static final java.time.format.DateTimeFormatter ISO = java.time.format.DateTimeFormatter
             .ofPattern("uuuu-MM-dd").withResolverStyle(java.time.format.ResolverStyle.STRICT);
 
@@ -22,8 +22,8 @@ public final class PersonRules {
             throw new InvalidSheetRequestException("Enter a name of at most 200 characters.");
         }
         String grade = request.grade() == null ? "" : request.grade().trim().toUpperCase();
-        if (!GRADES.contains(grade)) {
-            throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
+        if (!GRADE.matcher(grade).matches()) {
+            throw new InvalidSheetRequestException("Choose one of the sheet's grades.");
         }
         String rawFrom = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
         java.time.LocalDate from = null;

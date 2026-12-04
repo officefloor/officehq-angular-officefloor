@@ -57,6 +57,7 @@ public class BulkGradePeople {
             response.send(new BulkGradeResult(0, List.of()));
             return;
         }
+        grades.refuseUnknown(sheet, check.grade());
         // a retired grade cannot be chosen: refused, writing nothing, when any selected person would be given it
         for (Person p : found) {
             if (check.gradeFrom() != null || !check.grade().equals(p.grade())) {

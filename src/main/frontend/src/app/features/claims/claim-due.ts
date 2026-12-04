@@ -184,11 +184,12 @@ export function cappedCents(total: number | null, capCents: number | null, cutCe
 }
 
 /**
- * How far a due-total in cents plus the person's cut total (cents) is above the cap (cents; null: no cap):
- * 0 when it is not, or the due-total is n/a.
+ * How much of a due-total in cents the cap takes off: the due-total less what the cap leaves of it (the cap
+ * less the person's cut total, not below 0; see `cappedCents`). 0 when there is no cap, nothing is taken
+ * off, or the due-total is n/a.
  */
 export function excessCents(total: number | null, capCents: number | null, cutCents = 0): number {
-  return total === null || capCents === null ? 0 : Math.max(0, total + cutCents - capCents);
+  return total === null || capCents === null ? 0 : Math.max(0, total - Math.max(0, capCents - cutCents));
 }
 
 /**
