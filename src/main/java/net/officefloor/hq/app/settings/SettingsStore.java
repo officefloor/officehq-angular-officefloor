@@ -49,6 +49,9 @@ public class SettingsStore {
     /** The pot each balanced pool shares out among its members (two decimals); blank: none (not dated). */
     public static final String POT = "pot";
 
+    /** The due-total above which a person's crossing writes an ALERT line (two decimals); blank: off (not dated). */
+    public static final String ALERT_THRESHOLD = "alert-threshold";
+
     /** The month (1 to 12) each fiscal year starts on; 1 unless set (not dated). */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
 
@@ -113,7 +116,8 @@ public class SettingsStore {
                 gradeGraceText(sheetId, "C", today), gradeProofThresholdText(sheetId, "A", today),
                 gradeProofThresholdText(sheetId, "B", today), gradeProofThresholdText(sheetId, "C", today),
                 pot(sheetId) == null ? null : pot(sheetId).toPlainString(), parent(sheetId),
-                String.valueOf(fiscalStartMonth(sheetId)));
+                String.valueOf(fiscalStartMonth(sheetId)),
+                alertThreshold(sheetId) == null ? null : alertThreshold(sheetId).toPlainString());
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -395,6 +399,21 @@ public class SettingsStore {
     public void setPot(String sheetId, BigDecimal pot) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, POT, pot == null ? null : pot.setScale(2).toPlainString());
+    }
+
+    /** The alert threshold (two decimals); null when blank (off). */
+    public BigDecimal alertThreshold(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, ALERT_THRESHOLD);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    public void setAlertThreshold(String sheetId, BigDecimal threshold) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, ALERT_THRESHOLD,
+                threshold == null ? null : threshold.setScale(2).toPlainString());
     }
 
     /** The month (1 to 12) each fiscal year starts on; 1 unless set. */

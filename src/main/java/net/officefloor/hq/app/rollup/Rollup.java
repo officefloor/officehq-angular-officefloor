@@ -226,6 +226,32 @@ public class Rollup {
             audit.record("TOTALS" + head + " claimed-total=" + after.claimedTotal() + " due-total="
                     + after.dueTotal() + " overdue-total=" + after.overdueTotal());
         }
+        alerts(sheetId, head, before, after);
+    }
+
+    /**
+     * After the roll-up lines: an ALERT line, in list order, for each person whose due-total went from at or
+     * below the sheet's alert threshold (or no due-total) to above it. None when the threshold is off.
+     */
+    public void alerts(String sheetId, String head, Snapshot before, Snapshot after) {
+        BigDecimal threshold = settings.alertThreshold(sheetId);
+        if (threshold == null) {
+            return;
+        }
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures was = before == null ? null : before.people().get(e.getKey());
+            Figures now = e.getValue();
+            if (above(now, threshold) && !above(was, threshold)) {
+                audit.record("ALERT" + head + " name=" + now.name() + " due-total=" + now.dueTotal());
+            }
+        }
+    }
+
+    private static boolean above(Figures f, BigDecimal threshold) {
+        if (f == null || "n/a".equals(f.dueTotal())) {
+            return false;
+        }
+        return new BigDecimal(f.dueTotal()).compareTo(threshold) > 0;
     }
 
     /** Whether a claim is overdue: OPEN or PENDING and due by a date (plus its grade's grace) before the sheet's today. */

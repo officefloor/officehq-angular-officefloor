@@ -203,6 +203,15 @@ public class SaveSettings {
             }
             pot = new BigDecimal(rawPot).setScale(2);
         }
+        String rawAlert = request == null || request.alertThreshold() == null ? null
+                : request.alertThreshold().trim();
+        BigDecimal alertThreshold = null;
+        if (rawAlert != null && !rawAlert.isEmpty()) {
+            if (!AMOUNT.matcher(rawAlert).matches()) {
+                throw new InvalidSheetRequestException("Enter an alert threshold with up to two decimals, or leave it blank.");
+            }
+            alertThreshold = new BigDecimal(rawAlert).setScale(2);
+        }
         // each permission entry: a comma separated list of roles (clerk, steward); blank keeps the standing rule
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         java.util.Map<String, String> rawPerms = request == null || request.permissions() == null ? java.util.Map.of()
@@ -366,6 +375,12 @@ public class SaveSettings {
             store.setPot(sheet, pot);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.POT
                     + " value=" + (pot == null ? "" : pot.toPlainString()));
+        }
+        // the alert threshold only decides when later changes write ALERT lines: it moves no figure, so no roll-up lines follow
+        if (rawAlert != null) {
+            store.setAlertThreshold(sheet, alertThreshold);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ALERT_THRESHOLD
+                    + " value=" + (alertThreshold == null ? "" : alertThreshold.toPlainString()));
         }
         // the parent's rates fill in where this sheet has none, so the roll-up lines follow its audit line
         if (rawParent != null) {

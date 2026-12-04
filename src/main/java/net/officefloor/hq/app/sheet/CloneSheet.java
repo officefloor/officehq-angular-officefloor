@@ -44,6 +44,7 @@ public class CloneSheet {
         }
         audit.record("TOTALS" + head + " claimed-total=" + now.claimedTotal() + " due-total=" + now.dueTotal()
                 + " overdue-total=" + now.overdueTotal());
+        rollup.alerts(to, head, null, now);
         response.send(SheetResponse.of(to, sheets));
     }
 }

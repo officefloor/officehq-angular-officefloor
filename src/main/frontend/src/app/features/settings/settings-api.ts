@@ -86,6 +86,8 @@ export interface Settings {
   parent: string | null;
   /** The month (1 to 12; not dated) each fiscal year starts on; 1 unless set. */
   fiscalStartMonth: string;
+  /** The alert threshold (two decimals; not dated); null: off. */
+  alertThreshold: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -146,6 +148,8 @@ export interface SettingsChange {
   parent: string | null;
   /** The fiscal year start month (1 to 12); null: left as it is. */
   fiscalStartMonth: string | null;
+  /** The alert threshold (two decimals; blank: off); null: left as it is. */
+  alertThreshold: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */
