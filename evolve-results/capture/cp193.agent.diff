@@ -1,0 +1,86 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 95e1a5813..b01712a6d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -8,7 +8,7 @@ import { PersonClaims } from '../claims/person-claims';
+ import { PersonPlans, PlanGenerate } from '../plans/plans';
+ import { ClaimSelection } from '../claims/claim-selection';
+ import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
+-import { addDays, cappedCents, claimDueCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
++import { addDays, cappedCents, claimDueCents, personAgedCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
+ import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
+ import { PeriodTotal, Periods } from '../periods/periods';
+ import { OpeningImport } from '../periods/opening-import';
+@@ -193,6 +193,11 @@ type SortKey = (typeof SORT_KEYS)[number];
+       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdue().count }}</strong></p>
+       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+       <p>Cut total: <strong data-testid="rollup-cut-total">{{ cutTotal() }}</strong></p>
++      <p>
++        Due by age: 0–30 days <strong data-testid="rollup-aged-0-30">{{ aged().upTo30 }}</strong>,
++        31–60 days <strong data-testid="rollup-aged-31-60">{{ aged().upTo60 }}</strong>,
++        61+ days <strong data-testid="rollup-aged-61">{{ aged().over60 }}</strong>
++      </p>
+       <section aria-labelledby="consolidated-heading" data-testid="consolidated">
+         <h3 id="consolidated-heading">Consolidated (this sheet and its descendants)</h3>
+         <p>People: <strong data-testid="consolidated-people-count">{{ consolidatedFigures().people }}</strong></p>
+@@ -884,6 +889,21 @@ export class People {
+     }
+     return { settled: formatCents(settled), open: formatCents(open) };
+   });
++  /** Everyone's age buckets of OPEN and PENDING dues that count, each simply added up (not trimmed). */
++  protected readonly aged = computed(() => {
++    let upTo30 = 0;
++    let upTo60 = 0;
++    let over60 = 0;
++    const floor = this.session.floorOn();
++    const late = this.session.late();
++    for (const p of this.people()) {
++      const a = personAgedCents(this.claimsOf(p.id), this.rates(), p.grades, floor, late, this.liveHolds(p));
++      upTo30 += a.upTo30;
++      upTo60 += a.upTo60;
++      over60 += a.over60;
++    }
++    return { upTo30: formatCents(upTo30), upTo60: formatCents(upTo60), over60: formatCents(over60) };
++  });
+   /** Everyone's overdue claims that count: how many, and their dues in cents (trimmed of the highest and lowest person). */
+   protected readonly overdue = computed(() => {
+     let count = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index d6b4ddaaf..f95ba0e7a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -16,7 +16,7 @@ package net.officefloor.hq.app.person;
+  * the date retired from to the day unretired), oldest first. tags are their tags,
+  * sorted and comma separated (no spaces); null: none. snapshots are their snapshot lines, one per SNAPSHOT
+  * written for them, oldest first, as "<the day being left> <due-total>". statements are their statement lines,
+- * one per statement still standing (a cancelled one is gone), oldest first (by date, then in the order taken),
++ * one per statement still standing (a cancelled one is gone), in the order taken,
+  * as "<statement date> <due-total>" (n/a when it had none). flagReason and flagUntil are a steward's flag (null: none):
+  * while the sheet's today is on or before flagUntil (yyyy-mm-dd) only a steward may open a claim of theirs.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 4c939cc7a..51c17b9db 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -82,7 +82,7 @@ public class PersonStore {
+                 }, sheetId);
+         java.util.Map<Long, List<String>> statements = new java.util.HashMap<>();
+         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+-                + " ORDER BY person_id, statement_date, seq, id",
++                + " ORDER BY person_id, seq, id",
+                 (java.sql.ResultSet rs) -> {
+                     statements.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(statementLine(rs));
+                 }, sheetId);
+@@ -193,10 +193,10 @@ public class PersonStore {
+         return rs.getDate(2).toLocalDate() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString());
+     }
+ 
+-    /** A person's statement lines (each still standing), oldest first: by date, then in the order taken. */
++    /** A person's statement lines (each still standing), in the order taken. */
+     private List<String> statementsOf(String sheetId, long personId) {
+         return jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+-                + " AND person_id = ? ORDER BY statement_date, seq, id", (rs, i) -> statementLine(rs), sheetId, personId);
++                + " AND person_id = ? ORDER BY seq, id", (rs, i) -> statementLine(rs), sheetId, personId);
+     }
+ 
+     /** A person's snapshot lines, oldest first. */
