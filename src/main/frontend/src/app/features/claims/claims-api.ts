@@ -140,7 +140,7 @@ export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
 }
 
 /**
- * Whether a claim counts toward claimed, due and every total: only OPEN, PENDING and SETTLED ones do,
+ * Whether a claim counts toward due and every due total (claimed: see `outOfClaimed`): only OPEN, PENDING and SETTLED ones do,
  * and an OPEN or PENDING one only while it is not held (see `heldBy`).
  */
 export function counts(c: Claim, held = false): boolean {
@@ -164,6 +164,14 @@ export function statusAt(c: Pick<Claim, 'status' | 'log'>, date: string): ClaimS
   // a voided settlement is reversed: its frozen figure leaves every total, whatever the day
   if (status !== null && c.status === 'VOID' && c.log.some((l) => l.startsWith('SETTLED '))) return 'VOID';
   return status;
+}
+
+/**
+ * Whether a claim is kept out of claimed: a hold (the person's or the claim's) does not take it out —
+ * only its person's retirement reached on the sheet's today does (unless bound by a statement), or a deferral.
+ */
+export function outOfClaimed(c: Claim, retired: boolean, today: string | null): boolean {
+  return (retired && !isBound(c)) || isDeferred(c, today);
 }
 
 /** The whole cents of the claims that count toward claimed, leaving out corrections (`held`: whether the claim is held). */

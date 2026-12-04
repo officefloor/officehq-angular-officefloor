@@ -3,7 +3,7 @@ import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { csvField, downloadCsv } from '../../core/csv';
 import { Consolidated, GRADES, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, outOfClaimed, isOpen, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonPlans, PlanGenerate } from '../plans/plans';
 import { ClaimSelection } from '../claims/claim-selection';
@@ -505,6 +505,7 @@ type SortKey = (typeof SORT_KEYS)[number];
                   [claims]="claimsOf(p.id)"
                   [grades]="p.grades"
                   [holds]="liveHolds(p)"
+                  [retired]="retiredNow(p)"
                   [rates]="rates()"
                   [periods]="periods()"
                   [people]="people()"
@@ -822,9 +823,16 @@ export class People {
     for (const p of this.people()) sum += cuts.get(p.id) ?? 0n;
     return formatBigCents(sum);
   });
+  /** Whether a person's retirement date is reached on the sheet's today. */
+  protected retiredNow(p: Person): boolean {
+    const today = this.session.today();
+    return p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
+  }
+  /** Everyone's claimed added up: a held claim stays in it (only its due leaves the totals). */
   protected readonly claimedTotal = computed(() => {
-    const holds = this.holdsById();
-    return formatCents(countedCents(this.claims(), (c) => this.heldClaim(c, holds)));
+    const today = this.session.today();
+    const retired = new Set(this.people().filter((p) => this.retiredNow(p)).map((p) => p.id));
+    return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today)));
   });
   /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
   protected readonly dueTotal = computed(() => {

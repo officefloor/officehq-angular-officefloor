@@ -70,6 +70,15 @@ public final class ClaimStatus {
         return !c.deferredOn(today) && counts(c.status(), (p.heldOn(c.date(), today) || c.held()) && !bound(c));
     }
 
+    /**
+     * Whether a person's claim counts toward claimed (and the claimed-total): as {@link #counts(Claim,
+     * net.officefloor.hq.app.person.Person, String)}, except a hold (the person's or the claim's) does not
+     * take it out of claimed — only the due figures leave the totals while it is held.
+     */
+    public static boolean countsClaimed(Claim c, net.officefloor.hq.app.person.Person p, String today) {
+        return !c.deferredOn(today) && counts(c.status(), p.retiredOn(today) && !bound(c));
+    }
+
     private static final java.util.regex.Pattern LOG_LINE =
             java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=\\S*$");
 

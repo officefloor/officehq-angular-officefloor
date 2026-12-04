@@ -178,11 +178,15 @@ public class Rollup {
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             boolean anyFigure = false;
             for (Claim c : claimList) {
-                if (c.personId() != p.id() || !ClaimStatus.counts(c, p, today)) {
+                if (c.personId() != p.id()) {
                     continue;
                 }
-                if (c.corrects() == null || c.corrects().isBlank()) { // corrections are left out of claimed
+                // a held claim stays in claimed; corrections are left out of claimed
+                if (ClaimStatus.countsClaimed(c, p, today) && (c.corrects() == null || c.corrects().isBlank())) {
                     claimed = claimed.add(new BigDecimal(c.amount()));
+                }
+                if (!ClaimStatus.counts(c, p, today)) {
+                    continue;
                 }
                 String grade = GradeFrom.on(p.grades(), c.date());
                 BigDecimal figure = ctx.due(c, grade, ctx.ratesOf(c));

@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, isReviewLate, tagList, toCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isReviewLate, tagList, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
@@ -371,8 +371,10 @@ export class PersonClaims implements OnInit {
   readonly rates = input.required<readonly Rate[]>();
   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
   readonly periods = input.required<readonly Period[]>();
-  /** The person's holds: their OPEN and PENDING claims dated within one (unless bound by a statement) count in neither claimed nor due. */
+  /** The person's holds: their OPEN and PENDING claims dated within one (unless bound by a statement) stay in claimed but count in no due figure. */
   readonly holds = input<readonly HoldSpan[]>([]);
+  /** Whether the person's retirement date is reached on the sheet's today: their unbound OPEN and PENDING claims leave claimed (a hold does not). */
+  readonly retired = input(false);
   /** Everyone on the sheet: a claim can be moved to any of them but its own person. */
   readonly people = input<readonly { id: number; name: string }[]>([]);
   /** The ids of the claims whose editor the signed-in user held open when the sheet was loaded: the editor of this person's one reopens. */
@@ -432,7 +434,7 @@ export class PersonClaims implements OnInit {
   }
 
   protected readonly claimed = computed(() =>
-    formatCents(countedCents(this.claims(), (c) => heldBy(c, this.holds()) || isDeferred(c, this.session.today()))),
+    formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, this.retired(), this.session.today()))),
   );
 
   /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
