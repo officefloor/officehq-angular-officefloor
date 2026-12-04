@@ -19,8 +19,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * POST /api/sheets/{sheetId}/grades/merge: a steward merges a grade into another. GRADE_MERGED is written,
  * then every person whose grade in force on the sheet's today is the merged grade is given the other from
- * the sheet's today, in list order, exactly as the person form would (PERSON_EDITED and the roll-up lines),
- * then the roll-up lines of the merge as a whole.
+ * the sheet's today, in list order, exactly as the person form would (PERSON_EDITED and the roll-up lines).
+ * The merge is retroactive: every grade record of each person moved that is on the merged grade then becomes the
+ * other grade, whatever its date, so all their claims use the other grade's rates, terms and thresholds (frozen
+ * and statement-bound figures are stored and unchanged). Then the roll-up lines of the merge as a whole.
  * Refused, writing nothing, for anyone but a steward, the same grade twice, a grade that is not one of the sheet's,
  * a retired grade to merge into, or an archived sheet.
  */
@@ -46,6 +48,7 @@ public class MergeGrade {
         audit.record("GRADE_MERGED sheet=" + sheet + " by=" + by + " from=" + from + " into=" + into);
         Rollup.Snapshot start = rollup.snapshot(sheet);
         int merged = 0;
+        java.util.List<Long> moved = new java.util.ArrayList<>();
         for (Person p : store.list(sheet)) {
             if (!from.equals(p.grade())) continue;
             PersonFields fields = new PersonFields(p.name(), into, null, null, p.terms(), p.contact(), p.tags());
@@ -57,7 +60,12 @@ public class MergeGrade {
                     + (Objects.equals(p.terms(), updated.terms()) ? ""
                             : " terms=" + (updated.terms() == null ? "" : updated.terms())));
             rollup.report(sheet, by, before);
+            moved.add(p.id());
             merged++;
+        }
+        // retroactive: every grade record of a moved person on the merged grade becomes the other grade
+        for (Long id : moved) {
+            store.regradeAll(sheet, id, from, into);
         }
         // the merge as a whole: the figures that moved since before it
         rollup.report(sheet, by, start);

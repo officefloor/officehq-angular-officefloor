@@ -294,7 +294,31 @@ public class PersonStore {
                 sheetId, personId, grade, date, java.sql.Date.valueOf(sheets.today(sheetId)));
     }
 
-    static final String SELF_PATRON = "A person cannot be their own patron.";
+    /**
+     * A retroactive grade merge for one person: every grade record of theirs on the merged grade becomes the other
+     * grade, whatever its from-date (each rewrite recorded in the as-of history as made on the sheet's today).
+     */
+    public void regradeAll(String sheetId, long personId, String from, String into) {
+        java.sql.Date today = java.sql.Date.valueOf(sheets.today(sheetId));
+        List<java.time.LocalDate> dates = jdbc.query("SELECT from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?"
+                + " AND grade = ? ORDER BY from_date NULLS FIRST, id", (rs, i) -> {
+                    java.sql.Date d = rs.getDate(1);
+                    return d == null ? null : d.toLocalDate();
+                }, sheetId, personId, from);
+        if (dates.isEmpty()) {
+            return;
+        }
+        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?",
+                into, sheetId, personId, from);
+        jdbc.update("UPDATE person SET grade = ? WHERE sheet_id = ? AND id = ? AND grade = ?",
+                into, sheetId, personId, from);
+        for (java.time.LocalDate d : dates) {
+            jdbc.update("INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on) VALUES (?, ?, ?, ?, ?)",
+                    sheetId, personId, into, d == null ? null : java.sql.Date.valueOf(d), today);
+        }
+    }
+
+    static final String SELF_PATRON ="A person cannot be their own patron.";
     static final String PATRON_TAKEN = "That person is already a patron.";
 
     /** Name another person on the sheet as the person's patron; refused for themselves or one already named. */
