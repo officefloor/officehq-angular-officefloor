@@ -1,0 +1,176 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 0636d87a3..33324237d 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -132,10 +132,13 @@ export function isBound(c: Pick<Claim, 'stated' | 'status'>): boolean {
+   return c.stated;
+ }
+ 
+-/** Whether the claim is held: held itself or dated within one of its person's holds, and not bound by a statement. */
++/**
++ * Whether the claim is kept out of the live totals by the given spans (its person's retirement once reached),
++ * unless bound by a statement. A hold (the person's or the claim's) no longer keeps a claim out of any total —
++ * it only takes the person's cut in the pools.
++ */
+ export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
+   if (isBound(c)) return false;
+-  if (c.held) return true;
+   return holds.some((h) => (h.from === null || h.from <= c.date) && (h.to === null || c.date <= h.to));
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index ffe0596b2..d1ee1001b 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -390,7 +390,7 @@ export class PersonClaims implements OnInit {
+   readonly rates = input.required<readonly Rate[]>();
+   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
+   readonly periods = input.required<readonly Period[]>();
+-  /** The person's holds: their OPEN and PENDING claims dated within one (unless bound by a statement) stay in claimed but count in no due figure. */
++  /** The spans that keep the person's claims out of the live totals (unless bound by a statement): their retirement once reached; a hold keeps none out. */
+   readonly holds = input<readonly HoldSpan[]>([]);
+   /** Whether the person's retirement date is reached on the sheet's today: their unbound OPEN and PENDING claims leave claimed (a hold does not). */
+   readonly retired = input(false);
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 4597e9e79..21bc5b2fe 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -29,7 +29,7 @@ export interface Person {
+   retiredFrom: string | null;
+   /** Whether they have any hold. */
+   held: boolean;
+-  /** Their holds, oldest first: their OPEN and PENDING claims dated within one (unless bound by a statement) count in no live total. */
++  /** Their holds, oldest first: while one covers the sheet's today they get no pool cut; their claims count in every total. */
+   holds: HoldSpan[];
+   /** The ids of the other people on the sheet named as their patrons, in the order named (shares are split in this order). */
+   patronIds: number[];
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 696614e75..6d60e4ee6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -835,19 +835,19 @@ export class People {
+     }
+     return by;
+   });
+-  /** Each person's holds, by person id: their OPEN claims dated within one (and not bound) count in no live total. */
++  /** Per person id, the spans keeping their OPEN claims (not bound) out of the live totals: their retirement once reached. */
+   private readonly holdsById = computed(() => {
+     const today = this.session.today();
+     return new Map(this.people().map((p) => [p.id, liveHoldsOf(p, today)] as const));
+   });
+   /**
+-   * A person's holds as the live totals apply them: from the day their retirement date is reached (the
+-   * sheet's today on or after it) every OPEN or PENDING claim of theirs not bound by a statement is held.
++   * The spans the live totals keep a person's claims out by: from the day their retirement date is reached (the
++   * sheet's today on or after it) every OPEN or PENDING claim of theirs not bound by a statement. A hold keeps none out.
+    */
+   protected liveHolds(p: Person): readonly HoldSpan[] {
+-    return this.holdsById().get(p.id) ?? p.holds;
++    return this.holdsById().get(p.id) ?? [];
+   }
+-  /** Whether a claim is kept out of the live totals: held by one of its person's holds, or deferred. */
++  /** Whether a claim is kept out of the live totals: its person retired (and it not bound), or deferred. */
+   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
+     return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
+   }
+@@ -2437,10 +2437,13 @@ function trimmedSum(figures: readonly number[]): number {
+   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+ }
+ 
+-/** A person's holds plus, once their retirement date is reached on the sheet's today, one over every date. */
++/**
++ * The spans that keep a person's claims out of the live totals: once their retirement date is reached on the
++ * sheet's today, one over every date. Their holds count in every total (they only take their pool cuts).
++ */
+ function liveHoldsOf(p: Person, today: string | null): readonly HoldSpan[] {
+   const retired = p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
+-  return retired ? [...p.holds, { from: null, to: null }] : p.holds;
++  return retired ? [{ from: null, to: null }] : [];
+ }
+ 
+ /** a / b (b > 0, both whole) rounded half to even. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index ee0250252..e5e32a041 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -22,8 +22,8 @@ package net.officefloor.hq.app.claim;
+  * quantities times unit amounts added up as its amount); addedSeq: its place in the order claims were added
+  * (a forward-only rate applies only to claims added after it was saved); waived: whether a steward waived its
+  * late charge (a waived claim bears no late charge from then on); proofPhotos: how many of its proofs are of
+- * kind photo (the rest are receipts); held: whether the claim itself is held (an OPEN or PENDING claim held
+- * counts in no live total unless bound by a statement, exactly as a held person's claims).
++ * kind photo (the rest are receipts); held: whether the claim itself is held (a held claim still counts in every
++ * total).
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+         String number, String due, String openedBy,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 3614a8013..d4188b612 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -63,11 +63,12 @@ public final class ClaimStatus {
+ 
+     /**
+      * Whether a person's claim counts in the live totals: a SETTLED one always; an OPEN or PENDING one
+-     * unless it is dated within one of the person's holds (or the person's retirement date is reached) and not bound by a statement, or (OPEN) it is
+-     * deferred to a date after the sheet's today (yyyy-mm-dd).
++     * unless the person's retirement date is reached and it is not bound by a statement, or (OPEN) it is
++     * deferred to a date after the sheet's today (yyyy-mm-dd). A hold (the person's or the claim's) keeps
++     * it in every total: a hold only takes the person's cut in the pools.
+      */
+     public static boolean counts(Claim c, net.officefloor.hq.app.person.Person p, String today) {
+-        return !c.deferredOn(today) && counts(c.status(), (p.heldOn(c.date(), today) || c.held()) && !bound(c));
++        return !c.deferredOn(today) && counts(c.status(), p.retiredOn(today) && !bound(c));
+     }
+ 
+     /**
+@@ -113,7 +114,7 @@ public final class ClaimStatus {
+         String status = statusAt(c, end);
+         // a hold keeps out only claims open now: one settled or voided since is not held
+         return status != null && !c.deferredOn(today)
+-                && counts(status, open(c.status()) && (p.heldOn(c.date(), today) || c.held()) && !bound(c));
++                && counts(status, open(c.status()) && p.retiredOn(today) && !bound(c));
+     }
+ 
+     /** Whether a statement bound the claim to a figure (a PENDING claim included). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java b/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
+index 55580213f..d3b3762e8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
+@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ /**
+  * POST /api/sheets/{sheetId}/claims/{claimId}/hold: toggle an OPEN or PENDING claim's hold — hold it
+  * (CLAIM_HELD) or release it (CLAIM_RELEASED), naming the claim, then the roll-up — and answer with it. A held
+- * claim counts in no live total unless bound by a statement, exactly as a held person's claims. Refused,
++ * claim still counts in every total; holding it changes no figure. Refused,
+  * writing nothing, for a claim of any other status.
+  */
+ public class HoldClaim {
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 68d2df0af..5a8536f7d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -8,7 +8,7 @@ package net.officefloor.hq.app.person;
+  * was n/a) and statementDate its date (yyyy-mm-dd, the sheet's today when it was taken; null when
+  * none was taken). retiredFrom is the date they are retired from (yyyy-mm-dd); null when not retired
+  * — set at all, they count as retired. held is whether they have any hold; holds their holds, oldest first:
+- * their OPEN and PENDING claims dated within a hold, unless bound by a statement, count in no live total. terms are their own terms (whole days; null: none). patronIds are the ids of the other people on the sheet they have named as
++ * while a hold covers the sheet's today they get no pool cut; their claims count in every total. terms are their own terms (whole days; null: none). patronIds are the ids of the other people on the sheet they have named as
+  * their patrons, in the order named. contact is their contact (trimmed, lower-cased); null: none. aliases are their
+  * aliases (trimmed), sorted as names are compared. clashing is whether their name or an alias is also a name or
+  * alias on another sheet of the sheet's tree (its ancestors and descendants). origin is the sheet they were
+diff --git a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+index cd750980c..718ab7a41 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+@@ -36,8 +36,8 @@ public class AsOfStore {
+ 
+         /** Whether their OPEN or PENDING claim dated on the date was kept out of the totals on asOf. */
+         public boolean heldOn(String date, LocalDate asOf) {
+-            return HoldSpan.anyCovers(holds, date)
+-                    || (retiredFrom != null && retiredFrom.compareTo(asOf.toString()) <= 0);
++            // a hold keeps a claim in every total (it only takes the person's pool cut)
++            return (retiredFrom != null && retiredFrom.compareTo(asOf.toString()) <= 0);
+         }
+     }
+ 
