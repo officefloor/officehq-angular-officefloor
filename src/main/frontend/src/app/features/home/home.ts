@@ -1,12 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { PeoplePanel } from '../people/people-panel';
+import { PeriodsPanel } from '../periods/periods-panel';
 import { RatesPanel } from '../rates/rates-panel';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [PeoplePanel, RatesPanel],
+  imports: [PeoplePanel, PeriodsPanel, RatesPanel],
   template: `
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
@@ -38,6 +39,7 @@ import { RatesPanel } from '../rates/rates-panel';
           <button type="submit" data-testid="sheet-today-save">Set today</button>
         </form>
         <app-rates-panel />
+        <app-periods-panel />
         <app-people-panel />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>

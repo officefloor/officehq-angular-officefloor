@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { AMOUNT_PATTERN, Claim, ClaimAction, Claims, cents, figure, money } from '../../core/claims';
 import { Grade } from '../../core/people';
+import { Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 
@@ -51,6 +52,7 @@ import { Session } from '../../core/session';
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
+          — period <span data-testid="claim-period">{{ periods.containing(c.date)?.name ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
@@ -87,6 +89,7 @@ export class PersonClaims {
   private readonly store = inject(Claims);
   private readonly session = inject(Session);
   private readonly rates = inject(Rates);
+  protected readonly periods = inject(Periods);
 
   protected readonly claims = computed(() => this.store.list().filter((c) => c.personId === this.personId()));
   protected readonly amount = signal('');

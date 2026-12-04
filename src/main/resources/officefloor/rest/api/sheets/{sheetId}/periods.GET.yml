@@ -1,0 +1,4 @@
+# The sheet's periods, by from-date (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriods
+  govern: [ readonly-transaction ]

@@ -1,0 +1,57 @@
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+export interface Period {
+  id: string;
+  /** Unique on the sheet. */
+  name: string;
+  /** yyyy-mm-dd, inclusive. */
+  from: string;
+  /** yyyy-mm-dd, inclusive. */
+  to: string;
+}
+
+/** A date: yyyy-mm-dd. */
+export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The sheet's periods; no two overlap. */
+@Injectable({ providedIn: 'root' })
+export class Periods {
+  private readonly http = inject(HttpClient);
+
+  readonly list = signal<Period[]>([]);
+
+  /** The periods, by from-date. */
+  readonly sorted = computed(() => [...this.list()].sort((a, b) => a.from.localeCompare(b.from)));
+
+  /** The period whose dates contain a date (yyyy-mm-dd); undefined when none does. */
+  containing(date: string): Period | undefined {
+    return this.list().find((p) => p.from <= date && date <= p.to);
+  }
+
+  /** Reads a sheet's periods from the store (without showing them). */
+  fetch(sheetId: string, user: string): Promise<Period[]> {
+    return firstValueFrom(
+      this.http.get<Period[]>(`/api/sheets/${encodeURIComponent(sheetId)}/periods`, {
+        headers: headers(user),
+      }),
+    );
+  }
+
+  /** Adds a period; rejects (and changes nothing) when refused. */
+  async add(sheetId: string, user: string, name: string, from: string, to: string): Promise<void> {
+    const period = await firstValueFrom(
+      this.http.post<Period>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/periods`,
+        { name, from, to },
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => [...l.filter((p) => p.id !== period.id), period]);
+  }
+}
+
+function headers(user: string): HttpHeaders {
+  return new HttpHeaders({ 'X-User': user });
+}

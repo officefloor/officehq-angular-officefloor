@@ -1,0 +1,130 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
+import { Claims, cents, figure, money } from '../../core/claims';
+import { People } from '../../core/people';
+import { DATE_PATTERN, Period, Periods } from '../../core/periods';
+import { Rates } from '../../core/rates';
+import { Session } from '../../core/session';
+
+// The sheet's periods: a form that adds one, and each period with its dates and due-total.
+@Component({
+  selector: 'app-periods-panel',
+  template: `
+    <section aria-labelledby="periods-heading">
+      <h2 id="periods-heading">Periods</h2>
+      <form (submit)="submit($event)">
+        <label for="period-name">Name</label>
+        <input
+          id="period-name"
+          data-testid="period-form-name"
+          [value]="name()"
+          (input)="name.set(value($event)); error.set('')"
+        />
+        <label for="period-from">From</label>
+        <input
+          id="period-from"
+          type="date"
+          data-testid="period-form-from"
+          [value]="from()"
+          (input)="from.set(value($event)); error.set('')"
+        />
+        <label for="period-to">To</label>
+        <input
+          id="period-to"
+          type="date"
+          data-testid="period-form-to"
+          [value]="to()"
+          (input)="to.set(value($event)); error.set('')"
+        />
+        <button type="submit" data-testid="period-form-submit">Add period</button>
+      </form>
+      @if (error()) {
+        <p role="alert" data-testid="period-form-error">{{ error() }}</p>
+      }
+      <ul data-testid="period-list">
+        @for (p of periods.sorted(); track p.id) {
+          <li [attr.data-testid]="'period-row-' + p.name">
+            <span data-testid="period-name">{{ p.name }}</span>:
+            <span data-testid="period-from">{{ p.from }}</span> to
+            <span data-testid="period-to">{{ p.to }}</span>
+            — due <span data-testid="period-due-total">{{ money(dueTotals().get(p.id) ?? 0) }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  `,
+})
+export class PeriodsPanel {
+  protected readonly periods = inject(Periods);
+  private readonly claims = inject(Claims);
+  private readonly people = inject(People);
+  private readonly rates = inject(Rates);
+  private readonly session = inject(Session);
+  protected readonly money = money;
+  protected readonly name = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
+  protected readonly error = signal('');
+  /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+  protected readonly busy = signal(false);
+
+  /**
+   * Each period's due-total in cents, by period id: the figures of the counted claims (OPEN and
+   * SETTLED) whose date falls in it — a settled claim's frozen due, else the figure bound at its
+   * person's last statement, else its live due at its person's grade's rate in force on its date
+   * (a claim with no figure adds nothing).
+   */
+  protected readonly dueTotals = computed(() => {
+    const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
+    const out = new Map<string, number>();
+    for (const list of this.claims.countedByPerson().values()) {
+      for (const c of list) {
+        const period: Period | undefined = this.periods.containing(c.date);
+        if (!period) continue;
+        const grade = grades.get(c.personId);
+        const due = figure(c, () => (grade ? this.rates.due(cents(c.amount), grade, c.date) : null)) ?? 0;
+        out.set(period.id, (out.get(period.id) ?? 0) + due);
+      }
+    }
+    return out;
+  });
+
+  protected value(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const name = this.name().trim();
+    const from = this.from().trim();
+    const to = this.to().trim();
+    if (!name) {
+      this.error.set('The period needs a name.');
+      return;
+    }
+    if (!DATE_PATTERN.test(from) || !DATE_PATTERN.test(to)) {
+      this.error.set('The period needs a from-date and a to-date (yyyy-mm-dd).');
+      return;
+    }
+    if (to < from) {
+      this.error.set("The period's to-date must be on or after its from-date.");
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.periods.add(sheet.id, this.session.user() ?? '', name, from, to);
+      this.name.set('');
+      this.from.set('');
+      this.to.set('');
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.error.set(reason || 'The period could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
