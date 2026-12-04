@@ -21,4 +21,9 @@ export class SearchApi {
       params: new HttpParams().set('q', text),
     });
   }
+
+  /** Every person of the tree: this sheet's first in list order, then the other sheets' by sheet id. */
+  treePeople(sheetId: string): Observable<SearchHit[]> {
+    return this.search(sheetId, '');
+  }
 }
