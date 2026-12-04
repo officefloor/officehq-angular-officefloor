@@ -209,6 +209,38 @@ public class Rollup {
                 text(trimmedSum(overdueFigures)));
     }
 
+    /** A steward's dashboard: how many PENDING and REVIEW claims, and how many counted claims are overdue. */
+    public record Dashboard(int pending, int review, int overdue) {
+    }
+
+    /** The sheet's dashboard counts, over its people's claims, as of the sheet's today. */
+    public Dashboard dashboard(String sheetId) {
+        Context ctx = new Context(sheetId);
+        Map<Long, Person> byId = new java.util.HashMap<>();
+        for (Person p : people.list(sheetId)) {
+            byId.put(p.id(), p);
+        }
+        int pending = 0;
+        int review = 0;
+        int overdue = 0;
+        for (Claim c : ctx.claimList) {
+            Person p = byId.get(c.personId());
+            if (p == null) {
+                continue;
+            }
+            if (ClaimStatus.PENDING.equals(c.status())) {
+                pending++;
+            } else if (ClaimStatus.REVIEW.equals(c.status())) {
+                review++;
+            }
+            if (ClaimStatus.counts(c, p, ctx.today)
+                    && overdue(c, ctx.overdueFrom(c, GradeFrom.on(p.grades(), c.date())), ctx.today)) {
+                overdue++;
+            }
+        }
+        return new Dashboard(pending, review, overdue);
+    }
+
     /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
     private static BigDecimal trimmedSum(List<BigDecimal> figures) {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);

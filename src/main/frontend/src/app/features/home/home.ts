@@ -2,6 +2,7 @@ import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
 import { TreeSearch } from '../search/tree-search';
+import { Dashboard } from '../dashboard/dashboard';
 import { LOCALES } from '../../core/locale-api';
 import { PEOPLE_COLUMNS } from '../../core/columns-api';
 import { LocaleFigures } from '../../core/locale-figures';
@@ -9,7 +10,7 @@ import { LocaleFigures } from '../../core/locale-figures';
 // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
 @Component({
   selector: 'app-home',
-  imports: [People, TreeSearch, LocaleFigures],
+  imports: [People, TreeSearch, LocaleFigures, Dashboard],
   template: `
     @if (!session.signedIn()) {
       <form data-testid="signin-form" (submit)="signIn($event)">
@@ -121,6 +122,7 @@ import { LocaleFigures } from '../../core/locale-figures';
               <p role="alert" data-testid="asof-error">{{ err }}</p>
             }
           </form>
+          <app-dashboard />
           <app-people />
           <app-tree-search />
         } @else {
