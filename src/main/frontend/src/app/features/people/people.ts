@@ -15,6 +15,7 @@ import { OpeningImport } from '../periods/opening-import';
 import { Holidays } from '../holidays/holidays';
 import { AuditViewer } from '../audit/audit-viewer';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
+import { NotesList } from '../notes/notes';
 import { Templates } from '../templates/templates';
 import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { Settings } from '../settings/settings';
@@ -35,7 +36,7 @@ type SortKey = (typeof SORT_KEYS)[number];
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools, Crews],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Holidays, AuditViewer, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -51,6 +52,7 @@ type SortKey = (typeof SORT_KEYS)[number];
     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
     <app-holidays />
     <app-void-reasons />
+    <app-notes />
     <app-templates />
     <app-pools [people]="people()" />
     <app-crews [people]="people()" [dueCents]="dueCentsById()" />
