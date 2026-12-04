@@ -22,7 +22,8 @@ package net.officefloor.hq.app.claim;
  * quantities times unit amounts added up as its amount); addedSeq: its place in the order claims were added
  * (a forward-only rate applies only to claims added after it was saved); waived: whether a steward waived its
  * late charge (a waived claim bears no late charge from then on); proofPhotos: how many of its proofs are of
- * kind photo (the rest are receipts).
+ * kind photo (the rest are receipts); held: whether the claim itself is held (an OPEN or PENDING claim held
+ * counts in no live total unless bound by a statement, exactly as a held person's claims).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
@@ -30,7 +31,19 @@ public record Claim(long id, long personId, String amount, String date, String n
         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
         boolean lateEntry, String remindedOn, String ref, String tags,
         java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq, boolean waived,
-        int proofPhotos) {
+        int proofPhotos, boolean held) {
+
+    public Claim(long id, long personId, String amount, String date, String note, String status,
+            String number, String due, String openedBy,
+            boolean stated, String statedDue, String corrects, long listed, String dueBy,
+            String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
+            boolean lateEntry, String remindedOn, String ref, String tags,
+            java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq, boolean waived,
+            int proofPhotos) {
+        this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, listed,
+                dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch,
+                lines, addedSeq, waived, proofPhotos, false);
+    }
 
     public Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy,
@@ -68,19 +81,25 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim with the given status log. */
     public Claim withLog(java.util.List<String> logged) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos);
+                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, held);
     }
 
     /** This claim with the given waived flag. */
     public Claim withWaived(boolean isWaived) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, isWaived, proofPhotos);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, isWaived, proofPhotos, held);
     }
 
     /** This claim with the given count of photo proofs (the rest of its proofs are receipts). */
     public Claim withProofPhotos(int photos) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, photos);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, photos, held);
+    }
+
+    /** This claim with the given held flag. */
+    public Claim withHeld(boolean isHeld) {
+        return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, isHeld);
     }
 
     /** How many of its proofs are receipts (every proof not a photo). */
@@ -91,13 +110,13 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim with the given comments. */
     public Claim withComments(java.util.List<String> written) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines, addedSeq, waived, proofPhotos);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines, addedSeq, waived, proofPhotos, held);
     }
 
     /** This claim with the given lines. */
     public Claim withLines(java.util.List<String> added) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added, addedSeq, waived, proofPhotos);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added, addedSeq, waived, proofPhotos, held);
     }
 
 

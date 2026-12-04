@@ -157,10 +157,10 @@ public class SheetCloner {
             for (long old : olds) {
                 long id = insert("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number,"
                         + " settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from,"
-                        + " late_entry, reminded_on, ext_ref, tags, edited_by, settle_batch, due_terms, added_seq, waived, proof_photos)"
+                        + " late_entry, reminded_on, ext_ref, tags, edited_by, settle_batch, due_terms, added_seq, waived, proof_photos, held)"
                         + " SELECT ?, ?, amount, claim_date, note, status, NULL, settled_due, opened_by, FALSE, NULL,"
                         + " corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags,"
-                        + " edited_by, settle_batch, due_terms, added_seq, waived, proof_photos FROM claim WHERE id = ? AND sheet_id = ?",
+                        + " edited_by, settle_batch, due_terms, added_seq, waived, proof_photos, held FROM claim WHERE id = ? AND sheet_id = ?",
                         to, p.getValue(), old, from);
                 copied.addAll(jdbc.query("SELECT c.number, c.due_by, (SELECT MIN(l.log_date) FROM claim_log l"
                         + " WHERE l.sheet_id = c.sheet_id AND l.claim_id = c.id AND l.status = ?), c.claim_date"

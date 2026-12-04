@@ -55,6 +55,8 @@ export interface Claim {
   addedSeq?: number;
   /** Whether a steward waived the claim's late charge: from then on it bears none. */
   waived?: boolean;
+  /** Whether the claim itself is held: while not bound by a statement it counts in no live total, as a held person's claims. */
+  held?: boolean;
   /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
   batch?: number | null;
 }
@@ -130,9 +132,10 @@ export function isBound(c: Pick<Claim, 'stated' | 'status'>): boolean {
   return c.stated;
 }
 
-/** Whether the claim is held: dated within one of its person's holds and not bound by a statement. */
+/** Whether the claim is held: held itself or dated within one of its person's holds, and not bound by a statement. */
 export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
   if (isBound(c)) return false;
+  if (c.held) return true;
   return holds.some((h) => (h.from === null || h.from <= c.date) && (h.to === null || c.date <= h.to));
 }
 
@@ -292,6 +295,11 @@ export class ClaimsApi {
   /** Waive an OPEN or PENDING claim's late charge (a steward only). */
   waive(sheetId: string, id: number): Observable<Claim> {
     return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/waive`, {});
+  }
+
+  /** Hold an OPEN or PENDING claim, or release it when held. */
+  hold(sheetId: string, id: number): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/hold`, {});
   }
 
   /** Re-settle a SETTLED claim at the figure it would have today as an open, unbound claim (a steward only). */

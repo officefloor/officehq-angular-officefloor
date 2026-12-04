@@ -37,7 +37,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq, waived, proof_photos";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq, waived, proof_photos, held";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -47,7 +47,7 @@ public class ClaimStore {
                 rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of(),
-                (Integer) rs.getObject(22, Integer.class), rs.getLong(23)).withWaived(rs.getBoolean(24)).withProofPhotos(rs.getInt(25));
+                (Integer) rs.getObject(22, Integer.class), rs.getLong(23)).withWaived(rs.getBoolean(24)).withProofPhotos(rs.getInt(25)).withHeld(rs.getBoolean(26));
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -269,7 +269,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), batch, claim.addedSeq()).withWaived(claim.waived()).withProofPhotos(claim.proofPhotos());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), batch, claim.addedSeq()).withWaived(claim.waived()).withProofPhotos(claim.proofPhotos()).withHeld(claim.held());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
@@ -282,7 +282,7 @@ public class ClaimStore {
             out.add(new Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), c.status(), c.number(), c.due(),
                     c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.listed(), c.dueBy(), c.deferredUntil(),
                     c.proofs(), c.splitFrom(), c.log(), c.lateEntry(), c.remindedOn(), c.ref(), c.tags(), c.comments(),
-                    batch, c.addedSeq()).withWaived(c.waived()).withProofPhotos(c.proofPhotos()));
+                    batch, c.addedSeq()).withWaived(c.waived()).withProofPhotos(c.proofPhotos()).withHeld(c.held()));
         }
         return out;
     }
@@ -520,6 +520,28 @@ public class ClaimStore {
         return find(sheetId, id);
     }
 
+    /**
+     * Toggle an OPEN or PENDING claim's hold: a claim not held becomes held, a held one released. Refused
+     * (nothing written) when there is no such claim or it is of any other status. Answers with the claim now.
+     */
+    public Claim toggleHold(String sheetId, long id) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        if (!ClaimStatus.open(claim.status())) {
+            throw new InvalidSheetRequestException("Only an open or pending claim can be held or released.");
+        }
+        int n = jdbc.update("UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? AND status = ? AND held = ?",
+                !claim.held(), id, sheetId, claim.status(), claim.held());
+        if (n != 1) {
+            throw new InvalidSheetRequestException("This claim cannot be held or released.");
+        }
+        return find(sheetId, id);
+    }
+
     /** A re-settle: the claim as it was and as it is now. */
     public record Resettled(Claim before, Claim after) {
     }
@@ -542,7 +564,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq()).withWaived(claim.waived()).withProofPhotos(claim.proofPhotos());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq()).withWaived(claim.waived()).withProofPhotos(claim.proofPhotos()).withHeld(claim.held());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -551,7 +573,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq()).withWaived(claim.waived()).withProofPhotos(claim.proofPhotos());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq()).withWaived(claim.waived()).withProofPhotos(claim.proofPhotos()).withHeld(claim.held());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }

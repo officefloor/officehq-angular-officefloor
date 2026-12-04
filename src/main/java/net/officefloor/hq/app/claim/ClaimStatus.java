@@ -67,7 +67,7 @@ public final class ClaimStatus {
      * deferred to a date after the sheet's today (yyyy-mm-dd).
      */
     public static boolean counts(Claim c, net.officefloor.hq.app.person.Person p, String today) {
-        return !c.deferredOn(today) && counts(c.status(), p.heldOn(c.date(), today) && !bound(c));
+        return !c.deferredOn(today) && counts(c.status(), (p.heldOn(c.date(), today) || c.held()) && !bound(c));
     }
 
     private static final java.util.regex.Pattern LOG_LINE =
@@ -104,7 +104,7 @@ public final class ClaimStatus {
         String status = statusAt(c, end);
         // a hold keeps out only claims open now: one settled or voided since is not held
         return status != null && !c.deferredOn(today)
-                && counts(status, open(c.status()) && p.heldOn(c.date(), today) && !bound(c));
+                && counts(status, open(c.status()) && (p.heldOn(c.date(), today) || c.held()) && !bound(c));
     }
 
     /** Whether a statement bound the claim to a figure (a PENDING claim included). */
