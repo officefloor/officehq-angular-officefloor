@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number";
 
     private final JdbcTemplate jdbc;
 
@@ -26,7 +26,7 @@ public class ClaimRepository {
     private static Claim map(ResultSet rs, int i) throws SQLException {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
-                ClaimStatus.valueOf(rs.getString("status")));
+                ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class));
     }
 
     /** The sheet's claims, newest first. */
@@ -56,7 +56,7 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null);
     }
 
     /** Changes a claim's amount, date and note. */
@@ -68,5 +68,22 @@ public class ClaimRepository {
     /** Moves a claim from one status to another; false (and nothing changed) when it is no longer in the first. */
     public boolean changeStatus(long id, ClaimStatus from, ClaimStatus to) {
         return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND status = ?", to.name(), id, from.name()) == 1;
+    }
+
+    /**
+     * Gives the claim the sheet's next number. The counter is bumped and read in one statement, and its
+     * row stays locked until the transaction ends, so claims opened at the same moment get distinct
+     * numbers with no gaps.
+     */
+    public long assignNextNumber(String sheetId, long id) {
+        Long number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
+                + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE id = ?", number, id);
+        return number;
+    }
+
+    /** Clears a claim's number (it is not given to anyone else). */
+    public void clearNumber(long id) {
+        jdbc.update("UPDATE claim SET claim_number = NULL WHERE id = ?", id);
     }
 }
