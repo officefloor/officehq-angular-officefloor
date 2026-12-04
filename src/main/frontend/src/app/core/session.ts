@@ -1,6 +1,7 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { People } from './people';
 
 export interface Sheet {
   id: string;
@@ -12,6 +13,7 @@ export interface Sheet {
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly http = inject(HttpClient);
+  private readonly people = inject(People);
 
   readonly user = signal<string | null>(null);
   readonly sheet = signal<Sheet | null>(null);
@@ -19,6 +21,7 @@ export class Session {
   signIn(name: string): void {
     this.user.set(name.trim());
     this.sheet.set(null);
+    this.people.list.set([]);
   }
 
   /** Re-reads the sheet from the store; a sheet never loaded before starts empty. */
@@ -27,7 +30,9 @@ export class Session {
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
     );
+    const people = await this.people.fetch(sheet.id, this.user() ?? '');
     this.sheet.set(sheet);
+    this.people.list.set(people);
   }
 
   /** Changes the active sheet's today; rejects (and changes nothing) when it is not a date. */

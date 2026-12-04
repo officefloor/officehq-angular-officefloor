@@ -1,9 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { PeoplePanel } from '../people/people-panel';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
+  imports: [PeoplePanel],
   template: `
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
@@ -34,6 +36,7 @@ import { Session } from '../../core/session';
           />
           <button type="submit" data-testid="sheet-today-save">Set today</button>
         </form>
+        <app-people-panel />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }

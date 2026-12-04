@@ -1,0 +1,4 @@
+# The sheet's people, in the order they were added (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPeople
+  govern: [ readonly-transaction ]

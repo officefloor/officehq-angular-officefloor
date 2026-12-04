@@ -1,0 +1,15 @@
+# Add a person. Validate first so an empty name or unknown grade is a 400 before anything is written.
+validate:
+  class: net.officefloor.hq.app.person.ValidatePerson
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: build
+build:
+  class: net.officefloor.hq.app.person.BuildPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPersonCreated
+  govern: [ transaction ]
