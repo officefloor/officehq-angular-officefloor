@@ -202,6 +202,13 @@ export interface BulkSettleResult {
   batch: number | null;
 }
 
+/** The answer to a bulk void: how many were voided and refused, and the claims voided. */
+export interface BulkVoidResult {
+  voided: number;
+  refused: number;
+  claims: Claim[];
+}
+
 /** The answer to a bulk reassign: how many were moved and refused, and the claims moved. */
 export interface BulkReassignResult {
   reassigned: number;
@@ -288,6 +295,11 @@ export class ClaimsApi {
   /** Settle the selected claims in list order by the rules of settling one; the rest are refused. */
   bulkSettle(sheetId: string, ids: readonly number[]): Observable<BulkSettleResult> {
     return this.http.post<BulkSettleResult>(`${this.sheet(sheetId)}/claims/bulk-settle`, { ids });
+  }
+
+  /** Void the selected claims in list order exactly as voiding one (with the reason, when the sheet has void reasons); the rest are refused. */
+  bulkVoid(sheetId: string, ids: readonly number[], reason: string): Observable<BulkVoidResult> {
+    return this.http.post<BulkVoidResult>(`${this.sheet(sheetId)}/claims/bulk-void`, { ids, reason });
   }
 
   /** Move the selected claims to a person in list order by the rules of moving one; the rest are refused. */

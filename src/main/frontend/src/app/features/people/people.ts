@@ -333,6 +333,31 @@ type SortKey = (typeof SORT_KEYS)[number];
         }
       </p>
       <p>
+        @if (voidReasons.list().length > 0) {
+          <label for="bulk-void-reason">Void reason</label>
+          <select
+            id="bulk-void-reason"
+            data-testid="bulk-void-reason"
+            (change)="bulkVoidReason.set(asValue($event)); bulkVoidError.set(null)"
+          >
+            <option value="" [selected]="bulkVoidReason() === ''">Choose a reason</option>
+            @for (r of voidReasons.list(); track r.reason) {
+              <option [value]="r.reason" [selected]="bulkVoidReason() === r.reason">{{ r.reason }}</option>
+            }
+          </select>
+        }
+        <button type="button" data-testid="bulk-void" (click)="bulkVoid()">Void selected claims</button>
+        @if (bulkVoidResult(); as r) {
+          <span role="status">
+            Voided: <strong data-testid="bulk-voided">{{ r.voided }}</strong>
+            Refused: <strong data-testid="bulk-void-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkVoidError(); as err) {
+          <span role="alert" data-testid="bulk-void-error">{{ err }}</span>
+        }
+      </p>
+      <p>
         <label for="bulk-reassign-to">Move selected claims to</label>
         <select
           id="bulk-reassign-to"
@@ -1190,6 +1215,42 @@ export class People {
       },
     });
   }
+  /** The void reason chosen for a bulk void ('' for none). */
+  protected readonly bulkVoidReason = signal('');
+  /** The counts of the last bulk void; gone while the next one runs. */
+  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+  protected readonly bulkVoidError = signal<string | null>(null);
+  private bulkVoidBusy = false;
+
+  /** Void every selected claim that can be voided, in list order, as the row's void does; the rest are left as they are. */
+  protected bulkVoid(): void {
+    if (this.bulkVoidBusy) return;
+    this.bulkVoidResult.set(null);
+    this.bulkVoidError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.bulkVoidError.set('Load a sheet first.');
+      return;
+    }
+    const ids = [...this.selection.ids()];
+    const reason = this.voidReasons.list().length > 0 ? this.bulkVoidReason() : '';
+    this.bulkVoidBusy = true;
+    this.claimsApi.bulkVoid(sheet, ids, reason).subscribe({
+      next: (r) => {
+        this.bulkVoidBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const c of r.claims) this.claimSaved(c);
+        this.selection.clear();
+        if (r.voided > 0) this.voidReasons.reload();
+        this.bulkVoidResult.set({ voided: r.voided, refused: r.refused });
+      },
+      error: (e: unknown) => {
+        this.bulkVoidBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.bulkVoidError.set(errorText(e));
+      },
+    });
+  }
   /** The new date typed for a bulk re-date. */
   protected readonly bulkRedateDate = signal('');
   /** The counts of the last bulk re-date; gone while the next one runs. */
@@ -1427,6 +1488,9 @@ export class People {
       this.bulkOpenError.set(null);
       this.bulkSettleResult.set(null);
       this.bulkSettleError.set(null);
+      this.bulkVoidReason.set('');
+      this.bulkVoidResult.set(null);
+      this.bulkVoidError.set(null);
       this.bulkReassignTo.set('');
       this.bulkReassignResult.set(null);
       this.bulkReassignError.set(null);
