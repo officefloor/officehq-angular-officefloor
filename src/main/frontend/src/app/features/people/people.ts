@@ -14,6 +14,7 @@ import { PeriodTotal, Periods } from '../periods/periods';
 import { OpeningImport } from '../periods/opening-import';
 import { Holidays } from '../holidays/holidays';
 import { AuditViewer } from '../audit/audit-viewer';
+import { ActivityView } from '../audit/activity';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
 import { NotesList } from '../notes/notes';
 import { Templates } from '../templates/templates';
@@ -36,7 +37,7 @@ type SortKey = (typeof SORT_KEYS)[number];
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Holidays, AuditViewer, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -57,6 +58,7 @@ type SortKey = (typeof SORT_KEYS)[number];
     <app-pools [people]="people()" />
     <app-crews [people]="people()" [dueCents]="dueCentsById()" />
     <app-audit-viewer />
+    <app-activity />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form data-testid="person-form" (submit)="submit($event)">

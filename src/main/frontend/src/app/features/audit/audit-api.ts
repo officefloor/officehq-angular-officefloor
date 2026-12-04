@@ -12,4 +12,9 @@ export class AuditApi {
     const params = new HttpParams().set('name', name);
     return this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/audit`, { params });
   }
+
+  /** The sheet's activity: one "<user> <EVENT> <count>" line per user and event, sorted by user then event. */
+  activity(sheetId: string): Observable<string[]> {
+    return this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/activity`);
+  }
 }
