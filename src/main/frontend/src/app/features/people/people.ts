@@ -412,7 +412,7 @@ type SortKey = (typeof SORT_KEYS)[number];
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of sortedPeople(); track p.id) {
@@ -430,7 +430,9 @@ type SortKey = (typeof SORT_KEYS)[number];
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
               <td>
-                <span data-testid="person-aliases">{{ aliasesOf(p) }}</span>
+                @if (shows('aliases')) {
+                  <span data-testid="person-aliases">{{ aliasesOf(p) }}</span>
+                }
                 <label class="visually-hidden" [for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
                 <input
                   #aliasInput
@@ -460,8 +462,12 @@ type SortKey = (typeof SORT_KEYS)[number];
                   Save grade<span class="visually-hidden"> for {{ p.name }}</span>
                 </button>
               </td>
-              <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
-              <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              @if (shows('terms')) {
+                <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+              }
+              @if (shows('contact')) {
+                <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              }
               <td data-testid="person-tags">{{ tagList(p).join(', ') }}</td>
               <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
               <td>
@@ -488,9 +494,15 @@ type SortKey = (typeof SORT_KEYS)[number];
                 <app-person-plans [personId]="p.id" [personName]="p.name" />
               </td>
               <td>
-                <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>
-                <p>Last stated due: <span data-testid="person-stated-total">{{ statedTotalOf(p) }}</span></p>
-                <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
+                @if (shows('statement-count')) {
+                  <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>
+                }
+                @if (shows('stated-total')) {
+                  <p>Last stated due: <span data-testid="person-stated-total">{{ statedTotalOf(p) }}</span></p>
+                }
+                @if (shows('statement-date')) {
+                  <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
+                }
                 <label [for]="'person-statement-asof-' + p.id">Statement as of (yyyy-mm-dd; blank: now)</label>
                 <input
                   #statementAsOf
@@ -526,7 +538,9 @@ type SortKey = (typeof SORT_KEYS)[number];
                 }
               </td>
               <td>
-                <p>Retired: <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span></p>
+                @if (shows('retired')) {
+                  <p>Retired: <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span></p>
+                }
                 <p>From: <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></p>
                 <label [for]="'person-retire-date-' + p.id">Retire from (yyyy-mm-dd)</label>
                 <input
@@ -560,7 +574,9 @@ type SortKey = (typeof SORT_KEYS)[number];
                 }
               </td>
               <td>
-                <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
+                @if (shows('hold')) {
+                  <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
+                }
                 @if (p.holds.length > 0) {
                   <ul>
                     @for (h of p.holds; track $index) {
@@ -591,8 +607,12 @@ type SortKey = (typeof SORT_KEYS)[number];
                 </button>
               </td>
               <td>
-                <p>Patrons: <span data-testid="person-patrons">{{ patronNamesOf(p) }}</span></p>
-                <p>Backing: <span data-testid="person-backing">{{ backingOf(p) }}</span></p>
+                @if (shows('patrons')) {
+                  <p>Patrons: <span data-testid="person-patrons">{{ patronNamesOf(p) }}</span></p>
+                }
+                @if (shows('backing')) {
+                  <p>Backing: <span data-testid="person-backing">{{ backingOf(p) }}</span></p>
+                }
                 <label [for]="'person-patron-select-' + p.id">Add patron</label>
                 <select
                   #patronSelect
@@ -653,6 +673,10 @@ type SortKey = (typeof SORT_KEYS)[number];
 })
 export class People {
   protected readonly session = inject(Session);
+  /** Whether the signed-in user's screen shows this people-list column. */
+  protected shows(column: string): boolean {
+    return !this.session.hiddenColumns().has(column);
+  }
   private readonly api = inject(PeopleApi);
   private readonly claimsApi = inject(ClaimsApi);
   private readonly ratesApi = inject(RatesApi);

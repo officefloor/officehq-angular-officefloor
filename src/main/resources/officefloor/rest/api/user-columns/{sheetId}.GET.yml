@@ -1,0 +1,3 @@
+load:
+  class: net.officefloor.hq.app.columns.LoadUserColumns
+  govern: [ readonly-transaction ]

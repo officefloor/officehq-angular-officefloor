@@ -13,13 +13,23 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
 @Component({
   selector: 'app-person-claims',
   template: `
-    <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
-    <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
+    @if (shows('claimed')) {
+      <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
+    }
+    @if (shows('due-total')) {
+      <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
+    }
     <p>Settled: <strong data-testid="person-settled-total">{{ settledTotal() }}</strong></p>
     <p>Open: <strong data-testid="person-open-total">{{ openTotal() }}</strong></p>
-    <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
-    <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
-    <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
+    @if (shows('excess')) {
+      <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
+    }
+    @if (shows('overdue-count')) {
+      <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
+    }
+    @if (shows('overdue-total')) {
+      <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
+    }
     <p>
       Due by age: 0–30 days <strong data-testid="person-aged-0-30">{{ aged().upTo30 }}</strong>,
       31–60 days <strong data-testid="person-aged-31-60">{{ aged().upTo60 }}</strong>,
@@ -312,6 +322,10 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
 })
 export class PersonClaims implements OnInit {
   private readonly session = inject(Session);
+  /** Whether the signed-in user's screen shows this people-list column. */
+  protected shows(column: string): boolean {
+    return !this.session.hiddenColumns().has(column);
+  }
   private readonly api = inject(ClaimsApi);
   protected readonly selection = inject(ClaimSelection);
 

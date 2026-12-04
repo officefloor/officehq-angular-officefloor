@@ -34,11 +34,14 @@ public class TestSupportController {
     private final net.officefloor.hq.app.person.WatchStore watches;
     private final net.officefloor.hq.app.claim.ClaimLockStore locks;
     private final net.officefloor.hq.app.locale.LocaleStore locales;
+    private final net.officefloor.hq.app.columns.ColumnStore columns;
 
     public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims,
             RateStore rates, PeriodStore periods, SettingsStore settings,
             net.officefloor.hq.app.person.WatchStore watches, net.officefloor.hq.app.claim.ClaimLockStore locks,
-            net.officefloor.hq.app.locale.LocaleStore locales) {
+            net.officefloor.hq.app.locale.LocaleStore locales,
+            net.officefloor.hq.app.columns.ColumnStore columns) {
+        this.columns = columns;
         this.locks = locks;
         this.locales = locales;
         this.watches = watches;
@@ -57,6 +60,7 @@ public class TestSupportController {
         audit.clear();
         locks.clear();
         locales.clear();
+        columns.clear();
         claims.clear();
         periods.clear();
         rates.clear();

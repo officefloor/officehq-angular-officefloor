@@ -3,6 +3,7 @@ import { Session } from '../../core/session';
 import { People } from '../people/people';
 import { TreeSearch } from '../search/tree-search';
 import { LOCALES } from '../../core/locale-api';
+import { PEOPLE_COLUMNS } from '../../core/columns-api';
 import { LocaleFigures } from '../../core/locale-figures';
 
 // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
@@ -75,6 +76,22 @@ import { LocaleFigures } from '../../core/locale-figures';
               <p role="alert" data-testid="user-locale-error">{{ err }}</p>
             }
           </form>
+          <fieldset data-testid="columns-form">
+            <legend>Columns of the people list on your screen</legend>
+            @for (c of peopleColumns; track c) {
+              <input
+                type="checkbox"
+                [id]="'column-' + c"
+                [attr.data-testid]="'column-' + c"
+                [checked]="!session.hiddenColumns().has(c)"
+                (change)="setColumn(c, asChecked($event))"
+              />
+              <label [for]="'column-' + c">{{ c }}</label>
+            }
+            @if (columnsError(); as err) {
+              <p role="alert" data-testid="columns-error">{{ err }}</p>
+            }
+          </fieldset>
           <form data-testid="sheet-today-form" (submit)="saveToday($event)">
             <label for="sheet-today-input">Change today (yyyy-mm-dd)</label>
             <input
@@ -130,6 +147,8 @@ export class Home {
   /** The locale chosen in the select: the user's saved locale until they pick another. */
   protected readonly localeInput = linkedSignal<string>(() => this.session.locale());
   protected readonly localeError = signal<string | null>(null);
+  protected readonly peopleColumns = PEOPLE_COLUMNS;
+  protected readonly columnsError = signal<string | null>(null);
   /** The id the last clone went to; cleared while a clone runs. */
   protected readonly clonedTo = signal<string | null>(null);
   /** A clone is waiting for its answer: a second press is ignored until it comes. */
@@ -152,6 +171,15 @@ export class Home {
     event.preventDefault();
     this.sheetError.set(null);
     this.session.loadSheet(this.sheetInput()).subscribe((err) => this.sheetError.set(err));
+  }
+
+  protected asChecked(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
+  }
+
+  protected setColumn(column: string, shown: boolean): void {
+    this.columnsError.set(null);
+    this.session.setColumnShown(column, shown).subscribe((err) => this.columnsError.set(err));
   }
 
   protected saveLocale(event: Event): void {

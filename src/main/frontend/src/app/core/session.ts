@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable, forkJoin, map, of, catchError } from 'rxjs';
+import { Observable, forkJoin, map, of, catchError, defer, from, switchMap, firstValueFrom } from 'rxjs';
+import { ColumnsApi } from './columns-api';
 import { SheetApi, SheetInfo } from './sheet-api';
 import { DEFAULT_LOCALE, Locale, LocaleApi } from './locale-api';
 import type { FloorOn, LateTerms } from '../features/claims/claim-due';
@@ -24,6 +25,10 @@ export class Session {
   private readonly api = inject(SheetApi);
   private readonly localeApi = inject(LocaleApi);
   private readonly localeState = signal<Locale>(DEFAULT_LOCALE);
+  private readonly columnsApi = inject(ColumnsApi);
+  private readonly hiddenColumnsState = signal<ReadonlySet<string>>(new Set());
+  /** The column saves not yet answered, in order: a load of the sheet waits for them. */
+  private columnSaves: Promise<unknown> = Promise.resolve();
   private readonly userState = signal<string | null>(null);
   private readonly sheetState = signal<string | null>(null);
   private readonly todayState = signal<string | null>(null);
@@ -58,6 +63,8 @@ export class Session {
   readonly asOf = this.asOfState.asReadonly();
   /** The signed-in user's locale on the active sheet: the figures the screen shows are in it. */
   readonly locale = this.localeState.asReadonly();
+  /** The people-list columns the signed-in user has switched off on the active sheet. */
+  readonly hiddenColumns = this.hiddenColumnsState.asReadonly();
   readonly signedIn = computed(() => this.userState() !== null);
   /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
   readonly loads = this.loadsState.asReadonly();
@@ -116,10 +123,12 @@ export class Session {
     this.fiscalStartMonthState.set(1);
     this.parentState.set(null);
     this.datedState.set({});
-    return forkJoin([this.api.load(trimmed), this.localeApi.load(trimmed)]).pipe(
-      map(([sheet, mine]) => {
+    const columns = defer(() => from(this.columnSaves)).pipe(switchMap(() => this.columnsApi.load(trimmed)));
+    return forkJoin([this.api.load(trimmed), this.localeApi.load(trimmed), columns]).pipe(
+      map(([sheet, mine, cols]) => {
         if (seq === this.loadSeq) {
           this.localeState.set(mine.locale);
+          this.hiddenColumnsState.set(new Set(cols.hidden));
           this.apply(sheet);
           this.loadsState.update((n) => n + 1);
         }
@@ -164,6 +173,25 @@ export class Session {
         if (seq === this.loadSeq) this.localeState.set(mine.locale);
         return null;
       }),
+      catchError((e: unknown) => of(errorText(e))),
+    );
+  }
+
+  /**
+   * Switch a people-list column on or off on the signed-in user's screen for the active sheet. The screen
+   * follows at once; the choice is saved (in order) for the next load. Emits null on success, else an error.
+   */
+  setColumnShown(column: string, shown: boolean): Observable<string | null> {
+    const id = this.sheetState();
+    if (!id) return of('Load a sheet first.');
+    const next = new Set(this.hiddenColumnsState());
+    if (shown) next.delete(column);
+    else next.add(column);
+    this.hiddenColumnsState.set(next);
+    const save = this.columnSaves.then(() => firstValueFrom(this.columnsApi.save(id, [...next])));
+    this.columnSaves = save.catch(() => undefined);
+    return from(save).pipe(
+      map(() => null),
       catchError((e: unknown) => of(errorText(e))),
     );
   }
