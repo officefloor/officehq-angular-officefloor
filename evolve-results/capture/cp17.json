@@ -1,0 +1,64 @@
+{
+  "checkpoint": 17,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp17_periods",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "31dec1616b4c6e39c504f823cceba48a81a95cdb",
+  "reset_sha": "",
+  "preagent_sha": "131ad64cd4ff19a24a9a23b1ce416a91408f7444",
+  "prev_sha": "131ad64cd4ff19a24a9a23b1ce416a91408f7444",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.965562,
+    "input_tokens": 28,
+    "output_tokens": 12162,
+    "cache_read_tokens": 672370,
+    "cache_creation_tokens": 73467,
+    "num_turns": 15,
+    "duration_ms": 271037,
+    "duration_api_ms": 96495,
+    "model": "claude-opus-5-5",
+    "session_id": "bc0f3773-509b-46b7-96a7-8da4262d9608",
+    "stop_reason": "success",
+    "result_text": "Periods are in, and all 4 Playwright tests pass with `bin/e2e`.\n\n**What a period does now**\n- **Adding one:** you give a name and a from and to date, both inclusive. The server refuses a blank name, a date that isn't a date, a to-date before the from-date, a name another period on the sheet already has, or dates that overlap an existing period. A refusal shows the message in `period-form-error` and writes nothing to the store or the audit file.\n- **Audit:** a successful add writes `PERIOD_ADDED sheet=\u2026 by=\u2026 period=<name> from=<date> to=<date>`.\n- **Claim's period:** each claim row has a `claim-period` field showing the name of the period that contains the claim's date, or nothing if no period does.\n- **Period due-total:** each period row (`period-row-<name>`) has a `period-due-total`. It adds up only claims that count (open or settled) whose date falls in the period. Each claim adds the same due it shows on its own row.\n\n**Where the changes are**\n- **Database:** a new migration, `V14__period.sql`, adds the `period` table.\n- **Server:** a new `period` Java package, plus `GET` and `POST` routes at `/api/sheets/{sheetId}/periods` and an error handler for refused periods. Adding a period locks the sheet's row, so two people adding periods to the same sheet at once can't create an overlap.\n- **Front end:** a new periods panel (`core/periods.ts` and `features/periods/periods-panel.ts`). The sheet now loads its periods along with everything else, and the period field is added to each claim row.\n\n**Choices the request didn't settle**\n- **Name matching:** names are matched ignoring upper/lower case, so \"p1\" is refused if \"P1\" exists. That's how person names already work.\n- **Not built:** I didn't add anything the test helpers mention but this request doesn't ask for, such as a spending cap on a period or closing and locking periods.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.965562,
+        "num_turns": 15,
+        "duration_ms": 271037,
+        "duration_api_ms": 96495,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp17.agent.jsonl",
+  "agent_diff_file": "cp17.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
