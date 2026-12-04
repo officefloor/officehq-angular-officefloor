@@ -956,7 +956,7 @@ public class ClaimStore {
     /**
      * Transfer every claim of a person on the sheet to a person on another sheet, then remove them (with their
      * logs, comments, void reasons and locks) from this sheet. Each keeps its status, dates, note, frozen figure,
-     * tags, proofs and log, listed in the same order; any figure a statement bound it to is lost, its reference
+     * tags, proofs, log and any figure a statement bound it to, listed in the same order; its reference
      * and settle batch are not carried. Each that had a number takes the next number of the other sheet, in the
      * order they were opened (by the sheet's today when each was opened, then by the order they were added); a
      * correction or split naming a number carried with them names its new number.
@@ -987,7 +987,7 @@ public class ClaimStore {
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due,"
                                 + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from,"
                                 + " late_entry, reminded_on, ext_ref, tags, edited_by, settle_batch, due_terms)"
-                                + " SELECT ?, ?, amount, claim_date, note, status, ?, settled_due, opened_by, FALSE, NULL,"
+                                + " SELECT ?, ?, amount, claim_date, note, status, ?, settled_due, opened_by, stated, stated_due,"
                                 + " corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, NULL,"
                                 + " tags, edited_by, NULL, due_terms FROM claim WHERE id = ? AND sheet_id = ?",
                         new String[] { "ID" });
