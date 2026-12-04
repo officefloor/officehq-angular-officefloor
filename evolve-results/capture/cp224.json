@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8a1f6776f8faa9b2383bcd03a7c5f9b0744d84ab",
+  "reset_sha": "",
+  "preagent_sha": "f7e83413164f5aa5e267e54d9a201e24858a9916",
+  "prev_sha": "f7e83413164f5aa5e267e54d9a201e24858a9916",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3840128000000003,
+    "input_tokens": 64,
+    "output_tokens": 16703,
+    "cache_read_tokens": 1866124,
+    "cache_creation_tokens": 84559,
+    "num_turns": 33,
+    "duration_ms": 799824,
+    "duration_api_ms": 166923,
+    "model": "claude-opus-5-5",
+    "session_id": "c7fcf5d2-b542-4f14-a7b0-43412a688105",
+    "stop_reason": "success",
+    "result_text": "The cap now covers a person's due-total plus their cut total, and all 4 tests in `bin/e2e` pass.\n\n**The rule:** a person's due-total is held to the cap minus their cut total, and never goes below 0.00. Excess is how far the due-total plus the cut total goes over the cap. A person whose due-total is n/a still shows an excess of 0.00.\n\n**Screen:**\n- `claim-due.ts`: `cappedCents` and `excessCents` now take the person's cut total into account.\n- `people.ts` passes each person's cut total into their claims panel (`person-claims.ts`, which shows `person-due-total` and `person-excess`). The rollup due-total, header and crews figures use the same rule.\n\n**Server:**\n- Pool cuts used to be worked out only on the screen. The server needed them for its ROLLUP audit lines, so I copied that calculation into Java as a new `pool/PoolCuts.java`, keeping the same rounding and handling of retired, held and out-of-date members.\n- `SettingsStore.capped` has a new version that takes the cut total. `Rollup.snapshot` and both statement paths in `StatementStore` use it.\n- Changing the pot now writes ROLLUP/TOTALS lines when due-totals move, because the pot changes cuts. The test expects these lines.\n- For the same reason I also made adding a pool member, a crew or a crew member write rollup lines. The test doesn't check those three.\n\nNo stored data or schema change was needed.\n\n**Things to know:**\n- The cut calculation now exists twice, in `pool-cuts.ts` and `PoolCuts.java`. A future change to how cuts work has to be made in both, or the screen and the audit lines will disagree.\n- A statement dated in the past (\"as of\") uses today's pools and pot for the cut on that date, because pool membership history isn't kept outside closed-period snapshots. The test passes with this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3840128000000003,
+        "num_turns": 33,
+        "duration_ms": 799824,
+        "duration_api_ms": 166923,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
