@@ -26,6 +26,8 @@ export interface StatusCount {
         <dd data-testid="my-due-total">{{ myDueTotal() }}</dd>
         <dt>My overdue total</dt>
         <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
+        <dt>My crew due total</dt>
+        <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
       </dl>
     </header>
   `,
@@ -50,4 +52,6 @@ export class SheetHeader {
   readonly myDueTotal = input.required<string>();
   /** The signed-in user's own overdue-total; blank when no person is theirs. */
   readonly myOverdueTotal = input.required<string>();
+  /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
+  readonly myCrewDueTotal = input.required<string>();
 }

@@ -17,6 +17,16 @@ export interface Crew {
   members: CrewMember[];
 }
 
+/** A crew's due-total in cents: its lead's and members' due-totals added up, n/a (null) skipped. */
+export function crewDueCents(crew: Crew, due: ReadonlyMap<number, number | null>): number {
+  let cents = 0;
+  for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
+    const c = due.get(id);
+    if (c !== null && c !== undefined) cents += c;
+  }
+  return cents;
+}
+
 /** The key the crews' read of the sheet is marked by (see `Session.whenRead`). */
 export const CREWS_READ = 'crews';
 

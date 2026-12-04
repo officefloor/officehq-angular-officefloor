@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { Session, errorText } from '../../core/session';
 import { formatCents } from '../claims/claims-api';
 import { Person } from '../people/people-api';
-import { Crew, CrewsApi } from './crews-api';
+import { Crew, CrewsApi, crewDueCents } from './crews-api';
 
 interface CrewView {
   crew: Crew;
@@ -88,14 +88,11 @@ export class Crews {
 
   protected readonly views = computed<CrewView[]>(() => {
     const due = this.dueCents();
-    return this.crews.list().map((crew) => {
-      let cents = 0;
-      for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) {
-        const c = due.get(id);
-        if (c !== null && c !== undefined) cents += c;
-      }
-      return { crew, lead: this.nameOf(crew.leadId, crew.lead), dueTotal: formatCents(cents) };
-    });
+    return this.crews.list().map((crew) => ({
+      crew,
+      lead: this.nameOf(crew.leadId, crew.lead),
+      dueTotal: formatCents(crewDueCents(crew, due)),
+    }));
   });
 
   constructor() {

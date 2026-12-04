@@ -21,6 +21,7 @@ import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
 import { Pools } from '../pools/pools';
 import { Crews } from '../crews/crews';
+import { CrewsApi, crewDueCents } from '../crews/crews-api';
 import { PoolsApi } from '../pools/pools-api';
 import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
 
@@ -42,6 +43,7 @@ type SortKey = (typeof SORT_KEYS)[number];
       [overdueTotal]="overdueTotal()"
       [myDueTotal]="myFigures().due"
       [myOverdueTotal]="myFigures().overdue"
+      [myCrewDueTotal]="myCrewDueTotal()"
     />
     <app-settings />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
@@ -1463,10 +1465,27 @@ export class People {
    * The signed-in user's own figures: those of the person whose name or an alias is the user's name (as
    * names are compared: trimmed, case ignored); blank when there is no such person.
    */
-  protected readonly myFigures = computed(() => {
+  /** The signed-in user's person on the sheet (by name or alias, case-insensitive), if any. */
+  private readonly myPerson = computed(() => {
     const key = (this.session.user() ?? '').trim().toLowerCase();
     const sameName = (n: string) => n.trim().toLowerCase() === key;
-    const me = key === '' ? undefined : this.people().find((p) => sameName(p.name) || (p.aliases ?? []).some(sameName));
+    return key === '' ? undefined : this.people().find((p) => sameName(p.name) || (p.aliases ?? []).some(sameName));
+  });
+
+  private readonly crewsApi = inject(CrewsApi);
+
+  /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
+  protected readonly myCrewDueTotal = computed(() => {
+    const me = this.myPerson();
+    if (!me) return '';
+    const led = this.crewsApi.list().filter((c) => c.leadId === me.id);
+    if (led.length === 0) return '';
+    const due = this.dueCentsById();
+    return formatCents(led.reduce((sum, c) => sum + crewDueCents(c, due), 0));
+  });
+
+  protected readonly myFigures = computed(() => {
+    const me = this.myPerson();
     if (!me) return { due: '', overdue: '' };
     const due = this.dueCentsById().get(me.id) ?? null;
     const o = personOverdue(this.claimsOf(me.id), this.rates(), me.grades, this.session.floorOn(), this.session.late(), this.liveHolds(me));
