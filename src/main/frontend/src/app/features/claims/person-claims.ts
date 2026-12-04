@@ -136,6 +136,8 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
+            <span>Receipts: <span data-testid="claim-proofs-receipt">{{ (c.proofs ?? 0) - (c.proofPhotos ?? 0) }}</span></span>
+            <span>Photos: <span data-testid="claim-proofs-photo">{{ c.proofPhotos ?? 0 }}</span></span>
             <span>Split from: <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             <span>Late entry: <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
             <span>Reminded: <span data-testid="claim-reminded">{{ c.remindedOn ?? '' }}</span></span>
@@ -202,6 +204,17 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
               Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-proof-kind-' + c.id">Proof kind<span class="visually-hidden"> for claim of {{ c.amount }} on {{ c.date }}</span></label>
+            <select
+              [id]="'claim-proof-kind-' + c.id"
+              data-testid="claim-proof-kind"
+              [value]="proofKindOf(c.id)"
+              (change)="setProofKind(c.id, asValue($event))"
+            >
+              <option value="">(receipt)</option>
+              <option value="receipt">receipt</option>
+              <option value="photo">photo</option>
+            </select>
             <button type="button" data-testid="claim-proof" (click)="addProof(c)">
               Add proof<span class="visually-hidden"> to claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -613,6 +626,18 @@ export class PersonClaims implements OnInit {
     });
   }
 
+  /** The proof kind chosen for each claim, by claim id ('' when none is chosen: a receipt). */
+  protected readonly proofKinds = signal<Record<number, string>>({});
+
+  protected proofKindOf(id: number): string {
+    return this.proofKinds()[id] ?? '';
+  }
+
+  protected setProofKind(id: number, kind: string): void {
+    this.proofKinds.update((k) => ({ ...k, [id]: kind }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
   /** Add a proof to a claim; the server refuses a settled or void claim, or one in a closed period. */
   protected addProof(c: Claim): void {
     this.actionError.set(null);
@@ -621,9 +646,11 @@ export class PersonClaims implements OnInit {
       this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
       return;
     }
-    this.api.addProof(sheet, c.id).subscribe({
+    const kind = this.proofKindOf(c.id);
+    this.api.addProof(sheet, c.id, kind || undefined).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
+        this.setProofKind(c.id, '');
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

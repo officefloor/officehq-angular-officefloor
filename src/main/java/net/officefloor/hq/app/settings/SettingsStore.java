@@ -64,6 +64,12 @@ public class SettingsStore {
 
     /** Whole days a claim may stay in REVIEW after its review day before it is review-late; blank: none (not dated). */
     public static final String REVIEW_SLA = "review-sla";
+    /** The kinds of proof a claim above the proof threshold needs one of each (comma separated); blank: none. Not dated. */
+    public static final String PROOF_KINDS = "proof-kinds";
+    /** A proof's kinds. */
+    public static final String RECEIPT = "receipt";
+    public static final String PHOTO = "photo";
+    public static final List<String> PROOF_KIND_VALUES = List.of(RECEIPT, PHOTO);
 
     /** The month (1 to 12) each fiscal year starts on; 1 unless set (not dated). */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
@@ -135,7 +141,8 @@ public class SettingsStore {
                 history(sheetId, ROUNDING).on(today),
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(),
                 escalateAfter(sheetId) == null ? null : String.valueOf(escalateAfter(sheetId)),
-                reviewSla(sheetId) == null ? null : String.valueOf(reviewSla(sheetId)));
+                reviewSla(sheetId) == null ? null : String.valueOf(reviewSla(sheetId)),
+                proofKinds(sheetId).isEmpty() ? null : String.join(",", proofKinds(sheetId)));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -446,6 +453,20 @@ public class SettingsStore {
     public void setEscalateAfter(String sheetId, Integer days) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, ESCALATE_AFTER, days == null ? null : String.valueOf(days));
+    }
+
+    /** The proof kinds a claim above the proof threshold needs one of each, as set; empty when none. */
+    public List<String> proofKinds(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, PROOF_KINDS);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
+    }
+
+    public void setProofKinds(String sheetId, List<String> kinds) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, PROOF_KINDS, kinds.isEmpty() ? null : String.join(",", kinds));
     }
 
     /** The review SLA (whole days); null when blank (none). */

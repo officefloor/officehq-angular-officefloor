@@ -33,6 +33,8 @@ export interface Claim {
   deferredUntil: string | null;
   /** How many proofs have been added to the claim. One is needed to settle or approve a claim due above the proof threshold. */
   proofs: number;
+  /** How many of the claim's proofs are photos; the rest are receipts. */
+  proofPhotos?: number;
   /** The number of the claim this one was split off; null for any other claim (the claim split from shows nothing). */
   splitFrom: string | null;
   /** Whether the claim was added while the period its date lies in was soft-closed. */
@@ -322,9 +324,10 @@ export class ClaimsApi {
     return this.http.post<SplitResult>(`${this.sheet(sheetId)}/claims/${id}/split`, { amount });
   }
 
-  /** Raise a claim's proofs count by one (not on a SETTLED or VOID claim). */
-  addProof(sheetId: string, id: number): Observable<Claim> {
-    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/proof`, {});
+  /** Raise a claim's proofs count by one (not on a SETTLED or VOID claim); a proof of the kind given (receipt when none is). */
+  addProof(sheetId: string, id: number, kind?: string): Observable<Claim> {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/proof${query}`, {});
   }
 
   /** Add a line (label, quantity, unit amount) to a DRAFT claim: its amount becomes the lines' total. */

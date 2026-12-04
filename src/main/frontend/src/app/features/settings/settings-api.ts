@@ -96,6 +96,8 @@ export interface Settings {
   escalateAfter?: string | null;
   /** The review SLA (whole days; not dated); null: none. */
   reviewSla?: string | null;
+  /** The proof kinds (a comma separated list of receipt and photo; not dated); null: none. */
+  proofKinds?: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -170,6 +172,8 @@ export interface SettingsChange {
   escalateAfter?: string | null;
   /** The review SLA (whole days; blank: none); null: left as it is. */
   reviewSla?: string | null;
+  /** The proof kinds (a comma separated list of receipt and photo; blank: none); null: left as it is. */
+  proofKinds?: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

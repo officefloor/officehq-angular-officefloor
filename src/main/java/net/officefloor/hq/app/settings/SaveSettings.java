@@ -299,6 +299,20 @@ public class SaveSettings {
             }
             reviewSla = Integer.parseInt(rawReviewSla);
         }
+        // the proof kinds: a comma separated list of receipt and photo (blank: none; not dated)
+        String rawProofKinds = request == null || request.proofKinds() == null ? null : request.proofKinds().trim();
+        java.util.List<String> proofKinds = new java.util.ArrayList<>();
+        if (rawProofKinds != null && !rawProofKinds.isEmpty()) {
+            for (String part : rawProofKinds.split(",", -1)) {
+                String kind = part.trim();
+                if (!SettingsStore.PROOF_KIND_VALUES.contains(kind)) {
+                    throw new InvalidSheetRequestException("Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank.");
+                }
+                if (!proofKinds.contains(kind)) {
+                    proofKinds.add(kind);
+                }
+            }
+        }
         java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
             store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
@@ -457,6 +471,12 @@ public class SaveSettings {
             store.setReviewSla(sheet, reviewSla);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.REVIEW_SLA
                     + " value=" + (reviewSla == null ? "" : String.valueOf(reviewSla)));
+        }
+        // the proof kinds only decide which proofs a settle needs: they move no figure, so no roll-up lines follow
+        if (rawProofKinds != null) {
+            store.setProofKinds(sheet, proofKinds);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PROOF_KINDS
+                    + " value=" + String.join(",", proofKinds));
         }
         response.send(store.load(sheet));
     }
