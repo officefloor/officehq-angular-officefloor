@@ -1,0 +1,65 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 5842e17b4..cbc5cc5f3 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -349,6 +349,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+       </fieldset>
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
++        <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       </p>
+       <table data-testid="people-list">
+         <thead>
+@@ -1207,13 +1208,27 @@ export class People {
+       lines.push([p.name, this.gradeShown(p), p.retiredFrom ?? '', cents === null ? 'n/a' : formatCents(cents)]
+         .map(csvField).join(','));
+     }
+-    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
+-    const url = URL.createObjectURL(blob);
+-    const a = document.createElement('a');
+-    a.href = url;
+-    a.download = 'people.csv';
+-    a.click();
+-    setTimeout(() => URL.revokeObjectURL(url), 0);
++    downloadCsv(lines, 'people.csv');
++  }
++
++  /**
++   * Download every claim as CSV: person, number, date, amount, due, status, period — people in list
++   * order (retired included), each person's claims oldest first, figures as the screen shows them.
++   */
++  protected exportClaims(): void {
++    const floor = this.session.floorOn();
++    const late = this.session.late();
++    const lines = ['person,number,date,amount,due,status,period'];
++    for (const p of this.people()) {
++      const claims = this.claimsOf(p.id);
++      for (const c of [...claims].reverse()) {
++        const due = claimDueCents(c, this.rates(), p.grades, floor, late, claims);
++        lines.push([p.name, c.number ?? '', c.date, c.amount,
++          due === null ? 'n/a' : formatCents(due), c.status, periodOf(this.periods(), c.dueBy)?.name ?? '']
++          .map(csvField).join(','));
++      }
++    }
++    downloadCsv(lines, 'claims.csv');
+   }
+ 
+   /**
+@@ -1778,6 +1793,17 @@ export class People {
+   }
+ }
+ 
++/** Save the CSV lines, each ended by a line feed, as a download under the given file name. */
++function downloadCsv(lines: readonly string[], fileName: string): void {
++  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
++  const url = URL.createObjectURL(blob);
++  const a = document.createElement('a');
++  a.href = url;
++  a.download = fileName;
++  a.click();
++  setTimeout(() => URL.revokeObjectURL(url), 0);
++}
++
+ /** A CSV value: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
+ function csvField(v: string): string {
+   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
