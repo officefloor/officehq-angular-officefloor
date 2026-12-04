@@ -31,6 +31,18 @@ export interface Pool {
   crew?: boolean;
 }
 
+/**
+ * The pools as they stood at the end of a period whose to-date is on or before the sheet's today: the pools, the pot
+ * (null: none) and each person's retirement and holds then, with the to-date (date) as the sheet's today.
+ */
+export interface PoolHistory {
+  period: string;
+  date: string;
+  pools: Pool[];
+  pot: string | null;
+  people: { id: number; retiredFrom: string | null; holds: { from: string | null; to: string | null }[] }[];
+}
+
 /** The key the pools' read of the sheet is marked by (see `Session.whenRead`). */
 export const POOLS_READ = 'pools';
 
@@ -40,15 +52,19 @@ export class PoolsApi {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   private readonly state = signal<readonly Pool[]>([]);
+  private readonly historyState = signal<readonly PoolHistory[]>([]);
   private seq = 0;
 
   readonly list = this.state.asReadonly();
+  /** The pools at the end of each period whose to-date is on or before the sheet's today, by from-date. */
+  readonly history = this.historyState.asReadonly();
 
   constructor() {
     effect(() => {
       this.session.loads();
       this.session.sheetId();
       this.state.set([]);
+      this.historyState.set([]);
       this.reload();
     });
   }
@@ -63,12 +79,20 @@ export class PoolsApi {
     const seq = ++this.seq;
     if (!sheet) return;
     const load = untracked(() => this.session.loads());
+    let pending = 2;
     const done = () => {
-      if (this.session.sheetId() === sheet) this.session.markRead(POOLS_READ, load);
+      if (--pending === 0 && this.session.sheetId() === sheet) this.session.markRead(POOLS_READ, load);
     };
     this.http.get<Pool[]>(`${this.base(sheet)}/pools`).subscribe({
       next: (list) => {
         if (seq === this.seq && this.session.sheetId() === sheet) this.state.set(list);
+        done();
+      },
+      error: () => done(),
+    });
+    this.http.get<PoolHistory[]>(`${this.base(sheet)}/pool-history`).subscribe({
+      next: (list) => {
+        if (this.session.sheetId() === sheet && untracked(() => this.session.loads()) === load) this.historyState.set(list);
         done();
       },
       error: () => done(),

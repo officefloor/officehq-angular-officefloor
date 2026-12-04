@@ -29,6 +29,11 @@ interface PoolView {
    * a member of another has as its pot its cut there; one that is a member of none has the sheet's pot).
    */
   cuts: Map<string, string>;
+  /**
+   * Each period whose to-date is on or before the sheet's today, with each member's cut at the end of it by member
+   * key (absent: none then).
+   */
+  past: { period: string; cuts: Map<string, string> }[];
 }
 
 // The sheet's pools: a form to add one; each pool's members, total share and whether it is balanced,
@@ -64,6 +69,10 @@ interface PoolView {
                   {{ m.pool !== null ? 'pool ' + m.pool : nameOf(m.personId, m.name) }}:
                   <span data-testid="pool-share">{{ m.share }}</span>%,
                   cut <span data-testid="pool-cut">{{ v.cuts.get(key(m)) ?? '' }}</span>
+                  @for (h of v.past; track h.period) {
+                    , {{ h.period }}
+                    <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cuts.get(key(m)) ?? '' }}</span>
+                  }
                   @if (m.from !== null || m.to !== null) {
                     ({{ m.from ?? '…' }} to {{ m.to ?? '…' }}{{ inDates(m) ? '' : ', not today' }})
                   }
@@ -147,11 +156,27 @@ export class Pools {
     const list = this.pools.list();
     const today = this.session.today();
     const all = poolCuts(list, pot, retired, heldOnIds(this.people(), today), today);
+    // each past period's cuts, worked out from the pools, pot and people as they stood at its end
+    const past = this.pools.history().map((h) => ({
+      period: h.period,
+      all: poolCuts(
+        h.pools,
+        h.pot,
+        new Set(h.people.filter((p) => p.retiredFrom !== null).map((p) => p.id)),
+        heldOnIds(h.people, h.date),
+        h.date,
+      ),
+    }));
     return list.map((pool) => {
       const total = totalShareOf(pool, retired, today);
       const cuts = new Map<string, string>();
       for (const [key, c] of all.get(pool.name) ?? []) cuts.set(key, formatCents(c));
-      return { pool, total: formatHundredths(total), balanced: total === 10000, cuts };
+      const history = past.map((h) => {
+        const then = new Map<string, string>();
+        for (const [key, c] of h.all.get(pool.name) ?? []) then.set(key, formatCents(c));
+        return { period: h.period, cuts: then };
+      });
+      return { pool, total: formatHundredths(total), balanced: total === 10000, cuts, past: history };
     });
   });
 
