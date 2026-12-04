@@ -11,6 +11,8 @@ public final class ClaimStatus {
     public static final String PENDING = "PENDING";
     public static final String SETTLED = "SETTLED";
     public static final String VOID = "VOID";
+    /** A deleted draft: counts nowhere; restorable to DRAFT on the sheet-today it was deleted. */
+    public static final String DELETED = "DELETED";
 
     /** A status change: the statuses it may start from, the status it ends in and its audit event. */
     public record Transition(List<String> from, String to, String event, String refusal) {
@@ -25,6 +27,11 @@ public final class ClaimStatus {
             "Only an open claim can be settled.");
     private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING, SETTLED), VOID, "CLAIM_VOIDED",
             "Only a draft, open, pending or settled claim can be voided.");
+
+    private static final Transition DELETE_IT = new Transition(List.of(DRAFT), DELETED, "CLAIM_DELETED",
+            "Only a draft claim can be deleted.");
+    static final Transition RESTORE_IT = new Transition(List.of(DELETED), DRAFT, "CLAIM_RESTORED",
+            "Only a deleted claim can be restored.");
 
     /** Days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
     static final int VOID_SETTLED_DAYS = 7;
@@ -97,6 +104,18 @@ public final class ClaimStatus {
         return c.stated() && !PENDING.equals(c.status());
     }
 
+    /** The day (yyyy-mm-dd) a claim was last deleted as its status log records it; null when never. */
+    public static String deletedOn(Claim c) {
+        String date = null;
+        for (String line : c.log() == null ? List.<String>of() : c.log()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(line);
+            if (m.matches() && DELETED.equals(m.group(1))) {
+                date = m.group(2);
+            }
+        }
+        return date;
+    }
+
     /** The day (yyyy-mm-dd) a claim was last settled as its status log records it; null when never. */
     public static String settledOn(Claim c) {
         String date = null;
@@ -112,7 +131,7 @@ public final class ClaimStatus {
     private ClaimStatus() {
     }
 
-    /** The change for an action (open, settle, void, approve, reject); null when there is no such action. */
+    /** The change for an action (open, settle, void, approve, reject, delete, restore); null when there is no such action. */
     static Transition transition(String action) {
         return switch (action) {
             case "open" -> OPEN_IT;
@@ -120,6 +139,8 @@ public final class ClaimStatus {
             case "void" -> VOID_IT;
             case "approve" -> APPROVE_IT;
             case "reject" -> REJECT_IT;
+            case "delete" -> DELETE_IT;
+            case "restore" -> RESTORE_IT;
             default -> null;
         };
     }

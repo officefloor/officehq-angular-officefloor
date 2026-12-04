@@ -179,6 +179,12 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-void" (click)="act(c, 'void')">
               Void<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <button type="button" data-testid="claim-delete" (click)="act(c, 'delete')">
+              Delete<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <button type="button" data-testid="claim-restore" (click)="act(c, 'restore')">
+              Restore<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')">
               Approve<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -629,7 +635,7 @@ export class PersonClaims implements OnInit {
   }
 
   /**
-   * Open, settle, void, approve or reject a claim (a reject carries its reason); the server refuses a
+   * Open, settle, void, approve, reject, delete or restore a claim (a reject carries its reason); the server refuses a
    * change its status or the user's role does not allow.
    */
   protected act(c: Claim, action: ClaimAction): void {

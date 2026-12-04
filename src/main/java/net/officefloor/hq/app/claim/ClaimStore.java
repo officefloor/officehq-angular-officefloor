@@ -158,6 +158,14 @@ public class ClaimStore {
                         + ClaimStatus.VOID_SETTLED_DAYS + " days of its settlement.");
             }
         }
+        if (ClaimStatus.DRAFT.equals(transition.to()) && ClaimStatus.DELETED.equals(claim.status())) {
+            // a deleted draft is restored only on the sheet-today it was deleted
+            String deletedOn = ClaimStatus.deletedOn(withLog(sheetId, claim));
+            if (deletedOn == null || !sheets.today(sheetId).toString().equals(deletedOn)) {
+                throw new InvalidSheetRequestException(
+                        "A deleted claim can be restored only on the day it was deleted.");
+            }
+        }
         ClaimStatus.Transition made = transition;
         String number = claim.number();
         String openedBy = claim.openedBy();
@@ -357,7 +365,7 @@ public class ClaimStore {
 
     /**
      * Raise a claim's proofs count by one. Refused (nothing written) when there is no such claim or it is
-     * SETTLED or VOID.
+     * SETTLED, VOID or DELETED.
      */
     public Proved addProof(String sheetId, long id) throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
@@ -366,8 +374,9 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(NO_CLAIM);
         }
         Claim claim = found.get(0);
-        String refusal = "A proof cannot be added to a settled or void claim.";
-        if (ClaimStatus.SETTLED.equals(claim.status()) || ClaimStatus.VOID.equals(claim.status())) {
+        String refusal = "A proof cannot be added to a settled, void or deleted claim.";
+        if (ClaimStatus.SETTLED.equals(claim.status()) || ClaimStatus.VOID.equals(claim.status())
+                || ClaimStatus.DELETED.equals(claim.status())) {
             throw new InvalidSheetRequestException(refusal);
         }
         int n = jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?",

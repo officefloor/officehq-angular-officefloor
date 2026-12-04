@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open, settle, void, approve or reject a claim, audit it
+ * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open, settle, void, approve, reject, delete (a DRAFT) or
+ * restore (a DELETED one, on the day it was deleted) a claim, audit it
  * and answer with it. A clerk's settle above the clerk limit makes the claim PENDING; a steward who did not
  * open it approves it (SETTLED), or any steward rejects it with a reason (OPEN again). A change its current
  * status or the user's role does not allow is refused and writes nothing.
@@ -31,7 +32,7 @@ public class ChangeClaimStatus {
                 : request.action().trim().toLowerCase(Locale.ROOT);
         ClaimStatus.Transition transition = ClaimStatus.transition(action);
         if (transition == null) {
-            throw new InvalidSheetRequestException("Choose open, settle, void, approve or reject.");
+            throw new InvalidSheetRequestException("Choose open, settle, void, approve, reject, delete or restore.");
         }
         String reason = request.reason() == null ? "" : request.reason().trim();
         if (action.equals("reject") && reason.isEmpty()) {
