@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Closes a period: fixes its due-total (the figures of the claims due in it counted by their status
- * at its end) and each person's due-total for it as they are now. Used by a close by hand and by the
+ * at its end), each person's due-total for it as they are now, and the pools (so each member's cut for it). Used by a close by hand and by the
  * auto close of a today change.
  */
 @Service
@@ -20,11 +20,14 @@ public class PeriodCloser {
     private final PeriodStore store;
     private final ClaimStore claims;
     private final PersonStore people;
+    private final net.officefloor.hq.app.pool.PoolSnapshots pools;
 
-    public PeriodCloser(PeriodStore store, ClaimStore claims, PersonStore people) {
+    public PeriodCloser(PeriodStore store, ClaimStore claims, PersonStore people,
+            net.officefloor.hq.app.pool.PoolSnapshots pools) {
         this.store = store;
         this.claims = claims;
         this.people = people;
+        this.pools = pools;
     }
 
     /** Close the period (already locked for closing) and answer with it closed. */
@@ -56,6 +59,8 @@ public class PeriodCloser {
                 personTotals.merge(c.personId(), figure, BigDecimal::add);
             }
         }
+        // every pool member's cut for the period is fixed as it stands at this moment
+        pools.fix(sheet, period.name());
         return store.close(sheet, period, total, personTotals, carried(sheet, period, onSheet, today), soft);
     }
 

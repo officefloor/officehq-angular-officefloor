@@ -17,20 +17,27 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * GET /api/sheets/{sheetId}/pool-history: for every period whose to-date is on or before the sheet's today (by
- * from-date), the pools as they stood at the end of that to-date.
+ * from-date), the pools as they stood at the end of that to-date — or, for a closed (or soft-closed) period, as they
+ * stood at the moment it closed, fixed then.
  */
 public class ListPoolHistory {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
-            SheetStore sheets, PeriodStore periods, PoolStore pools, PersonStore people, SettingsStore settings,
+            SheetStore sheets, PeriodStore periods, PoolStore pools, PersonStore people, SettingsStore settings, PoolSnapshots snapshots,
             ObjectResponse<List<PoolHistory>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         LocalDate shown = AsOfHistory.parse(asOf);
         LocalDate today = shown != null ? shown : sheets.today(sheet);
         List<Period> list = history.read(sheet, asOf, () -> periods.list(sheet));
+        java.util.Map<String, PoolHistory> fixed = history.read(sheet, asOf, () -> snapshots.fixed(sheet));
         List<PoolHistory> out = new ArrayList<>();
         for (Period p : list) {
             if (p.to() == null || p.to().compareTo(today.toString()) > 0) {
+                continue;
+            }
+            PoolHistory atClose = p.closed() ? fixed.get(p.name()) : null;
+            if (atClose != null) {
+                out.add(new PoolHistory(p.name(), atClose.date(), atClose.pools(), atClose.pot(), atClose.people()));
                 continue;
             }
             out.add(history.read(sheet, p.to(), () -> {

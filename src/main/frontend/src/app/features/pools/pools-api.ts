@@ -33,7 +33,8 @@ export interface Pool {
 
 /**
  * The pools as they stood at the end of a period whose to-date is on or before the sheet's today: the pools, the pot
- * (null: none) and each person's retirement and holds then, with the to-date (date) as the sheet's today.
+ * (null: none) and each person's retirement and holds then, with the to-date (date) as the sheet's today. For a
+ * closed (or soft-closed) period: as they stood at the moment it closed, with the sheet's today then as date.
  */
 export interface PoolHistory {
   period: string;

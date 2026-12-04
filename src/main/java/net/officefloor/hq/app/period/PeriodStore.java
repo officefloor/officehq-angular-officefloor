@@ -156,11 +156,13 @@ public class PeriodStore {
                 .orElse(period.withLocked(locked));
     }
 
-    /** Mark a period open again: its due-total is live once more. */
+    /** Mark a period open again: its due-total and its pool members' cuts are live once more. */
     public Period reopen(String sheetId, Period period) {
         jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
                 period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
+        // the pools fixed at its close go: its cuts are live again
+        jdbc.update("DELETE FROM period_pool_snapshot WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
         return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap(),
                 null, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()), false);
     }
@@ -245,6 +247,7 @@ public class PeriodStore {
     /** Remove every period (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM period_person_total");
+        jdbc.update("DELETE FROM period_pool_snapshot");
         jdbc.update("DELETE FROM period");
     }
 }

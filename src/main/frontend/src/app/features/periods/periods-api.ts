@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
+import { PoolsApi } from '../pools/pools-api';
 
 /** A period of a sheet: a name unique on the sheet, from and to dates (yyyy-mm-dd), inclusive. */
 export interface Period {
@@ -43,6 +44,12 @@ export interface GenerateResult {
 @Injectable({ providedIn: 'root' })
 export class PeriodsApi {
   private readonly http = inject(HttpClient);
+  private readonly pools = inject(PoolsApi);
+
+  /** A close, soft-close or reopen fixes (or frees) the pool members' cuts for the period: re-read them. */
+  private refreshCuts<T>(): (o: Observable<T>) => Observable<T> {
+    return tap(() => this.pools.reload());
+  }
 
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
@@ -78,14 +85,14 @@ export class PeriodsApi {
     return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-quarters`, { year });
   }
 
-  /** Close a period, fixing its due-total as it is now. */
+  /** Close a period, fixing its due-total and its pool members' cuts as they are now. */
   close(sheetId: string, name: string): Observable<Period> {
-    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {}).pipe(this.refreshCuts());
   }
 
   /** Soft-close a period, fixing its due-total as it is now while its claims can still change. */
   softClose(sheetId: string, name: string): Observable<Period> {
-    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/soft-close`, {});
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/soft-close`, {}).pipe(this.refreshCuts());
   }
 
   /** Paste opening balances (lines of name,period,amount), all or none: how many lines went through. */
@@ -103,9 +110,9 @@ export class PeriodsApi {
     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/unlock`, {});
   }
 
-  /** Reopen a closed period (stewards only), making its due-total live again. */
+  /** Reopen a closed period (stewards only), making its due-total and its pool members' cuts live again. */
   reopen(sheetId: string, name: string): Observable<Period> {
-    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/reopen`, {});
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/reopen`, {}).pipe(this.refreshCuts());
   }
 }
 
