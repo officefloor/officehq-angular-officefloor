@@ -374,8 +374,8 @@ export class ClaimsApi {
   }
 
   /** Change a claim's status; a reject carries its reason. */
-  changeStatus(sheetId: string, id: number, action: ClaimAction, reason?: string): Observable<Claim> {
-    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action, reason: reason ?? null });
+  changeStatus(sheetId: string, id: number, action: ClaimAction, reason?: string, on?: string): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action, reason: reason ?? null, on: on || null });
   }
 }
 

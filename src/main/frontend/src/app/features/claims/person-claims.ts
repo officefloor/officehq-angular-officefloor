@@ -202,6 +202,14 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-settle-date-' + c.id">Settle as of (yyyy-mm-dd)</label>
+            <input
+              [id]="'claim-settle-date-' + c.id"
+              data-testid="claim-settle-date"
+              placeholder="yyyy-mm-dd"
+              [value]="settleDates()[c.id] ?? ''"
+              (input)="setSettleDate(c.id, asValue($event))"
+            />
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
               Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
@@ -416,6 +424,8 @@ export class PersonClaims implements OnInit {
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** The as-of date typed to settle each claim on, by claim id (blank: the sheet's today). */
+  protected readonly settleDates = signal<Record<number, string>>({});
   /** The comment typed for each claim, by claim id. */
   protected readonly commentTexts = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
@@ -500,6 +510,11 @@ export class PersonClaims implements OnInit {
   protected deferredOf(c: Claim): boolean {
     const today = this.session.today();
     return isDeferred(c, today) || (c.status === 'VOID' && c.deferredUntil != null && today !== null && c.deferredUntil > today);
+  }
+
+  protected setSettleDate(id: number, date: string): void {
+    this.settleDates.update((d) => ({ ...d, [id]: date }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
   }
 
   protected setDeferDate(id: number, date: string): void {
@@ -927,7 +942,8 @@ export class PersonClaims implements OnInit {
       this.actionError.set({ id: c.id, text: 'Enter a reason to reject the claim.' });
       return;
     }
-    this.api.changeStatus(sheet, c.id, action, reason).subscribe({
+    const on = action === 'settle' ? (this.settleDates()[c.id] ?? '').trim() : '';
+    this.api.changeStatus(sheet, c.id, action, reason, on).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         if (action === 'reject') this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));

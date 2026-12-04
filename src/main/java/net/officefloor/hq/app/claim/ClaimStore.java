@@ -126,8 +126,25 @@ public class ClaimStore {
         return changeStatus(sheetId, id, transition, user, checkOnly, false);
     }
 
+    /** The due a claim showed as of a date (null: it had none), frozen by a settle as of that date. */
+    public record AsOfDue(java.math.BigDecimal due) {
+    }
+
+    /**
+     * Settle the claim (or send it to PENDING, as any settle) freezing the due it showed as of a date instead
+     * of the due it shows now; every other rule is judged exactly as for a settle.
+     */
+    public Changed settleAsOf(String sheetId, long id, String user, AsOfDue asOf) throws InvalidSheetRequestException {
+        return changeStatus(sheetId, id, ClaimStatus.transition("settle"), user, false, false, asOf);
+    }
+
     private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
             boolean checkOnly, boolean judgedOnOriginal) throws InvalidSheetRequestException {
+        return changeStatus(sheetId, id, transition, user, checkOnly, judgedOnOriginal, null);
+    }
+
+    private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
+            boolean checkOnly, boolean judgedOnOriginal, AsOfDue asOf) throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
         if (found.isEmpty()) {
@@ -211,7 +228,7 @@ public class ClaimStore {
         if (ClaimStatus.SETTLED.equals(transition.to())) {
             // settling (or approving) freezes the late charge in with the figure under it; a pending
             // claim's figure is live
-            settledDue = shownDue(sheetId, claim);
+            settledDue = asOf != null ? asOf.due() : shownDue(sheetId, claim);
             // a claim whose due is above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING
             // (its person's grade's own threshold when one is set, else the sheet's)
