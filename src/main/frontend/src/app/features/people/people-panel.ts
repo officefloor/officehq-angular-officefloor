@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { GRADES, Grade, People, Person } from '../../core/people';
 import { Session } from '../../core/session';
@@ -103,9 +104,11 @@ export class PeoplePanel {
       if (id) await this.people.edit(sheet.id, user, id, fields);
       else await this.people.add(sheet.id, user, fields);
       this.reset();
-    } catch {
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(
-        id ? 'The person could not be saved.' : 'The person could not be added: a name and a grade A, B or C are required.',
+        reason ||
+          (id ? 'The person could not be saved.' : 'The person could not be added: a name and a grade A, B or C are required.'),
       );
     }
   }

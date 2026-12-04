@@ -5,6 +5,10 @@ validate:
 load:
   class: net.officefloor.hq.app.sheet.LoadSheet
   govern: [ transaction ]
+  next: unique
+unique:
+  class: net.officefloor.hq.app.person.ValidatePersonNameFree
+  govern: [ transaction ]
   next: build
 build:
   class: net.officefloor.hq.app.person.BuildPerson
