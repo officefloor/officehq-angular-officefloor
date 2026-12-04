@@ -1,0 +1,64 @@
+{
+  "checkpoint": 189,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp189_default-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9809cf765f58cbe69ca8abaa793adca4e839987a",
+  "reset_sha": "",
+  "preagent_sha": "e7f7b55575b36573acb702423c8fdc2b97434104",
+  "prev_sha": "e7f7b55575b36573acb702423c8fdc2b97434104",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8270673999999999,
+    "input_tokens": 42,
+    "output_tokens": 9199,
+    "cache_read_tokens": 882877,
+    "cache_creation_tokens": 58293,
+    "num_turns": 21,
+    "duration_ms": 339276,
+    "duration_api_ms": 87464,
+    "model": "claude-opus-5-5",
+    "session_id": "44cf521e-0e0f-492f-aa06-13d16df62b0e",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a default-grade setting, and `bin/e2e` passes all 4 tests.\n\n**What it does:**\n- **The setting:** there's a new \"Default grade\" field in settings. It takes A, B or C (lowercase is accepted and stored as uppercase). Blank means A, and it isn't dated. Any other value shows the settings error and nothing is saved. Each save writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=default-grade value=<grade>`, with nothing after `value=` when it's cleared. People already on the sheet keep their grade when it changes.\n- **Quick-add:** a person the quick-add bar creates gets the default grade instead of a fixed A.\n- **Import:** a line with a blank grade gets the default grade.\n\n**Where the changes are:**\n- **Server:** the value is stored like the other undated settings (proof kinds, review SLA). The changes are in `SettingsStore`, `SaveSettings`, `Settings` and `SettingsRequest`. `ValidateQuickAdd` and `ValidateImport` now look up the sheet's default grade.\n- **Front end:** the settings screen has the `setting-default-grade` input and the `setting-default-grade-current` display. I also updated the import box's label and a couple of doc comments to mention the default grade.\n\n**Decision for you:** an import line with a blank grade uses the default grade even when it names someone already on the sheet. Before this change a blank grade was refused, so this now sets that person's grade to the default. I read the request that way, but if blank should leave an existing person's grade as it is, that's a small change in `ImportPeople`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8270673999999999,
+        "num_turns": 21,
+        "duration_ms": 339276,
+        "duration_api_ms": 87464,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp189.agent.jsonl",
+  "agent_diff_file": "cp189.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
