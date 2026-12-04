@@ -576,6 +576,9 @@ type SortKey = (typeof SORT_KEYS)[number];
                 <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)">
                   Cancel last statement<span class="visually-hidden"> for {{ p.name }}</span>
                 </button>
+                <button type="button" data-testid="person-export-statement" (click)="exportStatement(p)">
+                  Download statement (CSV)<span class="visually-hidden"> for {{ p.name }}</span>
+                </button>
                 <p>Watched: <span data-testid="person-watched">{{ watchedIds().has(p.id) ? 'yes' : 'no' }}</span></p>
                 <button
                   type="button"
@@ -1677,6 +1680,30 @@ export class People {
   }
 
   /**
+   * Download a person's statement as CSV: number, date, amount, figure, status — one line per claim of
+   * theirs bound by their last statement, oldest first, with the bound figure as the claim shows it.
+   */
+  protected exportStatement(p: Person): void {
+    this.session.whenRead([PEOPLE_READ], () => this.downloadStatement(p.id));
+  }
+
+  private downloadStatement(personId: number): void {
+    const p = this.people().find((x) => x.id === personId);
+    if (!p) return;
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    const claims = this.claimsOf(p.id);
+    const lines = ['number,date,amount,figure,status'];
+    for (const c of [...claims].reverse()) {
+      if (!c.stated) continue;
+      const due = claimDueCents(c, this.rates(), p.grades, floor, late, claims);
+      lines.push([c.number ?? '', c.date, c.amount, due === null ? 'n/a' : formatCents(due), c.status]
+        .map(csvField).join(','));
+    }
+    downloadCsv(lines, `statement-${csvSafeName(p.name)}.csv`);
+  }
+
+  /**
    * A person's patrons' shares in hundredths, in the order named: 100.00 split equally, each share
    * rounded half to even, the remainder to the first-named patron.
    */
@@ -2381,4 +2408,9 @@ function divHalfEven(a: number, b: number): number {
   const r = a - q * b;
   if (r * 2 > b || (r * 2 === b && q % 2 !== 0)) return q + 1;
   return q;
+}
+
+/** A person's name made safe for a file name. */
+function csvSafeName(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]+/g, '_') || 'person';
 }
