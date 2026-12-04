@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
 /**
  * The sheet's roll-up: each person's claimed and due-total, and the sheet's totals. A change takes a
  * {@link #snapshot} before it writes and calls {@link #report} after its own audit lines: one ROLLUP
- * line per person whose figures moved (people in the order they were added; a new person counts as
+ * line per person whose figures moved (people in list order; a new person counts as
  * moved), then a TOTALS line when the sheet's totals moved.
  */
 @Service
@@ -37,7 +37,7 @@ public class Rollup {
     public record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
     }
 
-    /** The sheet's figures at one moment, people by id in the order they were added. */
+    /** The sheet's figures at one moment, people by id in list order. */
     public record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
     }
 

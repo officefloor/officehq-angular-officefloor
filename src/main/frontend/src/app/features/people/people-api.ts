@@ -139,6 +139,11 @@ export class PeopleApi {
     return this.http.delete<StatementResult>(`${this.base(sheetId)}/${id}/statement`);
   }
 
+  /** Swap a person with the one above (up) or below (down) in the list; answers the people in their new order. */
+  move(sheetId: string, id: number, direction: 'up' | 'down'): Observable<Person[]> {
+    return this.http.post<Person[]>(`${this.base(sheetId)}/${id}/move`, { direction });
+  }
+
   /** Retire a person from a date (blank: the sheet's today). */
   retire(sheetId: string, id: number, from: string): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });

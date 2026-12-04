@@ -22,7 +22,7 @@ import { Pools } from '../pools/pools';
 /** The statuses the summary counts, in order; PENDING is listed but no claim takes it yet, so it shows 0. */
 const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
-// The sheet's people, in the order they were added, with one form to add a person or edit one.
+// The sheet's people, in list order (by position; the up and down buttons swap neighbours), with one form to add a person or edit one.
 @Component({
   selector: 'app-people',
   imports: [PersonClaims, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools],
@@ -411,6 +411,12 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                   (click)="toggleWatch(p)"
                 >
                   {{ watchedIds().has(p.id) ? 'Unwatch' : 'Watch' }}<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
+                <button type="button" data-testid="person-move-up" (click)="move(p, 'up')">
+                  Move up<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
+                <button type="button" data-testid="person-move-down" (click)="move(p, 'down')">
+                  Move down<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
                 @if (rowError()?.id === p.id) {
                   <p role="alert" data-testid="person-error">{{ rowError()?.text }}</p>
@@ -1320,6 +1326,34 @@ export class People {
       },
       error: (e: unknown) => {
         this.retiring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** People whose move is waiting for its answer: a second press is ignored until it comes. */
+  private readonly moving = new Set<number>();
+
+  /** Swap a person with the one above or below: the list shows the people in their new order. */
+  protected move(p: Person, direction: 'up' | 'down'): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.moving.has(p.id)) return;
+    this.moving.add(p.id);
+    this.api.move(sheet, p.id, direction).subscribe({
+      next: (people) => {
+        this.moving.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.set(people);
+      },
+      error: (e: unknown) => {
+        this.moving.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
         this.rowError.set({ id: p.id, text: errorText(e) });
       },

@@ -18,13 +18,13 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * POST /api/sheets/{sheetId}/claims/bulk-open: open each selected claim that can be opened, in list
- * order (people in the order they were added, newest claim first within a person), so they are
+ * order (people in their list order, newest claim first within a person), so they are
  * numbered in that order. Each that cannot be opened (no such claim, not a draft, dated in a closed
  * period) is left as it is and counted as refused. Each opened claim is audited as a single open is.
  */
 public class BulkOpenClaims {
     public void open(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
-            ClaimStore store, PeriodStore periods,
+            ClaimStore store, PeriodStore periods, net.officefloor.hq.app.person.PersonStore people,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             net.officefloor.hq.app.settings.SettingsStore settings,
             ObjectResponse<BulkOpenResult> response) throws InvalidSheetRequestException {
@@ -51,7 +51,9 @@ public class BulkOpenClaims {
                 found.add(c);
             }
         }
-        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
+        java.util.Map<Long, Integer> positions = people.positions(sheet);
+        found.sort(Comparator.<Claim>comparingInt(c -> positions.getOrDefault(c.personId(), Integer.MAX_VALUE))
+                .thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
         ClaimStatus.Transition transition = ClaimStatus.transition("open");
         List<Claim> opened = new ArrayList<>();
         for (Claim c : found) {

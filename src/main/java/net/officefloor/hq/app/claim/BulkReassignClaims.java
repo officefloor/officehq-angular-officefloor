@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * POST /api/sheets/{sheetId}/claims/bulk-reassign: move each selected claim to the chosen person, in list
- * order (people in the order they were added, newest claim first within a person), by exactly the rules of
+ * order (people in their list order, newest claim first within a person), by exactly the rules of
  * moving one claim (who may, which statuses, closed periods, retirement), each audited as a single move is
  * (CLAIM_REASSIGNED, then the roll-up). A claim that cannot be moved is left as it is and counted as refused.
  */
@@ -55,7 +55,8 @@ public class BulkReassignClaims {
                 found.add(c);
             }
         }
-        found.sort(Comparator.comparingLong(Claim::personId)
+        java.util.Map<Long, Integer> positions = people.positions(sheet);
+        found.sort(Comparator.<Claim>comparingInt(c -> positions.getOrDefault(c.personId(), Integer.MAX_VALUE))
                 .thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
         long to = request.personId();
         List<Claim> moved = new ArrayList<>();

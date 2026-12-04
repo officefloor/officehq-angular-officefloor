@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: move
+move:
+  class: net.officefloor.hq.app.person.MovePerson
+  govern: [ transaction ]

@@ -8,7 +8,7 @@ import net.officefloor.hq.app.asof.AsOfHistory;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-/** GET /api/sheets/{sheetId}/people: the sheet's people in the order they were added. */
+/** GET /api/sheets/{sheetId}/people: the sheet's people in their list order (by position). */
 public class ListPeople {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, PersonStore store,

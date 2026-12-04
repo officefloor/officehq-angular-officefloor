@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * POST /api/sheets/{sheetId}/claims/bulk-settle: settle each selected claim by the signed-in user, in list
- * order (people in the order they were added, newest claim first within a person), by exactly the rules of
+ * order (people in their list order, newest claim first within a person), by exactly the rules of
  * settling one claim. A claim that goes to PENDING counts as settled; one that cannot be settled is left as
  * it is and counted as refused. Each settled claim is audited as a single settle is.
  * All or nothing: when any selected claim would be refused, none is settled and every one counts as refused.
@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  */
 public class BulkSettleClaims {
     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
-            ClaimStore store, PeriodStore periods, net.officefloor.hq.app.sheet.SheetStore sheets,
+            ClaimStore store, PeriodStore periods, net.officefloor.hq.app.person.PersonStore people, net.officefloor.hq.app.sheet.SheetStore sheets,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
             net.officefloor.hq.app.person.WatchStore watches,
             net.officefloor.hq.app.settings.SettingsStore settings,
@@ -54,7 +54,8 @@ public class BulkSettleClaims {
                 found.add(c);
             }
         }
-        found.sort(Comparator.comparingLong(Claim::personId)
+        java.util.Map<Long, Integer> positions = people.positions(sheet);
+        found.sort(Comparator.<Claim>comparingInt(c -> positions.getOrDefault(c.personId(), Integer.MAX_VALUE))
                 .thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
         ClaimStatus.Transition transition = ClaimStatus.transition("settle");
         // all or nothing: when any selected claim would be refused, none is settled and every one is refused

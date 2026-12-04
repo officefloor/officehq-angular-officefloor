@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.person;
 
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
@@ -12,7 +11,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 
 /**
- * The stored people, kept per sheet and listed in the order they were added. A name is unique on its
+ * The stored people, kept per sheet and listed by their position (a new person goes to the end). A name is unique on its
  * sheet, compared without regard to case (names are stored already trimmed).
  */
 @Service
@@ -40,7 +39,7 @@ public class PersonStore {
     }
 
     public List<Person> list(String sheetId) {
-        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY id",
+        List<Person> people = jdbc.query("SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named",
@@ -174,6 +173,48 @@ public class PersonStore {
             throw new InvalidSheetRequestException(PATRON_TAKEN);
         }
         return find(sheetId, person.id());
+    }
+
+    /** Each person's place in the sheet's list (0 for the top), by id. */
+    public java.util.Map<Long, Integer> positions(String sheetId) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_pos, id", Long.class,
+                sheetId);
+        java.util.Map<Long, Integer> at = new java.util.HashMap<>();
+        for (int i = 0; i < ids.size(); i++) at.put(ids.get(i), i);
+        return at;
+    }
+
+    static final String TOP = "The top person cannot move up.";
+    static final String BOTTOM = "The bottom person cannot move down.";
+
+    /**
+     * Swap a person with the one above (up) or below in the sheet's list; answers their new position,
+     * counting from 1. Refused for the top person moving up or the bottom one moving down.
+     */
+    public int move(String sheetId, long id, boolean up) throws InvalidSheetRequestException {
+        List<long[]> order = jdbc.query("SELECT id, list_pos FROM person WHERE sheet_id = ? ORDER BY list_pos, id FOR UPDATE",
+                (rs, i) -> new long[] { rs.getLong(1), rs.getLong(2) }, sheetId);
+        int at = -1;
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i)[0] == id) at = i;
+        }
+        if (at < 0) {
+            throw new InvalidSheetRequestException(NO_PERSON);
+        }
+        int other = up ? at - 1 : at + 1;
+        if (other < 0) {
+            throw new InvalidSheetRequestException(TOP);
+        }
+        if (other >= order.size()) {
+            throw new InvalidSheetRequestException(BOTTOM);
+        }
+        long[] me = order.get(at);
+        long[] them = order.get(other);
+        long mine = me[1];
+        long theirs = them[1];
+        jdbc.update("UPDATE person SET list_pos = ? WHERE sheet_id = ? AND id = ?", theirs, sheetId, me[0]);
+        jdbc.update("UPDATE person SET list_pos = ? WHERE sheet_id = ? AND id = ?", mine, sheetId, them[0]);
+        return other + 1;
     }
 
     /** One person on the sheet as stored now; null when there is no such person. */
@@ -363,7 +404,7 @@ public class PersonStore {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
                         "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        Statement.RETURN_GENERATED_KEYS);
+                        new String[] { "ID" }); // only the id: list_pos is generated too
                 ps.setString(1, sheetId);
                 ps.setString(2, fields.name());
                 ps.setString(3, key);
@@ -592,7 +633,7 @@ public class PersonStore {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
                         "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        Statement.RETURN_GENERATED_KEYS);
+                        new String[] { "ID" }); // only the id: list_pos is generated too
                 ps.setString(1, toSheet);
                 ps.setString(2, person.name());
                 ps.setString(3, nameKey(person.name()));
