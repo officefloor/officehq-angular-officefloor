@@ -136,6 +136,7 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
             <span>Held: <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
             <span>Shared with: <span data-testid="claim-shares">{{ sharesOf(c) }}</span></span>
             <span>Waived: <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
+            <span>Review assigned to: <span data-testid="claim-review-assigned">{{ c.reviewAssignee ?? '' }}</span></span>
             <span>Review late: <span data-testid="claim-review-late">{{ reviewLateOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
@@ -290,6 +291,16 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
             />
             <button type="button" data-testid="claim-defer" (click)="defer(c)">
               Defer<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <label [for]="'claim-review-user-' + c.id">Assign review to</label>
+            <input
+              [id]="'claim-review-user-' + c.id"
+              data-testid="claim-review-user"
+              [value]="reviewUsers()[c.id] ?? ''"
+              (input)="setReviewUser(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)">
+              Assign review<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
             <label [for]="'claim-date-new-' + c.id">New date (yyyy-mm-dd)</label>
             <input
@@ -457,6 +468,8 @@ export class PersonClaims implements OnInit {
   protected readonly commentTexts = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
   protected readonly redates = signal<Record<number, string>>({});
+  /** The user typed to assign each claim's review to, by claim id. */
+  protected readonly reviewUsers = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
   /** The amount typed to part-settle off each claim, by claim id. */
@@ -584,6 +597,37 @@ export class PersonClaims implements OnInit {
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.deferDates.update((d) => ({ ...d, [c.id]: '' }));
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  protected setReviewUser(id: number, user: string): void {
+    this.reviewUsers.update((d) => ({ ...d, [id]: user }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Assign a REVIEW claim's review to a user; the server refuses anyone but a steward, a blank user or another status. */
+  protected assignReview(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const user = (this.reviewUsers()[c.id] ?? '').trim();
+    if (!user) {
+      this.actionError.set({ id: c.id, text: 'Enter the user to assign the review to.' });
+      return;
+    }
+    this.api.assignReview(sheet, c.id, user).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.reviewUsers.update((d) => ({ ...d, [c.id]: '' }));
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

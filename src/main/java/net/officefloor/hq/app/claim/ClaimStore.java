@@ -37,7 +37,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq, waived, proof_photos, held";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq, waived, proof_photos, held, review_assignee";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -47,7 +47,7 @@ public class ClaimStore {
                 rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of(),
-                (Integer) rs.getObject(22, Integer.class), rs.getLong(23)).withWaived(rs.getBoolean(24)).withProofPhotos(rs.getInt(25)).withHeld(rs.getBoolean(26));
+                (Integer) rs.getObject(22, Integer.class), rs.getLong(23)).withWaived(rs.getBoolean(24)).withProofPhotos(rs.getInt(25)).withHeld(rs.getBoolean(26)).withReviewAssignee(rs.getString(27));
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -569,6 +569,31 @@ public class ClaimStore {
                 id, sheetId, claim.status());
         if (n != 1) {
             throw new InvalidSheetRequestException("This claim's late charge cannot be waived.");
+        }
+        return find(sheetId, id);
+    }
+
+    /**
+     * Assign a REVIEW claim's review to a user (trimmed, not blank). Refused (nothing written) when there is no
+     * such claim, the user is blank, or the claim is of any other status. Answers with the claim now.
+     */
+    public Claim assignReview(String sheetId, long id, String user) throws InvalidSheetRequestException {
+        String assignee = user == null ? "" : user.trim();
+        if (assignee.isEmpty()) {
+            throw new InvalidSheetRequestException("Enter the user to assign the review to.");
+        }
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        if (!ClaimStatus.REVIEW.equals(found.get(0).status())) {
+            throw new InvalidSheetRequestException("Only a claim in review can have its review assigned.");
+        }
+        int n = jdbc.update("UPDATE claim SET review_assignee = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                assignee, id, sheetId, ClaimStatus.REVIEW);
+        if (n != 1) {
+            throw new InvalidSheetRequestException("This claim's review cannot be assigned.");
         }
         return find(sheetId, id);
     }

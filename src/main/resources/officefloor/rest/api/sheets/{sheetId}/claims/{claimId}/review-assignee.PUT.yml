@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: assign
+assign:
+  class: net.officefloor.hq.app.claim.AssignReview
+  govern: [ transaction ]

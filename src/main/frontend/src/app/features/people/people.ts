@@ -50,6 +50,7 @@ type SortKey = (typeof SORT_KEYS)[number];
       [myDueTotal]="myFigures().due"
       [myOverdueTotal]="myFigures().overdue"
       [myCrewDueTotal]="myCrewDueTotal()"
+      [myReviewsCount]="myReviewsCount()"
     />
     <app-settings />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
@@ -1733,6 +1734,13 @@ export class People {
   });
 
   private readonly crewsApi = inject(CrewsApi);
+
+  /** How many REVIEW claims a steward assigned to the signed-in user. */
+  protected readonly myReviewsCount = computed(() => {
+    const me = (this.session.user() ?? '').trim();
+    if (!me) return 0;
+    return this.claims().filter((c) => c.status === 'REVIEW' && c.reviewAssignee === me).length;
+  });
 
   /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
   protected readonly myCrewDueTotal = computed(() => {

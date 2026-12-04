@@ -55,6 +55,8 @@ export interface Claim {
   addedSeq?: number;
   /** Whether a steward waived the claim's late charge: from then on it bears none. */
   waived?: boolean;
+  /** The user a steward assigned the claim's review to; null when none. */
+  reviewAssignee?: string | null;
   /** Whether the claim itself is held: while not bound by a statement it counts in no live total, as a held person's claims. */
   held?: boolean;
   /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
@@ -326,6 +328,11 @@ export class ClaimsApi {
   /** Waive an OPEN or PENDING claim's late charge (a steward only). */
   waive(sheetId: string, id: number): Observable<Claim> {
     return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/waive`, {});
+  }
+
+  /** Assign a REVIEW claim's review to a user (a steward only). */
+  assignReview(sheetId: string, id: number, user: string): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/review-assignee`, { user });
   }
 
   /** Hold an OPEN or PENDING claim, or release it when held. */
