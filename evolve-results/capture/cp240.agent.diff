@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index f4f63cf56..71fe1c162 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -296,6 +296,25 @@ export function sharePartCents(dueCents: number, share: string): number {
+   return dueCents < 0 ? -q : q;
+ }
+ 
++/**
++ * A holder's part of an unsettled claim (cents): the amount times the share percent divided by 100 times
++ * the holder's rate percent divided by 100, rounded like the claim (half up or half to even).
++ */
++export function holderPartCents(amountCents: number, share: string, rate: string, halfUp: boolean): number {
++  const hundredths = (v: string) => {
++    const [whole, frac = ''] = v.trim().split('.');
++    const sign = whole.startsWith('-') ? -1n : 1n;
++    return sign * (BigInt(whole.replace('-', '')) * 100n + BigInt((frac + '00').slice(0, 2)));
++  };
++  const signed = BigInt(amountCents) * hundredths(share) * hundredths(rate);
++  const negative = signed < 0n;
++  const product = negative ? -signed : signed;
++  let q = product / 100_000_000n;
++  const r = product % 100_000_000n;
++  if (r > 50_000_000n || (r === 50_000_000n && (halfUp || q % 2n === 1n))) q += 1n;
++  return Number(negative ? -q : q);
++}
++
+ /** The share parts of the shared claims that count for their own person, by person id. */
+ export function sharePartsByPerson(
+   owners: readonly { id: number; grades: readonly GradeFrom[]; holds: readonly HoldSpan[]; claims: readonly Claim[] }[],
+@@ -303,7 +322,7 @@ export function sharePartsByPerson(
+   floorOn: FloorOn,
+   late: LateTerms,
+ ): Map<number, SharePart> {
+-  const ids = new Set(owners.map((o) => o.id));
++  const byId = new Map(owners.map((o) => [o.id, o]));
+   const parts = new Map<number, SharePart>();
+   const add = (id: number, settled: boolean, cents: number) => {
+     const p = parts.get(id) ?? { settled: 0, open: 0 };
+@@ -317,10 +336,21 @@ export function sharePartsByPerson(
+       const due = claimDueCents(c, rates, o.grades, floorOn, late, o.claims);
+       if (due === null) continue;
+       const settled = c.status === 'SETTLED';
++      const halfUp = roundsHalfUp(c, late, o.claims);
+       let given = 0;
+       for (const s of c.shares) {
+-        if (!ids.has(s.personId)) continue;
+-        const part = sharePartCents(due, s.share);
++        const holder = byId.get(s.personId);
++        if (!holder) continue;
++        let part: number;
++        if (settled) {
++          part = sharePartCents(due, s.share); // a settled claim keeps its parts as frozen
++        } else {
++          // the holder's own grade's rate in force on the claim's date; nothing when none
++          const grade = gradeOn(holder.grades, c.date);
++          const rate = grade === null ? null : claimRateOn(rates, grade, c.date, c.addedSeq);
++          if (rate === null) continue;
++          part = holderPartCents(toCents(c.amount), s.share, rate, halfUp);
++        }
+         add(s.personId, settled, part);
+         given += part;
+       }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 1d7f337d5..f3897442f 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -250,8 +250,10 @@ public class Rollup {
+     }
+ 
+     /**
+-     * The parts of the shared claims that count, by person: each holder gains the claim's due times their
+-     * share divided by 100 (rounded half to even), and the claim's own person loses the holders' parts. A
++     * The parts of the shared claims that count, by person: each holder gains the claim's amount times their
++     * share divided by 100 times the rate of their own grade in force on the claim's date divided by 100
++     * (rounded like the claim; nothing when their grade has no rate), and the claim's own person loses the
++     * holders' parts. A SETTLED claim keeps its parts as frozen: its frozen due times each share divided by 100. A
+      * person with no part in any counted shared claim with a figure is left out.
+      */
+     private Map<Long, BigDecimal> shareParts(Context ctx, List<Person> everyone) {
+@@ -269,12 +271,26 @@ public class Rollup {
+             if (figure == null) {
+                 continue;
+             }
++            // a settled claim keeps its parts as frozen: its frozen due times the share
++            boolean frozen = ClaimStatus.SETTLED.equals(c.status());
++            RoundingMode rounding = Rounding.of(Rounding.dateOf(c, ctx.claimList), ctx.policy, ctx.roundings);
+             BigDecimal given = BigDecimal.ZERO.setScale(2);
+             for (net.officefloor.hq.app.claim.ClaimShare s : c.shares()) {
+-                if (!byId.containsKey(s.personId())) {
++                Person holder = byId.get(s.personId());
++                if (holder == null) {
+                     continue;
+                 }
+-                BigDecimal part = partOf(figure, s.share());
++                BigDecimal part;
++                if (frozen) {
++                    part = partOf(figure, s.share());
++                } else {
++                    // the holder's own grade's rate in force on the claim's date; 0.00 when none
++                    BigDecimal rate = rateOn(ctx.ratesOf(c), GradeFrom.on(holder.grades(), c.date()), c.date());
++                    if (rate == null) {
++                        continue;
++                    }
++                    part = holderPart(c.amount(), s.share(), rate, rounding);
++                }
+                 parts.merge(s.personId(), part, BigDecimal::add);
+                 given = given.add(part);
+             }
+@@ -295,6 +311,12 @@ public class Rollup {
+                 .divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN);
+     }
+ 
++    /** A holder's part of an open claim: the amount times the share / 100 times the holder's rate / 100, rounded like the claim. */
++    static BigDecimal holderPart(String amount, String share, BigDecimal rate, RoundingMode rounding) {
++        return new BigDecimal(amount).multiply(new BigDecimal(share)).multiply(rate)
++                .divide(BigDecimal.valueOf(10000)).setScale(2, rounding);
++    }
++
+     /** A steward's dashboard: how many PENDING and REVIEW claims, and how many counted claims are overdue. */
+     public record Dashboard(int pending, int review, int overdue) {
+     }
