@@ -338,6 +338,21 @@ public class PersonStore {
         checkContactFree(sheetId, fields.contact(), null);
     }
 
+    /** Refuse, writing nothing, when an update of the person to these fields would be refused for a clash. */
+    public void checkUpdatable(String sheetId, long id, PersonFields fields) throws InvalidSheetRequestException {
+        Person current = find(sheetId, id);
+        if (current == null) {
+            throw new InvalidSheetRequestException(NO_PERSON);
+        }
+        checkNameFree(sheetId, nameKey(fields.name()), id);
+        for (String alias : current.aliases()) {
+            if (usedInTree(sheetId, nameKey(alias))) {
+                throw new InvalidSheetRequestException(ALIAS_CLASHES);
+            }
+        }
+        checkContactFree(sheetId, fields.contact(), id);
+    }
+
     public Person add(String sheetId, PersonFields fields) throws InvalidSheetRequestException {
         String key = nameKey(fields.name());
         checkNameFree(sheetId, key, null);

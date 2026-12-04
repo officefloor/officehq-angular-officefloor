@@ -30,13 +30,18 @@ public class UpdatePerson {
         if (updated == null) {
             throw new InvalidSheetRequestException("No such person on this sheet.");
         }
-        audit.record("PERSON_EDITED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + updated.name()
+        audit.record(edited(sheet, SignedInUser.name(user), was, updated, fields));
+        rollup.report(sheet, SignedInUser.name(user), before);
+        response.send(updated);
+    }
+
+    /** The PERSON_EDITED record of a change to a person: terms and contact only when they changed. */
+    static String edited(String sheet, String by, Person was, Person updated, PersonFields fields) {
+        return "PERSON_EDITED sheet=" + sheet + " by=" + by + " name=" + updated.name()
                 + " grade=" + updated.grade()
                 + (was == null || java.util.Objects.equals(was.terms(), updated.terms()) ? ""
                         : " terms=" + (updated.terms() == null ? "" : updated.terms()))
                 + (was == null || java.util.Objects.equals(was.contact(), fields.contact()) ? ""
-                        : " contact=" + (fields.contact() == null ? "" : fields.contact())));
-        rollup.report(sheet, SignedInUser.name(user), before);
-        response.send(updated);
+                        : " contact=" + (fields.contact() == null ? "" : fields.contact()));
     }
 }

@@ -128,7 +128,8 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
         ></textarea>
         <button type="submit" data-testid="import-submit">Import people</button>
         @if (importAdded() !== null) {
-          <span role="status">Added: <strong data-testid="import-added">{{ importAdded() }}</strong></span>
+          <span role="status">Added: <strong data-testid="import-added">{{ importAdded() }}</strong>
+            Updated: <strong data-testid="import-updated">{{ importUpdated() }}</strong></span>
         }
         @if (importError(); as err) {
           <p role="alert" data-testid="import-error">{{ err }}</p>
@@ -760,6 +761,7 @@ export class People {
   protected readonly importText = signal('');
   /** How many the last import added; gone while the next one runs. */
   protected readonly importAdded = signal<number | null>(null);
+  protected readonly importUpdated = signal<number | null>(null);
   protected readonly importError = signal<string | null>(null);
   private importBusy = false;
   protected readonly pasteText = signal('');
@@ -975,6 +977,7 @@ export class People {
       this.quickError.set(null);
       this.importText.set('');
       this.importAdded.set(null);
+      this.importUpdated.set(null);
       this.importError.set(null);
       this.pasteText.set('');
       this.pasteAdded.set(null);
@@ -1516,6 +1519,7 @@ export class People {
     event.preventDefault();
     if (this.importBusy) return;
     this.importAdded.set(null);
+    this.importUpdated.set(null);
     this.importError.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
@@ -1527,9 +1531,15 @@ export class People {
       next: (r) => {
         this.importBusy = false;
         if (this.session.sheetId() !== sheet) return;
-        this.people.update((list) => [...list, ...r.people]);
+        this.people.update((list) => {
+          const byId = new Map(r.people.map((p) => [p.id, p]));
+          const kept = list.map((p) => byId.get(p.id) ?? p);
+          const known = new Set(list.map((p) => p.id));
+          return [...kept, ...r.people.filter((p) => !known.has(p.id))];
+        });
         this.importText.set('');
         this.importAdded.set(r.added);
+        this.importUpdated.set(r.updated);
       },
       error: (e: unknown) => {
         this.importBusy = false;

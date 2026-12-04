@@ -84,9 +84,10 @@ export interface PasteResult {
   claims: Claim[];
 }
 
-/** An import done: how many people were added, and those people in the order of their lines. */
+/** An import done: how many people were added and how many updated, and those people in the order of their lines. */
 export interface ImportResult {
   added: number;
+  updated: number;
   people: Person[];
 }
 
