@@ -1,0 +1,22 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index b461642c9..c1c0489c7 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -23,6 +23,8 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
+     <p>Score: <strong data-testid="person-score">{{ score() }}</strong></p>
+     <p>Band: <strong data-testid="person-band">{{ band() }}</strong></p>
+     <p>Open: <strong data-testid="person-open-total">{{ openTotal() }}</strong></p>
++    <p>Open claims: <strong data-testid="person-claims-OPEN-count">{{ openCount() }}</strong></p>
++    <p>Settled claims: <strong data-testid="person-claims-SETTLED-count">{{ settledCount() }}</strong></p>
+     @if (shows('excess')) {
+       <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
+     }
+@@ -542,6 +544,8 @@ export class PersonClaims implements OnInit {
+     this.claims(), this.rates(), this.grades(), this.session.floorOn(), this.session.late(), this.holds(),
+   ));
+   protected readonly settledTotal = computed(() => formatCents(this.splitCents().settled + (this.sharePart()?.settled ?? 0)));
++  protected readonly openCount = computed(() => this.claims().filter((c) => c.status === 'OPEN').length);
++  protected readonly settledCount = computed(() => this.claims().filter((c) => c.status === 'SETTLED').length);
+   protected readonly openTotal = computed(() => formatCents(this.splitCents().open + (this.sharePart()?.open ?? 0)));
+ 
+   /** This person's overdue claims that count: how many, and their dues in cents. */

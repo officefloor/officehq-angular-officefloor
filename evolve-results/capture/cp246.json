@@ -1,0 +1,64 @@
+{
+  "checkpoint": 246,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp246_claim-counts-per-person",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person the count of their OPEN claims and of their SETTLED claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person the count of their OPEN claims and of their SETTLED claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3cf9d8bea144701d85601731e74aeb4766f97096",
+  "reset_sha": "",
+  "preagent_sha": "1a2c71bec9507dd3bfeae5aa0ee6b65c1c4f159b",
+  "prev_sha": "1a2c71bec9507dd3bfeae5aa0ee6b65c1c4f159b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.32485660000000005,
+    "input_tokens": 22,
+    "output_tokens": 2185,
+    "cache_read_tokens": 305103,
+    "cache_creation_tokens": 27506,
+    "num_turns": 11,
+    "duration_ms": 321912,
+    "duration_api_ms": 26315,
+    "model": "claude-opus-5-5",
+    "session_id": "85f1b6fb-5902-4d9c-8600-a68b2755b6ab",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows how many of their claims are OPEN and how many are SETTLED. `bin/e2e` passes all 4 tests in the acceptance spec.\n\nThe whole change is in the front end, in `src/main/frontend/src/app/features/claims/person-claims.ts`:\n- **Display:** two new lines next to the existing \"Open\" total, labelled \"Open claims\" (`data-testid=\"person-claims-OPEN-count\"`) and \"Settled claims\" (`data-testid=\"person-claims-SETTLED-count\"`).\n- **Counting:** each count is computed from the claims the person row already loads, by checking whether a claim's status is exactly `OPEN` or `SETTLED`.\n\nI didn't touch the server, the stored data or the audit file, because the counts only need claim data the screen already has.\n\nThe OPEN count leaves out PENDING claims. The app's existing \"is this claim open\" check counts PENDING as open, so the \"Open\" money total includes them, but the new count only counts claims whose status is OPEN. That matches what the test expects and the separate OPEN and PENDING counters in the header.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.32485660000000005,
+        "num_turns": 11,
+        "duration_ms": 321912,
+        "duration_api_ms": 26315,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp246.agent.jsonl",
+  "agent_diff_file": "cp246.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
