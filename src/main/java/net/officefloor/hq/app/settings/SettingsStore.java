@@ -112,6 +112,9 @@ public class SettingsStore {
             proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"), ROUNDING, REVIEW_THRESHOLD,
             clerkLimitKey("A"), clerkLimitKey("B"), clerkLimitKey("C"));
 
+    /** The policy settings, versioned together: every change to one of them is a new policy version. */
+    public static final List<String> POLICY_KEYS = List.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
+
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
 
@@ -164,7 +167,7 @@ public class SettingsStore {
                 gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
                 wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH),
                 scoreLog(sheetId) ? "on" : null, wholeSetting(sheetId, MAX_OPEN),
-                wholeSetting(sheetId, PENDING_SLA));
+                wholeSetting(sheetId, PENDING_SLA), policyVersions(sheetId));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -312,11 +315,42 @@ public class SettingsStore {
         jdbc.update("INSERT INTO sheet_setting_dated_history (sheet_id, setting_key, from_date, setting_value, made_on) "
                 + "VALUES (?, ?, ?, ?, ?)", sheetId, key, java.sql.Date.valueOf(from), value,
                 java.sql.Date.valueOf(sheets.today(sheetId)));
+        if (POLICY_KEYS.contains(key)) {
+            Integer last = jdbc.queryForObject("SELECT MAX(version) FROM policy_version WHERE sheet_id = ?",
+                    Integer.class, sheetId);
+            jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, made_on) "
+                    + "VALUES (?, ?, ?, ?, ?)", sheetId, last == null ? 1 : last + 1, key, java.sql.Date.valueOf(from),
+                    java.sql.Date.valueOf(sheets.today(sheetId)));
+        }
+    }
+
+    /** The from-date of each policy version, in the order made (null: none, the version counts always). */
+    public List<String> policyVersions(String sheetId) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY version", (rs, i) -> {
+            java.sql.Date d = rs.getDate(1);
+            return d == null ? null : d.toLocalDate().toString();
+        }, sheetId);
+    }
+
+    /** The policy version in force on a date: the number of versions from on or before it (one with no from-date counts always). */
+    public static int policyOn(List<String> versions, String date) {
+        int n = 0;
+        for (String from : versions) {
+            if (from == null || (date != null && from.compareTo(date) <= 0)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     /** The clerk limit in force on the sheet's today (two decimals); null when there is no limit. */
     public BigDecimal clerkLimit(String sheetId) {
-        return history(sheetId, CLERK_LIMIT).decimalOn(sheets.today(sheetId), null);
+        return clerkLimit(sheetId, sheets.today(sheetId));
+    }
+
+    /** The clerk limit in force on a date (two decimals); null when there is no limit. */
+    public BigDecimal clerkLimit(String sheetId, LocalDate date) {
+        return history(sheetId, CLERK_LIMIT).decimalOn(date, null);
     }
 
     /** The key of a grade's own clerk limit (dated like the floor; blank: none). */
@@ -335,12 +369,12 @@ public class SettingsStore {
     }
 
     /**
-     * The clerk limit in force for a claim whose person holds a grade: the grade's own limit on the sheet's today
-     * when one is set, else the sheet's (null: no limit).
+     * The clerk limit in force for a claim dated on a date whose person holds a grade: the grade's own limit on
+     * that date when one is set, else the sheet's on that date (null: no limit).
      */
-    public BigDecimal clerkLimitOf(String sheetId, String grade) {
-        BigDecimal own = gradeClerkLimit(sheetId, grade, sheets.today(sheetId));
-        return own != null ? own : clerkLimit(sheetId);
+    public BigDecimal clerkLimitOf(String sheetId, String grade, LocalDate date) {
+        BigDecimal own = gradeClerkLimit(sheetId, grade, date);
+        return own != null ? own : clerkLimit(sheetId, date);
     }
 
     /** The floor in force on a date (two decimals): the least a claim's live due can be; 1.00 before any is set. */
@@ -714,7 +748,12 @@ public class SettingsStore {
 
     /** The cap in force on the sheet's today (two decimals): the most a person's due-total can be; null when there is none. */
     public BigDecimal cap(String sheetId) {
-        return history(sheetId, CAP).decimalOn(sheets.today(sheetId), null);
+        return cap(sheetId, sheets.today(sheetId));
+    }
+
+    /** The cap in force on a date (two decimals); null when there is none. */
+    public BigDecimal cap(String sheetId, LocalDate date) {
+        return history(sheetId, CAP).decimalOn(date, null);
     }
 
     /** The proof threshold in force on a date (two decimals); null when there is none. */
@@ -784,5 +823,6 @@ public class SettingsStore {
         jdbc.update("DELETE FROM sheet_setting");
         jdbc.update("DELETE FROM sheet_setting_dated");
         jdbc.update("DELETE FROM sheet_setting_dated_history");
+        jdbc.update("DELETE FROM policy_version");
     }
 }

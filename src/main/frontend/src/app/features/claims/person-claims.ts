@@ -7,7 +7,7 @@ import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
 import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { ClaimTemplates } from '../templates/templates-api';
-import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personScore, personSplitCents, withSharePart } from './claim-due';
+import { SharePart, capDate, cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personScore, personSplitCents, withSharePart } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -124,6 +124,7 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
             <span>Due: <span data-testid="claim-due">{{ dueOf(c) }}</span></span>
+            <span>Policy: <span data-testid="claim-policy">{{ session.policyOn()(c.date) }}</span></span>
             <span>Status: <span data-testid="claim-status">{{ c.status }}</span></span>
             <span>No.: <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
             <span>Batch: <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
@@ -422,7 +423,7 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
   `,
 })
 export class PersonClaims implements OnInit {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   /** Whether the signed-in user's screen shows this people-list column. */
   protected shows(column: string): boolean {
     return !this.session.hiddenColumns().has(column);
@@ -535,9 +536,12 @@ export class PersonClaims implements OnInit {
       this.session.late(), this.holds()), this.sharePart()),
   );
   /** The due-total: the sum, at most the cap less the cut total (not below 0). */
-  protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents(), this.cutCents())));
+  protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.capCents(), this.cutCents())));
   /** How much of the sum the cap takes off (0.00 when nothing is, there is no cap, or it is n/a). */
-  protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.session.capCents(), this.cutCents())));
+  protected readonly excess = computed(() => formatCents(excessCents(this.uncappedCents(), this.capCents(), this.cutCents())));
+  /** The person's cap in cents: the one in force on the date of their latest claim that counts (none: the sheet's today). */
+  private readonly capCents = computed(() =>
+    this.session.capCentsOn()(capDate(this.claims(), this.session.today(), this.session.late(), this.holds())));
 
   /** The due-total before the cap split into its settled and open parts, in cents. */
   private readonly splitCents = computed(() => personSplitCents(

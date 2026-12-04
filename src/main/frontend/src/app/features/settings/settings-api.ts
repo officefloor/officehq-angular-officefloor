@@ -104,6 +104,8 @@ export interface Settings {
   reviewSla?: string | null;
   /** The pending SLA (whole days; not dated); null: none. */
   pendingSla?: string | null;
+  /** The from-date of each policy version in the order made (null: none); the current version is their number. */
+  policyVersions?: (string | null)[];
   /** The score thresholds, mid and high (whole numbers; not dated); null: none. */
   scoreMid?: string | null;
   scoreHigh?: string | null;

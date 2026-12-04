@@ -11,5 +11,7 @@ public record Settings(List<Role> roles, String clerkLimit, String floor, String
         String proofThresholdA, String proofThresholdB, String proofThresholdC, String pot, String parent,
         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
         String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla,
+        /** The from-date of each policy version in the order made (null: none); the current version is their number. */
+        List<String> policyVersions) {
 }

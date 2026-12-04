@@ -411,6 +411,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       @for (g of gradeTerms; track g) {
         <p>Grade {{ g }} clerk limit: <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ gradeLimitOf(inForce(), g) ?? '' }}</strong></p>
       }
+      <p>Policy version: <strong data-testid="policy-version">{{ session.policyVersion() }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ inForce().floor }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ inForce().terms }}</strong></p>
       @for (g of gradeTerms; track g) {
@@ -524,7 +525,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
   `,
 })
 export class Settings {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   private readonly api = inject(SettingsApi);
   private readonly myRole = inject(MyRoleApi);
   protected readonly roles = ROLES;
@@ -810,6 +811,7 @@ export class Settings {
     this.rounding.set(s.rounding ?? '');
     this.roundingDirty = false;
     this.session.setDated(s.dated ?? {});
+    this.session.setPolicyVersions(s.policyVersions ?? []);
     this.fromValue.set(NO_FROM);
     this.permValue.set({ ...NO_PERMS, ...(s.permissions ?? {}) });
     this.permDirty = {};

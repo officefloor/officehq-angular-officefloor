@@ -182,7 +182,7 @@ public class Rollup {
         String today = ctx.today;
         List<Rate> rateList = ctx.rateList;
         List<Claim> claimList = ctx.claimList;
-        BigDecimal cap = settings.cap(sheetId);
+        SettingsStore.History caps = settings.history(sheetId, SettingsStore.CAP);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dueFigures = new java.util.ArrayList<>();
@@ -203,6 +203,7 @@ public class Rollup {
             BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
             int overdueCount = 0;
             boolean anyFigure = false;
+            String latest = null; // the date of their latest claim that counts: the cap in force on it applies
             for (Claim c : claimList) {
                 if (c.personId() != p.id()) {
                     continue;
@@ -213,6 +214,9 @@ public class Rollup {
                 }
                 if (!ClaimStatus.counts(c, p, today)) {
                     continue;
+                }
+                if (latest == null || c.date().compareTo(latest) > 0) {
+                    latest = c.date();
                 }
                 String grade = GradeFrom.on(p.grades(), c.date());
                 BigDecimal figure = ctx.due(c, grade, ctx.ratesOf(c));
@@ -251,6 +255,7 @@ public class Rollup {
             }
             // n/a when the grade in force today has no rate today and no counted claim has a figure
             boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
+            BigDecimal cap = caps.decimalOn(java.time.LocalDate.parse(latest == null ? today : latest), null);
             due = SettingsStore.capped(due, cap, cuts.get(p.id())); // at most the cap less their cut total
             claimedTotal = claimedTotal.add(claimed);
             overdueFigures.add(overdue);

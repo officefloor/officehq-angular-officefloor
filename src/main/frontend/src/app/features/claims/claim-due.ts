@@ -136,6 +136,22 @@ export function personDueCents(
 }
 
 /**
+ * The date whose cap a person's due-total is held to: the date of their latest claim that counts, else today.
+ */
+export function capDate(
+  claims: readonly Claim[],
+  today: string | null,
+  late: LateTerms,
+  holds: readonly HoldSpan[] = [],
+): string | null {
+  let latest: string | null = null;
+  for (const c of claims) {
+    if (counts(c, heldBy(c, holds), isDeferred(c, late.today)) && (latest === null || c.date > latest)) latest = c.date;
+  }
+  return latest ?? today;
+}
+
+/**
  * A person's due-total before the cap split in two, in cents: settled, the dues of their SETTLED claims
  * that count (frozen figures, corrections included); open, the dues of their OPEN and PENDING claims that
  * count (none held by a hold, none deferred); scored, the settled dues the score counts (SETTLED claims

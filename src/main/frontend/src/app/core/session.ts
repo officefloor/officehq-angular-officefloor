@@ -48,6 +48,7 @@ export class Session {
   private readonly parentState = signal<string | null>(null);
   private readonly inheritedChangesState = signal(0);
   private readonly datedState = signal<Record<string, DatedValue[]>>({});
+  private readonly policyVersionsState = signal<readonly (string | null)[]>([]);
   private readonly asOfState = signal<string | null>(null);
   private readonly previewState = signal<string | null>(null);
   private loadSeq = 0;
@@ -102,6 +103,25 @@ export class Session {
     const cap = this.cap();
     return cap === null ? null : Math.round(Number(cap) * 100);
   });
+  /**
+   * The cap in cents in force on a date (a person's cap is the one on the date of their latest claim that
+   * counts); null: none. With no dated caps read, the cap as read.
+   */
+  readonly capCentsOn = computed(() => {
+    const caps = this.datedState()['cap'];
+    const fallback = this.capState();
+    return (date: string | null): number | null => {
+      const v = caps ? valueOn(caps, date) ?? null : fallback;
+      return v === null || v === '' ? null : Math.round(Number(v) * 100);
+    };
+  });
+  /** The current policy version: the number of policy versions made (0: none yet). */
+  readonly policyVersion = computed(() => this.policyVersionsState().length);
+  /** The policy version in force on a date: the versions from on or before it (one with no from-date counts always). */
+  readonly policyOn = computed(() => {
+    const versions = this.policyVersionsState();
+    return (date: string | null): number => versions.filter((f) => f === null || (date !== null && f <= date)).length;
+  });
   /** The floor in cents in force on a claim's date: the latest recorded on or before it, else the sheet's starting floor. */
   readonly floorOn = computed<FloorOn>(() => {
     const floors = this.datedState()['floor'];
@@ -148,6 +168,7 @@ export class Session {
     this.fiscalStartMonthState.set(1);
     this.parentState.set(null);
     this.datedState.set({});
+    this.policyVersionsState.set([]);
     const columns = defer(() => from(this.columnSaves)).pipe(switchMap(() => this.columnsApi.load(trimmed)));
     return forkJoin([this.api.load(trimmed), this.localeApi.load(trimmed), columns]).pipe(
       map(([sheet, mine, cols]) => {
@@ -367,6 +388,11 @@ export class Session {
   /** The cap as read from (or just saved to) the store; null: none. */
   setCap(cap: string | null): void {
     this.capState.set(cap);
+  }
+
+  /** The from-date of each policy version in the order made (null: none), as read from (or just saved to) the store. */
+  setPolicyVersions(versions: readonly (string | null)[]): void {
+    this.policyVersionsState.set(versions);
   }
 
   /** Every value recorded for each dated setting, as read from (or just saved to) the store. */

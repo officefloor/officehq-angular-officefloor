@@ -271,9 +271,9 @@ public class ClaimStore {
             }
             // a clerk's settle of a claim whose due is above the clerk limit waits for a steward instead;
             // an n/a due is within any
-            // (its person's grade's own limit on the sheet's today when one is set, else the sheet's)
+            // (the limit in force on the claim's date: its person's grade's own when one is set, else the sheet's)
             java.math.BigDecimal limit = settings.clerkLimitOf(sheetId,
-                    gradeOn(sheetId, claim.personId(), sheets.today(sheetId)));
+                    gradeOn(sheetId, claim.personId(), sheets.today(sheetId)), java.time.LocalDate.parse(claim.date()));
             if (!approving && limit != null && settledDue != null && settledDue.compareTo(limit) > 0
                     && SettingsStore.CLERK.equals(SettingsStore.asRule(settings.role(sheetId, user)))) {
                 made = ClaimStatus.PEND_IT;
