@@ -25,6 +25,7 @@ import { SheetHeader } from '../header/sheet-header';
 import { Pools } from '../pools/pools';
 import { Crews } from '../crews/crews';
 import { CrewsApi, crewDueCents } from '../crews/crews-api';
+import { MyRoleApi } from '../settings/my-role-api';
 import { PoolsApi } from '../pools/pools-api';
 import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
 
@@ -812,9 +813,33 @@ export class People {
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   protected readonly showRetired = signal(false);
   /** The people listed: everyone, or only those not retired (a retirement date set at all retires them). */
-  protected readonly shownPeople = computed(() =>
-    this.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null),
-  );
+  protected readonly shownPeople = computed(() => {
+    const list = this.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
+    const visible = this.visibleIds();
+    return visible === null ? list : list.filter((p) => visible.has(p.id));
+  });
+  private readonly myRoleApi = inject(MyRoleApi);
+  /**
+   * The ids a restricted user may see on the people list: their own person (by name or alias) and the
+   * leads and members of every crew that person leads or belongs to; null: everyone (any other role).
+   * While the role is not yet read for this load nobody is listed, so no other row ever shows.
+   */
+  private readonly visibleIds = computed((): ReadonlySet<number> | null => {
+    const role = this.myRoleApi.role();
+    if (role === null) return new Set();
+    if (role !== 'restricted') return null;
+    const me = this.myPerson();
+    const ids = new Set<number>();
+    if (!me) return ids;
+    ids.add(me.id);
+    for (const c of this.crewsApi.list()) {
+      const memberIds = c.members.map((m) => m.personId);
+      if (c.leadId !== me.id && !memberIds.includes(me.id)) continue;
+      if (c.leadId !== null) ids.add(c.leadId);
+      for (const id of memberIds) ids.add(id);
+    }
+    return ids;
+  });
   protected readonly sortKeys = SORT_KEYS;
   /** How this user's screen orders the people list; belongs to the screen, so loading a sheet leaves it as it is. */
   protected readonly sortBy = signal<SortKey>('added');

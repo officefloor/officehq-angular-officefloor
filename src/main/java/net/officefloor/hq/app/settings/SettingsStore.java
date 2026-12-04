@@ -17,6 +17,8 @@ public class SettingsStore {
     public static final String STEWARD = "steward";
     /** Sees every screen and figure and can change nothing. */
     public static final String VIEWER = "viewer";
+    /** Acts as a clerk; on the people list sees only the people of their crews and their own person. */
+    public static final String RESTRICTED = "restricted";
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     /** The floor a sheet starts with. */
@@ -177,7 +179,12 @@ public class SettingsStore {
     public boolean allowed(String sheetId, String user, String action) {
         String entry = permissions(sheetId).getOrDefault(action, "");
         List<String> roles = entry.isEmpty() ? PERM_DEFAULTS.get(action) : List.of(entry.split(","));
-        return roles.contains(role(sheetId, user));
+        return roles.contains(asRule(role(sheetId, user)));
+    }
+
+    /** The role a rule treats a role as: a restricted user is a clerk in every rule. */
+    public static String asRule(String role) {
+        return RESTRICTED.equals(role) ? CLERK : role;
     }
 
     /** Whether the sheet is archived: every change to it is refused. */

@@ -268,7 +268,7 @@ public class ClaimStore {
             java.math.BigDecimal limit = settings.clerkLimitOf(sheetId,
                     gradeOn(sheetId, claim.personId(), sheets.today(sheetId)));
             if (!approving && limit != null && settledDue != null && settledDue.compareTo(limit) > 0
-                    && SettingsStore.CLERK.equals(settings.role(sheetId, user))) {
+                    && SettingsStore.CLERK.equals(SettingsStore.asRule(settings.role(sheetId, user)))) {
                 made = ClaimStatus.PEND_IT;
                 settledDue = null;
             }

@@ -2,7 +2,10 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
-/** A user name's role on a sheet: clerk (the default for any name), steward or viewer (sees everything, changes nothing). */
+/**
+ * A user name's role on a sheet: clerk (the default for any name), steward, viewer (sees everything, changes
+ * nothing) or restricted (a clerk who sees on the people list only their crews' people and their own person).
+ */
 export interface Role {
   user: string;
   role: string;

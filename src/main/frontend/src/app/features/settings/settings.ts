@@ -1,8 +1,9 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
 import { Role, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
+import { MyRoleApi } from './my-role-api';
 
-const ROLES = ['clerk', 'steward', 'viewer'];
+const ROLES = ['clerk', 'steward', 'viewer', 'restricted'];
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const PCT = /^\d{1,10}(\.\d{1,2})?$/;
@@ -406,7 +407,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="user()"
           (input)="user.set(asValue($event)); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -476,6 +477,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
 export class Settings {
   private readonly session = inject(Session);
   private readonly api = inject(SettingsApi);
+  private readonly myRole = inject(MyRoleApi);
   protected readonly roles = ROLES;
   protected readonly gradeTerms = GRADE_TERMS;
   protected readonly permActions = PERM_ACTIONS;
@@ -1073,7 +1075,7 @@ export class Settings {
       return;
     }
     if (!ROLES.includes(input.role)) {
-      this.roleError.set('Choose a role of clerk, steward or viewer.');
+      this.roleError.set('Choose a role of clerk, steward, viewer or restricted.');
       return;
     }
     this.savingRole = true;
@@ -1084,6 +1086,7 @@ export class Settings {
         this.current.set(s);
         this.user.set('');
         this.role.set('');
+        this.myRole.reload();
       },
       error: (e: unknown) => {
         this.savingRole = false;
