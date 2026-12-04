@@ -15,6 +15,16 @@ export interface Period {
   closedTotal?: string | null;
   /** Each person's due-total for it fixed when it was closed, by person id (empty while open; absent: 0.00). */
   personTotals?: Readonly<Record<string, string>>;
+  /** The most OPEN or PENDING claims a person may have in it; null when there is no cap. */
+  cap?: number | null;
+}
+
+/** The body of adding a period: its cap as typed (a whole number, blank for none). */
+export interface PeriodInput {
+  name: string;
+  from: string;
+  to: string;
+  cap: string;
 }
 
 /** A generate done: how many periods were made, and those periods, by month. */
@@ -37,7 +47,7 @@ export class PeriodsApi {
     return this.http.get<Period[]>(this.base(sheetId));
   }
 
-  add(sheetId: string, period: Period): Observable<Period> {
+  add(sheetId: string, period: PeriodInput): Observable<Period> {
     return this.http.post<Period>(this.base(sheetId), period);
   }
 

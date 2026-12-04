@@ -28,17 +28,18 @@ public class PeriodStore {
                     rs.getBigDecimal(3).setScale(2).toPlainString());
         }, sheetId);
         return periods.stream().map(p -> p.closed() && fixed.containsKey(p.name())
-                ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()), p.soft())
+                ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()), p.soft(), p.cap())
                 : p).toList();
     }
 
-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft";
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft, cap";
 
     private static Period row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(5);
         return new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of(), rs.getBoolean(6));
+                total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of(), rs.getBoolean(6),
+                rs.getObject(7) == null ? null : rs.getInt(7));
     }
 
     /** The period, locked for closing; refused when there is no such period or it is already closed. */
@@ -75,7 +76,8 @@ public class PeriodStore {
                     sheetId, period.name(), e.getKey(), e.getValue());
             shown.put(e.getKey(), e.getValue().setScale(2).toPlainString());
         }
-        return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown, soft);
+        return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown, soft,
+                period.cap());
     }
 
     /** The period, locked for reopening; refused when there is no such period or it is not closed. */
@@ -96,7 +98,7 @@ public class PeriodStore {
         jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
                 period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
-        return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false);
+        return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap());
     }
 
     /**
@@ -110,6 +112,28 @@ public class PeriodStore {
         for (Period p : found) {
             if (p.closed() && !p.soft()) {
                 throw new InvalidSheetRequestException("Period " + p.name() + " is closed: claims due in it cannot change.");
+            }
+        }
+    }
+
+    /**
+     * Refuse opening a claim of the person due by the given date when that date lies in a period with a cap
+     * and the person already has that many OPEN or PENDING claims due in it (the period row is locked so
+     * two opens at once wait for each other).
+     */
+    public void refuseIfCapped(String sheetId, long personId, java.time.LocalDate dueBy) throws InvalidSheetRequestException {
+        List<Period> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND from_date <= ? "
+                + "AND to_date >= ? FOR UPDATE", PeriodStore::row, sheetId, Date.valueOf(dueBy), Date.valueOf(dueBy));
+        for (Period p : found) {
+            if (p.cap() == null) {
+                continue;
+            }
+            Integer open = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                    + "AND status IN ('OPEN', 'PENDING') AND due_by >= ? AND due_by <= ?", Integer.class, sheetId,
+                    personId, Date.valueOf(java.time.LocalDate.parse(p.from())), Date.valueOf(java.time.LocalDate.parse(p.to())));
+            if (open != null && open >= p.cap()) {
+                throw new InvalidSheetRequestException("Period " + p.name() + " allows at most " + p.cap()
+                        + " open claims per person.");
             }
         }
     }
@@ -148,9 +172,10 @@ public class PeriodStore {
 
     /** Write a period already checked against the others. */
     public Period insert(String sheetId, PeriodFields fields) {
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
-                fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()));
-        return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of(), false);
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap) VALUES (?, ?, ?, ?, ?)", sheetId,
+                fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()), fields.cap());
+        return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of(), false,
+                fields.cap());
     }
 
     /** Remove every period (test reset). */

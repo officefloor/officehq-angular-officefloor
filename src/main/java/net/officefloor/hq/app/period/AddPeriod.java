@@ -17,7 +17,8 @@ public class AddPeriod {
         String sheet = SheetIds.check(sheetId);
         Period added = store.add(sheet, fields);
         audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " period=" + added.name()
-                + " from=" + added.from() + " to=" + added.to());
+                + " from=" + added.from() + " to=" + added.to()
+                + (added.cap() != null ? " cap=" + added.cap() : ""));
         response.send(added);
     }
 }

@@ -62,7 +62,7 @@ public class SheetCloner {
         copy("claim_tag_used", "tag", from, to);
         copy("pool", "name, seq", from, to);
         copy("pool_sub", "pool, member_pool, share, seq, from_date, to_date", from, to);
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) SELECT ?, name, from_date, to_date"
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap) SELECT ?, name, from_date, to_date, cap"
                 + " FROM period WHERE sheet_id = ?", to, from);
 
         Map<Long, Long> people = copyPeople(from, to);

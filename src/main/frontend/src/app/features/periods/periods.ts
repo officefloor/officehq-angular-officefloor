@@ -1,7 +1,7 @@
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { validFrom } from '../rates/rates-api';
-import { Period, PeriodsApi, fiscalYearOf } from './periods-api';
+import { Period, PeriodInput, PeriodsApi, fiscalYearOf } from './periods-api';
 
 /** A period with the due-total of the counted claims due in it (by due-by), already formatted. */
 export interface PeriodTotal {
@@ -38,6 +38,14 @@ export interface PeriodTotal {
           placeholder="yyyy-mm-dd"
           [value]="to()"
           (input)="to.set(asValue($event)); error.set(null)"
+        />
+        <label for="period-form-cap">Open claims cap per person (blank for none)</label>
+        <input
+          id="period-form-cap"
+          data-testid="period-form-cap"
+          inputmode="numeric"
+          [value]="cap()"
+          (input)="cap.set(asValue($event)); error.set(null)"
         />
         <button type="submit" data-testid="period-form-submit">Add period</button>
         @if (error(); as err) {
@@ -81,7 +89,7 @@ export interface PeriodTotal {
       </form>
       <table data-testid="period-list">
         <thead>
-          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (t of totals(); track t.period.name) {
@@ -92,6 +100,7 @@ export interface PeriodTotal {
               <td data-testid="period-due-total">{{ t.dueTotal }}</td>
               <td data-testid="period-closed">{{ t.period.soft ? 'soft' : t.period.closed ? 'yes' : 'no' }}</td>
               <td data-testid="period-fy">{{ fyOf(t.period) }}</td>
+              <td data-testid="period-cap">{{ t.period.cap ?? '' }}</td>
               <td>
                 @if (!t.period.closed || t.period.soft) {
                   <button type="button" data-testid="period-close" (click)="close(t.period)">
@@ -135,6 +144,7 @@ export class Periods {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer: a second submit is ignored until it comes. */
   private busy = false;
@@ -288,10 +298,11 @@ export class Periods {
       return;
     }
     const today = this.session.today() ?? '';
-    const input: Period = {
+    const input: PeriodInput = {
       name: this.name().trim(),
       from: this.from().trim() || today,
       to: this.to().trim(),
+      cap: this.cap().trim(),
     };
     if (!input.name) {
       this.error.set('Enter a period name.');
@@ -309,6 +320,10 @@ export class Periods {
       this.error.set('The to-date must be on or after the from-date.');
       return;
     }
+    if (input.cap && (!/^[0-9]{1,6}$/.test(input.cap) || Number(input.cap) < 1)) {
+      this.error.set('Enter a cap as a whole number of at least 1, or leave it blank.');
+      return;
+    }
     this.busy = true;
     this.api.add(sheet, input).subscribe({
       next: (period) => {
@@ -318,6 +333,7 @@ export class Periods {
         this.name.set('');
         this.from.set('');
         this.to.set('');
+        this.cap.set('');
       },
       error: (e: unknown) => {
         this.busy = false;

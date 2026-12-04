@@ -27,7 +27,15 @@ public class ValidatePeriod {
         if (to.isBefore(from)) {
             throw new InvalidSheetRequestException("The to-date must be on or after the from-date.");
         }
-        fields.set(new PeriodFields(name, from, to));
+        String rawCap = request.cap() == null ? "" : request.cap().trim();
+        Integer cap = null;
+        if (!rawCap.isEmpty()) {
+            if (!rawCap.matches("[0-9]{1,6}") || Integer.parseInt(rawCap) < 1) {
+                throw new InvalidSheetRequestException("Enter a cap as a whole number of at least 1, or leave it blank.");
+            }
+            cap = Integer.parseInt(rawCap);
+        }
+        fields.set(new PeriodFields(name, from, to, cap));
     }
 
     private static LocalDate date(String raw, String which) throws InvalidSheetRequestException {
