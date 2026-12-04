@@ -1,0 +1,255 @@
+diff --git a/src/main/frontend/src/app/features/periods/periods-api.ts b/src/main/frontend/src/app/features/periods/periods-api.ts
+index 7c6e0d4e8..0257c65b1 100644
+--- a/src/main/frontend/src/app/features/periods/periods-api.ts
++++ b/src/main/frontend/src/app/features/periods/periods-api.ts
+@@ -1,6 +1,7 @@
+ import { Injectable, inject } from '@angular/core';
+ import { HttpClient } from '@angular/common/http';
+-import { Observable } from 'rxjs';
++import { Observable, tap } from 'rxjs';
++import { PoolsApi } from '../pools/pools-api';
+ 
+ /** A period of a sheet: a name unique on the sheet, from and to dates (yyyy-mm-dd), inclusive. */
+ export interface Period {
+@@ -43,6 +44,12 @@ export interface GenerateResult {
+ @Injectable({ providedIn: 'root' })
+ export class PeriodsApi {
+   private readonly http = inject(HttpClient);
++  private readonly pools = inject(PoolsApi);
++
++  /** A close, soft-close or reopen fixes (or frees) the pool members' cuts for the period: re-read them. */
++  private refreshCuts<T>(): (o: Observable<T>) => Observable<T> {
++    return tap(() => this.pools.reload());
++  }
+ 
+   private base(sheetId: string): string {
+     return `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
+@@ -78,14 +85,14 @@ export class PeriodsApi {
+     return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-quarters`, { year });
+   }
+ 
+-  /** Close a period, fixing its due-total as it is now. */
++  /** Close a period, fixing its due-total and its pool members' cuts as they are now. */
+   close(sheetId: string, name: string): Observable<Period> {
+-    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});
++    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {}).pipe(this.refreshCuts());
+   }
+ 
+   /** Soft-close a period, fixing its due-total as it is now while its claims can still change. */
+   softClose(sheetId: string, name: string): Observable<Period> {
+-    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/soft-close`, {});
++    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/soft-close`, {}).pipe(this.refreshCuts());
+   }
+ 
+   /** Paste opening balances (lines of name,period,amount), all or none: how many lines went through. */
+@@ -103,9 +110,9 @@ export class PeriodsApi {
+     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/unlock`, {});
+   }
+ 
+-  /** Reopen a closed period (stewards only), making its due-total live again. */
++  /** Reopen a closed period (stewards only), making its due-total and its pool members' cuts live again. */
+   reopen(sheetId: string, name: string): Observable<Period> {
+-    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/reopen`, {});
++    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/reopen`, {}).pipe(this.refreshCuts());
+   }
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/pools/pools-api.ts b/src/main/frontend/src/app/features/pools/pools-api.ts
+index b3cfb5f15..dea067466 100644
+--- a/src/main/frontend/src/app/features/pools/pools-api.ts
++++ b/src/main/frontend/src/app/features/pools/pools-api.ts
+@@ -33,7 +33,8 @@ export interface Pool {
+ 
+ /**
+  * The pools as they stood at the end of a period whose to-date is on or before the sheet's today: the pools, the pot
+- * (null: none) and each person's retirement and holds then, with the to-date (date) as the sheet's today.
++ * (null: none) and each person's retirement and holds then, with the to-date (date) as the sheet's today. For a
++ * closed (or soft-closed) period: as they stood at the moment it closed, with the sheet's today then as date.
+  */
+ export interface PoolHistory {
+   period: string;
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index e1ae7d065..f56eee039 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
+ 
+ /**
+  * Closes a period: fixes its due-total (the figures of the claims due in it counted by their status
+- * at its end) and each person's due-total for it as they are now. Used by a close by hand and by the
++ * at its end), each person's due-total for it as they are now, and the pools (so each member's cut for it). Used by a close by hand and by the
+  * auto close of a today change.
+  */
+ @Service
+@@ -20,11 +20,14 @@ public class PeriodCloser {
+     private final PeriodStore store;
+     private final ClaimStore claims;
+     private final PersonStore people;
++    private final net.officefloor.hq.app.pool.PoolSnapshots pools;
+ 
+-    public PeriodCloser(PeriodStore store, ClaimStore claims, PersonStore people) {
++    public PeriodCloser(PeriodStore store, ClaimStore claims, PersonStore people,
++            net.officefloor.hq.app.pool.PoolSnapshots pools) {
+         this.store = store;
+         this.claims = claims;
+         this.people = people;
++        this.pools = pools;
+     }
+ 
+     /** Close the period (already locked for closing) and answer with it closed. */
+@@ -56,6 +59,8 @@ public class PeriodCloser {
+                 personTotals.merge(c.personId(), figure, BigDecimal::add);
+             }
+         }
++        // every pool member's cut for the period is fixed as it stands at this moment
++        pools.fix(sheet, period.name());
+         return store.close(sheet, period, total, personTotals, carried(sheet, period, onSheet, today), soft);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+index d582dbeac..f9ee7c295 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+@@ -156,11 +156,13 @@ public class PeriodStore {
+                 .orElse(period.withLocked(locked));
+     }
+ 
+-    /** Mark a period open again: its due-total is live once more. */
++    /** Mark a period open again: its due-total and its pool members' cuts are live once more. */
+     public Period reopen(String sheetId, Period period) {
+         jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
+                 period.name());
+         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
++        // the pools fixed at its close go: its cuts are live again
++        jdbc.update("DELETE FROM period_pool_snapshot WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
+         return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap(),
+                 null, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()), false);
+     }
+@@ -245,6 +247,7 @@ public class PeriodStore {
+     /** Remove every period (test reset). */
+     public void clear() {
+         jdbc.update("DELETE FROM period_person_total");
++        jdbc.update("DELETE FROM period_pool_snapshot");
+         jdbc.update("DELETE FROM period");
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java b/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java
+index 08a9ad1ff..53fb4b70b 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ListPoolHistory.java
+@@ -17,22 +17,29 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * GET /api/sheets/{sheetId}/pool-history: for every period whose to-date is on or before the sheet's today (by
+- * from-date), the pools as they stood at the end of that to-date.
++ * from-date), the pools as they stood at the end of that to-date — or, for a closed (or soft-closed) period, as they
++ * stood at the moment it closed, fixed then.
+  */
+ public class ListPoolHistory {
+     public void list(@PathVariable("sheetId") String sheetId,
+             @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+-            SheetStore sheets, PeriodStore periods, PoolStore pools, PersonStore people, SettingsStore settings,
++            SheetStore sheets, PeriodStore periods, PoolStore pools, PersonStore people, SettingsStore settings, PoolSnapshots snapshots,
+             ObjectResponse<List<PoolHistory>> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         LocalDate shown = AsOfHistory.parse(asOf);
+         LocalDate today = shown != null ? shown : sheets.today(sheet);
+         List<Period> list = history.read(sheet, asOf, () -> periods.list(sheet));
++        java.util.Map<String, PoolHistory> fixed = history.read(sheet, asOf, () -> snapshots.fixed(sheet));
+         List<PoolHistory> out = new ArrayList<>();
+         for (Period p : list) {
+             if (p.to() == null || p.to().compareTo(today.toString()) > 0) {
+                 continue;
+             }
++            PoolHistory atClose = p.closed() ? fixed.get(p.name()) : null;
++            if (atClose != null) {
++                out.add(new PoolHistory(p.name(), atClose.date(), atClose.pools(), atClose.pot(), atClose.people()));
++                continue;
++            }
+             out.add(history.read(sheet, p.to(), () -> {
+                 java.math.BigDecimal pot = settings.pot(sheet);
+                 return new PoolHistory(p.name(), p.to(), pools.list(sheet),
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolSnapshots.java b/src/main/java/net/officefloor/hq/app/pool/PoolSnapshots.java
+new file mode 100644
+index 000000000..bcc0f492c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolSnapshots.java
+@@ -0,0 +1,63 @@
++package net.officefloor.hq.app.pool;
++
++import java.math.BigDecimal;
++import java.util.HashMap;
++import java.util.Map;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Service;
++import tools.jackson.databind.json.JsonMapper;
++
++/**
++ * The pools fixed for each closed (or soft-closed) period: the pools, pot and people as they stood at the moment it
++ * closed, with the sheet's today then as its date. Reopening the period removes them, so its cuts are live again.
++ */
++@Service
++public class PoolSnapshots {
++
++    private static final JsonMapper JSON = JsonMapper.builder().build();
++
++    private final JdbcTemplate jdbc;
++    private final SheetStore sheets;
++    private final PoolStore pools;
++    private final PersonStore people;
++    private final SettingsStore settings;
++
++    public PoolSnapshots(JdbcTemplate jdbc, SheetStore sheets, PoolStore pools, PersonStore people,
++            SettingsStore settings) {
++        this.jdbc = jdbc;
++        this.sheets = sheets;
++        this.pools = pools;
++        this.people = people;
++        this.settings = settings;
++    }
++
++    /** Fix the pools for the period as they stand now (replacing any fixed before). */
++    public void fix(String sheet, String period) {
++        BigDecimal pot = settings.pot(sheet);
++        PoolHistory now = new PoolHistory(period, sheets.today(sheet).toString(), pools.list(sheet),
++                pot == null ? null : pot.setScale(2).toPlainString(),
++                people.list(sheet).stream()
++                        .map(x -> new PoolHistory.PersonState(x.id(), x.retiredFrom(), x.holds()))
++                        .toList());
++        drop(sheet, period);
++        jdbc.update("INSERT INTO period_pool_snapshot (sheet_id, period_name, snapshot) VALUES (?, ?, ?)", sheet,
++                period, JSON.writeValueAsString(now));
++    }
++
++    /** Remove the pools fixed for the period (it is live again). */
++    public void drop(String sheet, String period) {
++        jdbc.update("DELETE FROM period_pool_snapshot WHERE sheet_id = ? AND period_name = ?", sheet, period);
++    }
++
++    /** The pools fixed for each closed period of the sheet, by period name. */
++    public Map<String, PoolHistory> fixed(String sheet) {
++        Map<String, PoolHistory> out = new HashMap<>();
++        jdbc.query("SELECT period_name, snapshot FROM period_pool_snapshot WHERE sheet_id = ?", rs -> {
++            out.put(rs.getString(1), JSON.readValue(rs.getString(2), PoolHistory.class));
++        }, sheet);
++        return out;
++    }
++}
+diff --git a/src/main/resources/db/migration/V95__period_pool_snapshot.sql b/src/main/resources/db/migration/V95__period_pool_snapshot.sql
+new file mode 100644
+index 000000000..9723304c0
+--- /dev/null
++++ b/src/main/resources/db/migration/V95__period_pool_snapshot.sql
+@@ -0,0 +1,9 @@
++-- Closing (or soft-closing) a period fixes the pools as they stood at that moment: the pools and their
++-- members, the pot, each person's retirement and holds, and the sheet's today then (JSON, the shape of
++-- the pool history). The per-period cut shows the cuts worked out from it. Reopening removes it.
++CREATE TABLE period_pool_snapshot (
++    sheet_id    VARCHAR(200)     NOT NULL,
++    period_name VARCHAR(200)     NOT NULL,
++    snapshot    VARCHAR(1000000) NOT NULL,
++    PRIMARY KEY (sheet_id, period_name)
++);
