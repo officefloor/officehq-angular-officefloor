@@ -141,6 +141,39 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
                 }
               </ol>
             }
+            @if (c.lines?.length) {
+              <ol data-testid="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+                @for (line of c.lines; track $index) {
+                  <li data-testid="claim-lines-line">{{ line }}</li>
+                }
+              </ol>
+            }
+            <label [for]="'claim-line-label-' + c.id">Line label</label>
+            <input
+              [id]="'claim-line-label-' + c.id"
+              data-testid="claim-line-label"
+              [value]="lineDraft(c.id).label"
+              (input)="setLineField(c.id, 'label', asValue($event))"
+            />
+            <label [for]="'claim-line-qty-' + c.id">Quantity</label>
+            <input
+              [id]="'claim-line-qty-' + c.id"
+              data-testid="claim-line-qty"
+              inputmode="numeric"
+              [value]="lineDraft(c.id).qty"
+              (input)="setLineField(c.id, 'qty', asValue($event))"
+            />
+            <label [for]="'claim-line-unit-' + c.id">Unit amount</label>
+            <input
+              [id]="'claim-line-unit-' + c.id"
+              data-testid="claim-line-unit"
+              inputmode="decimal"
+              [value]="lineDraft(c.id).unit"
+              (input)="setLineField(c.id, 'unit', asValue($event))"
+            />
+            <button type="button" data-testid="claim-line-add" (click)="addLine(c)">
+              Add line<span class="visually-hidden"> to claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <label [for]="'claim-comment-text-' + c.id">Comment</label>
             <input
               [id]="'claim-comment-text-' + c.id"
@@ -563,6 +596,63 @@ export class PersonClaims implements OnInit {
     });
   }
 
+  /** The line typed for each claim (label, quantity, unit amount), by claim id. */
+  protected readonly lineDrafts = signal<Record<number, LineDraft>>({});
+
+  protected lineDraft(id: number): LineDraft {
+    return this.lineDrafts()[id] ?? EMPTY_LINE;
+  }
+
+  protected setLineField(id: number, field: keyof LineDraft, value: string): void {
+    this.lineDrafts.update((d) => ({ ...d, [id]: { ...(d[id] ?? EMPTY_LINE), [field]: value } }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /**
+   * Add the line typed for a DRAFT claim: a label, a whole quantity at least 1 and a unit amount with up to
+   * two decimals; the server also refuses a claim that is not a DRAFT, in a closed period or locked by another user.
+   */
+  protected addLine(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const draft = this.lineDraft(c.id);
+    const line = { label: draft.label.trim(), qty: draft.qty.trim(), unit: draft.unit.trim() };
+    if (!line.label) {
+      this.actionError.set({ id: c.id, text: "Enter the line's label." });
+      return;
+    }
+    if (!/^\d+$/.test(line.qty) || Number(line.qty) < 1) {
+      this.actionError.set({ id: c.id, text: 'Enter a quantity: a whole number, at least 1.' });
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(line.unit)) {
+      this.actionError.set({ id: c.id, text: 'Enter a unit amount with up to two decimals.' });
+      return;
+    }
+    if (c.status !== 'DRAFT') {
+      this.actionError.set({ id: c.id, text: NOT_DRAFT });
+      return;
+    }
+    this.api.addLine(sheet, c.id, line).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.lineDrafts.update((d) => {
+          const { [c.id]: _, ...rest } = d;
+          return rest;
+        });
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
   protected setCommentText(id: number, text: string): void {
     this.commentTexts.update((t) => ({ ...t, [id]: text }));
     if (this.actionError()?.id === id) this.actionError.set(null);
@@ -929,3 +1019,12 @@ function isConflict(e: unknown): boolean {
 function showDue(cents: number | null): string {
   return cents === null ? 'n/a' : formatCents(cents);
 }
+
+/** A claim line as typed: its label, quantity and unit amount. */
+interface LineDraft {
+  label: string;
+  qty: string;
+  unit: string;
+}
+
+const EMPTY_LINE: LineDraft = { label: '', qty: '', unit: '' };

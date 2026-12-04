@@ -162,6 +162,9 @@ public class SheetCloner {
                         + " ORDER BY id", to, id, from, old);
                 jdbc.update("INSERT INTO claim_void_reason (sheet_id, claim_id, reason) SELECT ?, ?, reason"
                         + " FROM claim_void_reason WHERE sheet_id = ? AND claim_id = ?", to, id, from, old);
+                jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit)"
+                        + " SELECT ?, ?, label, qty, unit FROM claim_line WHERE sheet_id = ? AND claim_id = ?"
+                        + " ORDER BY id", to, id, from, old);
             }
         }
         // numbers given afresh by the clone's numbering, in the order the originals were opened, then added

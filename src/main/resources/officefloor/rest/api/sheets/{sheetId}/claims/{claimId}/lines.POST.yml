@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: line
+line:
+  class: net.officefloor.hq.app.claim.AddClaimLine
+  govern: [ transaction ]

@@ -47,6 +47,8 @@ export interface Claim {
   log: string[];
   /** The claim's comments in the order written, each `<user> on <date>: <text>`. */
   comments?: string[];
+  /** The claim's lines in the order added, each `<label> <qty> x <unit>`; with lines, its amount is their total. */
+  lines?: string[];
   /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
   batch?: number | null;
 }
@@ -275,6 +277,11 @@ export class ClaimsApi {
   /** Raise a claim's proofs count by one (not on a SETTLED or VOID claim). */
   addProof(sheetId: string, id: number): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/proof`, {});
+  }
+
+  /** Add a line (label, quantity, unit amount) to a DRAFT claim: its amount becomes the lines' total. */
+  addLine(sheetId: string, id: number, line: { label: string; qty: string; unit: string }): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/lines`, line);
   }
 
   /** Comment on a claim (in any status), kept with the signed-in user and the sheet's today. */

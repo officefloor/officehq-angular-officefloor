@@ -66,8 +66,15 @@ public class ClaimStore {
                     comments.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
                             .add(rs.getString(2) + " on " + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
                 }, sheetId);
+        java.util.Map<Long, List<String>> lines = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    lines.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(rs.getString(2) + " " + rs.getInt(3) + " x " + rs.getBigDecimal(4).setScale(2).toPlainString());
+                }, sheetId);
         return claims.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))
-                .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of())))).toList();
+                .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of())))
+                .withLines(List.copyOf(lines.getOrDefault(c.id(), List.of())))).toList();
     }
 
     private Claim withLog(String sheetId, Claim claim) {
@@ -299,6 +306,38 @@ public class ClaimStore {
         jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)",
                 sheetId, id, user, Date.valueOf(sheets.today(sheetId)), text);
         return find(sheetId, id);
+    }
+
+    /**
+     * Add a line to a DRAFT claim on the sheet: its amount becomes the quantities times the unit amounts of
+     * its lines added up, and the user becomes the one who last edited it. Refused (nothing written) when
+     * there is no such claim or it is not a DRAFT. Answers the claim as it is now.
+     */
+    public Claim addLine(String sheetId, long id, String user, String label, int qty, java.math.BigDecimal unit)
+            throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        if (!ClaimStatus.DRAFT.equals(found.get(0).status())) {
+            throw new ClaimNotDraftException();
+        }
+        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, label, qty, unit.setScale(2));
+        jdbc.update("UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ?",
+                linesTotal(sheetId, id), user, id, sheetId);
+        return find(sheetId, id);
+    }
+
+    /** The quantities times the unit amounts of the claim's lines added up; null when it has no lines. */
+    public java.math.BigDecimal linesTotal(String sheetId, long id) {
+        List<java.math.BigDecimal> each = jdbc.query("SELECT qty, unit FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                (rs, i) -> rs.getBigDecimal(2).multiply(java.math.BigDecimal.valueOf(rs.getInt(1))), sheetId, id);
+        if (each.isEmpty()) {
+            return null;
+        }
+        return each.stream().reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add).setScale(2);
     }
 
     /**
@@ -711,6 +750,11 @@ public class ClaimStore {
         if (!ClaimStatus.DRAFT.equals(owner.get(0).status())) {
             throw new ClaimNotDraftException();
         }
+        java.math.BigDecimal lined = linesTotal(sheetId, id);
+        if (lined != null && lined.compareTo(fields.amount()) != 0) {
+            throw new InvalidSheetRequestException("This claim has lines: its amount is their total ("
+                    + lined.toPlainString() + ").");
+        }
         refuseBadCorrection(sheetId, owner.get(0).personId(), fields);
         refuseUsedRef(sheetId, id, fields.ref());
         int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, edited_by = ? "
@@ -1024,6 +1068,8 @@ public class ClaimStore {
             }
             jdbc.update("INSERT INTO claim_void_reason (sheet_id, claim_id, reason) SELECT ?, ?, reason"
                     + " FROM claim_void_reason WHERE sheet_id = ? AND claim_id = ?", toSheet, newId, sheetId, m.id());
+            jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) SELECT ?, ?, label, qty, unit"
+                    + " FROM claim_line WHERE sheet_id = ? AND claim_id = ? ORDER BY id", toSheet, newId, sheetId, m.id());
             if (m.tags() != null && !m.tags().isEmpty()) {
                 markTagsUsed(toSheet, java.util.Arrays.stream(m.tags().split(",")).map(String::trim)
                         .filter(t -> !t.isEmpty()).toList());
@@ -1032,6 +1078,7 @@ public class ClaimStore {
         for (Moving m : moving) {
             jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
             jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
+            jdbc.update("DELETE FROM claim_line WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
             jdbc.update("DELETE FROM claim_void_reason WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
             jdbc.update("DELETE FROM claim_lock WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
         }
@@ -1054,6 +1101,7 @@ public class ClaimStore {
     public void clear() {
         jdbc.update("DELETE FROM claim_log");
         jdbc.update("DELETE FROM claim_comment");
+        jdbc.update("DELETE FROM claim_line");
         jdbc.update("DELETE FROM claim");
         jdbc.update("DELETE FROM claim_tag_used");
         jdbc.update("DELETE FROM claim_number_seq");
