@@ -138,7 +138,8 @@ export function personDueCents(
 /**
  * A person's due-total before the cap split in two, in cents: settled, the dues of their SETTLED claims
  * that count (frozen figures, corrections included); open, the dues of their OPEN and PENDING claims that
- * count (none held by a hold, none deferred). A claim with no figure adds nothing.
+ * count (none held by a hold, none deferred); scored, the settled dues the score counts (SETTLED claims
+ * that correct nothing). A claim with no figure adds nothing.
  */
 export function personSplitCents(
   claims: readonly Claim[],
@@ -147,20 +148,23 @@ export function personSplitCents(
   floorOn: FloorOn,
   late: LateTerms,
   holds: readonly HoldSpan[] = [],
-): { settled: number; open: number } {
+): { settled: number; open: number; scored: number } {
   let settled = 0;
   let open = 0;
+  let scored = 0;
   for (const c of claims) {
     if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
     const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
-    if (c.status === 'SETTLED') settled += due;
-    else open += due;
+    if (c.status === 'SETTLED') {
+      settled += due;
+      if (!c.corrects) scored += due; // a correction is left out of the score's settled figures
+    } else open += due;
   }
-  return { settled, open };
+  return { settled, open, scored };
 }
 
 /**
- * A person's score: their settled figures (cents) divided by 100 (as money), minus 5 for every overdue
+ * A person's score: their settled figures (cents; SETTLED claims that correct nothing) divided by 100 (as money), minus 5 for every overdue
  * claim that counts, rounded half to even to a whole number.
  */
 export function personScore(settledCents: number, overdueCount: number): number {

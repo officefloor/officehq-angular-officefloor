@@ -485,8 +485,8 @@ export class PersonClaims implements OnInit {
   ));
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
 
-  /** The score: settled figures / 100, minus 5 per overdue claim that counts, rounded half to even. */
-  protected readonly score = computed(() => String(personScore(this.splitCents().settled, this.overdue().count)));
+  /** The score: settled figures (corrections left out) / 100, minus 5 per overdue claim that counts, rounded half to even. */
+  protected readonly score = computed(() => String(personScore(this.splitCents().scored, this.overdue().count)));
 
   /** The band: HIGH at or above the high threshold, MID at or above the mid one, else LOW; blank while either is blank. */
   protected readonly band = computed(() => {

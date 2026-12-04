@@ -41,7 +41,7 @@ public class Rollup {
     }
 
     /**
-     * A person's score: their settled figures (uncapped) as money divided by 100, minus 5 for every overdue
+     * A person's score: their settled figures (uncapped; SETTLED claims that correct nothing) as money divided by 100, minus 5 for every overdue
      * claim that counts, rounded half to even to a whole number.
      */
     static int score(BigDecimal settled, int overdueCount) {
@@ -208,7 +208,9 @@ public class Rollup {
                 if (overdue(c, overdueFrom, today)) {
                     overdueCount++;
                 }
-                if (figure != null && ClaimStatus.SETTLED.equals(c.status())) {
+                // a correction is left out of the settled figures
+                if (figure != null && ClaimStatus.SETTLED.equals(c.status())
+                        && (c.corrects() == null || c.corrects().isBlank())) {
                     settled = settled.add(figure.setScale(2, RoundingMode.HALF_EVEN));
                 }
                 if (figure != null) {
