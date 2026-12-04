@@ -1,0 +1,64 @@
+{
+  "checkpoint": 131,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp131_plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5285093a4d2029dc1101e762ea20c8dea0aac824",
+  "reset_sha": "",
+  "preagent_sha": "ea05fd935dff2746b2b9066e791b2cd9d9668141",
+  "prev_sha": "ea05fd935dff2746b2b9066e791b2cd9d9668141",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4760900000000008,
+    "input_tokens": 58,
+    "output_tokens": 20758,
+    "cache_read_tokens": 1724130,
+    "cache_creation_tokens": 89484,
+    "num_turns": 30,
+    "duration_ms": 1015920,
+    "duration_api_ms": 181632,
+    "model": "claude-opus-5-5",
+    "session_id": "772a6748-dbe4-47e2-baaf-722bdd889227",
+    "stop_reason": "success",
+    "result_text": "Plans are in: each person's row has a form to add one, and a \"Generate plan claims\" button on the screen makes the due DRAFT claims. `bin/e2e` passes all 4 tests. Before my change the two plan tests failed, because the plan form didn't exist, and the two other scenarios already passed.\n\n**How it behaves**\n- **Adding a plan:** the form takes an amount, start date, every-N-days and end date. It refuses an amount that isn't above zero with at most two decimals, an interval that isn't a whole number of at least 1, a bad date, or an end before the start. The refusal shows `plan-error` on the row and writes nothing. A blank start means the sheet's today. A plan that's accepted is recorded as `PLAN_ADDED \u2026 name= amount= start= every= end=`.\n- **Generating:** it goes through the plans in the order they were added. For each plan date (the start, then every N days) up to the end and the sheet's today, it makes a DRAFT claim with the plan's amount and an empty note, unless that plan has already made one for that date. Each claim goes through the same checks as the claim form (closed period, retired person). A date that's refused is skipped and tried again next time. Each claim made is audited `CLAIM_ADDED` just as a hand-entered one is.\n- **Counts:** the button shows how many claims were made (`plan-generated-count`), cleared while it runs. Each plan row (`plan-row-<id>`) shows how many claims it has made so far (`plan-generated`).\n\n**What changed**\n- **Data:** a new migration, `V63__plan.sql`, adds two tables. One holds the plans; the other records which plan made a claim for which date, so a date is never filled twice.\n- **Server:** a new `plan` package (store, add, list, generate). The routes are `GET /api/sheets/{id}/plans`, `POST \u2026/people/{personId}/plans` and `POST \u2026/plans/generate`. The two POSTs are blocked for viewers and on archived sheets, like other changes.\n- **Front end:** a new `features/plans/` with the per-row plans component and the generate button, both added to `people.ts`. The person table gains a \"Plans\" column.\n\n**Not covered:** plans aren't copied when a sheet is cloned or a person is transferred or merged, and the plan list ignores the \"as of\" date view. The change request didn't ask for any of these.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4760900000000008,
+        "num_turns": 30,
+        "duration_ms": 1015920,
+        "duration_api_ms": 181632,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp131.agent.jsonl",
+  "agent_diff_file": "cp131.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
