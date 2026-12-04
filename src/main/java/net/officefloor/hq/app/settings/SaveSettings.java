@@ -324,6 +324,15 @@ public class SaveSettings {
         Integer scoreMid = wholeNumber(rawScoreMid, "mid");
         String rawScoreHigh = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
         Integer scoreHigh = wholeNumber(rawScoreHigh, "high");
+        // the maximum of open claims per person: a whole number (blank: none; not dated)
+        String rawMaxOpen = request == null || request.maxOpen() == null ? null : request.maxOpen().trim();
+        Integer maxOpen = null;
+        if (rawMaxOpen != null && !rawMaxOpen.isEmpty()) {
+            if (!rawMaxOpen.matches("\\d{1,9}")) {
+                throw new InvalidSheetRequestException("Enter the maximum of open claims as a whole number (0 or more), or leave it blank.");
+            }
+            maxOpen = Integer.parseInt(rawMaxOpen);
+        }
         // the score log switch: on or blank (not dated)
         String rawScoreLog = request == null || request.scoreLog() == null ? null : request.scoreLog().trim();
         if (rawScoreLog != null && !rawScoreLog.isEmpty() && !"on".equals(rawScoreLog)) {
@@ -532,6 +541,12 @@ public class SaveSettings {
             store.setScoreLog(sheet, !rawScoreLog.isEmpty());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_LOG
                     + " value=" + rawScoreLog);
+        }
+        // the maximum of open claims only decides which later openings are refused: it moves no figure
+        if (rawMaxOpen != null) {
+            store.setWholeSetting(sheet, SettingsStore.MAX_OPEN, maxOpen);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.MAX_OPEN
+                    + " value=" + (maxOpen == null ? "" : String.valueOf(maxOpen)));
         }
         // the proof kinds only decide which proofs a settle needs: they move no figure, so no roll-up lines follow
         if (rawProofKinds != null) {

@@ -26,6 +26,7 @@ public class ChangeClaimStatus {
             net.officefloor.hq.app.person.WatchStore watches,
             net.officefloor.hq.app.voidreason.VoidReasonStore voidReasons,
             net.officefloor.hq.app.asof.AsOfHistory history, net.officefloor.hq.app.sheet.SheetStore sheets,
+            net.officefloor.hq.app.settings.SettingsStore settings,
             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
@@ -80,6 +81,7 @@ public class ChangeClaimStatus {
             periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
             if (action.equals("open") && ClaimStatus.DRAFT.equals(existing.status())) {
                 periods.refuseIfCapped(sheet, existing.personId(), java.time.LocalDate.parse(existing.dueBy()));
+                settings.refuseIfAtMaxOpen(sheet, existing.personId());
             }
         }
         Rollup.Snapshot before = rollup.snapshot(sheet);

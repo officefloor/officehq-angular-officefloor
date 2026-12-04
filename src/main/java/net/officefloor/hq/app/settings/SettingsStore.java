@@ -72,6 +72,8 @@ public class SettingsStore {
     public static final String SCORE_HIGH = "score-high";
     /** The score log switch: on writes a SCORE line per person when the sheet's today changes; blank: off (not dated). */
     public static final String SCORE_LOG = "score-log";
+    /** The most OPEN or PENDING claims a person may have; opening one more is refused (whole number); blank: none (not dated). */
+    public static final String MAX_OPEN = "max-open";
     /** The kinds of proof a claim above the proof threshold needs one of each (comma separated); blank: none. Not dated. */
     public static final String PROOF_KINDS = "proof-kinds";
     /** The grade a person added by the quick-add bar, or by an import line with a blank grade, is given;
@@ -158,7 +160,7 @@ public class SettingsStore {
                 defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
                 gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
                 wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH),
-                scoreLog(sheetId) ? "on" : null);
+                scoreLog(sheetId) ? "on" : null, wholeSetting(sheetId, MAX_OPEN));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -559,6 +561,32 @@ public class SettingsStore {
     public void setWholeSetting(String sheetId, String key, Integer value) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, key, value == null ? null : String.valueOf(value));
+    }
+
+    /** The maximum of OPEN or PENDING claims per person; null when blank (none). */
+    public Integer maxOpen(String sheetId) {
+        String v = wholeSetting(sheetId, MAX_OPEN);
+        return v == null ? null : Integer.valueOf(v);
+    }
+
+    /**
+     * Refuse opening one more claim of the person when the sheet has a maximum of open claims and the person
+     * already has that many OPEN or PENDING claims (the person's row is locked so two opens at once wait for each other).
+     */
+    public void refuseIfAtMaxOpen(String sheetId, long personId)
+            throws net.officefloor.hq.app.sheet.InvalidSheetRequestException {
+        Integer max = maxOpen(sheetId);
+        if (max == null) {
+            return;
+        }
+        jdbc.query("SELECT id FROM person WHERE sheet_id = ? AND id = ? FOR UPDATE", (rs, i) -> rs.getLong(1),
+                sheetId, personId);
+        Integer open = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND status IN ('OPEN', 'PENDING')", Integer.class, sheetId, personId);
+        if (open != null && open >= max) {
+            throw new net.officefloor.hq.app.sheet.InvalidSheetRequestException(
+                    "This person already has " + open + " open claims: the sheet allows at most " + max + ".");
+        }
     }
 
     /** The review SLA (whole days); null when blank (none). */

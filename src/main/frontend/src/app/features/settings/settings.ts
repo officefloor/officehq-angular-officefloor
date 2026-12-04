@@ -12,7 +12,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, maxOpen: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -249,6 +249,15 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (focus)="scoreLogDirty = true"
           (input)="scoreLog.set(asValue($event)); scoreLogDirty = true; settingsError.set(null)"
         />
+        <label for="setting-max-open">Maximum open claims per person (whole number; opening one more OPEN or PENDING claim is refused; blank: none)</label>
+        <input
+          id="setting-max-open"
+          data-testid="setting-max-open"
+          inputmode="numeric"
+          [value]="maxOpen()"
+          (focus)="maxOpenDirty = true"
+          (input)="maxOpen.set(asValue($event)); maxOpenDirty = true; settingsError.set(null)"
+        />
         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label>
         <input
           id="setting-proof-kinds"
@@ -413,6 +422,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Score mid threshold: <strong data-testid="setting-score-mid-current">{{ current().scoreMid ?? '' }}</strong></p>
       <p>Score high threshold: <strong data-testid="setting-score-high-current">{{ current().scoreHigh ?? '' }}</strong></p>
       <p>Score log: <strong data-testid="setting-score-log-current">{{ current().scoreLog ?? '' }}</strong></p>
+      <p>Maximum open claims per person: <strong data-testid="setting-max-open-current">{{ current().maxOpen ?? '' }}</strong></p>
       <p>Proof kinds: <strong data-testid="setting-proof-kinds-current">{{ current().proofKinds ?? '' }}</strong></p>
       <p>Default grade: <strong data-testid="setting-default-grade-current">{{ current().defaultGrade ?? '' }}</strong></p>
       <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{{ current().fiscalStartMonth }}</strong></p>
@@ -565,6 +575,7 @@ export class Settings {
   protected readonly scoreMid = signal('');
   protected readonly scoreHigh = signal('');
   protected readonly scoreLog = signal('');
+  protected readonly maxOpen = signal('');
   protected readonly proofKinds = signal('');
   protected readonly defaultGrade = signal('');
   protected readonly fiscalStartMonth = signal('1');
@@ -600,6 +611,7 @@ export class Settings {
   protected scoreMidDirty = false;
   protected scoreHighDirty = false;
   protected scoreLogDirty = false;
+  protected maxOpenDirty = false;
   protected proofKindsDirty = false;
   protected defaultGradeDirty = false;
   protected fiscalStartMonthDirty = false;
@@ -661,6 +673,7 @@ export class Settings {
       [this.scoreMid, () => this.scoreMidDirty, () => (this.scoreMidDirty = true)],
       [this.scoreHigh, () => this.scoreHighDirty, () => (this.scoreHighDirty = true)],
       [this.scoreLog, () => this.scoreLogDirty, () => (this.scoreLogDirty = true)],
+      [this.maxOpen, () => this.maxOpenDirty, () => (this.maxOpenDirty = true)],
       [this.proofKinds, () => this.proofKindsDirty, () => (this.proofKindsDirty = true)],
       [this.defaultGrade, () => this.defaultGradeDirty, () => (this.defaultGradeDirty = true)],
       [this.fiscalStartMonth, () => this.fiscalStartMonthDirty, () => (this.fiscalStartMonthDirty = true)],
@@ -747,6 +760,8 @@ export class Settings {
     this.scoreHighDirty = false;
     this.scoreLog.set(s.scoreLog ?? '');
     this.scoreLogDirty = false;
+    this.maxOpen.set(s.maxOpen ?? '');
+    this.maxOpenDirty = false;
     this.session.setScoreThresholds(s.scoreMid ?? null, s.scoreHigh ?? null);
     this.proofKinds.set(s.proofKinds ?? '');
     this.proofKindsDirty = false;
@@ -972,6 +987,11 @@ export class Settings {
       this.settingsError.set('Enter the score log as on, or leave it blank.');
       return;
     }
+    const maxOpen = this.maxOpen().trim();
+    if (this.maxOpenDirty && maxOpen && !/^\d{1,9}$/.test(maxOpen)) {
+      this.settingsError.set('Enter the maximum of open claims as a whole number (0 or more), or leave it blank.');
+      return;
+    }
     const proofKinds = this.proofKinds().trim();
     if (this.proofKindsDirty && proofKinds && !proofKinds.split(',').every((k) => k.trim() === 'receipt' || k.trim() === 'photo')) {
       this.settingsError.set('Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank.');
@@ -1043,7 +1063,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.maxOpenDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -1097,6 +1117,7 @@ export class Settings {
       scoreMid: this.scoreMidDirty ? scoreMid : null,
       scoreHigh: this.scoreHighDirty ? scoreHigh : null,
       scoreLog: this.scoreLogDirty ? scoreLog : null,
+      maxOpen: this.maxOpenDirty ? maxOpen : null,
       proofKinds: this.proofKindsDirty ? proofKinds : null,
       defaultGrade: this.defaultGradeDirty ? defaultGrade : null,
       clerkLimitA: limitChange('A'),

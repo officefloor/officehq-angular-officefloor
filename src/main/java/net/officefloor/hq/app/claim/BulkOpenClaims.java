@@ -64,6 +64,7 @@ public class BulkOpenClaims {
                 periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.dueBy()));
                 if (ClaimStatus.DRAFT.equals(c.status())) {
                     periods.refuseIfCapped(sheet, c.personId(), java.time.LocalDate.parse(c.dueBy()));
+                    settings.refuseIfAtMaxOpen(sheet, c.personId());
                 }
                 before = rollup.snapshot(sheet);
                 ClaimStore.Changed change = store.changeStatus(sheet, c.id(), transition, by);

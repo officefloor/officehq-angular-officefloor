@@ -104,6 +104,8 @@ export interface Settings {
   scoreHigh?: string | null;
   /** The score log switch (on; not dated); null: off (blank). */
   scoreLog?: string | null;
+  /** The maximum of OPEN or PENDING claims per person (whole number; not dated); null: none (blank). */
+  maxOpen?: string | null;
   /** The proof kinds (a comma separated list of receipt and photo; not dated); null: none. */
   proofKinds?: string | null;
   /** The default grade (A, B or C; not dated) a quick-added person, or an imported line with a blank grade, takes; null: blank (A). */
@@ -191,6 +193,8 @@ export interface SettingsChange {
   scoreHigh?: string | null;
   /** The score log switch (on; not dated); null: off (blank). */
   scoreLog?: string | null;
+  /** The maximum of OPEN or PENDING claims per person (whole number; not dated); null: none (blank). */
+  maxOpen?: string | null;
   /** The proof kinds (a comma separated list of receipt and photo; blank: none); null: left as it is. */
   proofKinds?: string | null;
   /** The default grade (A, B or C; blank: A); null: left as it is. */

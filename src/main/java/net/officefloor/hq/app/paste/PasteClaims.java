@@ -131,7 +131,7 @@ public class PasteClaims {
                 List<Claim> opened = new ArrayList<>();
                 for (Planned p : planned) {
                     try {
-                        opened.add(goThrough(sheet, by, p, claims, periods, locks, audit, rollup));
+                        opened.add(goThrough(sheet, by, p, claims, periods, settings, locks, audit, rollup));
                     } catch (InvalidSheetRequestException e) {
                         throw new Refused(new InvalidSheetRequestException("Line " + p.number() + ": " + e.getMessage()));
                     }
@@ -146,7 +146,7 @@ public class PasteClaims {
 
     /** Add (or edit) one line's claim and open it as the open button would; its records, then the roll-up's. */
     private static Claim goThrough(String sheet, String by, Planned p, ClaimStore claims, PeriodStore periods,
-            ClaimLockStore locks, Audit audit, Rollup rollup) throws InvalidSheetRequestException {
+            net.officefloor.hq.app.settings.SettingsStore settings, ClaimLockStore locks, Audit audit, Rollup rollup) throws InvalidSheetRequestException {
         String name = p.person().name();
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim claim;
@@ -176,6 +176,7 @@ public class PasteClaims {
         LocalDate dueBy = LocalDate.parse(claim.dueBy());
         periods.refuseIfClosed(sheet, dueBy);
         periods.refuseIfCapped(sheet, claim.personId(), dueBy);
+        settings.refuseIfAtMaxOpen(sheet, claim.personId());
         ClaimStatus.Transition opening = ClaimStatus.opening();
         ClaimStore.Changed change = claims.changeStatus(sheet, claim.id(), opening, by);
         Claim opened = change.after();
