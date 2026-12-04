@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 
 export interface Sheet {
   id: string;
+  /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it. */
+  today: string;
 }
 
 /** The signed-in name and the active sheet: everything else in the app is kept per sheet. */
@@ -24,6 +26,21 @@ export class Session {
     const headers = new HttpHeaders({ 'X-User': this.user() ?? '' });
     const sheet = await firstValueFrom(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(id.trim())}`, null, { headers }),
+    );
+    this.sheet.set(sheet);
+  }
+
+  /** Changes the active sheet's today; rejects (and changes nothing) when it is not a date. */
+  async setToday(today: string): Promise<void> {
+    const current = this.sheet();
+    if (!current) return;
+    const headers = new HttpHeaders({ 'X-User': this.user() ?? '' });
+    const sheet = await firstValueFrom(
+      this.http.put<Sheet>(
+        `/api/sheets/${encodeURIComponent(current.id)}/today`,
+        { today: today.trim() },
+        { headers },
+      ),
     );
     this.sheet.set(sheet);
   }

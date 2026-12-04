@@ -22,6 +22,18 @@ import { Session } from '../../core/session';
       }
       @if (session.sheet(); as sheet) {
         <p>Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
+        <p>Today <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+        <form (submit)="saveToday($event)">
+          <label for="sheet-today">Change today</label>
+          <input
+            id="sheet-today"
+            type="date"
+            data-testid="sheet-today-input"
+            [value]="todayInput()"
+            (input)="todayInput.set(value($event)); error.set('')"
+          />
+          <button type="submit" data-testid="sheet-today-save">Set today</button>
+        </form>
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }
@@ -46,6 +58,7 @@ export class Home {
   protected readonly name = signal('');
   protected readonly sheetId = signal('');
   protected readonly error = signal('');
+  protected readonly todayInput = signal('');
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -64,6 +77,16 @@ export class Home {
       await this.session.loadSheet(this.sheetId());
     } catch {
       this.error.set('The sheet could not be loaded.');
+    }
+  }
+
+  protected async saveToday(e: Event): Promise<void> {
+    e.preventDefault();
+    this.error.set('');
+    try {
+      await this.session.setToday(this.todayInput());
+    } catch {
+      this.error.set('Today must be a date (yyyy-mm-dd).');
     }
   }
 }
