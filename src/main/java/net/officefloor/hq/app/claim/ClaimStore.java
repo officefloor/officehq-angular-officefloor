@@ -628,7 +628,7 @@ public class ClaimStore {
     /**
      * The due an unsettled claim shows now: the figure its person's last statement bound it to as shown
      * then (late charge and floor included; it no longer follows the sheet's today), else its live due
-     * with the late charge on top and the floor applied last.
+     * floored, with the late charge on the floored figure on top.
      */
     private java.math.BigDecimal shownDue(String sheetId, Claim claim) {
         if (claim.stated()) {
@@ -639,16 +639,17 @@ public class ClaimStore {
 
     /**
      * A claim's due from the figure under it (its rate figure, or the one a statement bound): the greater of
-     * the floor in force on its date and the figure plus its late charge. A correction has neither.
+     * the floor in force on its date and the figure (its floored figure), plus the late charge worked out on
+     * that floored figure. A correction has neither.
      */
     private java.math.BigDecimal withLateCharge(String sheetId, Claim claim, java.math.BigDecimal figure) {
         if (claim.correction()) {
             return figure; // a correction carries no late charge and no floor
         }
-        java.math.BigDecimal charged = claim.waived() ? figure : LateCharge.withCharge(figure, claim.status(), overdueFrom(sheetId, claim),
+        // the floor is applied first, the late charge is worked out on the floored figure
+        java.math.BigDecimal floored = SettingsStore.floored(figure, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
+        return claim.waived() ? floored : LateCharge.withCharge(floored, claim.status(), overdueFrom(sheetId, claim),
                 sheets.today(sheetId), d -> settings.latePct(sheetId, d), rounding(sheetId, claim));
-        // the floor is applied last
-        return SettingsStore.floored(charged, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
     }
 
     /**
@@ -675,7 +676,8 @@ public class ClaimStore {
 
     /**
      * The due a claim of the given status showed on a past day from the figure under it: the late charge
-     * as it was on that day (at the late percents then) on top, and the floor then on its date applied last.
+     * floored first (the floor then on its date), with the late charge as it was on that day (at the late
+     * percents then) worked out on the floored figure on top.
      * A correction has neither.
      */
     public java.math.BigDecimal shownOn(String sheetId, Claim claim, String status, java.math.BigDecimal figure,
@@ -684,9 +686,9 @@ public class ClaimStore {
         if (claim.correction()) {
             return figure;
         }
-        java.math.BigDecimal charged = claim.waived() ? figure : LateCharge.withCharge(figure, status, overdueFrom(sheetId, claim), day, latePct,
+        java.math.BigDecimal floored = SettingsStore.floored(figure, floor); // the floor first
+        return claim.waived() ? floored : LateCharge.withCharge(floored, status, overdueFrom(sheetId, claim), day, latePct,
                 rounding(sheetId, claim));
-        return SettingsStore.floored(charged, floor);
     }
 
     /** Whether the person's grade in force on the date has a rate in force on that date. */
@@ -762,7 +764,7 @@ public class ClaimStore {
         if (rate == null) {
             return null;
         }
-        // the floor is applied after the late charge (see withLateCharge)
+        // the floor is applied before the late charge (see withLateCharge)
         return new java.math.BigDecimal(claim.amount()).multiply(rate)
                 .divide(java.math.BigDecimal.valueOf(100)).setScale(2, rounding(sheetId, claim));
     }

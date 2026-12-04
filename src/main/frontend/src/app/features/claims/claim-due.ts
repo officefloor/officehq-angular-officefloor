@@ -52,8 +52,9 @@ const LATE_PERIOD_DAYS = 30;
 /**
  * A claim's due in cents: the figure frozen when it was settled (late charge included), otherwise the
  * due the person's last statement bound it to as shown then (late charge included; it no longer follows
- * the sheet's today), otherwise the greater of the floor in force on the claim's date (`floorOn`) and the figure under it plus its late
- * charge — that figure being its amount at the
+ * the sheet's today), otherwise its floored figure — the greater of the floor in force on the claim's date
+ * (`floorOn`) and the figure under it — plus the late charge worked out on that floored figure; the figure
+ * under it being its amount at the
  * rate of the grade the person held on the claim's date (`grades`), in force on that date (rounded half to
  * even). A correction has no floor and no charge. Null when it has no figure.
  */
@@ -71,7 +72,8 @@ export function claimDueCents(
   const figure = figureCents(c, rates, grades, halfUp);
   if (figure === null) return null;
   if (isCorrection(c)) return figure; // a correction has no floor and no charge
-  return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp, overdueFrom(c, grades, late))); // the floor last
+  const floored = Math.max(floorOn(c.date), figure); // the floor first
+  return floored + lateChargeCents(c, floored, late, halfUp, overdueFrom(c, grades, late)); // the charge on the floored figure
 }
 
 /** The figure under an unbound claim's late charge: its rate figure (no floor). */

@@ -110,11 +110,11 @@ public class Rollup {
             BigDecimal figure = figure(c, under, grade, rounding);
             if (c.due() == null && !c.stated() && !c.correction()) {
                 // a statement binds the due as shown, late charge and floor included
-                // the late charge on the rate (or stated) figure, then the floor in force on its date last
-                figure = c.waived() ? figure : LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
-                        d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
+                // the floor in force on its date first, then the late charge worked out on the floored figure
                 figure = SettingsStore.floored(figure,
                         floors.decimalOn(java.time.LocalDate.parse(c.date()), SettingsStore.DEFAULT_FLOOR));
+                figure = c.waived() ? figure : LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
+                        d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
             }
             return figure;
         }
