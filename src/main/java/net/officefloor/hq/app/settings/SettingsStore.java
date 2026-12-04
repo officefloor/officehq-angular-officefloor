@@ -420,6 +420,33 @@ public class SettingsStore {
         return chain;
     }
 
+    /**
+     * The sheets of the tree the sheet is in: its top-most ancestor and every sheet below it, in id order
+     * (just the sheet when it has no parent and no child).
+     */
+    public static List<String> tree(JdbcTemplate jdbc, String sheetId) {
+        String root = sheetId;
+        java.util.Set<String> up = new java.util.HashSet<>();
+        up.add(root);
+        for (String at = parentOf(jdbc, root); at != null && up.add(at); at = parentOf(jdbc, at)) {
+            root = at;
+        }
+        java.util.TreeSet<String> all = new java.util.TreeSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+        all.add(root);
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            for (String child : jdbc.query("SELECT id FROM sheet WHERE parent = ?", (rs, i) -> rs.getString(1),
+                    todo.poll())) {
+                if (all.add(child)) {
+                    todo.add(child);
+                }
+            }
+        }
+        all.add(sheetId);
+        return new java.util.ArrayList<>(all);
+    }
+
     public void setParent(String sheetId, String parent) {
         sheets.today(sheetId); // the sheet's row exists
         jdbc.update("UPDATE sheet SET parent = ? WHERE id = ?", parent == null || parent.isEmpty() ? null : parent,
