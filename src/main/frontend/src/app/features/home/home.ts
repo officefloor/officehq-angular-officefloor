@@ -43,6 +43,17 @@ import { People } from '../people/people';
           <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
           <p>Parent sheet: <strong data-testid="sheet-parent">{{ session.parent() ?? '' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+          <form data-testid="sheet-clone-form" (submit)="cloneSheet($event)">
+            <label for="sheet-clone-to">Clone to sheet id</label>
+            <input
+              id="sheet-clone-to"
+              data-testid="sheet-clone-to"
+              [value]="cloneInput()"
+              (input)="cloneInput.set(asValue($event)); sheetError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+            <p>Cloned to: <strong data-testid="sheet-cloned-to">{{ clonedTo() ?? '' }}</strong></p>
+          </form>
           <form data-testid="sheet-today-form" (submit)="saveToday($event)">
             <label for="sheet-today-input">Change today (yyyy-mm-dd)</label>
             <input
@@ -92,6 +103,11 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly cloneInput = signal('');
+  /** The id the last clone went to; cleared while a clone runs. */
+  protected readonly clonedTo = signal<string | null>(null);
+  /** A clone is waiting for its answer: a second press is ignored until it comes. */
+  private cloning = false;
   /** A today change is waiting for its answer: a second submit is ignored until it comes. */
   private savingToday = false;
   /** An archive is waiting for its answer: a second press is ignored until it comes. */
@@ -119,6 +135,22 @@ export class Home {
     this.session.archive().subscribe({
       next: (err) => this.sheetError.set(err),
       complete: () => (this.archiving = false),
+    });
+  }
+
+  protected cloneSheet(event: Event): void {
+    event.preventDefault();
+    if (this.cloning) return;
+    this.cloning = true;
+    this.sheetError.set(null);
+    this.clonedTo.set(null);
+    const to = this.cloneInput().trim();
+    this.session.cloneTo(to).subscribe({
+      next: (err) => {
+        this.sheetError.set(err);
+        if (err === null) this.clonedTo.set(to);
+      },
+      complete: () => (this.cloning = false),
     });
   }
 

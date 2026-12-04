@@ -638,6 +638,11 @@ public class ClaimStore {
         return key + "-" + next;
     }
 
+    /** The sheet's next claim number for a claim due by the date, by the sheet's own numbering (see a clone). */
+    public String numberFor(String sheetId, java.time.LocalDate dueBy) {
+        return nextNumber(sheetId, dueBy);
+    }
+
     /** The sequence a claim in no period is numbered in while period numbering is on. */
     static final String NO_PERIOD = "X";
 

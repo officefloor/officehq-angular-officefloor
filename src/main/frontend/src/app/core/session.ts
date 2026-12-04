@@ -159,6 +159,18 @@ export class Session {
     );
   }
 
+  /** Clone the active sheet to another, never used, id (a steward only). Emits null on success, else an error. */
+  cloneTo(to: string): Observable<string | null> {
+    const id = this.sheetState();
+    if (!id) return of('Load a sheet first.');
+    const trimmed = to.trim();
+    if (!trimmed) return of('Enter the sheet id to clone to.');
+    return this.api.clone(id, trimmed).pipe(
+      map(() => null),
+      catchError((e: unknown) => of(errorText(e))),
+    );
+  }
+
   /** The floor as read from (or just saved to) the store. */
   setFloor(floor: string): void {
     this.floorState.set(floor);

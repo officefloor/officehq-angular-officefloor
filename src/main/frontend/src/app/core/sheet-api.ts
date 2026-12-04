@@ -28,4 +28,9 @@ export class SheetApi {
   archive(id: string): Observable<SheetInfo> {
     return this.http.post<SheetInfo>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
   }
+
+  /** Clone the sheet to another, never used, id: answers with the clone. */
+  clone(id: string, to: string): Observable<SheetInfo> {
+    return this.http.post<SheetInfo>(`/api/sheets/${encodeURIComponent(id)}/clone`, { to });
+  }
 }
