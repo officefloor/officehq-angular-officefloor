@@ -493,6 +493,7 @@ type SortKey = (typeof SORT_KEYS)[number];
       <p>
         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+        <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
       </p>
       <p>
         <label for="sort-by">Sort people by</label>
@@ -1802,6 +1803,25 @@ export class People {
         .map(csvField).join(','));
     }
     downloadCsv(lines, 'people.csv');
+  }
+
+  /**
+   * Download the period figures as CSV: person, period, figure, carried — one line per person and
+   * period, people in list order and periods in the order added, figures as the rows show them.
+   */
+  protected exportPeriods(): void {
+    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadPeriods());
+  }
+
+  private downloadPeriods(): void {
+    const lines = ['person,period,figure,carried'];
+    for (const p of this.people()) {
+      for (const period of this.periods()) {
+        lines.push([p.name, period.name, this.personPeriodTotal(p.id, period), this.personPeriodCarried(p.id, period)]
+          .map(csvField).join(','));
+      }
+    }
+    downloadCsv(lines, 'periods.csv');
   }
 
   /**
