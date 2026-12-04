@@ -15,4 +15,10 @@ final class ClaimAudit {
                         : "")
                 + ("CLAIM_REJECTED".equals(event) ? " reason=" + reason : "");
     }
+
+    /** The line of a claim going to REVIEW, or reviewed by a steward: it names the claim, with no number. */
+    static String reviewLine(String event, String sheet, String by, String person, Claim changed) {
+        return event + " sheet=" + sheet + " by=" + by + " person=" + person + " amount=" + changed.amount()
+                + " date=" + changed.date();
+    }
 }

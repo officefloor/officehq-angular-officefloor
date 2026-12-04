@@ -113,6 +113,15 @@ public class SaveSettings {
             }
             noteThreshold = new BigDecimal(rawNoteThreshold).setScale(2);
         }
+        String rawReviewThreshold = request == null || request.reviewThreshold() == null ? null
+                : request.reviewThreshold().trim();
+        BigDecimal reviewThreshold = null;
+        if (rawReviewThreshold != null && !rawReviewThreshold.isEmpty()) {
+            if (!AMOUNT.matcher(rawReviewThreshold).matches()) {
+                throw new InvalidSheetRequestException("Enter a review threshold with up to two decimals, or leave it blank.");
+            }
+            reviewThreshold = new BigDecimal(rawReviewThreshold).setScale(2);
+        }
         java.time.LocalDate numberingFrom = null;
         if (rawNumbering != null && !rawNumbering.isEmpty()) {
             try {
@@ -130,6 +139,7 @@ public class SaveSettings {
         java.time.LocalDate capFrom = from(request == null ? null : request.capFrom(), "cap");
         java.time.LocalDate thresholdFrom = from(request == null ? null : request.proofThresholdFrom(), "proof threshold");
         java.time.LocalDate noteThresholdFrom = from(request == null ? null : request.noteThresholdFrom(), "note threshold");
+        java.time.LocalDate reviewThresholdFrom = from(request == null ? null : request.reviewThresholdFrom(), "review threshold");
         java.util.Map<String, java.time.LocalDate> gradeFrom = new java.util.HashMap<>();
         String[] rawGradeFrom = request == null ? new String[3]
                 : new String[] { request.termsAFrom(), request.termsBFrom(), request.termsCFrom() };
@@ -356,6 +366,13 @@ public class SaveSettings {
                     noteThreshold == null ? null : noteThreshold.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.NOTE_THRESHOLD
                     + " value=" + (noteThreshold == null ? "" : noteThreshold.toPlainString()) + fromText(noteThresholdFrom));
+        }
+        if (rawReviewThreshold != null) {
+            // the review threshold only decides where an open ends (REVIEW or OPEN): it moves no figure, so no roll-up lines follow
+            store.setDated(sheet, SettingsStore.REVIEW_THRESHOLD, or(reviewThresholdFrom, today),
+                    reviewThreshold == null ? null : reviewThreshold.toPlainString());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.REVIEW_THRESHOLD
+                    + " value=" + (reviewThreshold == null ? "" : reviewThreshold.toPlainString()) + fromText(reviewThresholdFrom));
         }
         // a grade's grace moves when its claims are overdue and their late charges, so the roll-up lines follow
         for (java.util.Map.Entry<String, String> e : gradeGrace.entrySet()) {

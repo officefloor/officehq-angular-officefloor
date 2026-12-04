@@ -32,7 +32,7 @@ public class ChangeClaimStatus {
                 : request.action().trim().toLowerCase(Locale.ROOT);
         ClaimStatus.Transition transition = ClaimStatus.transition(action);
         if (transition == null) {
-            throw new InvalidSheetRequestException("Choose open, settle, void, approve, reject, delete or restore.");
+            throw new InvalidSheetRequestException("Choose open, settle, void, approve, reject, delete, restore or review.");
         }
         String reason = request.reason() == null ? "" : request.reason().trim();
         if (action.equals("reject") && reason.isEmpty()) {
@@ -61,7 +61,16 @@ public class ChangeClaimStatus {
         Claim changed = change.after();
         String event = change.made().event();
         String person = store.personName(sheet, changed.personId());
-        String line = ClaimAudit.statusLine(event, sheet, SignedInUser.name(user), person, changed, reason);
+        String line;
+        if (change.made() == ClaimStatus.REVIEW_IT) {
+            line = ClaimAudit.reviewLine(event, sheet, SignedInUser.name(user), person, changed);
+        } else if (change.made() == ClaimStatus.REVIEWED_IT) {
+            // a steward's review is audited, then the open it makes, with the number it takes now
+            audit.record(ClaimAudit.reviewLine(event, sheet, SignedInUser.name(user), person, changed));
+            line = ClaimAudit.statusLine(ClaimStatus.opening().event(), sheet, SignedInUser.name(user), person, changed, reason);
+        } else {
+            line = ClaimAudit.statusLine(event, sheet, SignedInUser.name(user), person, changed, reason);
+        }
         if (ClaimStatus.SETTLED.equals(change.before().status()) && ClaimStatus.VOID.equals(changed.status())) {
             // a voided settlement reverses its frozen figure
             line += " reversed=" + (change.before().due() != null ? change.before().due() : "n/a");

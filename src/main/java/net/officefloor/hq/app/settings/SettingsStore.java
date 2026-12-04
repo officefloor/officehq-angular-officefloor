@@ -44,6 +44,8 @@ public class SettingsStore {
     public static final String PROOF_THRESHOLD = "proof-threshold";
     /** The due above which a claim cannot be opened with an empty note (two decimals); blank: none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
+    /** The due above which an opened claim goes to REVIEW for a steward (two decimals); blank: none. */
+    public static final String REVIEW_THRESHOLD = "review-threshold";
 
     /** Whole days after a period's to-date before a today change closes it; blank: off (not dated). */
     public static final String GRACE_DAYS = "grace-days";
@@ -79,7 +81,7 @@ public class SettingsStore {
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
             termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
-            proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"), ROUNDING);
+            proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"), ROUNDING, REVIEW_THRESHOLD);
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -102,6 +104,7 @@ public class SettingsStore {
         BigDecimal cap = cap(sheetId);
         BigDecimal proofThreshold = proofThreshold(sheetId, today);
         BigDecimal noteThreshold = noteThreshold(sheetId, today);
+        BigDecimal reviewThreshold = reviewThreshold(sheetId, today);
         Map<String, List<DatedValue>> dated = new LinkedHashMap<>();
         for (String key : DATED_KEYS) {
             dated.put(key, history(sheetId, key).entries());
@@ -123,7 +126,8 @@ public class SettingsStore {
                 pot(sheetId) == null ? null : pot(sheetId).toPlainString(), parent(sheetId),
                 String.valueOf(fiscalStartMonth(sheetId)),
                 alertThreshold(sheetId) == null ? null : alertThreshold(sheetId).toPlainString(),
-                history(sheetId, ROUNDING).on(today));
+                history(sheetId, ROUNDING).on(today),
+                reviewThreshold == null ? null : reviewThreshold.toPlainString());
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -534,6 +538,11 @@ public class SettingsStore {
     public BigDecimal proofThresholdOf(String sheetId, String grade, LocalDate date) {
         BigDecimal own = gradeProofThreshold(sheetId, grade, date);
         return own != null ? own : proofThreshold(sheetId, date);
+    }
+
+    /** The review threshold in force on a date (two decimals); null when there is none. */
+    public BigDecimal reviewThreshold(String sheetId, LocalDate date) {
+        return history(sheetId, REVIEW_THRESHOLD).decimalOn(date, null);
     }
 
     /** The note threshold in force on a date (two decimals); null when there is none. */

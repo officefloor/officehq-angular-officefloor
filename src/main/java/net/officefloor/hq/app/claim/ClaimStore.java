@@ -124,8 +124,9 @@ public class ClaimStore {
         }
         boolean approving = ClaimStatus.PENDING.equals(claim.status()) && ClaimStatus.SETTLED.equals(transition.to());
         boolean rejecting = ClaimStatus.PENDING.equals(claim.status()) && ClaimStatus.OPEN.equals(transition.to());
-        // open, settle and void follow the permission matrix; approving and rejecting stay with stewards
-        String permitted = approving || rejecting ? null
+        boolean reviewing = ClaimStatus.REVIEW.equals(claim.status()) && ClaimStatus.OPEN.equals(transition.to());
+        // open, settle and void follow the permission matrix; approving, rejecting and reviewing stay with stewards
+        String permitted = approving || rejecting || reviewing ? null
                 : ClaimStatus.OPEN.equals(transition.to()) ? "open"
                 : ClaimStatus.SETTLED.equals(transition.to()) ? "settle"
                 : ClaimStatus.VOID.equals(transition.to()) ? "void" : null;
@@ -136,6 +137,9 @@ public class ClaimStore {
         if ((approving || rejecting) && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
             throw new InvalidSheetRequestException(
                     "Only a steward can " + (approving ? "approve" : "reject") + " a pending claim.");
+        }
+        if (reviewing && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
+            throw new InvalidSheetRequestException("Only a steward can review a claim.");
         }
         if (ClaimStatus.SETTLED.equals(transition.to()) && claim.deferredOn(sheets.today(sheetId).toString())) {
             throw new InvalidSheetRequestException(
@@ -202,7 +206,10 @@ public class ClaimStore {
                 settledDue = null;
             }
         }
-        if (ClaimStatus.OPEN.equals(transition.to()) && !rejecting) {
+        if (ClaimStatus.OPEN.equals(transition.to()) && reviewing) {
+            // a reviewed claim is numbered now; it keeps who opened it
+            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
+        } else if (ClaimStatus.OPEN.equals(transition.to()) && !rejecting) {
             // a claim whose due is above the note threshold in force on its date cannot be opened with an empty note
             java.math.BigDecimal noteThreshold = settings.noteThreshold(sheetId, java.time.LocalDate.parse(claim.date()));
             java.math.BigDecimal due = noteThreshold == null ? null : shown(sheetId, claim);
@@ -212,8 +219,15 @@ public class ClaimStore {
                         + ") is above the note threshold (" + noteThreshold.toPlainString()
                         + "): add a note before it is opened.");
             }
-            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
             openedBy = user;
+            // a claim whose due is above the review threshold in force on its date goes to REVIEW, unnumbered
+            java.math.BigDecimal reviewThreshold = settings.reviewThreshold(sheetId, java.time.LocalDate.parse(claim.date()));
+            java.math.BigDecimal shownDue = reviewThreshold == null ? null : shown(sheetId, claim);
+            if (shownDue != null && shownDue.compareTo(reviewThreshold) > 0) {
+                made = ClaimStatus.REVIEW_IT;
+            } else {
+                number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
+            }
         }
         // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
         // statement binding (stated, stated_due): it is not bound while pending, and is again once rejected

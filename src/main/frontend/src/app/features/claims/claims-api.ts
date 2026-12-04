@@ -72,12 +72,13 @@ export function isCorrection(c: Pick<Claim, 'amount'>): boolean {
  * A claim starts DRAFT, is opened (OPEN) then settled (SETTLED). A clerk settling one whose due is above
  * the clerk limit makes it PENDING instead: a steward approves it (SETTLED) or rejects it (OPEN again).
  * A DRAFT, OPEN or PENDING claim can be voided (VOID). A DRAFT can be deleted (DELETED: it counts nowhere)
- * and restored to DRAFT on the sheet's today it was deleted.
+ * and restored to DRAFT on the sheet's today it was deleted. Opening one whose due is above the review
+ * threshold makes it REVIEW instead (unnumbered, counted in no total): a steward's review makes it OPEN.
  */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore' | 'review';
 
 /** Whether a claim is open in every total: OPEN, or PENDING a steward's approval. */
 export function isOpen(c: Pick<Claim, 'status'>): boolean {

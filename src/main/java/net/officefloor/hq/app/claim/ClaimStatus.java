@@ -13,6 +13,8 @@ public final class ClaimStatus {
     public static final String VOID = "VOID";
     /** A deleted draft: counts nowhere; restorable to DRAFT on the sheet-today it was deleted. */
     public static final String DELETED = "DELETED";
+    /** Opened with a due above the review threshold: waits for a steward's review (then OPEN); counts in no total. */
+    public static final String REVIEW = "REVIEW";
 
     /** A status change: the statuses it may start from, the status it ends in and its audit event. */
     public record Transition(List<String> from, String to, String event, String refusal) {
@@ -25,8 +27,14 @@ public final class ClaimStatus {
     /** A clerk's settle of a claim whose due is above the clerk limit ends here instead of SETTLED. */
     static final Transition PEND_IT = new Transition(List.of(OPEN), PENDING, "CLAIM_PENDING",
             "Only an open claim can be settled.");
-    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING, SETTLED), VOID, "CLAIM_VOIDED",
-            "Only a draft, open, pending or settled claim can be voided.");
+    private static final Transition VOID_IT = new Transition(List.of(DRAFT, OPEN, PENDING, SETTLED, REVIEW), VOID,
+            "CLAIM_VOIDED", "Only a draft, open, pending, settled or in-review claim can be voided.");
+    /** An open of a claim whose due is above the review threshold in force on its date ends here instead of OPEN. */
+    static final Transition REVIEW_IT = new Transition(List.of(DRAFT), REVIEW, "CLAIM_REVIEW",
+            "Only a draft claim can be opened.");
+    /** A steward's review of a REVIEW claim: it becomes OPEN (audited CLAIM_REVIEWED, then CLAIM_OPENED). */
+    static final Transition REVIEWED_IT = new Transition(List.of(REVIEW), OPEN, "CLAIM_REVIEWED",
+            "Only a claim in review can be reviewed.");
 
     private static final Transition DELETE_IT = new Transition(List.of(DRAFT), DELETED, "CLAIM_DELETED",
             "Only a draft claim can be deleted.");
@@ -136,7 +144,7 @@ public final class ClaimStatus {
         return OPEN_IT;
     }
 
-    /** The change for an action (open, settle, void, approve, reject, delete, restore); null when there is no such action. */
+    /** The change for an action (open, settle, void, approve, reject, delete, restore, review); null when there is no such action. */
     static Transition transition(String action) {
         return switch (action) {
             case "open" -> OPEN_IT;
@@ -146,6 +154,7 @@ public final class ClaimStatus {
             case "reject" -> REJECT_IT;
             case "delete" -> DELETE_IT;
             case "restore" -> RESTORE_IT;
+            case "review" -> REVIEWED_IT;
             default -> null;
         };
     }

@@ -11,13 +11,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, rounding: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, rounding: null, reviewThreshold: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
-const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
+const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding', 'review-threshold'] as const;
 type DatedKey = (typeof DATED_KEYS)[number];
-const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '' };
+const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '', 'review-threshold': '' };
 
 // The sheet's settings: the role of each user name (clerk unless assigned), the clerk limit, the
 // floor, the terms (the sheet's, and each grade's own), the late percent, the cap, the proof threshold and the note threshold — each recorded from a
@@ -276,6 +276,22 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           [value]="fromValue()['note-threshold']"
           (input)="setFrom('note-threshold', asValue($event))"
         />
+        <label for="setting-review-threshold">Review threshold (a claim due above it goes to review for a steward when opened; blank: none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          [value]="reviewThreshold()"
+          (focus)="reviewThresholdDirty = true"
+          (input)="reviewThreshold.set(asValue($event)); reviewThresholdDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-review-threshold-from">Review threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          [value]="fromValue()['review-threshold']"
+          (input)="setFrom('review-threshold', asValue($event))"
+        />
         <fieldset>
           <legend>Permissions (roles that may do each, comma separated: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -319,6 +335,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
         <p>Grade {{ g }} proof threshold: <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeThresholdOf(inForce(), g) ?? '' }}</strong></p>
       }
       <p>Note threshold in force: <strong data-testid="setting-note-threshold-current">{{ inForce().noteThreshold ?? '' }}</strong></p>
+      <p>Review threshold in force: <strong data-testid="setting-review-threshold-current">{{ inForce().reviewThreshold ?? '' }}</strong></p>
       @for (a of permActions; track a) {
         <p>Who may {{ a }}: <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ current().permissions[a] ?? '' }}</strong></p>
       }
@@ -436,6 +453,7 @@ export class Settings {
       proofThresholdB: on('proof-threshold-B'),
       proofThresholdC: on('proof-threshold-C'),
       rounding: on('rounding'),
+      reviewThreshold: on('review-threshold'),
     };
   });
   protected readonly limit = signal('');
@@ -455,6 +473,7 @@ export class Settings {
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
+  protected readonly reviewThreshold = signal('');
   protected readonly rounding = signal('');
   /** Whether each setting field was touched since the settings were last read or saved. */
   protected limitDirty = false;
@@ -479,6 +498,7 @@ export class Settings {
   protected capDirty = false;
   protected proofThresholdDirty = false;
   protected noteThresholdDirty = false;
+  protected reviewThresholdDirty = false;
   protected roundingDirty = false;
   protected readonly user = signal('');
   protected readonly role = signal('');
@@ -532,6 +552,7 @@ export class Settings {
       [this.cap, () => this.capDirty, () => (this.capDirty = true)],
       [this.proofThreshold, () => this.proofThresholdDirty, () => (this.proofThresholdDirty = true)],
       [this.noteThreshold, () => this.noteThresholdDirty, () => (this.noteThresholdDirty = true)],
+      [this.reviewThreshold, () => this.reviewThresholdDirty, () => (this.reviewThresholdDirty = true)],
       [this.rounding, () => this.roundingDirty, () => (this.roundingDirty = true)],
     ] as const;
     const kept = plain.filter(([, dirty]) => dirty()).map(([field, , mark]) => ({ field, value: field(), mark }));
@@ -612,6 +633,8 @@ export class Settings {
     this.proofThresholdDirty = false;
     this.noteThreshold.set(s.noteThreshold ?? '');
     this.noteThresholdDirty = false;
+    this.reviewThreshold.set(s.reviewThreshold ?? '');
+    this.reviewThresholdDirty = false;
     this.rounding.set(s.rounding ?? '');
     this.roundingDirty = false;
     this.session.setDated(s.dated ?? {});
@@ -797,6 +820,11 @@ export class Settings {
       this.settingsError.set('Enter a note threshold with up to two decimals, or leave it blank.');
       return;
     }
+    const reviewThreshold = this.reviewThreshold().trim();
+    if (this.reviewThresholdDirty && reviewThreshold && !LIMIT.test(reviewThreshold)) {
+      this.settingsError.set('Enter a review threshold with up to two decimals, or leave it blank.');
+      return;
+    }
     const rounding = this.rounding().trim();
     if (this.roundingDirty && rounding && rounding !== 'half-up' && rounding !== 'half-even') {
       this.settingsError.set('Enter a rounding mode of half-up or half-even, or leave it blank.');
@@ -824,7 +852,7 @@ export class Settings {
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
       && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
-      && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.roundingDirty && !permTouched) return;
+      && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
       clerkLimit: this.limitDirty ? value : null,
@@ -849,6 +877,8 @@ export class Settings {
       proofThresholdFrom: from('proof-threshold', this.proofThresholdDirty),
       noteThreshold: this.noteThresholdDirty ? noteThreshold : null,
       noteThresholdFrom: from('note-threshold', this.noteThresholdDirty),
+      reviewThreshold: this.reviewThresholdDirty ? reviewThreshold : null,
+      reviewThresholdFrom: from('review-threshold', this.reviewThresholdDirty),
       rounding: this.roundingDirty ? rounding : null,
       roundingFrom: from('rounding', this.roundingDirty),
       permissions,

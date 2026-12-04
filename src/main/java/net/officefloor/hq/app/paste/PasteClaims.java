@@ -177,8 +177,9 @@ public class PasteClaims {
         periods.refuseIfClosed(sheet, dueBy);
         periods.refuseIfCapped(sheet, claim.personId(), dueBy);
         ClaimStatus.Transition opening = ClaimStatus.opening();
-        Claim opened = claims.changeStatus(sheet, claim.id(), opening, by).after();
-        audit.record(opening.event() + " sheet=" + sheet + " by=" + by + " person=" + name + " amount="
+        ClaimStore.Changed change = claims.changeStatus(sheet, claim.id(), opening, by);
+        Claim opened = change.after();
+        audit.record(change.made().event() + " sheet=" + sheet + " by=" + by + " person=" + name + " amount="
                 + opened.amount() + " date=" + opened.date()
                 + (opened.number() != null ? " number=" + opened.number() : ""));
         rollup.report(sheet, by, before);

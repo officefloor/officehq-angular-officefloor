@@ -221,6 +221,9 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')">
               Approve<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <button type="button" data-testid="claim-review" (click)="act(c, 'review')">
+              Review<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <button type="button" data-testid="claim-remind" (click)="remind(c)">
               Remind<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>

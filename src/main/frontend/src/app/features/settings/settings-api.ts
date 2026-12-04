@@ -62,7 +62,7 @@ export interface Settings {
   proofThreshold: string | null;
   /** The note threshold (two decimals): a claim due above it cannot be opened with an empty note; null: none. */
   noteThreshold: string | null;
-  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold, note-threshold, grace-A/B/C, proof-threshold-A/B/C, rounding), every value recorded, oldest from-date first. */
+  /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold, note-threshold, grace-A/B/C, proof-threshold-A/B/C, rounding, review-threshold), every value recorded, oldest from-date first. */
   dated: Record<string, DatedValue[]>;
   /** The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles that may do it, comma separated; blank: the standing rule. */
   permissions: Record<string, string>;
@@ -90,6 +90,8 @@ export interface Settings {
   alertThreshold: string | null;
   /** The rounding mode (half-up or half-even) in force on the sheet's today; null: none (the policy date decides). */
   rounding?: string | null;
+  /** The review threshold in force on the sheet's today (two decimals); null: none. */
+  reviewThreshold?: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -126,6 +128,10 @@ export interface SettingsChange {
   rounding?: string | null;
   /** The rounding mode's from-date (yyyy-mm-dd); blank or null: the sheet's today. */
   roundingFrom?: string | null;
+  /** The review threshold (two decimals; blank: none); null: left as it is. */
+  reviewThreshold?: string | null;
+  /** The review threshold's from-date (yyyy-mm-dd); blank or null: the sheet's today. */
+  reviewThresholdFrom?: string | null;
   /** Each permission entry to change, by action (a blank one keeps the standing rule); an action left out is left as it is. */
   permissions: Record<string, string>;
   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */

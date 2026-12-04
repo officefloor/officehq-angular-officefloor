@@ -24,7 +24,7 @@ import { PoolsApi } from '../pools/pools-api';
 import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
 
 /** The statuses the summary counts, in order; PENDING is listed but no claim takes it yet, so it shows 0. */
-const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 // The sheet's people, in list order (by position; the up and down buttons swap neighbours), with one form to add a person or edit one.
 const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;

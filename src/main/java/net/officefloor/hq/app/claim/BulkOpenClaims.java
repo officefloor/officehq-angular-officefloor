@@ -59,19 +59,23 @@ public class BulkOpenClaims {
         for (Claim c : found) {
             Rollup.Snapshot before;
             Claim changed;
+            ClaimStatus.Transition made;
             try {
                 periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.dueBy()));
                 if (ClaimStatus.DRAFT.equals(c.status())) {
                     periods.refuseIfCapped(sheet, c.personId(), java.time.LocalDate.parse(c.dueBy()));
                 }
                 before = rollup.snapshot(sheet);
-                changed = store.changeStatus(sheet, c.id(), transition, by).after();
+                ClaimStore.Changed change = store.changeStatus(sheet, c.id(), transition, by);
+                changed = change.after();
+                made = change.made();
             } catch (InvalidSheetRequestException e) {
                 refused++;
                 continue;
             }
             String number = changed.number();
-            audit.record(transition.event() + " sheet=" + sheet + " by=" + by + " person="
+            // a claim that went to REVIEW counts as opened
+            audit.record(made.event() + " sheet=" + sheet + " by=" + by + " person="
                     + store.personName(sheet, changed.personId()) + " amount=" + changed.amount() + " date="
                     + changed.date() + (number != null ? " number=" + number : ""));
             rollup.report(sheet, by, before);
