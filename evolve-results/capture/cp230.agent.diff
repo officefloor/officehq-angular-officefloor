@@ -1,0 +1,360 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b1a0d59f0..d749e08cb 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -41,6 +41,7 @@ export class Session {
+   private readonly capState = signal<string | null>(null);
+   private readonly potState = signal<string | null>(null);
+   private readonly reviewSlaState = signal<string | null>(null);
++  private readonly pendingSlaState = signal<string | null>(null);
+   private readonly scoreMidState = signal<string | null>(null);
+   private readonly scoreHighState = signal<string | null>(null);
+   private readonly fiscalStartMonthState = signal(1);
+@@ -141,6 +142,7 @@ export class Session {
+     this.capState.set(null);
+     this.potState.set(null);
+     this.reviewSlaState.set(null);
++    this.pendingSlaState.set(null);
+     this.scoreMidState.set(null);
+     this.scoreHighState.set(null);
+     this.fiscalStartMonthState.set(1);
+@@ -320,6 +322,14 @@ export class Session {
+     this.reviewSlaState.set(days);
+   }
+ 
++  /** The active sheet's pending SLA (whole days; not dated); null: none. */
++  readonly pendingSla = this.pendingSlaState.asReadonly();
++
++  /** The pending SLA as read from (or just saved to) the store; null: none. */
++  setPendingSla(days: string | null): void {
++    this.pendingSlaState.set(days);
++  }
++
+   /** The active sheet's score thresholds, mid and high (whole numbers; not dated); null: none. */
+   readonly scoreMid = this.scoreMidState.asReadonly();
+   readonly scoreHigh = this.scoreHighState.asReadonly();
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index b0a7bcd25..93d599f37 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -131,6 +131,26 @@ export function isReviewLate(c: Pick<Claim, 'status' | 'log'>, sla: string | nul
+   return limit < today;
+ }
+ 
++/**
++ * Whether a claim is pending-late on the sheet's today: PENDING, and its pending day (the sheet's today it
++ * last went to PENDING, as its status log records it) plus the pending SLA (whole days) is before today.
++ * Never late when the sheet has no pending SLA.
++ */
++export function isPendingLate(c: Pick<Claim, 'status' | 'log'>, sla: string | null, today: string | null): boolean {
++  if (c.status !== 'PENDING' || sla == null || sla === '' || today === null) return false;
++  const days = Number(sla);
++  if (!Number.isInteger(days)) return false;
++  let pendingDay: string | null = null;
++  for (const line of c.log ?? []) {
++    const m = /^PENDING by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
++    if (m) pendingDay = m[1];
++  }
++  if (pendingDay === null) return false;
++  const [y, mo, d] = pendingDay.split('-').map(Number);
++  const limit = new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
++  return limit < today;
++}
++
+ /** A hold on a person: from a date to a date (yyyy-mm-dd, both inclusive); null from: the start, null to: open-ended. */
+ export interface HoldSpan {
+   from: string | null;
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 24891ab32..d8a5942ca 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,7 +1,7 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+-import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isReviewLate, tagList, toCents, validAmount } from './claims-api';
++import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isPendingLate, isReviewLate, tagList, toCents, validAmount } from './claims-api';
+ import { GradeFrom, Rate } from '../rates/rates-api';
+ import { Period, periodOf } from '../periods/periods-api';
+ import { ClaimSelection } from './claim-selection';
+@@ -138,6 +138,7 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
+             <span>Waived: <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
+             <span>Review assigned to: <span data-testid="claim-review-assigned">{{ c.reviewAssignee ?? '' }}</span></span>
+             <span>Review late: <span data-testid="claim-review-late">{{ reviewLateOf(c) ? 'yes' : 'no' }}</span></span>
++            <span>Pending late: <span data-testid="claim-pending-late">{{ pendingLateOf(c) ? 'yes' : 'no' }}</span></span>
+             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
+             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
+             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
+@@ -555,6 +556,10 @@ export class PersonClaims implements OnInit {
+   }
+ 
+   /** Whether the claim is in REVIEW past its review day plus the sheet's review SLA. */
++  protected pendingLateOf(c: Claim): boolean {
++    return isPendingLate(c, this.session.pendingSla(), this.session.today());
++  }
++
+   protected reviewLateOf(c: Claim): boolean {
+     return isReviewLate(c, this.session.reviewSla(), this.session.today());
+   }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 380547768..599a68115 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,7 +3,7 @@ import { Observable, forkJoin } from 'rxjs';
+ import { Session, errorText } from '../../core/session';
+ import { csvField, downloadCsv } from '../../core/csv';
+ import { Consolidated, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
+-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, outOfClaimed, isOpen, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
++import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, outOfClaimed, isOpen, isPendingLate, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
+ import { PersonClaims } from '../claims/person-claims';
+ import { PersonPlans, PlanGenerate } from '../plans/plans';
+ import { ClaimSelection } from '../claims/claim-selection';
+@@ -283,6 +283,10 @@ type SortKey = (typeof SORT_KEYS)[number];
+               <th scope="row">Review late</th>
+               <td data-testid="summary-review-late-count">{{ reviewLateCount() }}</td>
+             </tr>
++            <tr>
++              <th scope="row">Pending late</th>
++              <td data-testid="summary-pending-late-count">{{ pendingLateCount() }}</td>
++            </tr>
+           </tbody>
+         </table>
+         <table>
+@@ -1247,6 +1251,12 @@ export class People {
+   protected readonly statusSummary = computed(() =>
+     CLAIM_STATUSES.map((status) => ({ status, count: this.claims().filter((c) => c.status === status).length })),
+   );
++  /** How many of the sheet's claims are pending-late on the sheet's today. */
++  protected readonly pendingLateCount = computed(() => {
++    const sla = this.session.pendingSla();
++    const today = this.session.today();
++    return this.claims().filter((c) => isPendingLate(c, sla, today)).length;
++  });
+   /** How many of the sheet's claims are review-late on the sheet's today. */
+   protected readonly reviewLateCount = computed(() => {
+     const sla = this.session.reviewSla();
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index 22f9578e4..cc5e97719 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -102,6 +102,8 @@ export interface Settings {
+   escalateAfter?: string | null;
+   /** The review SLA (whole days; not dated); null: none. */
+   reviewSla?: string | null;
++  /** The pending SLA (whole days; not dated); null: none. */
++  pendingSla?: string | null;
+   /** The score thresholds, mid and high (whole numbers; not dated); null: none. */
+   scoreMid?: string | null;
+   scoreHigh?: string | null;
+@@ -191,6 +193,8 @@ export interface SettingsChange {
+   escalateAfter?: string | null;
+   /** The review SLA (whole days; blank: none); null: left as it is. */
+   reviewSla?: string | null;
++  /** The pending SLA (whole days; blank: none); null: left as it is. */
++  pendingSla?: string | null;
+   /** The score thresholds, mid and high (whole numbers; blank: none); null: left as it is. */
+   scoreMid?: string | null;
+   scoreHigh?: string | null;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index d5fef6ab8..f583fcde5 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -12,7 +12,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+ const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
+ const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, maxOpen: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
++const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, pendingSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, maxOpen: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
+ const GRADE_TERMS = ['A', 'B', 'C'] as const;
+ type Grade = (typeof GRADE_TERMS)[number];
+ /** The settings recorded from a from-date. */
+@@ -223,6 +223,15 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+           (focus)="reviewSlaDirty = true"
+           (input)="reviewSla.set(asValue($event)); reviewSlaDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-pending-sla">Pending SLA (whole days a claim may stay pending past the day it went there; blank: none)</label>
++        <input
++          id="setting-pending-sla"
++          data-testid="setting-pending-sla"
++          inputmode="numeric"
++          [value]="pendingSla()"
++          (focus)="pendingSlaDirty = true"
++          (input)="pendingSla.set(asValue($event)); pendingSlaDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-score-mid">Score mid threshold (whole number; a score at or above it is MID; blank: none)</label>
+         <input
+           id="setting-score-mid"
+@@ -419,6 +428,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+       <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{{ current().alertThreshold ?? '' }}</strong></p>
+       <p>Escalation gap: <strong data-testid="setting-escalate-after-current">{{ current().escalateAfter ?? '' }}</strong></p>
+       <p>Review SLA: <strong data-testid="setting-review-sla-current">{{ current().reviewSla ?? '' }}</strong></p>
++      <p>Pending SLA: <strong data-testid="setting-pending-sla-current">{{ current().pendingSla ?? '' }}</strong></p>
+       <p>Score mid threshold: <strong data-testid="setting-score-mid-current">{{ current().scoreMid ?? '' }}</strong></p>
+       <p>Score high threshold: <strong data-testid="setting-score-high-current">{{ current().scoreHigh ?? '' }}</strong></p>
+       <p>Score log: <strong data-testid="setting-score-log-current">{{ current().scoreLog ?? '' }}</strong></p>
+@@ -572,6 +582,7 @@ export class Settings {
+   protected readonly alertThreshold = signal('');
+   protected readonly escalateAfter = signal('');
+   protected readonly reviewSla = signal('');
++  protected readonly pendingSla = signal('');
+   protected readonly scoreMid = signal('');
+   protected readonly scoreHigh = signal('');
+   protected readonly scoreLog = signal('');
+@@ -608,6 +619,7 @@ export class Settings {
+   protected alertThresholdDirty = false;
+   protected escalateAfterDirty = false;
+   protected reviewSlaDirty = false;
++  protected pendingSlaDirty = false;
+   protected scoreMidDirty = false;
+   protected scoreHighDirty = false;
+   protected scoreLogDirty = false;
+@@ -675,6 +687,7 @@ export class Settings {
+       [this.alertThreshold, () => this.alertThresholdDirty, () => (this.alertThresholdDirty = true)],
+       [this.escalateAfter, () => this.escalateAfterDirty, () => (this.escalateAfterDirty = true)],
+       [this.reviewSla, () => this.reviewSlaDirty, () => (this.reviewSlaDirty = true)],
++      [this.pendingSla, () => this.pendingSlaDirty, () => (this.pendingSlaDirty = true)],
+       [this.scoreMid, () => this.scoreMidDirty, () => (this.scoreMidDirty = true)],
+       [this.scoreHigh, () => this.scoreHighDirty, () => (this.scoreHighDirty = true)],
+       [this.scoreLog, () => this.scoreLogDirty, () => (this.scoreLogDirty = true)],
+@@ -759,6 +772,8 @@ export class Settings {
+     this.escalateAfterDirty = false;
+     this.reviewSla.set(s.reviewSla ?? '');
+     this.reviewSlaDirty = false;
++    this.pendingSla.set(s.pendingSla ?? '');
++    this.pendingSlaDirty = false;
+     this.scoreMid.set(s.scoreMid ?? '');
+     this.scoreMidDirty = false;
+     this.scoreHigh.set(s.scoreHigh ?? '');
+@@ -773,6 +788,7 @@ export class Settings {
+     this.defaultGrade.set(s.defaultGrade ?? '');
+     this.defaultGradeDirty = false;
+     this.session.setReviewSla(s.reviewSla ?? null);
++    this.session.setPendingSla(s.pendingSla ?? null);
+     this.session.setPot(s.pot ?? null);
+     this.fiscalStartMonth.set(s.fiscalStartMonth ?? '1');
+     this.fiscalStartMonthDirty = false;
+@@ -980,6 +996,11 @@ export class Settings {
+       this.settingsError.set('Enter a review SLA as a whole number of days (0 or more), or leave it blank.');
+       return;
+     }
++    const pendingSla = this.pendingSla().trim();
++    if (this.pendingSlaDirty && pendingSla && !/^\d{1,4}$/.test(pendingSla)) {
++      this.settingsError.set('Enter a pending SLA as a whole number of days (0 or more), or leave it blank.');
++      return;
++    }
+     const scoreMid = this.scoreMid().trim();
+     const scoreHigh = this.scoreHigh().trim();
+     if ((this.scoreMidDirty && scoreMid && !/^-?\d{1,9}$/.test(scoreMid))
+@@ -1068,7 +1089,7 @@ export class Settings {
+     const permTouched = Object.keys(permissions).length > 0;
+     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
+     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
+-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.maxOpenDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
++      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.pendingSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.maxOpenDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
+       && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
+     this.savingSettings = true;
+     this.api.save(sheet, {
+@@ -1119,6 +1140,7 @@ export class Settings {
+       alertThreshold: this.alertThresholdDirty ? alertThreshold : null,
+       escalateAfter: this.escalateAfterDirty ? escalateAfter : null,
+       reviewSla: this.reviewSlaDirty ? reviewSla : null,
++      pendingSla: this.pendingSlaDirty ? pendingSla : null,
+       scoreMid: this.scoreMidDirty ? scoreMid : null,
+       scoreHigh: this.scoreHighDirty ? scoreHigh : null,
+       scoreLog: this.scoreLogDirty ? scoreLog : null,
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+index 2d6382675..a6a3cbbe0 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+@@ -319,6 +319,15 @@ public class SaveSettings {
+             }
+             reviewSla = Integer.parseInt(rawReviewSla);
+         }
++        // the pending SLA: whole days a claim may stay PENDING past its pending day (blank: none; not dated)
++        String rawPendingSla = request == null || request.pendingSla() == null ? null : request.pendingSla().trim();
++        Integer pendingSla = null;
++        if (rawPendingSla != null && !rawPendingSla.isEmpty()) {
++            if (!DAYS.matcher(rawPendingSla).matches()) {
++                throw new InvalidSheetRequestException("Enter a pending SLA as a whole number of days (0 or more), or leave it blank.");
++            }
++            pendingSla = Integer.parseInt(rawPendingSla);
++        }
+         // the score thresholds: whole numbers, possibly negative (blank: none; not dated)
+         String rawScoreMid = request == null || request.scoreMid() == null ? null : request.scoreMid().trim();
+         Integer scoreMid = wholeNumber(rawScoreMid, "mid");
+@@ -528,6 +537,12 @@ public class SaveSettings {
+             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.REVIEW_SLA
+                     + " value=" + (reviewSla == null ? "" : String.valueOf(reviewSla)));
+         }
++        // the pending SLA only decides which PENDING claims show as pending-late: it moves no figure
++        if (rawPendingSla != null) {
++            store.setWholeSetting(sheet, SettingsStore.PENDING_SLA, pendingSla);
++            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PENDING_SLA
++                    + " value=" + (pendingSla == null ? "" : String.valueOf(pendingSla)));
++        }
+         // the score thresholds only decide the band each person shows: they move no figure
+         if (rawScoreMid != null) {
+             store.setWholeSetting(sheet, SettingsStore.SCORE_MID, scoreMid);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Settings.java b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+index e346af25b..8fb42812b 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Settings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.settings;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none), and the entry date (yyyy-mm-dd; null: off — a new claim defaults to the sheet's today), and each grade's grace days in force on the sheet's today (whole days; null: none), and each grade's own proof threshold in force on the sheet's today (two decimals; null: none — the sheet's applies), and the pot (two decimals; null: none; not dated), and the parent sheet id (null: none; not dated), and the fiscal year start month (1 to 12; 1 unless set; not dated), and the alert threshold (two decimals; null: off; not dated), and the rounding mode in force on the sheet's today (half-up or half-even; null: none), and the review threshold in force on the sheet's today (two decimals; null: none), and the escalation gap (whole days; null: off; not dated), and the review SLA (whole days; null: none; not dated), and the proof kinds (a comma separated list of receipt and photo; null: none; not dated), and the default grade (A, B or C; null: blank, which means A; not dated), and each grade's own clerk limit in force on the sheet's today (two decimals; null: none — the sheet's applies), and the score thresholds, mid and high (whole numbers; null: none; not dated), and the score log switch (on; null: off; not dated), and the maximum of OPEN or PENDING claims a person may have (whole number; null: none; not dated). */
++/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none), and the entry date (yyyy-mm-dd; null: off — a new claim defaults to the sheet's today), and each grade's grace days in force on the sheet's today (whole days; null: none), and each grade's own proof threshold in force on the sheet's today (two decimals; null: none — the sheet's applies), and the pot (two decimals; null: none; not dated), and the parent sheet id (null: none; not dated), and the fiscal year start month (1 to 12; 1 unless set; not dated), and the alert threshold (two decimals; null: off; not dated), and the rounding mode in force on the sheet's today (half-up or half-even; null: none), and the review threshold in force on the sheet's today (two decimals; null: none), and the escalation gap (whole days; null: off; not dated), and the review SLA (whole days; null: none; not dated), and the proof kinds (a comma separated list of receipt and photo; null: none; not dated), and the default grade (A, B or C; null: blank, which means A; not dated), and each grade's own clerk limit in force on the sheet's today (two decimals; null: none — the sheet's applies), and the score thresholds, mid and high (whole numbers; null: none; not dated), and the score log switch (on; null: off; not dated), and the maximum of OPEN or PENDING claims a person may have (whole number; null: none; not dated), and the pending SLA (whole days; null: none; not dated). */
+ public record Settings(List<Role> roles, String clerkLimit, String floor, String terms, String latePct,
+         String policyDate, String periodNumberingFrom, String termsA, String termsB, String termsC, String cap, String proofThreshold,
+         java.util.Map<String, List<SettingsStore.DatedValue>> dated,
+@@ -11,5 +11,5 @@ public record Settings(List<Role> roles, String clerkLimit, String floor, String
+         String proofThresholdA, String proofThresholdB, String proofThresholdC, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+         String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
++        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index 9fc4fd4d0..fa9dea1e2 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. The entry date (yyyy-mm-dd; blank: off). Each grade's grace days (whole days; blank: none) and their from-dates. Each grade's own proof threshold (two decimals; blank: none) and their from-dates. The pot (two decimals; blank: none; not dated). The parent sheet id (blank: none; not dated). The fiscal year start month (1 to 12; not dated). The alert threshold (two decimals; blank: off; not dated). The rounding mode (half-up or half-even; blank: none) and its from-date. The review threshold (blank: none) and its from-date. The escalation gap (whole days; blank: off; not dated). The review SLA (whole days; blank: none; not dated). The proof kinds (a comma separated list of receipt and photo; blank: none; not dated). The default grade (A, B or C; blank: A; not dated). Each grade's own clerk limit (two decimals; blank: none) and their from-dates. The score thresholds, mid and high (whole numbers; blank: none; not dated). The score log switch (on; blank: off; not dated). The maximum of open claims per person (whole number; blank: none; not dated). */
++/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. The entry date (yyyy-mm-dd; blank: off). Each grade's grace days (whole days; blank: none) and their from-dates. Each grade's own proof threshold (two decimals; blank: none) and their from-dates. The pot (two decimals; blank: none; not dated). The parent sheet id (blank: none; not dated). The fiscal year start month (1 to 12; not dated). The alert threshold (two decimals; blank: off; not dated). The rounding mode (half-up or half-even; blank: none) and its from-date. The review threshold (blank: none) and its from-date. The escalation gap (whole days; blank: off; not dated). The review SLA (whole days; blank: none; not dated). The proof kinds (a comma separated list of receipt and photo; blank: none; not dated). The default grade (A, B or C; blank: A; not dated). Each grade's own clerk limit (two decimals; blank: none) and their from-dates. The score thresholds, mid and high (whole numbers; blank: none; not dated). The score log switch (on; blank: off; not dated). The maximum of open claims per person (whole number; blank: none; not dated). The pending SLA (whole days; blank: none; not dated). */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         String termsA, String termsB, String termsC, String cap,
+         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
+@@ -13,5 +13,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
+         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+         String clerkLimitA, String clerkLimitB, String clerkLimitC,
+-        String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
++        String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 79326fd19..e10731f23 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -66,6 +66,9 @@ public class SettingsStore {
+ 
+     /** Whole days a claim may stay in REVIEW after its review day before it is review-late; blank: none (not dated). */
+     public static final String REVIEW_SLA = "review-sla";
++
++    /** Whole days a claim may stay PENDING after its pending day before it is pending-late; blank: none (not dated). */
++    public static final String PENDING_SLA = "pending-sla";
+     /** The score at or above which a person's band is MID (whole number); blank: none (not dated). */
+     public static final String SCORE_MID = "score-mid";
+     /** The score at or above which a person's band is HIGH (whole number); blank: none (not dated). */
+@@ -160,7 +163,8 @@ public class SettingsStore {
+                 defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
+                 gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
+                 wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH),
+-                scoreLog(sheetId) ? "on" : null, wholeSetting(sheetId, MAX_OPEN));
++                scoreLog(sheetId) ? "on" : null, wholeSetting(sheetId, MAX_OPEN),
++                wholeSetting(sheetId, PENDING_SLA));
+     }
+ 
+     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
