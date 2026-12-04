@@ -1,9 +1,6 @@
 package net.officefloor.hq.app.consolidated;
 
 import java.math.BigDecimal;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +8,6 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
-import java.util.Set;
 import net.officefloor.hq.app.asof.AsOfHistory;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.settings.SettingsStore;
@@ -35,30 +31,9 @@ public class ListConsolidated {
             throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         // the tree as it is now (the parent links are kept outside the sheets' history)
-        List<String> tree = descendants(settings, sheet);
+        List<String> tree = SheetTree.descendants(settings, sheet);
         // shown as of a date: every sheet of the tree as it stood at the end of that day, that date its today
         response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, personStore, claimStore, sheet, tree)));
-    }
-
-    private static List<String> descendants(SettingsStore settings, String sheet) {
-        Set<String> seen = new LinkedHashSet<>();
-        seen.add(sheet);
-        Deque<String> todo = new ArrayDeque<>();
-        todo.add(sheet);
-        java.util.List<String> found = new java.util.ArrayList<>();
-        while (!todo.isEmpty()) {
-            String at = todo.poll();
-            List<String> children = settings.jdbc().queryForList(
-                    "SELECT id FROM sheet WHERE parent = ? ORDER BY id", String.class, at);
-            for (String child : children) {
-                if (!seen.add(child)) {
-                    continue;
-                }
-                todo.add(child);
-                found.add(child);
-            }
-        }
-        return found;
     }
 
     private static Consolidated figures(Rollup rollup, PersonStore personStore, ClaimStore claimStore,
