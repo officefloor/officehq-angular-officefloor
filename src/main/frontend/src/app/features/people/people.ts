@@ -187,12 +187,13 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
         </table>
         <table>
           <caption>By period</caption>
-          <thead><tr><th scope="col">Period</th><th scope="col">Due total</th></tr></thead>
+          <thead><tr><th scope="col">Period</th><th scope="col">Due total</th><th scope="col">Change</th></tr></thead>
           <tbody>
             @for (t of periodTotals(); track t.period.name) {
               <tr>
                 <th scope="row">{{ t.period.name }}</th>
                 <td [attr.data-testid]="'summary-period-' + t.period.name + '-due-total'">{{ t.dueTotal }}</td>
+                <td [attr.data-testid]="'summary-period-' + t.period.name + '-change'">{{ periodChanges().get(t.period.name) ?? '' }}</td>
               </tr>
             }
           </tbody>
@@ -730,6 +731,20 @@ export class People {
       dueTotal: formatCents(this.people().reduce((sum, p) => sum + this.personPeriodCents(p.id, period), 0)),
     })),
   );
+  /**
+   * Each period's change in due-total from the period before it by start date (this minus previous);
+   * the earliest period has no entry.
+   */
+  protected readonly periodChanges = computed(() => {
+    const ordered = this.periodTotals()
+      .map((t) => ({ name: t.period.name, from: t.period.from, cents: toCents(t.dueTotal) }))
+      .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+    const changes = new Map<string, string>();
+    for (let i = 1; i < ordered.length; i++) {
+      changes.set(ordered[i].name, formatCents(ordered[i].cents - ordered[i - 1].cents));
+    }
+    return changes;
+  });
   /**
    * The ids of the active people: those with an OPEN or PENDING claim that counts (not held, not deferred)
    * dated within the 30 days up to and including the sheet's today.
