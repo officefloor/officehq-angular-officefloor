@@ -324,6 +324,11 @@ public class SaveSettings {
         Integer scoreMid = wholeNumber(rawScoreMid, "mid");
         String rawScoreHigh = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
         Integer scoreHigh = wholeNumber(rawScoreHigh, "high");
+        // the score log switch: on or blank (not dated)
+        String rawScoreLog = request == null || request.scoreLog() == null ? null : request.scoreLog().trim();
+        if (rawScoreLog != null && !rawScoreLog.isEmpty() && !"on".equals(rawScoreLog)) {
+            throw new InvalidSheetRequestException("Enter the score log as on, or leave it blank.");
+        }
         // the proof kinds: a comma separated list of receipt and photo (blank: none; not dated)
         String rawProofKinds = request == null || request.proofKinds() == null ? null : request.proofKinds().trim();
         java.util.List<String> proofKinds = new java.util.ArrayList<>();
@@ -521,6 +526,12 @@ public class SaveSettings {
             store.setWholeSetting(sheet, SettingsStore.SCORE_HIGH, scoreHigh);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_HIGH
                     + " value=" + (scoreHigh == null ? "" : String.valueOf(scoreHigh)));
+        }
+        // the score log only decides what a change of the sheet's today writes: it moves no figure
+        if (rawScoreLog != null) {
+            store.setScoreLog(sheet, !rawScoreLog.isEmpty());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_LOG
+                    + " value=" + rawScoreLog);
         }
         // the proof kinds only decide which proofs a settle needs: they move no figure, so no roll-up lines follow
         if (rawProofKinds != null) {

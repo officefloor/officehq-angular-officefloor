@@ -34,7 +34,19 @@ public class Rollup {
      * A person's figures: claimed (two decimals), due-total (two decimals, or n/a) and overdue-total (two
      * decimals: the dues, late charges included, of their counted claims that are overdue; not capped).
      */
-    public record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    public record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) {
+        public Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+            this(name, claimed, dueTotal, overdueTotal, 0);
+        }
+    }
+
+    /**
+     * A person's score: their settled figures (uncapped) as money divided by 100, minus 5 for every overdue
+     * claim that counts, rounded half to even to a whole number.
+     */
+    static int score(BigDecimal settled, int overdueCount) {
+        return settled.divide(BigDecimal.valueOf(100)).subtract(BigDecimal.valueOf(5L * overdueCount))
+                .setScale(0, RoundingMode.HALF_EVEN).intValueExact();
     }
 
     /** The sheet's figures at one moment, people by id in list order. */
@@ -176,6 +188,8 @@ public class Rollup {
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            BigDecimal settled = BigDecimal.ZERO.setScale(2);
+            int overdueCount = 0;
             boolean anyFigure = false;
             for (Claim c : claimList) {
                 if (c.personId() != p.id()) {
@@ -191,6 +205,12 @@ public class Rollup {
                 String grade = GradeFrom.on(p.grades(), c.date());
                 BigDecimal figure = ctx.due(c, grade, ctx.ratesOf(c));
                 String overdueFrom = ctx.overdueFrom(c, grade);
+                if (overdue(c, overdueFrom, today)) {
+                    overdueCount++;
+                }
+                if (figure != null && ClaimStatus.SETTLED.equals(c.status())) {
+                    settled = settled.add(figure.setScale(2, RoundingMode.HALF_EVEN));
+                }
                 if (figure != null) {
                     due = due.add(figure);
                     anyFigure = true;
@@ -207,7 +227,8 @@ public class Rollup {
             if (!na) {
                 dueFigures.add(due);
             }
-            figures.put(p.id(), new Figures(p.name(), text(claimed), na ? "n/a" : text(due), text(overdue)));
+            figures.put(p.id(), new Figures(p.name(), text(claimed), na ? "n/a" : text(due), text(overdue),
+                    score(settled, overdueCount)));
         }
         return new Snapshot(figures, text(claimedTotal), text(trimmedSum(dueFigures)),
                 text(trimmedSum(overdueFigures)));

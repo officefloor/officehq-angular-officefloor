@@ -70,6 +70,8 @@ public class SettingsStore {
     public static final String SCORE_MID = "score-mid";
     /** The score at or above which a person's band is HIGH (whole number); blank: none (not dated). */
     public static final String SCORE_HIGH = "score-high";
+    /** The score log switch: on writes a SCORE line per person when the sheet's today changes; blank: off (not dated). */
+    public static final String SCORE_LOG = "score-log";
     /** The kinds of proof a claim above the proof threshold needs one of each (comma separated); blank: none. Not dated. */
     public static final String PROOF_KINDS = "proof-kinds";
     /** The grade a person added by the quick-add bar, or by an import line with a blank grade, is given;
@@ -155,7 +157,8 @@ public class SettingsStore {
                 proofKinds(sheetId).isEmpty() ? null : String.join(",", proofKinds(sheetId)),
                 defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
                 gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
-                wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH));
+                wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH),
+                scoreLog(sheetId) ? "on" : null);
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -529,6 +532,19 @@ public class SettingsStore {
     public void setDefaultGrade(String sheetId, String grade) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, DEFAULT_GRADE, grade == null || grade.isEmpty() ? null : grade);
+    }
+
+    /** Whether the score log switch is on. */
+    public boolean scoreLog(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, SCORE_LOG);
+        return !found.isEmpty() && "on".equals(found.get(0));
+    }
+
+    public void setScoreLog(String sheetId, boolean on) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, SCORE_LOG, on ? "on" : null);
     }
 
     /** An undated whole-number setting as stored; null when blank (none). */

@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * PUT /api/sheets/{sheetId}/today: first audit one SNAPSHOT line per person (list order) with their
+ * PUT /api/sheets/{sheetId}/today: first, with the score log on, audit one SCORE line per person (list order)
+ * with their score on the day being left; then audit one SNAPSHOT line per person (list order) with their
  * due-total on the day being left; then store the sheet's new today; when the sheet has grace days, close
  * (in order of their to-dates, as a close by hand would) every open period whose to-date plus the grace
  * days is before the new today; release every claim lock on the sheet, auditing each with auto=yes; then audit the figures the change moved
@@ -32,6 +33,12 @@ public class SaveToday {
         String by = SignedInUser.name(user);
         Rollup.Snapshot before = rollup.snapshot(id);
         LocalDate dayLeft = store.today(id);
+        // with the score log on: one SCORE per person, in list order, with the score on the day being left
+        if (settings.scoreLog(id)) {
+            for (Rollup.Figures f : before.people().values()) {
+                audit.record("SCORE sheet=" + id + " by=" + by + " name=" + f.name() + " score=" + f.score());
+            }
+        }
         // one SNAPSHOT per person, in list order, with the due-total on the day being left
         for (Rollup.Figures f : before.people().values()) {
             audit.record("SNAPSHOT sheet=" + id + " by=" + by + " name=" + f.name() + " due-total=" + f.dueTotal());
