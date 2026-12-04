@@ -89,7 +89,7 @@ export interface PeriodTotal {
       </form>
       <table data-testid="period-list">
         <thead>
-          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (t of totals(); track t.period.name) {
@@ -101,6 +101,7 @@ export interface PeriodTotal {
               <td data-testid="period-closed">{{ t.period.soft ? 'soft' : t.period.closed ? 'yes' : 'no' }}</td>
               <td data-testid="period-fy">{{ fyOf(t.period) }}</td>
               <td data-testid="period-cap">{{ t.period.cap ?? '' }}</td>
+              <td data-testid="period-locked">{{ t.period.locked ? 'yes' : 'no' }}</td>
               <td>
                 @if (!t.period.closed || t.period.soft) {
                   <button type="button" data-testid="period-close" (click)="close(t.period)">
@@ -112,6 +113,12 @@ export interface PeriodTotal {
                 </button>
                 <button type="button" data-testid="period-reopen" (click)="reopen(t.period)">
                   Reopen<span class="visually-hidden"> period {{ t.period.name }}</span>
+                </button>
+                <button type="button" data-testid="period-lock" (click)="lock(t.period)">
+                  Lock<span class="visually-hidden"> period {{ t.period.name }}</span>
+                </button>
+                <button type="button" data-testid="period-unlock" (click)="unlock(t.period)">
+                  Unlock<span class="visually-hidden"> period {{ t.period.name }}</span>
                 </button>
                 @if (rowError()?.name === t.period.name) {
                   <p role="alert" data-testid="period-error">{{ rowError()?.text }}</p>
@@ -255,7 +262,15 @@ export class Periods {
     this.act(period, 'reopen');
   }
 
-  private act(period: Period, action: 'close' | 'soft-close' | 'reopen'): void {
+  protected lock(period: Period): void {
+    this.act(period, 'lock');
+  }
+
+  protected unlock(period: Period): void {
+    this.act(period, 'unlock');
+  }
+
+  private act(period: Period, action: 'close' | 'soft-close' | 'reopen' | 'lock' | 'unlock'): void {
     this.rowError.set(null);
     const sheet = this.session.sheetId();
     if (!sheet) {
@@ -269,7 +284,11 @@ export class Periods {
         ? this.api.close(sheet, period.name)
         : action === 'soft-close'
           ? this.api.softClose(sheet, period.name)
-          : this.api.reopen(sheet, period.name);
+          : action === 'lock'
+            ? this.api.lock(sheet, period.name)
+            : action === 'unlock'
+              ? this.api.unlock(sheet, period.name)
+              : this.api.reopen(sheet, period.name);
     call.subscribe({
       next: (changed) => {
         this.closing.delete(period.name);

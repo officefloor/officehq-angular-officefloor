@@ -21,6 +21,8 @@ export interface Period {
   cap?: number | null;
   /** Each person's opening figure pasted for it, by person id (absent: none); adds to their carried figure. */
   openings?: Readonly<Record<string, string>>;
+  /** Whether a steward has locked the period: a locked period cannot be reopened. */
+  locked?: boolean;
 }
 
 /** The body of adding a period: its cap as typed (a whole number, blank for none). */
@@ -78,6 +80,16 @@ export class PeriodsApi {
   /** Paste opening balances (lines of name,period,amount), all or none: how many lines went through. */
   importOpenings(sheetId: string, text: string): Observable<{ count: number }> {
     return this.http.post<{ count: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/openings`, { text });
+  }
+
+  /** Lock a period (stewards only): it cannot be reopened until unlocked. */
+  lock(sheetId: string, name: string): Observable<Period> {
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/lock`, {});
+  }
+
+  /** Unlock a locked period (stewards only). */
+  unlock(sheetId: string, name: string): Observable<Period> {
+    return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/unlock`, {});
   }
 
   /** Reopen a closed period (stewards only), making its due-total live again. */

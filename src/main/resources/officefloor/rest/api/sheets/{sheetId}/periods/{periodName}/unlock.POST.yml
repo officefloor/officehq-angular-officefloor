@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: unlock
+unlock:
+  class: net.officefloor.hq.app.period.UnlockPeriod
+  govern: [ transaction ]

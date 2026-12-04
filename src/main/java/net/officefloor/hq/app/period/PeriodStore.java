@@ -36,9 +36,9 @@ public class PeriodStore {
         java.util.Map<String, java.util.Map<Long, String>> openings = openings(sheetId);
         return periods.stream().map(p -> p.closed() && fixed.containsKey(p.name())
                 ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()), p.soft(), p.cap(),
-                        carried.get(p.name()), openings.getOrDefault(p.name(), java.util.Map.of()))
+                        carried.get(p.name()), openings.getOrDefault(p.name(), java.util.Map.of()), p.locked())
                 : new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), p.personTotals(), p.soft(), p.cap(),
-                        p.personCarried(), openings.getOrDefault(p.name(), java.util.Map.of()))).toList();
+                        p.personCarried(), openings.getOrDefault(p.name(), java.util.Map.of()), p.locked())).toList();
     }
 
     /** Each period's opening figures by person id (two decimals), by period name. */
@@ -61,14 +61,14 @@ public class PeriodStore {
         }
     }
 
-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft, cap";
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft, cap, locked";
 
     private static Period row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(5);
         return new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
                 total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of(), rs.getBoolean(6),
-                rs.getObject(7) == null ? null : rs.getInt(7), null, java.util.Map.of());
+                rs.getObject(7) == null ? null : rs.getInt(7), null, java.util.Map.of(), rs.getBoolean(8));
     }
 
     /** The period, locked for closing; refused when there is no such period or it is already closed. */
@@ -113,7 +113,7 @@ public class PeriodStore {
             carried.put(id, c.toPlainString());
         }
         return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown, soft,
-                period.cap(), carried, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()));
+                period.cap(), carried, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()), period.locked());
     }
 
     /** The period, locked for reopening; refused when there is no such period or it is not closed. */
@@ -126,7 +126,34 @@ public class PeriodStore {
         if (!found.get(0).closed()) {
             throw new InvalidSheetRequestException("Period " + name + " is not closed.");
         }
+        if (found.get(0).locked()) {
+            throw new InvalidSheetRequestException("Period " + name + " is locked: unlock it before reopening.");
+        }
         return found.get(0);
+    }
+
+    /**
+     * The period, locked for locking (locking: true) or unlocking (false); refused when there is no such
+     * period, or it is already locked (or, unlocking, not locked).
+     */
+    public Period lockForLocking(String sheetId, String name, boolean locking) throws InvalidSheetRequestException {
+        List<Period> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND name = ? FOR UPDATE",
+                PeriodStore::row, sheetId, name);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException("No such period on this sheet.");
+        }
+        Period p = found.get(0);
+        if (p.locked() == locking) {
+            throw new InvalidSheetRequestException("Period " + name + (locking ? " is already locked." : " is not locked."));
+        }
+        return p;
+    }
+
+    /** Set a period's locked flag; answers it as the screen sees it. */
+    public Period setLocked(String sheetId, Period period, boolean locked) {
+        jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND name = ?", locked, sheetId, period.name());
+        return list(sheetId).stream().filter(p -> p.name().equals(period.name())).findFirst()
+                .orElse(period.withLocked(locked));
     }
 
     /** Mark a period open again: its due-total is live once more. */
@@ -135,7 +162,7 @@ public class PeriodStore {
                 period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
         return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap(),
-                null, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()));
+                null, openings(sheetId).getOrDefault(period.name(), java.util.Map.of()), false);
     }
 
     /**
@@ -212,7 +239,7 @@ public class PeriodStore {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap) VALUES (?, ?, ?, ?, ?)", sheetId,
                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()), fields.cap());
         return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of(), false,
-                fields.cap(), null, java.util.Map.of());
+                fields.cap(), null, java.util.Map.of(), false);
     }
 
     /** Remove every period (test reset). */
