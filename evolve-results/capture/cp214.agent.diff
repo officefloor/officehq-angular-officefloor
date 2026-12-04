@@ -1,0 +1,310 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index b14670924..9753e49c3 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -104,6 +104,8 @@ export interface Settings {
+   scoreHigh?: string | null;
+   /** The score log switch (on; not dated); null: off (blank). */
+   scoreLog?: string | null;
++  /** The maximum of OPEN or PENDING claims per person (whole number; not dated); null: none (blank). */
++  maxOpen?: string | null;
+   /** The proof kinds (a comma separated list of receipt and photo; not dated); null: none. */
+   proofKinds?: string | null;
+   /** The default grade (A, B or C; not dated) a quick-added person, or an imported line with a blank grade, takes; null: blank (A). */
+@@ -191,6 +193,8 @@ export interface SettingsChange {
+   scoreHigh?: string | null;
+   /** The score log switch (on; not dated); null: off (blank). */
+   scoreLog?: string | null;
++  /** The maximum of OPEN or PENDING claims per person (whole number; not dated); null: none (blank). */
++  maxOpen?: string | null;
+   /** The proof kinds (a comma separated list of receipt and photo; blank: none); null: left as it is. */
+   proofKinds?: string | null;
+   /** The default grade (A, B or C; blank: A); null: left as it is. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index eeb4629c4..a22ecf48c 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -12,7 +12,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+ const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
+ const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
++const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, maxOpen: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
+ const GRADE_TERMS = ['A', 'B', 'C'] as const;
+ type Grade = (typeof GRADE_TERMS)[number];
+ /** The settings recorded from a from-date. */
+@@ -249,6 +249,15 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+           (focus)="scoreLogDirty = true"
+           (input)="scoreLog.set(asValue($event)); scoreLogDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-max-open">Maximum open claims per person (whole number; opening one more OPEN or PENDING claim is refused; blank: none)</label>
++        <input
++          id="setting-max-open"
++          data-testid="setting-max-open"
++          inputmode="numeric"
++          [value]="maxOpen()"
++          (focus)="maxOpenDirty = true"
++          (input)="maxOpen.set(asValue($event)); maxOpenDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label>
+         <input
+           id="setting-proof-kinds"
+@@ -413,6 +422,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+       <p>Score mid threshold: <strong data-testid="setting-score-mid-current">{{ current().scoreMid ?? '' }}</strong></p>
+       <p>Score high threshold: <strong data-testid="setting-score-high-current">{{ current().scoreHigh ?? '' }}</strong></p>
+       <p>Score log: <strong data-testid="setting-score-log-current">{{ current().scoreLog ?? '' }}</strong></p>
++      <p>Maximum open claims per person: <strong data-testid="setting-max-open-current">{{ current().maxOpen ?? '' }}</strong></p>
+       <p>Proof kinds: <strong data-testid="setting-proof-kinds-current">{{ current().proofKinds ?? '' }}</strong></p>
+       <p>Default grade: <strong data-testid="setting-default-grade-current">{{ current().defaultGrade ?? '' }}</strong></p>
+       <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{{ current().fiscalStartMonth }}</strong></p>
+@@ -565,6 +575,7 @@ export class Settings {
+   protected readonly scoreMid = signal('');
+   protected readonly scoreHigh = signal('');
+   protected readonly scoreLog = signal('');
++  protected readonly maxOpen = signal('');
+   protected readonly proofKinds = signal('');
+   protected readonly defaultGrade = signal('');
+   protected readonly fiscalStartMonth = signal('1');
+@@ -600,6 +611,7 @@ export class Settings {
+   protected scoreMidDirty = false;
+   protected scoreHighDirty = false;
+   protected scoreLogDirty = false;
++  protected maxOpenDirty = false;
+   protected proofKindsDirty = false;
+   protected defaultGradeDirty = false;
+   protected fiscalStartMonthDirty = false;
+@@ -661,6 +673,7 @@ export class Settings {
+       [this.scoreMid, () => this.scoreMidDirty, () => (this.scoreMidDirty = true)],
+       [this.scoreHigh, () => this.scoreHighDirty, () => (this.scoreHighDirty = true)],
+       [this.scoreLog, () => this.scoreLogDirty, () => (this.scoreLogDirty = true)],
++      [this.maxOpen, () => this.maxOpenDirty, () => (this.maxOpenDirty = true)],
+       [this.proofKinds, () => this.proofKindsDirty, () => (this.proofKindsDirty = true)],
+       [this.defaultGrade, () => this.defaultGradeDirty, () => (this.defaultGradeDirty = true)],
+       [this.fiscalStartMonth, () => this.fiscalStartMonthDirty, () => (this.fiscalStartMonthDirty = true)],
+@@ -747,6 +760,8 @@ export class Settings {
+     this.scoreHighDirty = false;
+     this.scoreLog.set(s.scoreLog ?? '');
+     this.scoreLogDirty = false;
++    this.maxOpen.set(s.maxOpen ?? '');
++    this.maxOpenDirty = false;
+     this.session.setScoreThresholds(s.scoreMid ?? null, s.scoreHigh ?? null);
+     this.proofKinds.set(s.proofKinds ?? '');
+     this.proofKindsDirty = false;
+@@ -972,6 +987,11 @@ export class Settings {
+       this.settingsError.set('Enter the score log as on, or leave it blank.');
+       return;
+     }
++    const maxOpen = this.maxOpen().trim();
++    if (this.maxOpenDirty && maxOpen && !/^\d{1,9}$/.test(maxOpen)) {
++      this.settingsError.set('Enter the maximum of open claims as a whole number (0 or more), or leave it blank.');
++      return;
++    }
+     const proofKinds = this.proofKinds().trim();
+     if (this.proofKindsDirty && proofKinds && !proofKinds.split(',').every((k) => k.trim() === 'receipt' || k.trim() === 'photo')) {
+       this.settingsError.set('Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank.');
+@@ -1043,7 +1063,7 @@ export class Settings {
+     const permTouched = Object.keys(permissions).length > 0;
+     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
+     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
+-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
++      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.maxOpenDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
+       && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
+     this.savingSettings = true;
+     this.api.save(sheet, {
+@@ -1097,6 +1117,7 @@ export class Settings {
+       scoreMid: this.scoreMidDirty ? scoreMid : null,
+       scoreHigh: this.scoreHighDirty ? scoreHigh : null,
+       scoreLog: this.scoreLogDirty ? scoreLog : null,
++      maxOpen: this.maxOpenDirty ? maxOpen : null,
+       proofKinds: this.proofKindsDirty ? proofKinds : null,
+       defaultGrade: this.defaultGradeDirty ? defaultGrade : null,
+       clerkLimitA: limitChange('A'),
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index 226d677ab..acb8b5a36 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -64,6 +64,7 @@ public class BulkOpenClaims {
+                 periods.refuseIfClosed(sheet, java.time.LocalDate.parse(c.dueBy()));
+                 if (ClaimStatus.DRAFT.equals(c.status())) {
+                     periods.refuseIfCapped(sheet, c.personId(), java.time.LocalDate.parse(c.dueBy()));
++                    settings.refuseIfAtMaxOpen(sheet, c.personId());
+                 }
+                 before = rollup.snapshot(sheet);
+                 ClaimStore.Changed change = store.changeStatus(sheet, c.id(), transition, by);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index f6ec4b303..810679bda 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -26,6 +26,7 @@ public class ChangeClaimStatus {
+             net.officefloor.hq.app.person.WatchStore watches,
+             net.officefloor.hq.app.voidreason.VoidReasonStore voidReasons,
+             net.officefloor.hq.app.asof.AsOfHistory history, net.officefloor.hq.app.sheet.SheetStore sheets,
++            net.officefloor.hq.app.settings.SettingsStore settings,
+             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
+@@ -80,6 +81,7 @@ public class ChangeClaimStatus {
+             periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
+             if (action.equals("open") && ClaimStatus.DRAFT.equals(existing.status())) {
+                 periods.refuseIfCapped(sheet, existing.personId(), java.time.LocalDate.parse(existing.dueBy()));
++                settings.refuseIfAtMaxOpen(sheet, existing.personId());
+             }
+         }
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java b/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java
+index 17abdc804..a72461d13 100644
+--- a/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/paste/PasteClaims.java
+@@ -131,7 +131,7 @@ public class PasteClaims {
+                 List<Claim> opened = new ArrayList<>();
+                 for (Planned p : planned) {
+                     try {
+-                        opened.add(goThrough(sheet, by, p, claims, periods, locks, audit, rollup));
++                        opened.add(goThrough(sheet, by, p, claims, periods, settings, locks, audit, rollup));
+                     } catch (InvalidSheetRequestException e) {
+                         throw new Refused(new InvalidSheetRequestException("Line " + p.number() + ": " + e.getMessage()));
+                     }
+@@ -146,7 +146,7 @@ public class PasteClaims {
+ 
+     /** Add (or edit) one line's claim and open it as the open button would; its records, then the roll-up's. */
+     private static Claim goThrough(String sheet, String by, Planned p, ClaimStore claims, PeriodStore periods,
+-            ClaimLockStore locks, Audit audit, Rollup rollup) throws InvalidSheetRequestException {
++            net.officefloor.hq.app.settings.SettingsStore settings, ClaimLockStore locks, Audit audit, Rollup rollup) throws InvalidSheetRequestException {
+         String name = p.person().name();
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         Claim claim;
+@@ -176,6 +176,7 @@ public class PasteClaims {
+         LocalDate dueBy = LocalDate.parse(claim.dueBy());
+         periods.refuseIfClosed(sheet, dueBy);
+         periods.refuseIfCapped(sheet, claim.personId(), dueBy);
++        settings.refuseIfAtMaxOpen(sheet, claim.personId());
+         ClaimStatus.Transition opening = ClaimStatus.opening();
+         ClaimStore.Changed change = claims.changeStatus(sheet, claim.id(), opening, by);
+         Claim opened = change.after();
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+index 9d3159b94..85676ebdd 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+@@ -324,6 +324,15 @@ public class SaveSettings {
+         Integer scoreMid = wholeNumber(rawScoreMid, "mid");
+         String rawScoreHigh = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
+         Integer scoreHigh = wholeNumber(rawScoreHigh, "high");
++        // the maximum of open claims per person: a whole number (blank: none; not dated)
++        String rawMaxOpen = request == null || request.maxOpen() == null ? null : request.maxOpen().trim();
++        Integer maxOpen = null;
++        if (rawMaxOpen != null && !rawMaxOpen.isEmpty()) {
++            if (!rawMaxOpen.matches("\\d{1,9}")) {
++                throw new InvalidSheetRequestException("Enter the maximum of open claims as a whole number (0 or more), or leave it blank.");
++            }
++            maxOpen = Integer.parseInt(rawMaxOpen);
++        }
+         // the score log switch: on or blank (not dated)
+         String rawScoreLog = request == null || request.scoreLog() == null ? null : request.scoreLog().trim();
+         if (rawScoreLog != null && !rawScoreLog.isEmpty() && !"on".equals(rawScoreLog)) {
+@@ -533,6 +542,12 @@ public class SaveSettings {
+             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_LOG
+                     + " value=" + rawScoreLog);
+         }
++        // the maximum of open claims only decides which later openings are refused: it moves no figure
++        if (rawMaxOpen != null) {
++            store.setWholeSetting(sheet, SettingsStore.MAX_OPEN, maxOpen);
++            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.MAX_OPEN
++                    + " value=" + (maxOpen == null ? "" : String.valueOf(maxOpen)));
++        }
+         // the proof kinds only decide which proofs a settle needs: they move no figure, so no roll-up lines follow
+         if (rawProofKinds != null) {
+             store.setProofKinds(sheet, proofKinds);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Settings.java b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+index 351a6b96a..e346af25b 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Settings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.settings;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none), and the entry date (yyyy-mm-dd; null: off — a new claim defaults to the sheet's today), and each grade's grace days in force on the sheet's today (whole days; null: none), and each grade's own proof threshold in force on the sheet's today (two decimals; null: none — the sheet's applies), and the pot (two decimals; null: none; not dated), and the parent sheet id (null: none; not dated), and the fiscal year start month (1 to 12; 1 unless set; not dated), and the alert threshold (two decimals; null: off; not dated), and the rounding mode in force on the sheet's today (half-up or half-even; null: none), and the review threshold in force on the sheet's today (two decimals; null: none), and the escalation gap (whole days; null: off; not dated), and the review SLA (whole days; null: none; not dated), and the proof kinds (a comma separated list of receipt and photo; null: none; not dated), and the default grade (A, B or C; null: blank, which means A; not dated), and each grade's own clerk limit in force on the sheet's today (two decimals; null: none — the sheet's applies), and the score thresholds, mid and high (whole numbers; null: none; not dated), and the score log switch (on; null: off; not dated). */
++/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none), and the entry date (yyyy-mm-dd; null: off — a new claim defaults to the sheet's today), and each grade's grace days in force on the sheet's today (whole days; null: none), and each grade's own proof threshold in force on the sheet's today (two decimals; null: none — the sheet's applies), and the pot (two decimals; null: none; not dated), and the parent sheet id (null: none; not dated), and the fiscal year start month (1 to 12; 1 unless set; not dated), and the alert threshold (two decimals; null: off; not dated), and the rounding mode in force on the sheet's today (half-up or half-even; null: none), and the review threshold in force on the sheet's today (two decimals; null: none), and the escalation gap (whole days; null: off; not dated), and the review SLA (whole days; null: none; not dated), and the proof kinds (a comma separated list of receipt and photo; null: none; not dated), and the default grade (A, B or C; null: blank, which means A; not dated), and each grade's own clerk limit in force on the sheet's today (two decimals; null: none — the sheet's applies), and the score thresholds, mid and high (whole numbers; null: none; not dated), and the score log switch (on; null: off; not dated), and the maximum of OPEN or PENDING claims a person may have (whole number; null: none; not dated). */
+ public record Settings(List<Role> roles, String clerkLimit, String floor, String terms, String latePct,
+         String policyDate, String periodNumberingFrom, String termsA, String termsB, String termsC, String cap, String proofThreshold,
+         java.util.Map<String, List<SettingsStore.DatedValue>> dated,
+@@ -11,5 +11,5 @@ public record Settings(List<Role> roles, String clerkLimit, String floor, String
+         String proofThresholdA, String proofThresholdB, String proofThresholdC, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+         String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh, String scoreLog) {
++        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index ceeaa4991..9fc4fd4d0 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. The entry date (yyyy-mm-dd; blank: off). Each grade's grace days (whole days; blank: none) and their from-dates. Each grade's own proof threshold (two decimals; blank: none) and their from-dates. The pot (two decimals; blank: none; not dated). The parent sheet id (blank: none; not dated). The fiscal year start month (1 to 12; not dated). The alert threshold (two decimals; blank: off; not dated). The rounding mode (half-up or half-even; blank: none) and its from-date. The review threshold (blank: none) and its from-date. The escalation gap (whole days; blank: off; not dated). The review SLA (whole days; blank: none; not dated). The proof kinds (a comma separated list of receipt and photo; blank: none; not dated). The default grade (A, B or C; blank: A; not dated). Each grade's own clerk limit (two decimals; blank: none) and their from-dates. The score thresholds, mid and high (whole numbers; blank: none; not dated). The score log switch (on; blank: off; not dated). */
++/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. The entry date (yyyy-mm-dd; blank: off). Each grade's grace days (whole days; blank: none) and their from-dates. Each grade's own proof threshold (two decimals; blank: none) and their from-dates. The pot (two decimals; blank: none; not dated). The parent sheet id (blank: none; not dated). The fiscal year start month (1 to 12; not dated). The alert threshold (two decimals; blank: off; not dated). The rounding mode (half-up or half-even; blank: none) and its from-date. The review threshold (blank: none) and its from-date. The escalation gap (whole days; blank: off; not dated). The review SLA (whole days; blank: none; not dated). The proof kinds (a comma separated list of receipt and photo; blank: none; not dated). The default grade (A, B or C; blank: A; not dated). Each grade's own clerk limit (two decimals; blank: none) and their from-dates. The score thresholds, mid and high (whole numbers; blank: none; not dated). The score log switch (on; blank: off; not dated). The maximum of open claims per person (whole number; blank: none; not dated). */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         String termsA, String termsB, String termsC, String cap,
+         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
+@@ -13,5 +13,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
+         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+         String clerkLimitA, String clerkLimitB, String clerkLimitC,
+-        String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom, String scoreMid, String scoreHigh, String scoreLog) {
++        String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 0ecce36bf..73d620e4f 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -72,6 +72,8 @@ public class SettingsStore {
+     public static final String SCORE_HIGH = "score-high";
+     /** The score log switch: on writes a SCORE line per person when the sheet's today changes; blank: off (not dated). */
+     public static final String SCORE_LOG = "score-log";
++    /** The most OPEN or PENDING claims a person may have; opening one more is refused (whole number); blank: none (not dated). */
++    public static final String MAX_OPEN = "max-open";
+     /** The kinds of proof a claim above the proof threshold needs one of each (comma separated); blank: none. Not dated. */
+     public static final String PROOF_KINDS = "proof-kinds";
+     /** The grade a person added by the quick-add bar, or by an import line with a blank grade, is given;
+@@ -158,7 +160,7 @@ public class SettingsStore {
+                 defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
+                 gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
+                 wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH),
+-                scoreLog(sheetId) ? "on" : null);
++                scoreLog(sheetId) ? "on" : null, wholeSetting(sheetId, MAX_OPEN));
+     }
+ 
+     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
+@@ -561,6 +563,32 @@ public class SettingsStore {
+                 + "VALUES (?, ?, ?)", sheetId, key, value == null ? null : String.valueOf(value));
+     }
+ 
++    /** The maximum of OPEN or PENDING claims per person; null when blank (none). */
++    public Integer maxOpen(String sheetId) {
++        String v = wholeSetting(sheetId, MAX_OPEN);
++        return v == null ? null : Integer.valueOf(v);
++    }
++
++    /**
++     * Refuse opening one more claim of the person when the sheet has a maximum of open claims and the person
++     * already has that many OPEN or PENDING claims (the person's row is locked so two opens at once wait for each other).
++     */
++    public void refuseIfAtMaxOpen(String sheetId, long personId)
++            throws net.officefloor.hq.app.sheet.InvalidSheetRequestException {
++        Integer max = maxOpen(sheetId);
++        if (max == null) {
++            return;
++        }
++        jdbc.query("SELECT id FROM person WHERE sheet_id = ? AND id = ? FOR UPDATE", (rs, i) -> rs.getLong(1),
++                sheetId, personId);
++        Integer open = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
++                + "AND status IN ('OPEN', 'PENDING')", Integer.class, sheetId, personId);
++        if (open != null && open >= max) {
++            throw new net.officefloor.hq.app.sheet.InvalidSheetRequestException(
++                    "This person already has " + open + " open claims: the sheet allows at most " + max + ".");
++        }
++    }
++
+     /** The review SLA (whole days); null when blank (none). */
+     public Integer reviewSla(String sheetId) {
+         List<String> found = jdbc.query(
