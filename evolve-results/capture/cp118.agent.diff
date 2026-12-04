@@ -1,0 +1,394 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates-api.ts b/src/main/frontend/src/app/features/rates/rates-api.ts
+index 367210bc6..b20421844 100644
+--- a/src/main/frontend/src/app/features/rates/rates-api.ts
++++ b/src/main/frontend/src/app/features/rates/rates-api.ts
+@@ -30,6 +30,12 @@ export interface RatePreview {
+   diff: string;
+ }
+ 
++/** What a rate import set: how many, and each rate as set, in order. */
++export interface RateImportResult {
++  set: number;
++  rates: Rate[];
++}
++
+ /** The rates endpoints of a sheet. */
+ @Injectable({ providedIn: 'root' })
+ export class RatesApi {
+@@ -47,6 +53,11 @@ export class RatesApi {
+     return this.http.put<Rate>(this.base(sheetId), rate);
+   }
+ 
++  /** Set every pasted line of grade,rate,from,to in order, or none when any line is refused. */
++  importRates(sheetId: string, text: string): Observable<RateImportResult> {
++    return this.http.post<RateImportResult>(`${this.base(sheetId)}/import`, { text });
++  }
++
+   /** How many open or pending claims of a grade would change due under a candidate rate; nothing is saved. */
+   preview(sheetId: string, grade: string, rate: string): Observable<RatePreview> {
+     return this.http.post<RatePreview>(`${this.base(sheetId)}/preview`, { grade, rate, from: '', to: '' });
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index a0bccda53..4ccafe1fb 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -52,6 +52,23 @@ import { Rate, RatePreview, RatesApi, rateOn, validFrom, validRate } from './rat
+           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
+         }
+       </form>
++      <form data-testid="rate-import-form" aria-label="Import rates" (submit)="importSubmit($event)">
++        <label for="import-rates">Import rates (one per line: grade,rate,from,to; from and to may be left out)</label>
++        <textarea
++          id="import-rates"
++          data-testid="import-rates"
++          rows="4"
++          [value]="importText()"
++          (input)="importText.set(asValue($event)); importError.set(null)"
++        ></textarea>
++        <button type="submit" data-testid="import-rates-submit">Import rates</button>
++        @if (importSet() !== null) {
++          <span role="status">Set: <strong data-testid="import-rates-set">{{ importSet() }}</strong></span>
++        }
++        @if (importError(); as err) {
++          <p role="alert" data-testid="import-rates-error">{{ err }}</p>
++        }
++      </form>
+       <form data-testid="rate-preview-form" (submit)="runPreview($event)">
+         <label for="rate-preview-grade">Preview grade</label>
+         <select
+@@ -148,6 +165,11 @@ export class Rates {
+   protected readonly preview = signal<RatePreview | null>(null);
+   protected readonly previewError = signal<string | null>(null);
+   private previewBusy = false;
++  protected readonly importText = signal('');
++  /** How many the last import set (null: none shown, e.g. while an import runs). */
++  protected readonly importSet = signal<number | null>(null);
++  protected readonly importError = signal<string | null>(null);
++  private importBusy = false;
+ 
+   constructor() {
+     // a preview is of the rates and claims as they were: reloaded or changed rates clear it
+@@ -244,4 +266,32 @@ export class Rates {
+       },
+     });
+   }
++
++  /** Import: a rate per line, all set in order or none (the refusal shows on the box). */
++  protected importSubmit(event: Event): void {
++    event.preventDefault();
++    if (this.importBusy) return;
++    this.importSet.set(null);
++    this.importError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.importError.set('Load a sheet first.');
++      return;
++    }
++    this.importBusy = true;
++    this.api.importRates(sheet, this.importText()).subscribe({
++      next: (r) => {
++        this.importBusy = false;
++        if (this.session.sheetId() !== sheet) return;
++        for (const rate of r.rates) this.saved.emit(rate);
++        this.importText.set('');
++        this.importSet.set(r.set);
++      },
++      error: (e: unknown) => {
++        this.importBusy = false;
++        if (this.session.sheetId() !== sheet) return;
++        this.importError.set(errorText(e));
++      },
++    });
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ImportRates.java b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+new file mode 100644
+index 000000000..1330aec30
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.rate;
++
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * POST /api/sheets/{sheetId}/rates/import: set every imported rate, in order, exactly as the rate
++ * form would (replacing a rate for the same grade and from-date, audited and rolled up the same).
++ * Every line was checked first: when any is refused, nothing is written.
++ */
++public class ImportRates {
++    public void importRates(@PathVariable("sheetId") String sheetId, @Val RateImportLines lines, RateStore store,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
++            ObjectResponse<RateImportResult> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        String by = SignedInUser.name(user);
++        List<Rate> done = new ArrayList<>();
++        for (RateFields fields : lines.rates()) {
++            Rollup.Snapshot before = rollup.snapshot(sheet);
++            Rate saved = store.set(sheet, fields);
++            audit.record(RateRules.audited(sheet, by, saved));
++            rollup.report(sheet, by, before);
++            done.add(saved);
++        }
++        response.send(new RateImportResult(done.size(), done));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateImportLines.java b/src/main/java/net/officefloor/hq/app/rate/RateImportLines.java
+new file mode 100644
+index 000000000..4fcf6390b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateImportLines.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.rate;
++
++import java.util.List;
++
++/** The imported rates, in the order of their lines, each checked by the rate form's rules. */
++public record RateImportLines(List<RateFields> rates) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateImportRequest.java b/src/main/java/net/officefloor/hq/app/rate/RateImportRequest.java
+new file mode 100644
+index 000000000..8f6577f36
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateImportRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.rate;
++
++/** Body of a rate import: lines of grade,rate,from,to (from and to may be absent or blank). */
++public record RateImportRequest(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateImportResult.java b/src/main/java/net/officefloor/hq/app/rate/RateImportResult.java
+new file mode 100644
+index 000000000..1178774e0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateImportResult.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.rate;
++
++import java.util.List;
++
++/** What a rate import set: how many, and each rate as set, in order. */
++public record RateImportResult(int set, List<Rate> rates) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRules.java b/src/main/java/net/officefloor/hq/app/rate/RateRules.java
+new file mode 100644
+index 000000000..ab2827416
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRules.java
+@@ -0,0 +1,66 @@
++package net.officefloor.hq.app.rate;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import java.util.Set;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++
++/** The rate form's rules, shared by the form and the rate import. */
++public final class RateRules {
++    private RateRules() {
++    }
++
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final Pattern RATE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
++    private static final BigDecimal MAX = new BigDecimal("100");
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    /** The rate form's rules: the checked fields, or refused with the form's message. */
++    public static RateFields check(RateRequest request) throws InvalidSheetRequestException {
++        String grade = request == null || request.grade() == null ? "" : request.grade().trim().toUpperCase();
++        if (!GRADES.contains(grade)) {
++            throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
++        }
++        String rate = request.rate() == null ? "" : request.rate().trim();
++        if (rate.isEmpty()) {
++            throw new InvalidSheetRequestException("Enter a rate.");
++        }
++        if (!RATE.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
++            throw new InvalidSheetRequestException("Enter a rate from 0.00 to 100.00 with up to two decimals.");
++        }
++        String rawFrom = request.from() == null ? "" : request.from().trim();
++        LocalDate from = null;
++        if (!rawFrom.isEmpty()) {
++            try {
++                from = LocalDate.parse(rawFrom, ISO);
++            } catch (DateTimeParseException e) {
++                throw new InvalidSheetRequestException("Enter a from-date as yyyy-mm-dd.");
++            }
++        }
++        String rawTo = request.to() == null ? "" : request.to().trim();
++        LocalDate to = null;
++        if (!rawTo.isEmpty()) {
++            try {
++                to = LocalDate.parse(rawTo, ISO);
++            } catch (DateTimeParseException e) {
++                throw new InvalidSheetRequestException("Enter a to-date as yyyy-mm-dd.");
++            }
++            if (from != null && to.isBefore(from)) {
++                throw new InvalidSheetRequestException("The to-date cannot be before the from-date.");
++            }
++        }
++        return new RateFields(grade, new BigDecimal(rate).setScale(2), from, to);
++    }
++
++    /** The RATE_SET audit record of a rate set on a sheet by a user. */
++    public static String audited(String sheet, String by, Rate saved) {
++        return "RATE_SET sheet=" + sheet + " by=" + by + " grade=" + saved.grade()
++                + " rate=" + saved.rate() + (saved.from() == null ? "" : " from=" + saved.from())
++                + (saved.to() == null ? "" : " to=" + saved.to());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/SetRate.java b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+index 17c177f97..dde48e1d0 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/SetRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+@@ -18,9 +18,7 @@ public class SetRate {
+         String sheet = SheetIds.check(sheetId);
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         Rate saved = store.set(sheet, fields);
+-        audit.record("RATE_SET sheet=" + sheet + " by=" + SignedInUser.name(user) + " grade=" + saved.grade()
+-                + " rate=" + saved.rate() + (saved.from() == null ? "" : " from=" + saved.from())
+-                + (saved.to() == null ? "" : " to=" + saved.to()));
++        audit.record(RateRules.audited(sheet, SignedInUser.name(user), saved));
+         rollup.report(sheet, SignedInUser.name(user), before);
+         response.send(saved);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+index e6d34be1c..9d7855431 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+@@ -1,58 +1,13 @@
+ package net.officefloor.hq.app.rate;
+ 
+-import java.math.BigDecimal;
+-import java.time.LocalDate;
+-import java.time.format.DateTimeFormatter;
+-import java.time.format.DateTimeParseException;
+-import java.time.format.ResolverStyle;
+-import java.util.Set;
+-import java.util.regex.Pattern;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Validate a rate before anything is written. */
+ public class ValidateRate {
+-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+-    private static final Pattern RATE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+-    private static final BigDecimal MAX = new BigDecimal("100");
+-    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+-            .withResolverStyle(ResolverStyle.STRICT);
+-
+     public void validate(@RequestBody RateRequest request, Out<RateFields> fields)
+             throws InvalidSheetRequestException {
+-        String grade = request == null || request.grade() == null ? "" : request.grade().trim().toUpperCase();
+-        if (!GRADES.contains(grade)) {
+-            throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
+-        }
+-        String rate = request.rate() == null ? "" : request.rate().trim();
+-        if (rate.isEmpty()) {
+-            throw new InvalidSheetRequestException("Enter a rate.");
+-        }
+-        if (!RATE.matcher(rate).matches() || new BigDecimal(rate).compareTo(MAX) > 0) {
+-            throw new InvalidSheetRequestException("Enter a rate from 0.00 to 100.00 with up to two decimals.");
+-        }
+-        String rawFrom = request.from() == null ? "" : request.from().trim();
+-        LocalDate from = null;
+-        if (!rawFrom.isEmpty()) {
+-            try {
+-                from = LocalDate.parse(rawFrom, ISO);
+-            } catch (DateTimeParseException e) {
+-                throw new InvalidSheetRequestException("Enter a from-date as yyyy-mm-dd.");
+-            }
+-        }
+-        String rawTo = request.to() == null ? "" : request.to().trim();
+-        LocalDate to = null;
+-        if (!rawTo.isEmpty()) {
+-            try {
+-                to = LocalDate.parse(rawTo, ISO);
+-            } catch (DateTimeParseException e) {
+-                throw new InvalidSheetRequestException("Enter a to-date as yyyy-mm-dd.");
+-            }
+-            if (from != null && to.isBefore(from)) {
+-                throw new InvalidSheetRequestException("The to-date cannot be before the from-date.");
+-            }
+-        }
+-        fields.set(new RateFields(grade, new BigDecimal(rate).setScale(2), from, to));
++        fields.set(RateRules.check(request));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidateRateImport.java b/src/main/java/net/officefloor/hq/app/rate/ValidateRateImport.java
+new file mode 100644
+index 000000000..ca54d9ecd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidateRateImport.java
+@@ -0,0 +1,41 @@
++package net.officefloor.hq.app.rate;
++
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Split a rate import into its lines (blank lines skipped) and check each by the rate form's rules.
++ * Nothing is written here.
++ */
++public class ValidateRateImport {
++    public void validate(@RequestBody RateImportRequest request, Out<RateImportLines> lines)
++            throws InvalidSheetRequestException {
++        String text = request == null || request.text() == null ? "" : request.text();
++        String[] raw = text.split("\r?\n|\r", -1);
++        List<RateFields> checked = new ArrayList<>();
++        for (int i = 0; i < raw.length; i++) {
++            String line = raw[i];
++            if (line.isBlank()) {
++                continue;
++            }
++            int number = i + 1;
++            String[] parts = line.split(",", -1);
++            if (parts.length < 2 || parts.length > 4) {
++                throw new InvalidSheetRequestException("Line " + number + ": enter grade,rate,from,to.");
++            }
++            try {
++                checked.add(RateRules.check(new RateRequest(parts[0], parts[1],
++                        parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "")));
++            } catch (InvalidSheetRequestException e) {
++                throw new InvalidSheetRequestException("Line " + number + ": " + e.getMessage());
++            }
++        }
++        if (checked.isEmpty()) {
++            throw new InvalidSheetRequestException("Paste at least one line of grade,rate,from,to.");
++        }
++        lines.set(new RateImportLines(checked));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/import.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/import.POST.yml
+new file mode 100644
+index 000000000..e542dd772
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/import.POST.yml
+@@ -0,0 +1,9 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
++validate:
++  class: net.officefloor.hq.app.rate.ValidateRateImport
++  next: import
++import:
++  class: net.officefloor.hq.app.rate.ImportRates
++  govern: [ transaction ]
