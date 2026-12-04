@@ -1,0 +1,38 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 599a68115..eb1dc375d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -493,6 +493,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
+         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
++        <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+       </p>
+       <p>
+         <label for="sort-by">Sort people by</label>
+@@ -1804,6 +1805,25 @@ export class People {
+     downloadCsv(lines, 'people.csv');
+   }
+ 
++  /**
++   * Download the period figures as CSV: person, period, figure, carried — one line per person and
++   * period, people in list order and periods in the order added, figures as the rows show them.
++   */
++  protected exportPeriods(): void {
++    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadPeriods());
++  }
++
++  private downloadPeriods(): void {
++    const lines = ['person,period,figure,carried'];
++    for (const p of this.people()) {
++      for (const period of this.periods()) {
++        lines.push([p.name, period.name, this.personPeriodTotal(p.id, period), this.personPeriodCarried(p.id, period)]
++          .map(csvField).join(','));
++      }
++    }
++    downloadCsv(lines, 'periods.csv');
++  }
++
+   /**
+    * Download every claim as CSV: person, number, date, amount, due, status, period — people in list
+    * order (retired included), each person's claims oldest first, figures as the screen shows them.
