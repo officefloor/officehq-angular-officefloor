@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, money } from '../../core/claims';
+import { Claims, cents, money } from '../../core/claims';
 import { GRADES, Grade, People, Person } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
@@ -86,12 +86,25 @@ export class PeoplePanel {
   );
 
   /**
-   * A person's due-total in cents: their claimed at their grade's rate in force on the sheet's today;
-   * null (n/a) when none is.
+   * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
+   * claim's frozen due, otherwise its live due at their grade's rate in force on the claim's date
+   * (a claim with no figure adds nothing). 0 with nothing that counts. null (n/a) when their grade
+   * has no rate on the sheet's today, unless a settled claim keeps a figure.
    */
   protected personDue(p: Person): number | null {
     const today = this.session.sheet()?.today ?? '';
-    return this.rates.due(this.claims.claimedByPerson().get(p.id) ?? 0, p.grade, today);
+    let total = 0;
+    let frozen = false;
+    for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
+      if (c.status === 'SETTLED' && c.settledDue) {
+        frozen = true;
+        total += cents(c.settledDue);
+      } else {
+        total += this.rates.due(cents(c.amount), p.grade, c.date) ?? 0;
+      }
+    }
+    if (!frozen && this.rates.inForce(p.grade, today) === undefined) return null;
+    return total;
   }
 
   protected shown(c: number | null): string {

@@ -29,8 +29,12 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return String.format("%d.%02d", cents / 100, cents % 100);
     }
 
-    /** What is due on an amount in cents at a rate in hundredths of a percent, rounded half up to the cent. */
+    /** What is due on an amount in cents at a rate in hundredths of a percent, rounded half to even to the cent. */
     public static long dueCents(long amountCents, long basisPoints) {
-        return (amountCents * basisPoints + 5000) / 10000;
+        long product = amountCents * basisPoints;
+        long q = Math.floorDiv(product, 10000L);
+        long r = Math.floorMod(product, 10000L);
+        if (r > 5000 || (r == 5000 && q % 2 != 0)) q++;
+        return q;
     }
 }

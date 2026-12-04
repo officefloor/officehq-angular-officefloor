@@ -65,6 +65,13 @@ export class Claims {
     return out;
   });
 
+  /** Each person's counted claims (OPEN and SETTLED), by person id. */
+  readonly countedByPerson = computed(() => {
+    const out = new Map<string, Claim[]>();
+    for (const c of this.counted()) out.set(c.personId, [...(out.get(c.personId) ?? []), c]);
+    return out;
+  });
+
   /** Everyone's claimed (counted claims only) added up, in cents. */
   readonly total = computed(() => this.counted().reduce((s, c) => s + cents(c.amount), 0));
 

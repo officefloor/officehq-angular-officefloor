@@ -25,12 +25,16 @@ export function basisPoints(pct: string): number {
 
 /**
  * What is due on an amount in cents at a rate in hundredths of a percent, in cents: the amount
- * times the rate divided by 100, rounded half up (a half rounds away from zero) to the cent.
+ * times the rate divided by 100, rounded half to even (a half goes to the even cent) to the cent.
  */
 export function dueCents(amountCents: number, rateBp: number): number {
   const product = BigInt(amountCents) * BigInt(rateBp);
   const sign = product < 0n ? -1n : 1n;
-  return Number((sign * (sign * product + 5000n)) / 10000n);
+  const abs = sign * product;
+  let q = abs / 10000n;
+  const r = abs % 10000n;
+  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
+  return Number(sign * q);
 }
 
 /** The sheet's rate for each grade; a grade with no rate is absent. */
