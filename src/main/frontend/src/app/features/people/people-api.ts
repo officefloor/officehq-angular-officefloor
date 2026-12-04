@@ -44,6 +44,8 @@ export interface Person {
   origin: string | null;
   /** Their past retirements (from the date retired from to the day unretired), oldest first. */
   retirements: RetirementSpan[];
+  /** One line per SNAPSHOT written for them, oldest first: the day being left and their due-total then. */
+  snapshots?: string[];
 }
 
 /** A past retirement: retired from a date, unretired on a later date (yyyy-mm-dd). */

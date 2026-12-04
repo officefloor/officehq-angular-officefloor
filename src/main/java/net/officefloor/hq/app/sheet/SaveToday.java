@@ -27,13 +27,18 @@ public class SaveToday {
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Rollup rollup,
             SettingsStore settings, PeriodStore periods, PeriodCloser closer, Audit audit,
             net.officefloor.hq.app.claim.ClaimLockStore locks, net.officefloor.hq.app.asof.AsOfHistory history,
-            ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
+            net.officefloor.hq.app.person.PersonStore people, ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
         String id = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
         Rollup.Snapshot before = rollup.snapshot(id);
+        LocalDate dayLeft = store.today(id);
         // one SNAPSHOT per person, in list order, with the due-total on the day being left
         for (Rollup.Figures f : before.people().values()) {
             audit.record("SNAPSHOT sheet=" + id + " by=" + by + " name=" + f.name() + " due-total=" + f.dueTotal());
+        }
+        // and keep each as a snapshot line on the person: the day being left and that due-total
+        for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
+            people.recordSnapshot(id, e.getKey(), dayLeft, e.getValue().dueTotal());
         }
         store.setToday(id, today);
         // what follows (auto-closes, lock releases) is made on the new today: keep the sheet as it stood

@@ -534,6 +534,14 @@ type SortKey = (typeof SORT_KEYS)[number];
                     }
                   </ul>
                 }
+                @if (p.snapshots?.length) {
+                  <p>Snapshots:</p>
+                  <ul>
+                    @for (s of p.snapshots; track $index) {
+                      <li data-testid="person-snapshot-line">{{ s }}</li>
+                    }
+                  </ul>
+                }
               </td>
               <td>
                 <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
