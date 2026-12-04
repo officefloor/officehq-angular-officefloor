@@ -1,0 +1,287 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 51963b745..b461642c9 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,5 +1,5 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
++import { Component, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+ import { Session, errorText } from '../../core/session';
+ import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isPendingLate, isReviewLate, tagList, toCents, validAmount } from './claims-api';
+ import { GradeFrom, Rate } from '../rates/rates-api';
+@@ -506,6 +506,13 @@ export class PersonClaims implements OnInit {
+       if (this.seenToday !== null && this.seenToday !== today && this.editingId() !== null) this.reset();
+       this.seenToday = today;
+     });
++    // a claim being edited that is no longer a draft (opened, voided, ...) cannot be saved: close its editor
++    effect(() => {
++      const editing = this.editingId();
++      if (editing === null) return;
++      const c = this.claims().find((x) => x.id === editing);
++      if (c && c.status !== 'DRAFT') untracked(() => this.cancel());
++    });
+   }
+ 
+   /** Reopen the editor of a claim of this person whose lock the signed-in user still holds. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index be8ecd1e7..b0f1b5244 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -57,7 +57,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+       [watchedDueTotal]="watchedDueTotal()"
+     />
+     <app-settings />
+-    <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
++    <app-rates [rates]="rates()" (saved)="rateSaved($event)" (reloaded)="rates.set($event)" />
+     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
+     <app-holidays />
+     <app-grades />
+diff --git a/src/main/frontend/src/app/features/rates/rates-api.ts b/src/main/frontend/src/app/features/rates/rates-api.ts
+index ad66ba909..f9a72f693 100644
+--- a/src/main/frontend/src/app/features/rates/rates-api.ts
++++ b/src/main/frontend/src/app/features/rates/rates-api.ts
+@@ -80,6 +80,11 @@ export class RatesApi {
+     return this.http.put<Rate>(this.base(sheetId), rate);
+   }
+ 
++  /** Withdraw the newest version of a grade's rate from a from-date (null: from the start); answers with the sheet's rates. */
++  withdraw(sheetId: string, grade: string, from: string | null): Observable<Rate[]> {
++    return this.http.post<Rate[]>(`${this.base(sheetId)}/withdraw`, { grade, from: from ?? '' });
++  }
++
+   /** Set every pasted line of grade,rate,from,to in order, or none when any line is refused. */
+   importRates(sheetId: string, text: string): Observable<RateImportResult> {
+     return this.http.post<RateImportResult>(`${this.base(sheetId)}/import`, { text });
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 272cf4966..920fcb49c 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -141,7 +141,7 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
+       <table data-testid="rate-list">
+         <caption>All rates</caption>
+         <thead>
+-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
++          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th><th scope="col">Actions</th></tr>
+         </thead>
+         <tbody>
+           @for (r of ownRates(); track r.grade + '-' + (r.from ?? 'start')) {
+@@ -151,6 +151,14 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
+               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
+               <td data-testid="rate-pct">{{ r.rate }}</td>
+               <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
++              <td>
++                <button
++                  type="button"
++                  data-testid="rate-withdraw"
++                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from ?? 'start')"
++                  (click)="withdraw(r)"
++                >Withdraw</button>
++              </td>
+             </tr>
+           }
+         </tbody>
+@@ -167,6 +175,8 @@ export class Rates {
+   readonly rates = input.required<readonly Rate[]>();
+   /** A rate the form set. */
+   readonly saved = output<Rate>();
++  /** The sheet's rates as read again after a withdrawal. */
++  readonly reloaded = output<Rate[]>();
+   /** The sheet's own rates (not those its parent sheets supply). */
+   protected readonly ownRates = computed(() => this.rates().filter((r) => !r.inherited && inForce(r)));
+ 
+@@ -282,6 +292,30 @@ export class Rates {
+     });
+   }
+ 
++  /** Withdraw a rate's newest version (stewards only; a refusal shows on the rate form). */
++  protected withdraw(r: Rate): void {
++    if (this.busy) return;
++    this.error.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    this.busy = true;
++    this.api.withdraw(sheet, r.grade, r.from).subscribe({
++      next: (rates) => {
++        this.busy = false;
++        if (this.session.sheetId() !== sheet) return;
++        this.reloaded.emit(rates);
++      },
++      error: (e: unknown) => {
++        this.busy = false;
++        if (this.session.sheetId() !== sheet) return;
++        this.error.set(errorText(e));
++      },
++    });
++  }
++
+   protected runPreview(event: Event): void {
+     event.preventDefault();
+     if (this.previewBusy) return;
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateStore.java b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+index d8f1bc89f..347a53e57 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateStore.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+@@ -317,6 +317,38 @@ public class RateStore {
+                 fields.to() == null ? null : fields.to().toString(), false, version, forward, null);
+     }
+ 
++    /**
++     * Withdraw the newest version of a grade's rate from a from-date (null: from the start): the version before
++     * it becomes the one in force again; with none before it the rate is gone. False when there is no such rate.
++     */
++    public boolean withdraw(String sheetId, String grade, java.time.LocalDate fromDate) {
++        Date from = fromDate == null ? null : Date.valueOf(fromDate);
++        List<Integer> current = jdbc.queryForList("SELECT version FROM grade_rate WHERE sheet_id = ? AND grade = ? "
++                + "AND from_date IS NOT DISTINCT FROM ?", Integer.class, sheetId, grade, from);
++        if (current.isEmpty()) {
++            return false;
++        }
++        Date today = Date.valueOf(sheets.today(sheetId));
++        List<Long> older = jdbc.queryForList("SELECT id FROM grade_rate_version WHERE sheet_id = ? AND grade = ? "
++                + "AND from_date IS NOT DISTINCT FROM ? ORDER BY version DESC, id DESC", Long.class, sheetId, grade, from);
++        if (older.isEmpty()) {
++            jdbc.update("DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
++                    sheetId, grade, from);
++            jdbc.update("INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on, forward_seq, "
++                    + "withdrawn) VALUES (?, ?, 0, ?, NULL, ?, NULL, TRUE)", sheetId, grade, from, today);
++            return true;
++        }
++        long id = older.get(0);
++        jdbc.update("UPDATE grade_rate SET (rate, to_date, version, forward_seq) = (SELECT rate, to_date, version, "
++                + "forward_seq FROM grade_rate_version WHERE id = ?) WHERE sheet_id = ? AND grade = ? "
++                + "AND from_date IS NOT DISTINCT FROM ?", id, sheetId, grade, from);
++        jdbc.update("INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on, forward_seq) "
++                + "SELECT sheet_id, grade, rate, from_date, to_date, ?, forward_seq FROM grade_rate_version WHERE id = ?",
++                today, id);
++        jdbc.update("DELETE FROM grade_rate_version WHERE id = ?", id);
++        return true;
++    }
++
+     /** Remove every rate (test reset). */
+     public void clear() {
+         jdbc.update("DELETE FROM grade_rate");
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateWithdrawRequest.java b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawRequest.java
+new file mode 100644
+index 000000000..a0508ca20
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.rate;
++
++/** Body of withdrawing a rate: its grade and from-date (blank: the rate from the start). */
++public record RateWithdrawRequest(String grade, String from) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/WithdrawRate.java b/src/main/java/net/officefloor/hq/app/rate/WithdrawRate.java
+new file mode 100644
+index 000000000..aaca9a518
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/WithdrawRate.java
+@@ -0,0 +1,50 @@
++package net.officefloor.hq.app.rate;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * POST /api/sheets/{sheetId}/rates/withdraw: withdraw the newest version of a grade's rate from a from-date
++ * (stewards only): the version before it applies again, or with none the rate is gone; audit it and answer
++ * with the sheet's rates.
++ */
++public class WithdrawRate {
++    public void withdraw(@PathVariable("sheetId") String sheetId, @RequestBody RateWithdrawRequest request,
++            RateStore store, SettingsStore settings,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
++            ObjectResponse<java.util.List<Rate>> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        String by = SignedInUser.name(user);
++        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
++            throw new InvalidSheetRequestException("Only a steward may withdraw a rate.");
++        }
++        String grade = request == null || request.grade() == null ? "" : request.grade().trim().toUpperCase();
++        String rawFrom = request == null || request.from() == null ? "" : request.from().trim();
++        LocalDate from = null;
++        if (!rawFrom.isEmpty()) {
++            try {
++                from = LocalDate.parse(rawFrom);
++            } catch (DateTimeParseException e) {
++                throw new InvalidSheetRequestException("Enter a from-date as yyyy-mm-dd.");
++            }
++        }
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        if (!store.withdraw(sheet, grade, from)) {
++            throw new InvalidSheetRequestException("There is no such rate to withdraw.");
++        }
++        audit.record("RATE_WITHDRAWN sheet=" + sheet + " by=" + by + " grade=" + grade
++                + (from == null ? "" : " from=" + from));
++        rollup.report(sheet, by, before);
++        response.send(store.withInherited(sheet));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index ecd228fda..c14a34ed9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -58,7 +58,7 @@ public class SheetCloner {
+         copy("sheet_role", "user_name, role", from, to);
+         copy("grade_rate", "grade, rate, from_date, to_date, version, forward_seq", from, to);
+         copy("grade_rate_version", "grade, from_date, version, rate, to_date, forward_seq", from, to);
+-        copy("grade_rate_history", "grade, rate, from_date, to_date, made_on, forward_seq", from, to);
++        copy("grade_rate_history", "grade, rate, from_date, to_date, made_on, forward_seq, withdrawn", from, to);
+         copy("holiday", "holiday_date", from, to);
+         copy("grade_retired", "grade", from, to);
+         copy("grade_added", "grade", from, to);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+index 718ab7a41..636422a9d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+@@ -118,10 +118,14 @@ public class AsOfStore {
+ 
+     private BigDecimal ownRateOn(String sheetId, String grade, LocalDate date, LocalDate asOf, long addedSeq) {
+         Map<LocalDate, RateThen> byFrom = new LinkedHashMap<>();
+-        jdbc.query("SELECT from_date, rate, to_date FROM grade_rate_history WHERE sheet_id = ? AND grade = ? "
++        jdbc.query("SELECT from_date, rate, to_date, withdrawn FROM grade_rate_history WHERE sheet_id = ? AND grade = ? "
+                 + "AND made_on <= ? AND (forward_seq IS NULL OR forward_seq < ?) ORDER BY id", rs -> {
+                     Date from = rs.getDate(1);
+                     Date to = rs.getDate(3);
++                    if (rs.getBoolean(4)) {
++                        byFrom.remove(from == null ? null : from.toLocalDate());
++                        return;
++                    }
+                     byFrom.put(from == null ? null : from.toLocalDate(),
+                             new RateThen(rs.getBigDecimal(2), to == null ? null : to.toLocalDate()));
+                 }, sheetId, grade, Date.valueOf(asOf), addedSeq);
+diff --git a/src/main/resources/db/migration/V103__rate_withdrawn.sql b/src/main/resources/db/migration/V103__rate_withdrawn.sql
+new file mode 100644
+index 000000000..19677335a
+--- /dev/null
++++ b/src/main/resources/db/migration/V103__rate_withdrawn.sql
+@@ -0,0 +1,4 @@
++-- A steward may withdraw a rate's newest version: the version before it applies again, or, with none
++-- before it, the rate of that grade and from-date is gone. The history records a withdrawal that leaves
++-- no rate as a row marked withdrawn (its rate is not one that applies).
++ALTER TABLE grade_rate_history ADD COLUMN withdrawn BOOLEAN DEFAULT FALSE NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/withdraw.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/withdraw.POST.yml
+new file mode 100644
+index 000000000..089ca0a7b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/withdraw.POST.yml
+@@ -0,0 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: withdraw
++withdraw:
++  class: net.officefloor.hq.app.rate.WithdrawRate
++  govern: [ transaction ]

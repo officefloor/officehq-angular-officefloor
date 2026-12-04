@@ -1,0 +1,64 @@
+{
+  "checkpoint": 245,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp245_rate-withdraw",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a2691829c2993ccfb0bfb08fac742e92552c9b3c",
+  "reset_sha": "",
+  "preagent_sha": "e18edf6fce0f5b21278207570667e4238073868b",
+  "prev_sha": "e18edf6fce0f5b21278207570667e4238073868b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4971789999999998,
+    "input_tokens": 74,
+    "output_tokens": 16721,
+    "cache_read_tokens": 2483515,
+    "cache_creation_tokens": 83220,
+    "num_turns": 38,
+    "duration_ms": 877264,
+    "duration_api_ms": 161715,
+    "model": "claude-opus-5-5",
+    "session_id": "de944804-fc66-495b-94c3-c0098e6f6bb2",
+    "stop_reason": "success",
+    "result_text": "Stewards can now withdraw a rate, and all 4 tests in `bin/e2e` pass. To get there I also fixed a separate claim-editor bug that was making scenario 1 fail.\n\n**How withdraw works**\n- **Button:** every row in the All rates table now has a Withdraw button (`rate-withdraw`).\n- **Who may withdraw:** a steward only. Anyone else gets an error under the rate form (`rate-form-error`), and nothing is saved or audited. Viewers and archived sheets are refused as with other changes. Withdrawing a rate that doesn't exist is also refused.\n- **Store:** if the rate has an older version for the same grade and from-date, that version takes over again, with its own version number. If it has none, the rate is deleted.\n- **Audit:** it writes `RATE_WITHDRAWN sheet=\u2026 by=\u2026 grade=<g>`, plus ` from=<date>` when the rate has a from-date. It then writes the same ROLLUP/TOTALS records that setting a rate does.\n- **Server:** new endpoint `POST /api/sheets/{sheetId}/rates/withdraw` (`rates/withdraw.POST.yml`, `WithdrawRate.java`, `RateStore.withdraw`). It replies with the sheet's updated rates, and the panel shows them straight away.\n\n**Statements dated in the past:** a withdrawal is also recorded in the rate history those statements are built from. If an older version takes over again, it is recorded as set again. If the rate is gone, it is recorded with a new `withdrawn` mark (migration `V103__rate_withdrawn.sql`). Sheet cloning copies that mark too. No test covers this part.\n\n**The claim-editor fix (`person-claims.ts`):** scenario 1 failed at an \"add claim\" step, before any withdraw. In that scenario a save in the claim editor is refused, and the editor reopens after a reload because the user still holds the claim's lock. The claim is then opened (no longer a draft), but the editor stayed open. The test's next \"add claim\" was therefore sent as an edit to that claim, and its error appeared on the claim row instead of the form. Now, when the claim being edited stops being a draft, its editor closes and the lock is released. This changes behaviour outside rates, so it's worth a look.\n\nOne case isn't handled: if the version that takes over again was saved \"forward-only\", statements dated in the past won't show it for claims added before it was saved. They still see the withdrawn version.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4971789999999998,
+        "num_turns": 38,
+        "duration_ms": 877264,
+        "duration_api_ms": 161715,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp245.agent.jsonl",
+  "agent_diff_file": "cp245.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
