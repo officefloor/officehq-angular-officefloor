@@ -76,6 +76,11 @@ export class People {
     );
   }
 
+  /** Shows a person as the store now has them, adding them to the list when not yet on it. */
+  show(person: Person): void {
+    this.list.update((l) => (l.some((p) => p.id === person.id) ? l.map((p) => (p.id === person.id ? person : p)) : [...l, person]));
+  }
+
   /** Shows a person as the store now has them. */
   replace(person: Person): void {
     this.list.update((l) => l.map((p) => (p.id === person.id ? person : p)));

@@ -43,6 +43,14 @@ public class PersonRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The person on the sheet with this name (ignoring case and surrounding spaces), or null. */
+    public Person findByName(String sheetId, String name) {
+        List<Person> found = jdbc.query(
+                "SELECT " + COLUMNS + " FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))",
+                PersonRepository::map, sheetId, name);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /**
      * Whether another person on the sheet already has this name, ignoring case and surrounding
      * spaces; {@code exceptId} (when given) is the person being renamed, who does not count.

@@ -1,0 +1,36 @@
+# Quick-add: a DRAFT claim of the amount, dated the sheet's today, for the named person — added with grade A
+# when not on the sheet. Every check runs before anything is written, so a refusal adds no one and audits nothing.
+validate:
+  class: net.officefloor.hq.app.quickadd.ValidateQuickAdd
+  next: sheet
+sheet:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]
+  next: period
+period:
+  class: net.officefloor.hq.app.claim.CheckNewClaimPeriod
+  govern: [ transaction ]
+  next: person
+person:
+  class: net.officefloor.hq.app.quickadd.FindOrAddPerson
+  govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildClaim
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordClaimRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.quickadd.RespondWithQuickAddCreated
+  govern: [ transaction ]

@@ -1,6 +1,7 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { Person } from './people';
 
 export interface Claim {
   id: string;
@@ -120,6 +121,23 @@ export class Claims {
       ),
     );
     this.list.update((l) => [claim, ...l]);
+  }
+
+  /**
+   * Quick-adds a DRAFT claim of the amount, dated the sheet's today, for the person with the name (added
+   * with grade A when not on the sheet); rejects (and changes nothing) when refused. Shows the claim and
+   * gives back its person.
+   */
+  async quickAdd(sheetId: string, user: string, f: { name: string; amount: string }): Promise<Person> {
+    const made = await firstValueFrom(
+      this.http.post<{ person: Person; claim: Claim }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/quick-add`,
+        f,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => [made.claim, ...l]);
+    return made.person;
   }
 
   /** Saves a claim's amount, date and note; rejects (and changes nothing) when refused. */

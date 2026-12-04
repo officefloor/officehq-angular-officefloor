@@ -5,11 +5,12 @@ import { GRADES, Grade, People, Person } from '../../core/people';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
+import { QuickAddBar } from '../quick-add/quick-add-bar';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people-panel',
-  imports: [PersonClaims],
+  imports: [PersonClaims, QuickAddBar],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -44,6 +45,7 @@ import { PersonClaims } from '../claims/person-claims';
       @if (error()) {
         <p role="alert" data-testid="person-form-error">{{ error() }}</p>
       }
+      <app-quick-add-bar />
       <ul data-testid="person-list">
         @for (p of people.list(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
