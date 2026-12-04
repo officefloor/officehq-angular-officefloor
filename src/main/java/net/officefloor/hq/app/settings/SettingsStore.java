@@ -66,6 +66,9 @@ public class SettingsStore {
 
     /** Whole days a claim may stay in REVIEW after its review day before it is review-late; blank: none (not dated). */
     public static final String REVIEW_SLA = "review-sla";
+
+    /** Whole days a claim may stay PENDING after its pending day before it is pending-late; blank: none (not dated). */
+    public static final String PENDING_SLA = "pending-sla";
     /** The score at or above which a person's band is MID (whole number); blank: none (not dated). */
     public static final String SCORE_MID = "score-mid";
     /** The score at or above which a person's band is HIGH (whole number); blank: none (not dated). */
@@ -160,7 +163,8 @@ public class SettingsStore {
                 defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
                 gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
                 wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH),
-                scoreLog(sheetId) ? "on" : null, wholeSetting(sheetId, MAX_OPEN));
+                scoreLog(sheetId) ? "on" : null, wholeSetting(sheetId, MAX_OPEN),
+                wholeSetting(sheetId, PENDING_SLA));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */

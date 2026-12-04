@@ -131,6 +131,26 @@ export function isReviewLate(c: Pick<Claim, 'status' | 'log'>, sla: string | nul
   return limit < today;
 }
 
+/**
+ * Whether a claim is pending-late on the sheet's today: PENDING, and its pending day (the sheet's today it
+ * last went to PENDING, as its status log records it) plus the pending SLA (whole days) is before today.
+ * Never late when the sheet has no pending SLA.
+ */
+export function isPendingLate(c: Pick<Claim, 'status' | 'log'>, sla: string | null, today: string | null): boolean {
+  if (c.status !== 'PENDING' || sla == null || sla === '' || today === null) return false;
+  const days = Number(sla);
+  if (!Number.isInteger(days)) return false;
+  let pendingDay: string | null = null;
+  for (const line of c.log ?? []) {
+    const m = /^PENDING by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m) pendingDay = m[1];
+  }
+  if (pendingDay === null) return false;
+  const [y, mo, d] = pendingDay.split('-').map(Number);
+  const limit = new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
+  return limit < today;
+}
+
 /** A hold on a person: from a date to a date (yyyy-mm-dd, both inclusive); null from: the start, null to: open-ended. */
 export interface HoldSpan {
   from: string | null;

@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isReviewLate, tagList, toCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isPendingLate, isReviewLate, tagList, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
@@ -138,6 +138,7 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
             <span>Waived: <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
             <span>Review assigned to: <span data-testid="claim-review-assigned">{{ c.reviewAssignee ?? '' }}</span></span>
             <span>Review late: <span data-testid="claim-review-late">{{ reviewLateOf(c) ? 'yes' : 'no' }}</span></span>
+            <span>Pending late: <span data-testid="claim-pending-late">{{ pendingLateOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
@@ -555,6 +556,10 @@ export class PersonClaims implements OnInit {
   }
 
   /** Whether the claim is in REVIEW past its review day plus the sheet's review SLA. */
+  protected pendingLateOf(c: Claim): boolean {
+    return isPendingLate(c, this.session.pendingSla(), this.session.today());
+  }
+
   protected reviewLateOf(c: Claim): boolean {
     return isReviewLate(c, this.session.reviewSla(), this.session.today());
   }

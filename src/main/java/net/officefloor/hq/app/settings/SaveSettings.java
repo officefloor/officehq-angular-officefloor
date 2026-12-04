@@ -319,6 +319,15 @@ public class SaveSettings {
             }
             reviewSla = Integer.parseInt(rawReviewSla);
         }
+        // the pending SLA: whole days a claim may stay PENDING past its pending day (blank: none; not dated)
+        String rawPendingSla = request == null || request.pendingSla() == null ? null : request.pendingSla().trim();
+        Integer pendingSla = null;
+        if (rawPendingSla != null && !rawPendingSla.isEmpty()) {
+            if (!DAYS.matcher(rawPendingSla).matches()) {
+                throw new InvalidSheetRequestException("Enter a pending SLA as a whole number of days (0 or more), or leave it blank.");
+            }
+            pendingSla = Integer.parseInt(rawPendingSla);
+        }
         // the score thresholds: whole numbers, possibly negative (blank: none; not dated)
         String rawScoreMid = request == null || request.scoreMid() == null ? null : request.scoreMid().trim();
         Integer scoreMid = wholeNumber(rawScoreMid, "mid");
@@ -527,6 +536,12 @@ public class SaveSettings {
             store.setReviewSla(sheet, reviewSla);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.REVIEW_SLA
                     + " value=" + (reviewSla == null ? "" : String.valueOf(reviewSla)));
+        }
+        // the pending SLA only decides which PENDING claims show as pending-late: it moves no figure
+        if (rawPendingSla != null) {
+            store.setWholeSetting(sheet, SettingsStore.PENDING_SLA, pendingSla);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PENDING_SLA
+                    + " value=" + (pendingSla == null ? "" : String.valueOf(pendingSla)));
         }
         // the score thresholds only decide the band each person shows: they move no figure
         if (rawScoreMid != null) {

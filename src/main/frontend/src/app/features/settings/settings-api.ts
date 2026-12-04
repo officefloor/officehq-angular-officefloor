@@ -102,6 +102,8 @@ export interface Settings {
   escalateAfter?: string | null;
   /** The review SLA (whole days; not dated); null: none. */
   reviewSla?: string | null;
+  /** The pending SLA (whole days; not dated); null: none. */
+  pendingSla?: string | null;
   /** The score thresholds, mid and high (whole numbers; not dated); null: none. */
   scoreMid?: string | null;
   scoreHigh?: string | null;
@@ -191,6 +193,8 @@ export interface SettingsChange {
   escalateAfter?: string | null;
   /** The review SLA (whole days; blank: none); null: left as it is. */
   reviewSla?: string | null;
+  /** The pending SLA (whole days; blank: none); null: left as it is. */
+  pendingSla?: string | null;
   /** The score thresholds, mid and high (whole numbers; blank: none); null: left as it is. */
   scoreMid?: string | null;
   scoreHigh?: string | null;

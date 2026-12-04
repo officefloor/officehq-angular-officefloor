@@ -12,7 +12,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, maxOpen: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, pendingSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, maxOpen: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -223,6 +223,15 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (focus)="reviewSlaDirty = true"
           (input)="reviewSla.set(asValue($event)); reviewSlaDirty = true; settingsError.set(null)"
         />
+        <label for="setting-pending-sla">Pending SLA (whole days a claim may stay pending past the day it went there; blank: none)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          inputmode="numeric"
+          [value]="pendingSla()"
+          (focus)="pendingSlaDirty = true"
+          (input)="pendingSla.set(asValue($event)); pendingSlaDirty = true; settingsError.set(null)"
+        />
         <label for="setting-score-mid">Score mid threshold (whole number; a score at or above it is MID; blank: none)</label>
         <input
           id="setting-score-mid"
@@ -419,6 +428,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{{ current().alertThreshold ?? '' }}</strong></p>
       <p>Escalation gap: <strong data-testid="setting-escalate-after-current">{{ current().escalateAfter ?? '' }}</strong></p>
       <p>Review SLA: <strong data-testid="setting-review-sla-current">{{ current().reviewSla ?? '' }}</strong></p>
+      <p>Pending SLA: <strong data-testid="setting-pending-sla-current">{{ current().pendingSla ?? '' }}</strong></p>
       <p>Score mid threshold: <strong data-testid="setting-score-mid-current">{{ current().scoreMid ?? '' }}</strong></p>
       <p>Score high threshold: <strong data-testid="setting-score-high-current">{{ current().scoreHigh ?? '' }}</strong></p>
       <p>Score log: <strong data-testid="setting-score-log-current">{{ current().scoreLog ?? '' }}</strong></p>
@@ -572,6 +582,7 @@ export class Settings {
   protected readonly alertThreshold = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly pendingSla = signal('');
   protected readonly scoreMid = signal('');
   protected readonly scoreHigh = signal('');
   protected readonly scoreLog = signal('');
@@ -608,6 +619,7 @@ export class Settings {
   protected alertThresholdDirty = false;
   protected escalateAfterDirty = false;
   protected reviewSlaDirty = false;
+  protected pendingSlaDirty = false;
   protected scoreMidDirty = false;
   protected scoreHighDirty = false;
   protected scoreLogDirty = false;
@@ -675,6 +687,7 @@ export class Settings {
       [this.alertThreshold, () => this.alertThresholdDirty, () => (this.alertThresholdDirty = true)],
       [this.escalateAfter, () => this.escalateAfterDirty, () => (this.escalateAfterDirty = true)],
       [this.reviewSla, () => this.reviewSlaDirty, () => (this.reviewSlaDirty = true)],
+      [this.pendingSla, () => this.pendingSlaDirty, () => (this.pendingSlaDirty = true)],
       [this.scoreMid, () => this.scoreMidDirty, () => (this.scoreMidDirty = true)],
       [this.scoreHigh, () => this.scoreHighDirty, () => (this.scoreHighDirty = true)],
       [this.scoreLog, () => this.scoreLogDirty, () => (this.scoreLogDirty = true)],
@@ -759,6 +772,8 @@ export class Settings {
     this.escalateAfterDirty = false;
     this.reviewSla.set(s.reviewSla ?? '');
     this.reviewSlaDirty = false;
+    this.pendingSla.set(s.pendingSla ?? '');
+    this.pendingSlaDirty = false;
     this.scoreMid.set(s.scoreMid ?? '');
     this.scoreMidDirty = false;
     this.scoreHigh.set(s.scoreHigh ?? '');
@@ -773,6 +788,7 @@ export class Settings {
     this.defaultGrade.set(s.defaultGrade ?? '');
     this.defaultGradeDirty = false;
     this.session.setReviewSla(s.reviewSla ?? null);
+    this.session.setPendingSla(s.pendingSla ?? null);
     this.session.setPot(s.pot ?? null);
     this.fiscalStartMonth.set(s.fiscalStartMonth ?? '1');
     this.fiscalStartMonthDirty = false;
@@ -980,6 +996,11 @@ export class Settings {
       this.settingsError.set('Enter a review SLA as a whole number of days (0 or more), or leave it blank.');
       return;
     }
+    const pendingSla = this.pendingSla().trim();
+    if (this.pendingSlaDirty && pendingSla && !/^\d{1,4}$/.test(pendingSla)) {
+      this.settingsError.set('Enter a pending SLA as a whole number of days (0 or more), or leave it blank.');
+      return;
+    }
     const scoreMid = this.scoreMid().trim();
     const scoreHigh = this.scoreHigh().trim();
     if ((this.scoreMidDirty && scoreMid && !/^-?\d{1,9}$/.test(scoreMid))
@@ -1068,7 +1089,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.maxOpenDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.pendingSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.maxOpenDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -1119,6 +1140,7 @@ export class Settings {
       alertThreshold: this.alertThresholdDirty ? alertThreshold : null,
       escalateAfter: this.escalateAfterDirty ? escalateAfter : null,
       reviewSla: this.reviewSlaDirty ? reviewSla : null,
+      pendingSla: this.pendingSlaDirty ? pendingSla : null,
       scoreMid: this.scoreMidDirty ? scoreMid : null,
       scoreHigh: this.scoreHighDirty ? scoreHigh : null,
       scoreLog: this.scoreLogDirty ? scoreLog : null,
