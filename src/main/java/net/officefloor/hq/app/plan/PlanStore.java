@@ -3,7 +3,10 @@ package net.officefloor.hq.app.plan;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import net.officefloor.hq.app.sheet.SheetStore;
@@ -14,6 +17,8 @@ import org.springframework.stereotype.Service;
 /** The stored plans: per sheet, listed in the order they were added, each with the dates it has made claims for. */
 @Service
 public class PlanStore {
+    public static final String NO_PLAN = "No such plan on this sheet.";
+
     private static final String COLUMNS = "p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
             + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day";
 
@@ -28,14 +33,24 @@ public class PlanStore {
     /** The sheet's plans, each with its next dates by the sheet's today. */
     public List<Plan> list(String sheetId) {
         LocalDate today = sheets.today(sheetId);
+        Map<Long, List<Plan.Pause>> pauses = new HashMap<>();
+        jdbc.query("SELECT z.plan_id, z.paused_on, z.resumed_on FROM plan_pause z JOIN plan p ON p.id = z.plan_id "
+                + "WHERE p.sheet_id = ? ORDER BY z.id", rs -> {
+                    java.sql.Date until = rs.getDate(3);
+                    pauses.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Plan.Pause(
+                            rs.getDate(2).toLocalDate(), until == null ? null : until.toLocalDate()));
+                }, sheetId);
         return jdbc.query("SELECT " + COLUMNS + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, i) -> {
                     String start = rs.getDate(4).toLocalDate().toString();
                     Integer every = rs.getObject(5, Integer.class);
                     Integer day = rs.getObject(8, Integer.class);
                     String end = rs.getDate(6).toLocalDate().toString();
+                    List<Plan.Pause> ps = List.copyOf(pauses.getOrDefault(rs.getLong(1), List.of()));
+                    boolean paused = ps.stream().anyMatch(z -> z.until() == null);
                     return new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                            start, every, day, end, rs.getInt(7), Plan.nextDates(start, every, day, end, today));
+                            start, every, day, end, rs.getInt(7), Plan.nextDates(start, every, day, end, ps, today),
+                            paused, ps);
                 },
                 sheetId);
     }
@@ -71,5 +86,30 @@ public class PlanStore {
     public void recordMade(long planId, LocalDate date, long claimId) {
         jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId,
                 Date.valueOf(date), claimId);
+    }
+
+    /** The sheet's today. */
+    public LocalDate today(String sheetId) {
+        return sheets.today(sheetId);
+    }
+
+    /** Pause the plan from the given day. */
+    public void pause(long planId, LocalDate on) {
+        jdbc.update("INSERT INTO plan_pause (plan_id, paused_on) VALUES (?, ?)", planId, Date.valueOf(on));
+    }
+
+    /** End the plan's open pause on the given day (a resume before the day paused ends it on that day). */
+    public void resume(long planId, LocalDate on) {
+        jdbc.update("UPDATE plan_pause SET resumed_on = CASE WHEN paused_on > ? THEN paused_on ELSE ? END "
+                + "WHERE plan_id = ? AND resumed_on IS NULL", Date.valueOf(on), Date.valueOf(on), planId);
+    }
+
+    /** A plan id from its path segment. */
+    public static long id(String raw) throws net.officefloor.hq.app.sheet.InvalidSheetRequestException {
+        try {
+            return Long.parseLong(raw == null ? "" : raw.trim());
+        } catch (NumberFormatException e) {
+            throw new net.officefloor.hq.app.sheet.InvalidSheetRequestException(NO_PLAN);
+        }
     }
 }

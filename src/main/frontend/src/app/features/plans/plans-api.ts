@@ -19,6 +19,8 @@ export interface Plan {
   end: string;
   generated: number;
   nextDates: string[];
+  /** Whether the plan is paused now: its dates from the day paused to the day resumed are skipped. */
+  paused: boolean;
 }
 
 /** A generate done: how many claims were made, those claims, and every plan as it is now. */
@@ -45,6 +47,11 @@ export class PlansApi {
   /** Add a plan to a person (a blank start: the sheet's today). */
   add(sheetId: string, personId: number, body: { amount: string; start: string; every: string; day: string; end: string }): Observable<Plan> {
     return this.http.post<Plan>(`${this.sheet(sheetId)}/people/${personId}/plans`, body);
+  }
+
+  /** Pause a running plan from the sheet's today, or resume a paused one. */
+  setPaused(sheetId: string, planId: number, paused: boolean): Observable<Plan> {
+    return this.http.post<Plan>(`${this.sheet(sheetId)}/plans/${planId}/${paused ? 'pause' : 'resume'}`, {});
   }
 
   /** Make the plans' due DRAFT claims. */
@@ -82,6 +89,11 @@ export class PlansStore {
   /** A plan just added. */
   added(plan: Plan): void {
     this.state.update((list) => [...list.filter((p) => p.id !== plan.id), plan].sort((a, b) => a.id - b.id));
+  }
+
+  /** A plan just changed. */
+  changed(plan: Plan): void {
+    this.state.update((list) => list.map((p) => (p.id === plan.id ? plan : p)));
   }
 
   /** Every plan as just returned by the store. */

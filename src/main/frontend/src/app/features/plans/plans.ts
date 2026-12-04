@@ -13,7 +13,13 @@ import { PlansApi, PlansStore } from './plans-api';
           <li [attr.data-testid]="'plan-row-' + pl.id">
             {{ pl.amount }} @if (pl.day !== null) { monthly on day {{ pl.day }}, } @else { every {{ pl.every }} days, } {{ pl.start }} to {{ pl.end }};
             made: <span data-testid="plan-generated">{{ pl.generated }}</span>;
-            next: <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
+            next: <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>;
+            paused: <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+            <button type="button" data-testid="plan-pause" (click)="setPaused(pl.id, true)">Pause<span class="visually-hidden"> plan from {{ pl.start }}</span></button>
+            <button type="button" data-testid="plan-resume" (click)="setPaused(pl.id, false)">Resume<span class="visually-hidden"> plan from {{ pl.start }}</span></button>
+            @if (rowErrors()[pl.id]; as err) {
+              <p role="alert" data-testid="plan-error">{{ err }}</p>
+            }
           </li>
         }
       </ul>
@@ -56,7 +62,41 @@ export class PersonPlans {
   protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
+  protected readonly rowErrors = signal<Readonly<Record<number, string>>>({});
   private busy = false;
+  private readonly rowBusy = new Set<number>();
+
+  protected setPaused(planId: number, paused: boolean): void {
+    if (this.rowBusy.has(planId)) return;
+    this.setRowError(planId, null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.setRowError(planId, 'Load a sheet first.');
+      return;
+    }
+    this.rowBusy.add(planId);
+    this.api.setPaused(sheet, planId, paused).subscribe({
+      next: (plan) => {
+        this.rowBusy.delete(planId);
+        if (this.session.sheetId() !== sheet) return;
+        this.store.changed(plan);
+      },
+      error: (e: unknown) => {
+        this.rowBusy.delete(planId);
+        if (this.session.sheetId() !== sheet) return;
+        this.setRowError(planId, errorText(e));
+      },
+    });
+  }
+
+  private setRowError(planId: number, err: string | null): void {
+    this.rowErrors.update((m) => {
+      const next = { ...m };
+      if (err === null) delete next[planId];
+      else next[planId] = err;
+      return next;
+    });
+  }
 
   protected asValue(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -66,6 +106,7 @@ export class PersonPlans {
     event.preventDefault();
     if (this.busy) return;
     this.error.set(null);
+    this.rowErrors.set({});
     const sheet = this.session.sheetId();
     if (!sheet) {
       this.error.set('Load a sheet first.');

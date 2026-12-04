@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: resume
+resume:
+  class: net.officefloor.hq.app.plan.ResumePlan
+  govern: [ transaction ]

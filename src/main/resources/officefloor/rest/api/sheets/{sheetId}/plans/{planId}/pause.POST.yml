@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: pause
+pause:
+  class: net.officefloor.hq.app.plan.PausePlan
+  govern: [ transaction ]

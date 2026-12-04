@@ -25,8 +25,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * of the plan's amount (empty note) for each plan date (the start, then every N days; or the plan's day in each month) up to its end and the
  * sheet's today that the plan has not made one for yet. Each is added by the claim form's rules: a date they
  * refuse is skipped (and tried again next time). A press that has nothing to make changes nothing, so it
- * answers 0 for anyone; one that would make claims is refused, writing nothing, for a viewer or on an
- * archived sheet.
+ * answers 0 for anyone; for a viewer or on an archived sheet the claim form refuses every date, so the press
+ * makes nothing, writes nothing and answers 0. A plan date skipped by a pause of the plan is never made.
  */
 public class GeneratePlans {
     public void generate(@PathVariable("sheetId") String sheetId, PlanStore plans, ClaimStore claims,
@@ -36,10 +36,16 @@ public class GeneratePlans {
         String sheet = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
         LocalDate today = claims.today(sheet);
-        if (anyDue(plans, sheet, today)) {
-            new RefuseViewer().refuse(sheetId, user, settings);
-        }
         List<Claim> made = new ArrayList<>();
+        if (anyDue(plans, sheet, today)) {
+            try {
+                new RefuseViewer().refuse(sheetId, user, settings);
+            } catch (InvalidSheetRequestException e) {
+                // the claim form refuses every date for this user: each is skipped (tried again next time)
+                response.send(new GenerateResult(0, made, plans.list(sheet)));
+                return;
+            }
+        }
         for (Plan plan : plans.list(sheet)) {
             Set<LocalDate> done = plans.madeDates(plan.id());
             LocalDate end = LocalDate.parse(plan.end());
