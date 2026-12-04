@@ -1,0 +1,184 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 65b087403..0636d87a3 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -374,8 +374,8 @@ export class ClaimsApi {
+   }
+ 
+   /** Change a claim's status; a reject carries its reason. */
+-  changeStatus(sheetId: string, id: number, action: ClaimAction, reason?: string): Observable<Claim> {
+-    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action, reason: reason ?? null });
++  changeStatus(sheetId: string, id: number, action: ClaimAction, reason?: string, on?: string): Observable<Claim> {
++    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/status`, { action, reason: reason ?? null, on: on || null });
+   }
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index afef37354..ffe0596b2 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -202,6 +202,14 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
+             <button type="button" data-testid="claim-open" (click)="act(c, 'open')">
+               Open<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
++            <label [for]="'claim-settle-date-' + c.id">Settle as of (yyyy-mm-dd)</label>
++            <input
++              [id]="'claim-settle-date-' + c.id"
++              data-testid="claim-settle-date"
++              placeholder="yyyy-mm-dd"
++              [value]="settleDates()[c.id] ?? ''"
++              (input)="setSettleDate(c.id, asValue($event))"
++            />
+             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')">
+               Settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
+@@ -416,6 +424,8 @@ export class PersonClaims implements OnInit {
+   protected readonly rejectReasons = signal<Record<number, string>>({});
+   /** The date typed to defer each claim until, by claim id. */
+   protected readonly deferDates = signal<Record<number, string>>({});
++  /** The as-of date typed to settle each claim on, by claim id (blank: the sheet's today). */
++  protected readonly settleDates = signal<Record<number, string>>({});
+   /** The comment typed for each claim, by claim id. */
+   protected readonly commentTexts = signal<Record<number, string>>({});
+   /** The new date typed to re-date each claim to, by claim id. */
+@@ -502,6 +512,11 @@ export class PersonClaims implements OnInit {
+     return isDeferred(c, today) || (c.status === 'VOID' && c.deferredUntil != null && today !== null && c.deferredUntil > today);
+   }
+ 
++  protected setSettleDate(id: number, date: string): void {
++    this.settleDates.update((d) => ({ ...d, [id]: date }));
++    if (this.actionError()?.id === id) this.actionError.set(null);
++  }
++
+   protected setDeferDate(id: number, date: string): void {
+     this.deferDates.update((d) => ({ ...d, [id]: date }));
+     if (this.actionError()?.id === id) this.actionError.set(null);
+@@ -927,7 +942,8 @@ export class PersonClaims implements OnInit {
+       this.actionError.set({ id: c.id, text: 'Enter a reason to reject the claim.' });
+       return;
+     }
+-    this.api.changeStatus(sheet, c.id, action, reason).subscribe({
++    const on = action === 'settle' ? (this.settleDates()[c.id] ?? '').trim() : '';
++    this.api.changeStatus(sheet, c.id, action, reason, on).subscribe({
+       next: (claim) => {
+         if (this.session.sheetId() !== sheet) return;
+         if (action === 'reject') this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 05dae0752..f6ec4b303 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -25,6 +25,7 @@ public class ChangeClaimStatus {
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit, Rollup rollup,
+             net.officefloor.hq.app.person.WatchStore watches,
+             net.officefloor.hq.app.voidreason.VoidReasonStore voidReasons,
++            net.officefloor.hq.app.asof.AsOfHistory history, net.officefloor.hq.app.sheet.SheetStore sheets,
+             ObjectResponse<Claim> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
+@@ -49,6 +50,31 @@ public class ChangeClaimStatus {
+             }
+             voidReason = reason;
+         }
++        // a settle as of a date (on or before the sheet's today) freezes the due the claim showed at the end of
++        // that date, as the as-of view works it out; worked out before anything is written
++        String on = request.on() == null ? "" : request.on().trim();
++        ClaimStore.AsOfDue asOfDue = null;
++        java.time.LocalDate onDate = null;
++        if (action.equals("settle") && !on.isEmpty()) {
++            try {
++                onDate = java.time.LocalDate.parse(on);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidSheetRequestException("Enter the settle date as yyyy-mm-dd.");
++            }
++            if (onDate.isAfter(sheets.today(sheet))) {
++                throw new InvalidSheetRequestException("A claim cannot be settled as of a date after the sheet's today.");
++            }
++            if (store.find(sheet, id) == null) {
++                throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
++            }
++            asOfDue = history.read(sheet, onDate.toString(), () -> {
++                Claim then = store.find(sheet, id);
++                return then == null ? null : new ClaimStore.AsOfDue(store.shown(sheet, then));
++            });
++            if (asOfDue == null) {
++                throw new InvalidSheetRequestException("This claim did not exist on " + onDate + ".");
++            }
++        }
+         Claim existing = store.find(sheet, id);
+         if (existing != null) {
+             periods.refuseIfClosed(sheet, java.time.LocalDate.parse(existing.dueBy()));
+@@ -57,7 +83,9 @@ public class ChangeClaimStatus {
+             }
+         }
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+-        ClaimStore.Changed change = store.changeStatus(sheet, id, transition, SignedInUser.name(user));
++        ClaimStore.Changed change = asOfDue != null
++                ? store.settleAsOf(sheet, id, SignedInUser.name(user), asOfDue)
++                : store.changeStatus(sheet, id, transition, SignedInUser.name(user));
+         Claim changed = change.after();
+         String event = change.made().event();
+         String person = store.personName(sheet, changed.personId());
+@@ -79,6 +107,9 @@ public class ChangeClaimStatus {
+             voidReasons.voided(sheet, changed.id(), voidReason);
+             line += " reason=" + voidReason;
+         }
++        if (onDate != null && ClaimStatus.SETTLED.equals(changed.status())) {
++            line += " on=" + onDate;
++        }
+         audit.record(line);
+         if (ClaimStatus.SETTLED.equals(changed.status())) {
+             Notify.watchers(audit, watches, sheet, SignedInUser.name(user), person, changed);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+index d32f3f0f7..446566ed5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+@@ -1,5 +1,8 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** Body of a claim's status change: the action to take (open, settle, void, approve or reject) and a reject's reason. */
+-public record ClaimStatusRequest(String action, String reason) {
++/**
++ * Body of a claim's status change: the action to take (open, settle, void, approve or reject), a reject's
++ * reason, and the date a settle is made as of (blank: the sheet's today).
++ */
++public record ClaimStatusRequest(String action, String reason, String on) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 53fb36a64..87345f0fe 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -126,8 +126,25 @@ public class ClaimStore {
+         return changeStatus(sheetId, id, transition, user, checkOnly, false);
+     }
+ 
++    /** The due a claim showed as of a date (null: it had none), frozen by a settle as of that date. */
++    public record AsOfDue(java.math.BigDecimal due) {
++    }
++
++    /**
++     * Settle the claim (or send it to PENDING, as any settle) freezing the due it showed as of a date instead
++     * of the due it shows now; every other rule is judged exactly as for a settle.
++     */
++    public Changed settleAsOf(String sheetId, long id, String user, AsOfDue asOf) throws InvalidSheetRequestException {
++        return changeStatus(sheetId, id, ClaimStatus.transition("settle"), user, false, false, asOf);
++    }
++
+     private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
+             boolean checkOnly, boolean judgedOnOriginal) throws InvalidSheetRequestException {
++        return changeStatus(sheetId, id, transition, user, checkOnly, judgedOnOriginal, null);
++    }
++
++    private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
++            boolean checkOnly, boolean judgedOnOriginal, AsOfDue asOf) throws InvalidSheetRequestException {
+         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                 ClaimStore::row, id, sheetId);
+         if (found.isEmpty()) {
+@@ -211,7 +228,7 @@ public class ClaimStore {
+         if (ClaimStatus.SETTLED.equals(transition.to())) {
+             // settling (or approving) freezes the late charge in with the figure under it; a pending
+             // claim's figure is live
+-            settledDue = shownDue(sheetId, claim);
++            settledDue = asOf != null ? asOf.due() : shownDue(sheetId, claim);
+             // a claim whose due is above the proof threshold in force on its date needs a proof to be settled
+             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING
+             // (its person's grade's own threshold when one is set, else the sheet's)
