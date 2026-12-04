@@ -13,6 +13,10 @@ person:
 period:
   class: net.officefloor.hq.app.claim.CheckNewClaimPeriod
   govern: [ transaction ]
+  next: retired
+retired:
+  class: net.officefloor.hq.app.claim.CheckNewClaimRetirement
+  govern: [ transaction ]
   next: figures
 figures:
   class: net.officefloor.hq.app.rollup.TakeFigures

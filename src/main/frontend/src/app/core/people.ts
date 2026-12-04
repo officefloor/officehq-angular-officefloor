@@ -17,6 +17,10 @@ export interface Person {
   statedTotal: string;
   /** The sheet's today (yyyy-mm-dd) the last statement was taken on; "" with no statement. */
   statementDate: string;
+  /** Retired once a retirement date is set, whatever the date. */
+  retired: boolean;
+  /** The date (yyyy-mm-dd) the person is retired from; "" when not retired. */
+  retiredFrom: string;
 }
 
 export interface PersonFields {
@@ -30,6 +34,9 @@ export class People {
   private readonly http = inject(HttpClient);
 
   readonly list = signal<Person[]>([]);
+
+  /** Whether retired people are listed: off when the screen opens, left as it is by loading a sheet. */
+  readonly showRetired = signal(false);
 
   /** Reads a sheet's people from the store (without showing them). */
   fetch(sheetId: string, user: string): Promise<Person[]> {
@@ -74,6 +81,18 @@ export class People {
         { headers: headers(user) },
       ),
     );
+  }
+
+  /** Retires the person from a date (blank = the sheet's today); rejects (and changes nothing) when refused. */
+  async retire(sheetId: string, user: string, id: string, from: string): Promise<void> {
+    const person = await firstValueFrom(
+      this.http.post<Person>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/people/${encodeURIComponent(id)}/retire`,
+        { from },
+        { headers: headers(user) },
+      ),
+    );
+    this.replace(person);
   }
 
   /** Shows a person as the store now has them, adding them to the list when not yet on it. */

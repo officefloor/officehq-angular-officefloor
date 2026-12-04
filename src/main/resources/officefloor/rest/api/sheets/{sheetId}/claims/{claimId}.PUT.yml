@@ -17,6 +17,10 @@ editable:
 period:
   class: net.officefloor.hq.app.claim.CheckEditedClaimPeriod
   govern: [ transaction ]
+  next: retired
+retired:
+  class: net.officefloor.hq.app.claim.CheckEditedClaimRetirement
+  govern: [ transaction ]
   next: figures
 figures:
   class: net.officefloor.hq.app.rollup.TakeFigures

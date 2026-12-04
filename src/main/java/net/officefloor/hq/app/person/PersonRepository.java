@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String COLUMNS =
-            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date";
+            "id, sheet_id, name, grade, version, statement_count, stated_total_cents, statement_date, retired_from";
 
     private final JdbcTemplate jdbc;
 
@@ -24,9 +24,11 @@ public class PersonRepository {
 
     private static Person map(ResultSet rs, int i) throws SQLException {
         java.sql.Date stated = rs.getDate("statement_date");
+        java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
                 rs.getString("grade"), rs.getLong("version"), rs.getInt("statement_count"),
-                rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate());
+                rs.getObject("stated_total_cents", Long.class), stated == null ? null : stated.toLocalDate(),
+                retired == null ? null : retired.toLocalDate());
     }
 
     /** The sheet's people in the order they were added. */
@@ -96,5 +98,10 @@ public class PersonRepository {
     public void recordStatement(long id, Long totalCents, java.time.LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total_cents = ?,"
                 + " statement_date = ? WHERE id = ?", totalCents, java.sql.Date.valueOf(date), id);
+    }
+
+    /** Retires the person from this date. */
+    public void retire(long id, java.time.LocalDate from) {
+        jdbc.update("UPDATE person SET retired_from = ? WHERE id = ?", java.sql.Date.valueOf(from), id);
     }
 }

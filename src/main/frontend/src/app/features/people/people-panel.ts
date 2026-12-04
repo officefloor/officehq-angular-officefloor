@@ -46,8 +46,18 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
         <p role="alert" data-testid="person-form-error">{{ error() }}</p>
       }
       <app-quick-add-bar />
+      <p>
+        <input
+          id="show-retired"
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="people.showRetired()"
+          (change)="people.showRetired.set(checked($event))"
+        />
+        <label for="show-retired">Show retired</label>
+      </p>
       <ul data-testid="person-list">
-        @for (p of people.list(); track p.id) {
+        @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ p.grade }}</span>
@@ -74,6 +84,25 @@ import { QuickAddBar } from '../quick-add/quick-add-bar';
               (click)="statement(p)"
             >
               Statement
+            </button>
+            — retired <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+            @if (p.retired) {<span> from </span>}<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+            <label [for]="'retire-date-' + p.id">Retire from</label>
+            <input
+              type="date"
+              [id]="'retire-date-' + p.id"
+              data-testid="person-retire-date"
+              [value]="retireDate()[p.id] ?? ''"
+              (input)="setRetireDate(p.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-retire"
+              [attr.aria-label]="'Retire ' + p.name"
+              [attr.aria-busy]="retiring()[p.id] ?? false"
+              (click)="retire(p)"
+            >
+              Retire
             </button>
             @if (rowError()[p.id]; as message) {
               <p role="alert" data-testid="person-error">{{ message }}</p>
@@ -104,6 +133,16 @@ export class PeoplePanel {
   protected readonly rowError = signal<Record<string, string>>({});
   /** A statement is waiting for its answer, by person id; another press meanwhile is ignored. */
   protected readonly stating = signal<Record<string, boolean>>({});
+
+  /** The from-date typed for retiring a person, by person id. */
+  protected readonly retireDate = signal<Record<string, string>>({});
+  /** A retirement is waiting for its answer, by person id; another press meanwhile is ignored. */
+  protected readonly retiring = signal<Record<string, boolean>>({});
+
+  /** The people listed: retired people only while "show retired" is on (they still count in every total). */
+  protected readonly listed = computed(() =>
+    this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retired),
+  );
 
   /** The sheet's due-total: everyone's due-total added up, skipping the ones that are n/a. */
   protected readonly dueTotal = computed(() =>
@@ -156,6 +195,34 @@ export class PeoplePanel {
     }
   }
 
+  protected setRetireDate(id: string, date: string): void {
+    this.retireDate.update((m) => ({ ...m, [id]: date }));
+    this.setRowError(id, '');
+  }
+
+  /** Retires the person from the date typed (blank = the sheet's today). A refusal shows the error on the row. */
+  protected async retire(p: Person): Promise<void> {
+    if (this.retiring()[p.id]) return;
+    this.setRowError(p.id, '');
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    const user = this.session.user() ?? '';
+    this.retiring.update((m) => ({ ...m, [p.id]: true }));
+    try {
+      await this.people.retire(sheet.id, user, p.id, (this.retireDate()[p.id] ?? '').trim());
+      this.retireDate.update((m) => {
+        const next = { ...m };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(p.id, reason || 'The person could not be retired: the date must be yyyy-mm-dd.');
+    } finally {
+      this.retiring.update((m) => ({ ...m, [p.id]: false }));
+    }
+  }
+
   private setRowError(id: string, message: string): void {
     this.rowError.update((m) => {
       const next = { ...m };
@@ -171,6 +238,10 @@ export class PeoplePanel {
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected checked(e: Event): boolean {
+    return (e.target as HTMLInputElement).checked;
   }
 
   protected gradeOf(e: Event): Grade {
