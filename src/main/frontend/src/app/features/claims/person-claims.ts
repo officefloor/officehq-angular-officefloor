@@ -52,6 +52,7 @@ import { Session } from '../../core/session';
           <span data-testid="claim-note">{{ c.note }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
+          @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
           <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
             [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
           <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"

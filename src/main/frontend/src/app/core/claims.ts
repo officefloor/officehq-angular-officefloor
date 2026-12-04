@@ -15,6 +15,8 @@ export interface Claim {
   number: string;
   /** The due fixed when the claim was settled, two decimals; "" when none was fixed (it is worked out live). */
   settledDue: string;
+  /** The user who opened the claim; "" when it was never opened. That user cannot settle it. */
+  openedBy: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by";
 
     private final JdbcTemplate jdbc;
 
@@ -27,7 +27,8 @@ public class ClaimRepository {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
                 ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class),
-                rs.getObject("settled_due_cents", Long.class));
+                rs.getObject("settled_due_cents", Long.class),
+                rs.getString("opened_by"));
     }
 
     /** The sheet's claims, newest first. */
@@ -57,7 +58,7 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null);
     }
 
     /** Changes a claim's amount, date and note. */
@@ -86,6 +87,11 @@ public class ClaimRepository {
     /** Fixes the due a claim had when it was settled (null to keep it live). */
     public void setSettledDue(long id, Long dueCents) {
         jdbc.update("UPDATE claim SET settled_due_cents = ? WHERE id = ?", dueCents, id);
+    }
+
+    /** Records the user who opened a claim. */
+    public void setOpenedBy(long id, String user) {
+        jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ?", user, id);
     }
 
     /** Clears a claim's number (it is not given to anyone else). */

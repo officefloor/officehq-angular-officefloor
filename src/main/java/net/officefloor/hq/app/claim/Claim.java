@@ -4,24 +4,30 @@ import java.time.LocalDate;
 
 /**
  * A claim a person on a sheet makes: an amount in cents (0 or more), a date, a note, its status, its number
- * (null when it has none) and the due fixed when it was settled, in cents (null when none was fixed).
+ * (null when it has none) and the due fixed when it was settled, in cents (null when none was fixed) and
+ * the user who opened it (null when it was never opened).
  */
 public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
-        ClaimStatus status, Long number, Long settledDueCents) {
+        ClaimStatus status, Long number, Long settledDueCents, String openedBy) {
 
     /** The same claim in another status. */
     public Claim withStatus(ClaimStatus next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents);
+        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy);
     }
 
     /** The same claim with another number (null for none). */
     public Claim withNumber(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy);
     }
 
     /** The same claim with another fixed due (null for none). */
     public Claim withSettledDue(Long next) {
-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next);
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy);
+    }
+
+    /** The same claim opened by another user (null for none). */
+    public Claim withOpenedBy(String next) {
+        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next);
     }
 
     /** Cents as money with two decimals, e.g. "12.50". */
