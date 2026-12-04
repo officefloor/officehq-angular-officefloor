@@ -25,7 +25,7 @@ public class PersonStore {
         this.sheets = sheets;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin, tags";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
@@ -35,7 +35,7 @@ public class PersonStore {
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of());
+                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12));
     }
 
     /** The sheet the person of this name (compared as names are) on the sheet was transferred from; null: none. */
@@ -113,7 +113,7 @@ public class PersonStore {
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
                 List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing, p.origin(),
-                List.copyOf(retirements));
+                List.copyOf(retirements), p.tags());
     }
 
     /** A person's holds, oldest first. */
@@ -451,7 +451,7 @@ public class PersonStore {
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         new String[] { "ID" }); // only the id: list_pos is generated too
                 ps.setString(1, sheetId);
                 ps.setString(2, fields.name());
@@ -460,12 +460,14 @@ public class PersonStore {
                 ps.setObject(5, fields.terms(), java.sql.Types.INTEGER);
                 ps.setDate(6, addedOn);
                 ps.setString(7, fields.contact());
+                ps.setString(8, fields.tags());
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {
             throw duplicate(e);
         }
         long id = keys.getKey().longValue();
+        markTagsUsed(sheetId, fields.tagList());
         // the first grade a person is given applies from the beginning of time
         recordGrade(sheetId, id, fields.grade(), null);
         return find(sheetId, id);
@@ -495,9 +497,9 @@ public class PersonStore {
         checkContactFree(sheetId, fields.contact(), id);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, terms = ?, contact = ?, version = version + 1"
+            n = jdbc.update("UPDATE person SET name = ?, name_key = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    fields.name(), key, fields.terms(), fields.contact(), id, sheetId, current.version());
+                    fields.name(), key, fields.terms(), fields.contact(), fields.tags(), id, sheetId, current.version());
         } catch (DuplicateKeyException e) {
             throw duplicate(e);
         }
@@ -508,6 +510,7 @@ public class PersonStore {
             }
             throw new PersonConflictException(now);
         }
+        markTagsUsed(sheetId, fields.tagList());
         // a save leaving the grade as the row showed it, with no from-date, records no grade
         if (fields.gradeFrom() != null || !fields.grade().equals(current.grade())) {
             recordGrade(sheetId, id, fields.grade(),
@@ -720,7 +723,7 @@ public class PersonStore {
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact, origin, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         new String[] { "ID" }); // only the id: list_pos is generated too
                 ps.setString(1, toSheet);
                 ps.setString(2, person.name());
@@ -730,12 +733,16 @@ public class PersonStore {
                 ps.setDate(6, addedOn);
                 ps.setString(7, arrivingContact);
                 ps.setString(8, sheetId);
+                ps.setString(9, person.tags());
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {
             throw duplicate(e);
         }
         long t = keys.getKey().longValue();
+        if (person.tags() != null) {
+            markTagsUsed(toSheet, List.of(person.tags().split(",")));
+        }
         for (GradeFrom g : grades) {
             java.sql.Date from = g.from() == null ? null : java.sql.Date.valueOf(g.from());
             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)",
@@ -783,5 +790,12 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_retirement");
         jdbc.update("DELETE FROM person_statement");
         jdbc.update("DELETE FROM person");
+    }
+
+    /** Record a person's tags as used on the sheet, as a claim's are: every tag ever used is kept. */
+    private void markTagsUsed(String sheetId, List<String> tags) {
+        for (String tag : tags) {
+            jdbc.update("MERGE INTO claim_tag_used (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
+        }
     }
 }

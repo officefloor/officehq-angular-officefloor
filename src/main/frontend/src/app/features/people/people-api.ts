@@ -34,6 +34,8 @@ export interface Person {
   terms: number | null;
   /** Their contact (trimmed, lower-cased); null when they have none. */
   contact: string | null;
+  /** Their tags, sorted and comma separated (no spaces); null when they have none. */
+  tags?: string | null;
   /** Their aliases (trimmed), sorted as names are compared. */
   aliases: string[];
   /** Whether their name or an alias is also a name or alias on another sheet of the sheet's tree. */
@@ -78,6 +80,8 @@ export interface PersonInput {
   terms: string;
   /** Their contact; blank: none. */
   contact: string;
+  /** Their tags, comma separated (each trimmed and lower-cased, repeats dropped); blank: none. */
+  tags?: string;
   /** On an edit: the version the editor loaded; the save is refused if it is no longer current. */
   version?: number;
 }

@@ -78,6 +78,6 @@ public class ImportPeople {
     private static PersonFields editOf(Person person, PersonFields line) {
         return new PersonFields(person.name(), line.grade(), null, null,
                 line.terms() != null ? line.terms() : person.terms(),
-                line.contact() != null ? line.contact() : person.contact());
+                line.contact() != null ? line.contact() : person.contact(), person.tags());
     }
 }

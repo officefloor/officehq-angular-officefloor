@@ -46,6 +46,7 @@ public final class PersonRules {
         if (contact.length() > 200) {
             throw new InvalidSheetRequestException("Enter a contact of at most 200 characters.");
         }
-        return new PersonFields(name, grade, from, request.version(), terms, contact.isEmpty() ? null : contact);
+        return new PersonFields(name, grade, from, request.version(), terms, contact.isEmpty() ? null : contact,
+                net.officefloor.hq.app.claim.ClaimRules.tags(request.tags()));
     }
 }

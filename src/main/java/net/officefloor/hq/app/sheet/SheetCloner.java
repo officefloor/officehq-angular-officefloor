@@ -100,8 +100,8 @@ public class SheetCloner {
                 Long.class, from);
         for (long old : order) {
             long id = insert("INSERT INTO person (sheet_id, name, name_key, grade, version, retired_from, terms,"
-                    + " added_on, retired_on, contact, origin) SELECT ?, name, name_key, grade, version, retired_from,"
-                    + " terms, added_on, retired_on, contact, origin FROM person WHERE id = ? AND sheet_id = ?", to, old, from);
+                    + " added_on, retired_on, contact, origin, tags) SELECT ?, name, name_key, grade, version, retired_from,"
+                    + " terms, added_on, retired_on, contact, origin, tags FROM person WHERE id = ? AND sheet_id = ?", to, old, from);
             ids.put(old, id);
             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date"
                     + " FROM person_grade WHERE sheet_id = ? AND person_id = ? ORDER BY id", to, id, from, old);

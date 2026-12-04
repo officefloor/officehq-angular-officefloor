@@ -58,7 +58,7 @@ public class BulkGradePeople {
         }
         List<Person> changed = new ArrayList<>();
         for (Person p : found) {
-            PersonFields fields = new PersonFields(p.name(), check.grade(), check.gradeFrom(), null, p.terms(), p.contact());
+            PersonFields fields = new PersonFields(p.name(), check.grade(), check.gradeFrom(), null, p.terms(), p.contact(), p.tags());
             Rollup.Snapshot before = rollup.snapshot(sheet);
             Person updated = store.update(sheet, p.id(), fields);
             if (updated == null) continue;

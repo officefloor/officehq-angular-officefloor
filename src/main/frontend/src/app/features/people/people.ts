@@ -91,6 +91,13 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           [value]="contact()"
           (input)="contact.set(asValue($event)); error.set(null)"
         />
+        <label for="person-form-tags">Tags (comma separated)</label>
+        <input
+          id="person-form-tags"
+          data-testid="person-form-tags"
+          [value]="personTags()"
+          (input)="personTags.set(asValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -356,7 +363,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
@@ -390,6 +397,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
               <td data-testid="person-grade">{{ gradeShown(p) }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              <td data-testid="person-tags">{{ tagList(p).join(', ') }}</td>
               <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
               <td>
                 @for (period of periods(); track period.name) {
@@ -781,18 +789,23 @@ export class People {
   private readonly allTags = computed(() => {
     const all = new Set(this.usedTags());
     for (const c of this.claims()) for (const t of tagList(c)) all.add(t);
+    for (const p of this.people()) for (const t of tagList(p)) all.add(t);
     return [...all].sort();
   });
-  /** Per tag ever used: the dues of the claims that count (not held, not deferred) carrying it; a claim counts under each of its tags. */
+  /**
+   * Per tag ever used: the dues of the claims that count (not held, not deferred) carrying it, or whose person
+   * carries it; a claim counts under each such tag, once.
+   */
   protected readonly tagTotals = computed(() => {
     const cents = new Map<string, number>(this.allTags().map((t) => [t, 0] as const));
     const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
+    const personTags = new Map(this.people().map((p) => [p.id, tagList(p)]));
     const holds = this.holdsById();
     const floor = this.session.floorOn();
     const late = this.session.late();
     for (const c of this.claims()) {
-      const tags = tagList(c);
-      if (tags.length === 0 || !counts(c, this.heldClaim(c, holds))) continue;
+      const tags = new Set([...tagList(c), ...(personTags.get(c.personId) ?? [])]);
+      if (tags.size === 0 || !counts(c, this.heldClaim(c, holds))) continue;
       const due = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
       for (const t of tags) cents.set(t, (cents.get(t) ?? 0) + due);
     }
@@ -827,6 +840,10 @@ export class People {
   protected readonly terms = signal('');
   /** The person's contact; blank: none. */
   protected readonly contact = signal('');
+  /** The person's tags as typed: comma separated; blank: none. */
+  protected readonly personTags = signal('');
+  /** A person's or claim's tags, sorted. */
+  protected readonly tagList = tagList;
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion: number | null = null;
@@ -1622,6 +1639,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
+    this.personTags.set(tagList(p).join(', '));
     this.error.set(null);
   }
 
@@ -1633,6 +1651,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.personTags.set('');
     this.error.set(null);
   }
 
@@ -1645,7 +1664,7 @@ export class People {
       this.error.set('Load a sheet first.');
       return;
     }
-    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() };
+    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.personTags() };
     if (!input.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -1678,6 +1697,7 @@ export class People {
             this.grade.set(this.gradeShown(current));
             this.terms.set(current.terms === null || current.terms === undefined ? '' : String(current.terms));
             this.contact.set(current.contact ?? '');
+            this.personTags.set(tagList(current).join(', '));
           }
         } else if (editing !== null && this.editingId() === editing) {
           // A refused edit wrote nothing: close the editor so the form is ready to add again.
