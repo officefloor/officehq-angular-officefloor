@@ -1,0 +1,40 @@
+diff --git a/src/main/java/net/officefloor/hq/app/period/RolloverYear.java b/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
+index 497680726..e439a7368 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
++++ b/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
+@@ -29,11 +29,12 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * open figure is added to the person's opening figure for the new year's first period (audited OPENING_SET);
+  * then ROLLOVER fy=FY&lt;old&gt; periods=&lt;made&gt; is audited. Rolling over again the fiscal year the sheet's last
+  * rollover rolled over (not undone) sets no openings a second time. The rollover is remembered as the sheet's
+- * last, so its steward can undo it on the same sheet-today (see UndoRollover).
++ * last, so its steward can undo it on the same sheet-today (see UndoRollover). Lastly every period of the old
++ * year still open is soft-closed, in start-date order, as a soft close would (audited PERIOD_SOFT_CLOSED).
+  */
+ public class RolloverYear {
+     public void rollover(@PathVariable("sheetId") String sheetId, @Val RolloverFields fields, PeriodStore store,
+-            ClaimStore claims, PersonStore people,
++            ClaimStore claims, PersonStore people, PeriodCloser closer,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+             ObjectResponse<RolloverResult> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+@@ -123,6 +124,20 @@ public class RolloverYear {
+         store.rememberRollover(sheet, new PeriodStore.LastRollover(by, claims.today(sheet), fields.year(),
+                 made.stream().map(Period::name).toList(), added));
+         audit.record("ROLLOVER sheet=" + sheet + " by=" + by + " fy=FY" + fields.year() + " periods=" + made.size());
++
++        // every period of the old year still open is soft-closed, in start-date order, as a soft close would
++        List<Period> stillOpen = new ArrayList<>();
++        for (Period p : oldPeriods) {
++            if (!p.closed()) {
++                stillOpen.add(p);
++            }
++        }
++        stillOpen.sort(java.util.Comparator.comparing(Period::from));
++        for (Period p : stillOpen) {
++            Period closed = closer.close(sheet, store.lockForClose(sheet, p.name(), true), true);
++            audit.record("PERIOD_SOFT_CLOSED sheet=" + sheet + " by=" + by + " period=" + closed.name()
++                    + " total=" + closed.closedTotal());
++        }
+         response.send(new RolloverResult(made.size(), made));
+     }
+ 
