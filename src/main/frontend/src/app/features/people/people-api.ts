@@ -36,6 +36,8 @@ export interface Person {
   contact: string | null;
   /** Their aliases (trimmed), sorted as names are compared. */
   aliases: string[];
+  /** Whether their name or an alias is also a name or alias on another sheet of the sheet's tree. */
+  clashing: boolean;
 }
 
 /** The figures of a sheet's descendants (the sheet itself left out), each sheet's as that sheet shows it. */

@@ -461,10 +461,63 @@ export class Settings {
       if (!sheet) return;
       this.api.load(sheet).subscribe({
         next: (s) => {
-          if (seq === this.loadSeq) this.showSettings(s);
+          if (seq !== this.loadSeq) return;
+          // whatever was typed before the sheet's settings arrived is kept, not wiped by them
+          const restore = this.keepTyped();
+          this.showSettings(s);
+          restore();
         },
       });
     });
+  }
+
+  /** Remember every setting field touched since the settings were last read; the function puts them back. */
+  private keepTyped(): () => void {
+    const plain = [
+      [this.limit, () => this.limitDirty, () => (this.limitDirty = true)],
+      [this.floor, () => this.floorDirty, () => (this.floorDirty = true)],
+      [this.terms, () => this.termsDirty, () => (this.termsDirty = true)],
+      [this.latePct, () => this.latePctDirty, () => (this.latePctDirty = true)],
+      [this.policyDate, () => this.policyDateDirty, () => (this.policyDateDirty = true)],
+      [this.periodNumberingFrom, () => this.periodNumberingFromDirty, () => (this.periodNumberingFromDirty = true)],
+      [this.graceDays, () => this.graceDaysDirty, () => (this.graceDaysDirty = true)],
+      [this.pot, () => this.potDirty, () => (this.potDirty = true)],
+      [this.parent, () => this.parentDirty, () => (this.parentDirty = true)],
+      [this.entryDate, () => this.entryDateDirty, () => (this.entryDateDirty = true)],
+      [this.cap, () => this.capDirty, () => (this.capDirty = true)],
+      [this.proofThreshold, () => this.proofThresholdDirty, () => (this.proofThresholdDirty = true)],
+      [this.noteThreshold, () => this.noteThresholdDirty, () => (this.noteThresholdDirty = true)],
+    ] as const;
+    const kept = plain.filter(([, dirty]) => dirty()).map(([field, , mark]) => ({ field, value: field(), mark }));
+    const graded = [
+      [this.gradeTermsValue, this.gradeTermsDirty],
+      [this.gradeGraceValue, this.gradeGraceDirty],
+      [this.gradeThresholdValue, this.gradeThresholdDirty],
+    ] as const;
+    const keptGraded = graded.map(([field, dirty]) => ({ value: { ...field() }, dirty: { ...dirty } }));
+    const froms = this.fromValue();
+    const perms = this.permValue();
+    const permDirty = { ...this.permDirty };
+    return () => {
+      for (const k of kept) {
+        k.field.set(k.value);
+        k.mark();
+      }
+      keptGraded.forEach((k, i) => {
+        const [field] = graded[i];
+        const dirtyNow = i === 0 ? this.gradeTermsDirty : i === 1 ? this.gradeGraceDirty : this.gradeThresholdDirty;
+        for (const g of ['A', 'B', 'C'] as Grade[]) {
+          if (!k.dirty[g]) continue;
+          field.update((v) => ({ ...v, [g]: k.value[g] }));
+          dirtyNow[g] = true;
+        }
+      });
+      this.fromValue.set(froms);
+      for (const a of Object.keys(permDirty)) {
+        this.permValue.update((v) => ({ ...v, [a]: perms[a] }));
+        this.permDirty[a] = true;
+      }
+    };
   }
 
   /** Show the settings in force, in the display and in the setting fields. */

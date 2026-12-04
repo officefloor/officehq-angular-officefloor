@@ -86,10 +86,11 @@ function figureCents(
  * for each full 30 days it is overdue (the days from `from` — its due-by plus its grade's grace — to the sheet's
  * today), the late percent in force on that boundary date (from plus 30, 60, 90 ... days) of the figure plus the
  * charges of the boundaries before it (the charge compounds), rounded
- * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
+ * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing. None while deferred.
  */
 export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean, from: string = c.dueBy): number {
   if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
+  if (isDeferred(c, late.today)) return 0; // a deferred claim is not overdue, so carries no charge
   const [y, m, d] = from.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const dueByDay = toDayNumber(y, m, d);
