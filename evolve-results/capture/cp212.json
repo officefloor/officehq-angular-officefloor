@@ -1,0 +1,68 @@
+{
+  "checkpoint": 212,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp212_score-without-corrections",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    209
+  ],
+  "replaced_tests": [
+    "cp209_score.spec.ts::score"
+  ],
+  "request": {
+    "spec": "The score's settled figures now leave out corrections: only SETTLED claims that correct nothing\ncount toward it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe score's settled figures now leave out corrections: only SETTLED claims that correct nothing\ncount toward it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7da8316a515789b22b66939dae4b59a8c0598054",
+  "reset_sha": "",
+  "preagent_sha": "1a3afac50d96f18db67142f40685ce6b33e85b29",
+  "prev_sha": "1a3afac50d96f18db67142f40685ce6b33e85b29",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6559675999999999,
+    "input_tokens": 6,
+    "output_tokens": 541,
+    "cache_read_tokens": 110940,
+    "cache_creation_tokens": 687,
+    "num_turns": 2,
+    "duration_ms": 7127,
+    "duration_api_ms": 66853,
+    "model": "claude-opus-5-5",
+    "session_id": "6d3fa69a-2f71-4990-844b-22fa799a27a0",
+    "stop_reason": "success",
+    "result_text": "The score now leaves out corrections: only SETTLED claims that correct nothing count toward a person's settled figures. All 4 tests in `bin/e2e` pass.\n\nThe score is worked out in two places, and both needed the change:\n\n- **Server** (`Rollup.java`): a settled claim that corrects another is no longer added to the score. This feeds the `SCORE` audit lines written when the sheet's today changes with the score log on.\n- **Front end**: the score on screen (`person-score`) and the band are calculated in the browser, separately from the server. My first run failed because I had only changed the server: the screen showed 2 where the test expected 3.\n  - `personSplitCents` in `claim-due.ts` now also returns a `scored` total, which leaves corrections out.\n  - The score in `person-claims.ts` is now based on `scored`.\n\nOne thing stays as it was: the separate \"Settled\" total each person shows (`person-settled-total`) and the sheet-wide settled total still include corrections. The request only mentions the score, so I didn't touch them, and the tests pass with them as they are.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6559675999999999,
+        "num_turns": 2,
+        "duration_ms": 7127,
+        "duration_api_ms": 66853,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp212.agent.jsonl",
+  "agent_diff_file": "cp212.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

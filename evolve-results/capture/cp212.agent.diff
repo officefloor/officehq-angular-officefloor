@@ -1,0 +1,82 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index e65175ac0..dbb1d359c 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -138,7 +138,8 @@ export function personDueCents(
+ /**
+  * A person's due-total before the cap split in two, in cents: settled, the dues of their SETTLED claims
+  * that count (frozen figures, corrections included); open, the dues of their OPEN and PENDING claims that
+- * count (none held by a hold, none deferred). A claim with no figure adds nothing.
++ * count (none held by a hold, none deferred); scored, the settled dues the score counts (SETTLED claims
++ * that correct nothing). A claim with no figure adds nothing.
+  */
+ export function personSplitCents(
+   claims: readonly Claim[],
+@@ -147,20 +148,23 @@ export function personSplitCents(
+   floorOn: FloorOn,
+   late: LateTerms,
+   holds: readonly HoldSpan[] = [],
+-): { settled: number; open: number } {
++): { settled: number; open: number; scored: number } {
+   let settled = 0;
+   let open = 0;
++  let scored = 0;
+   for (const c of claims) {
+     if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
+     const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
+-    if (c.status === 'SETTLED') settled += due;
+-    else open += due;
++    if (c.status === 'SETTLED') {
++      settled += due;
++      if (!c.corrects) scored += due; // a correction is left out of the score's settled figures
++    } else open += due;
+   }
+-  return { settled, open };
++  return { settled, open, scored };
+ }
+ 
+ /**
+- * A person's score: their settled figures (cents) divided by 100 (as money), minus 5 for every overdue
++ * A person's score: their settled figures (cents; SETTLED claims that correct nothing) divided by 100 (as money), minus 5 for every overdue
+  * claim that counts, rounded half to even to a whole number.
+  */
+ export function personScore(settledCents: number, overdueCount: number): number {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index c029b0ffa..840e61106 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -485,8 +485,8 @@ export class PersonClaims implements OnInit {
+   ));
+   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+ 
+-  /** The score: settled figures / 100, minus 5 per overdue claim that counts, rounded half to even. */
+-  protected readonly score = computed(() => String(personScore(this.splitCents().settled, this.overdue().count)));
++  /** The score: settled figures (corrections left out) / 100, minus 5 per overdue claim that counts, rounded half to even. */
++  protected readonly score = computed(() => String(personScore(this.splitCents().scored, this.overdue().count)));
+ 
+   /** The band: HIGH at or above the high threshold, MID at or above the mid one, else LOW; blank while either is blank. */
+   protected readonly band = computed(() => {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index b901dfcbd..5d2072c30 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -41,7 +41,7 @@ public class Rollup {
+     }
+ 
+     /**
+-     * A person's score: their settled figures (uncapped) as money divided by 100, minus 5 for every overdue
++     * A person's score: their settled figures (uncapped; SETTLED claims that correct nothing) as money divided by 100, minus 5 for every overdue
+      * claim that counts, rounded half to even to a whole number.
+      */
+     static int score(BigDecimal settled, int overdueCount) {
+@@ -208,7 +208,9 @@ public class Rollup {
+                 if (overdue(c, overdueFrom, today)) {
+                     overdueCount++;
+                 }
+-                if (figure != null && ClaimStatus.SETTLED.equals(c.status())) {
++                // a correction is left out of the settled figures
++                if (figure != null && ClaimStatus.SETTLED.equals(c.status())
++                        && (c.corrects() == null || c.corrects().isBlank())) {
+                     settled = settled.add(figure.setScale(2, RoundingMode.HALF_EVEN));
+                 }
+                 if (figure != null) {
