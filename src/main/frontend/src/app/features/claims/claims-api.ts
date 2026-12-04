@@ -27,7 +27,7 @@ export interface Claim {
   corrects: string | null;
   /** The claim's place in its person's list: higher is listed first (newest first; a moved claim goes first). */
   listed: number;
-  /** The date (yyyy-mm-dd) the claim is due by: fixed when it was created, from the terms of its person's grade on its date. */
+  /** The date (yyyy-mm-dd) the claim is due by: fixed when it was created, from the terms in force on the day it was created (the sheet's today then). */
   dueBy: string;
   /** The date (yyyy-mm-dd) an OPEN claim was last deferred to; null when never deferred (see `isDeferred`). */
   deferredUntil: string | null;

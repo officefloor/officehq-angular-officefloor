@@ -639,8 +639,9 @@ public class ClaimStore {
 
     /** The grade a person holds on a date: the one with the latest from-date on or before it; null when none. */
     /**
-     * The terms (days) for a claim of the person dated on the date: the person's own terms in force on that
-     * date (the latest from-date on or before it, else those from the beginning of time), else the terms of their grade on that date, else the sheet's terms in force on that date.
+     * The terms (days) for a claim of the person created on the day (the sheet's today when it was added): the
+     * person's own terms in force on that day (the latest from-date on or before it, else those from the beginning
+     * of time), else the terms of the grade they had that day, else the sheet's terms in force that day.
      */
     private int termsOn(String sheetId, long personId, java.time.LocalDate date) {
         List<Integer> always = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
@@ -786,8 +787,9 @@ public class ClaimStore {
         }
         refuseBadCorrection(sheetId, personId, null, fields);
         refuseUsedRef(sheetId, null, fields.ref());
-        // the due-by is fixed now: the person's own terms, else their grade's on the claim's date, else the sheet's
-        int terms = termsOn(sheetId, personId, fields.date());
+        // the due-by is fixed now with the terms in force on the sheet's today (the day the claim is created): the
+        // person's own, else those of their grade that day, else the sheet's
+        int terms = termsOn(sheetId, personId, sheets.today(sheetId));
         java.time.LocalDate dueBy = businessDaysAfter(sheetId, fields.date(), terms);
         boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
@@ -860,10 +862,10 @@ public class ClaimStore {
     /**
      * The due-by a claim of the person dated on the date would be fixed with if added now: the terms-th business
      * day after its date (skipping weekends and the sheet's holidays as they are now), the terms being the
-     * person's own, else their grade's on that date, else the sheet's.
+     * person's own, else those of their grade, else the sheet's, each in force on the sheet's today.
      */
     public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
-        return businessDaysAfter(sheetId, date, termsOn(sheetId, personId, date));
+        return businessDaysAfter(sheetId, date, termsOn(sheetId, personId, sheets.today(sheetId)));
     }
 
     /** The terms-th business day after the date: weekends and the sheet's holidays are skipped. */
@@ -896,9 +898,12 @@ public class ClaimStore {
         return moved;
     }
 
-    /** The due-by a claim dated on the date would get for a person (not yet on the sheet) of the grade. */
+    /**
+     * The due-by a claim dated on the date would get if added now for a person (not yet on the sheet) of the grade:
+     * the terms in force on the sheet's today.
+     */
     public java.time.LocalDate dueByForGrade(String sheetId, String grade, java.time.LocalDate date) {
-        return businessDaysAfter(sheetId, date, settings.termsOf(sheetId, grade, date));
+        return businessDaysAfter(sheetId, date, settings.termsOf(sheetId, grade, sheets.today(sheetId)));
     }
 
     /** The name of a person on the sheet (as it is now). */
@@ -1031,7 +1036,7 @@ public class ClaimStore {
     /**
      * Split an amount off an OPEN claim on the sheet: the claim keeps the rest of its amount and loses any
      * figure a statement bound it to; a new OPEN claim with the amount, the same date and note, the next
-     * number, opened by the user, with a due-by fixed now from the terms in force on its date, splits from it.
+     * number, opened by the user, with a due-by fixed now from the terms in force on the sheet's today, splits from it.
      * Refused (nothing written) when there is no such claim, it is not OPEN or is deferred, the amount is not
      * more than 0 and less than its amount, or the user's role may not open a claim.
      */
@@ -1067,7 +1072,7 @@ public class ClaimStore {
             throw new InvalidSheetRequestException(refusal);
         }
         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
-        int terms = termsOn(sheetId, claim.personId(), date);
+        int terms = termsOn(sheetId, claim.personId(), sheets.today(sheetId)); // created now: today's terms
         java.time.LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
         String number = nextNumber(sheetId, dueBy);
         boolean lateEntry = inSoftClosed(sheetId, dueBy);
