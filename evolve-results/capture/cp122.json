@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3f689ead5d5c344388d07f6a03df82649f1ed3e6",
+  "reset_sha": "",
+  "preagent_sha": "ba59748b013a4cf7a850def6cd6b7c0b4b3beb3c",
+  "prev_sha": "ba59748b013a4cf7a850def6cd6b7c0b4b3beb3c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8698203999999999,
+    "input_tokens": 36,
+    "output_tokens": 12493,
+    "cache_read_tokens": 802682,
+    "cache_creation_tokens": 57410,
+    "num_turns": 18,
+    "duration_ms": 553758,
+    "duration_api_ms": 106481,
+    "model": "claude-opus-5-5",
+    "session_id": "9d2835d4-4051-4c72-92f4-6908635bccc3",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now have an optional from-date and to-date. All 4 tests in the acceptance spec pass when run with `bin/e2e`.\n\n**What it does now**\n- Each pool row has two new optional fields, **From** and **To** (`pool-member-from`, `pool-member-to`).\n- A to-date earlier than the from-date is refused, and so is a date not written as yyyy-mm-dd. The form shows `pool-error` and nothing is saved or written to the audit file. The check runs in the browser first and again on the server.\n- `POOL_MEMBER_ADDED` now ends with ` from=<date>` and/or ` to=<date>`, but only when that date was given.\n- On the sheet's today, a member outside their dates is left out completely: they don't count toward the pool's total share or whether it balances, and their cut is **blank**, not `0.00`. Their own share still shows, and the row adds a note like \"(2026-03-01 to 2026-03-10, not today)\".\n\n**Where the changes are**\n- **Stored data:** a new migration, `V60__pool_member_dates.sql`, adds nullable `from_date`/`to_date` columns to both `pool_member` and `pool_sub`.\n- **Server:** `PoolMember`, `PoolMemberRequest`, `ValidatePoolMember`, `PoolStore` and `AddPoolMember` carry the dates through and write the audit fields.\n- **Front end:** `pool-cuts.ts` takes the sheet's today and leaves out members outside their dates. `pools-api.ts`, `pools.ts` and `people.ts` (for the per-person cut total) pass the dates and today through.\n\n**Choices I made that you may want to check**\n- **Pools inside pools:** the dates also work on a pool's membership in another pool. When that membership is outside its dates, the inner pool gets nothing from the outer pool, so its own members show no cuts. The spec doesn't test this.\n- **Blank from-date:** a blank from-date means \"no start date\", not \"the sheet's today\". `AGENTS.md` says a blank from-date normally defaults to today, but the request calls these dates optional and the expected audit line for Cam has no `from=`, so I followed that.\n- **Merging people:** a membership moved by a merge keeps its own dates. Where the person being merged into is already in the pool, the shares are added and that person's existing dates stay.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8698203999999999,
+        "num_turns": 18,
+        "duration_ms": 553758,
+        "duration_api_ms": 106481,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
