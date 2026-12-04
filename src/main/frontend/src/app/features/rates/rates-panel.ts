@@ -72,6 +72,8 @@ export class RatesPanel {
   protected readonly pct = signal('');
   protected readonly from = signal('');
   protected readonly error = signal('');
+  /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+  protected readonly busy = signal(false);
 
   protected current(g: Grade): string {
     return this.rates.inForce(g, this.session.sheet()?.today ?? '')?.pct ?? 'n/a';
@@ -87,6 +89,7 @@ export class RatesPanel {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
     const sheet = this.session.sheet();
     if (!sheet) return;
@@ -100,6 +103,7 @@ export class RatesPanel {
       this.error.set('The from-date must be a date (yyyy-mm-dd), or blank.');
       return;
     }
+    this.busy.set(true);
     try {
       await this.rates.set(sheet.id, this.session.user() ?? '', this.grade(), pct, from);
       this.pct.set('');
@@ -107,6 +111,8 @@ export class RatesPanel {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(reason || 'The rate could not be set.');
+    } finally {
+      this.busy.set(false);
     }
   }
 }

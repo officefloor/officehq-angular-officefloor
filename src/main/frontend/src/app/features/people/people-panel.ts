@@ -34,7 +34,7 @@ import { PersonClaims } from '../claims/person-claims';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
-        <button type="submit" data-testid="person-form-submit">
+        <button type="submit" data-testid="person-form-submit" [attr.aria-busy]="busy()">
           {{ editing() ? 'Save person' : 'Add person' }}
         </button>
         @if (editing()) {
@@ -78,6 +78,10 @@ export class PeoplePanel {
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editing = signal<string | null>(null);
+  /** The version of the person the editor loaded; a save over a newer one is refused. */
+  private readonly version = signal(0);
+  /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+  protected readonly busy = signal(false);
   protected readonly error = signal('');
 
   /** The sheet's due-total: everyone's due-total added up, skipping the ones that are n/a. */
@@ -121,6 +125,7 @@ export class PeoplePanel {
 
   protected open(p: Person): void {
     this.editing.set(p.id);
+    this.version.set(p.version);
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.error.set('');
@@ -135,6 +140,7 @@ export class PeoplePanel {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
     const sheet = this.session.sheet();
     if (!sheet) return;
@@ -145,16 +151,34 @@ export class PeoplePanel {
     const fields = { name: this.name(), grade: this.grade() };
     const user = this.session.user() ?? '';
     const id = this.editing();
+    this.busy.set(true);
     try {
-      if (id) await this.people.edit(sheet.id, user, id, fields);
+      if (id) await this.people.edit(sheet.id, user, id, fields, this.version());
       else await this.people.add(sheet.id, user, fields);
       this.reset();
     } catch (err) {
+      if (id && err instanceof HttpErrorResponse && err.status === 409) await this.showCurrent(sheet.id, user, id);
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(
         reason ||
           (id ? 'The person could not be saved.' : 'The person could not be added: a name and a grade A, B or C are required.'),
       );
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** After a conflicting save: the editor (still open) and the row show the person as stored now. */
+  private async showCurrent(sheetId: string, user: string, id: string): Promise<void> {
+    try {
+      const current = await this.people.reload(sheetId, user, id);
+      if (current && this.editing() === id) {
+        this.version.set(current.version);
+        this.name.set(current.name);
+        this.grade.set(current.grade);
+      }
+    } catch {
+      // the error below still tells the user the save was refused
     }
   }
 }

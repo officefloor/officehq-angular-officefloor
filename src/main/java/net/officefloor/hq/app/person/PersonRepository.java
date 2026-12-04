@@ -21,19 +21,19 @@ public class PersonRepository {
 
     private static Person map(ResultSet rs, int i) throws SQLException {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
-                rs.getString("grade"));
+                rs.getString("grade"), rs.getLong("version"));
     }
 
     /** The sheet's people in the order they were added. */
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonRepository::map, sheetId);
     }
 
     /** The person with this id on this sheet, or null. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?",
                 PersonRepository::map, sheetId, id);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -62,11 +62,15 @@ public class PersonRepository {
             ps.setString(3, grade);
             return ps;
         }, keys);
-        return new Person(keys.getKey().longValue(), sheetId, name, grade);
+        return new Person(keys.getKey().longValue(), sheetId, name, grade, 0L);
     }
 
-    /** Changes a person's name and grade. */
-    public void update(long id, String name, String grade) {
-        jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ?", name, grade, id);
+    /**
+     * Changes a person's name and grade and bumps their version, only when they are still at
+     * {@code version}; false (nothing changed) when someone has saved them since.
+     */
+    public boolean update(long id, long version, String name, String grade) {
+        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+                + " WHERE id = ? AND version = ?", name, grade, id, version) == 1;
     }
 }

@@ -93,6 +93,8 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly editing = signal<string | null>(null);
   protected readonly error = signal('');
+  /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+  protected readonly busy = signal(false);
   /** The refusal shown on a claim's row, by claim id. */
   protected readonly rowError = signal<Record<string, string>>({});
 
@@ -151,6 +153,7 @@ export class PersonClaims {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
     const sheet = this.session.sheet();
     if (!sheet) return;
@@ -161,6 +164,7 @@ export class PersonClaims {
     const fields = { amount: this.amount().trim(), date: this.date().trim(), note: this.note() };
     const user = this.session.user() ?? '';
     const id = this.editing();
+    this.busy.set(true);
     try {
       if (id) await this.store.edit(sheet.id, user, id, fields);
       else await this.store.add(sheet.id, user, this.personId(), fields);
@@ -168,6 +172,8 @@ export class PersonClaims {
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(reason || (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
+    } finally {
+      this.busy.set(false);
     }
   }
 }

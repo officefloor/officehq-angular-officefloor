@@ -63,6 +63,8 @@ export class Home {
   protected readonly name = signal('');
   protected readonly sheetId = signal('');
   protected readonly error = signal('');
+  /** A submit is waiting for its answer; another submit meanwhile is ignored. */
+  protected readonly busy = signal(false);
   protected readonly todayInput = signal('');
 
   protected value(e: Event): string {
@@ -87,11 +89,15 @@ export class Home {
 
   protected async saveToday(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
+    this.busy.set(true);
     try {
       await this.session.setToday(this.todayInput());
     } catch {
       this.error.set('Today must be a date (yyyy-mm-dd).');
+    } finally {
+      this.busy.set(false);
     }
   }
 }
