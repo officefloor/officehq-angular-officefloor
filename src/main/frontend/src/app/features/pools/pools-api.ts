@@ -3,11 +3,17 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { Session } from '../../core/session';
 
-/** A member of a pool: the person and their share percent (two decimals). */
+/** A member of a pool: a person (personId) or another pool (pool, its name), with the share percent (two decimals). */
 export interface PoolMember {
-  personId: number;
+  personId: number | null;
   name: string;
   share: string;
+  pool: string | null;
+}
+
+/** The key of a member within its pool: `pool-<name>` for a pool, the person's id for a person. */
+export function memberKey(m: PoolMember): string {
+  return m.pool !== null ? `pool-${m.pool}` : String(m.personId);
 }
 
 /** A pool on a sheet with its members in the order added. */
@@ -63,15 +69,20 @@ export class PoolsApi {
     );
   }
 
-  /** Add a person to a pool with a share; refused when already a member or the share is bad. */
-  addMember(sheetId: string, pool: string, personId: number, share: string): Observable<PoolMember> {
-    return this.http.post<PoolMember>(`${this.base(sheetId)}/pool-members`, { pool, personId, share }).pipe(
+  /** Add a person (or another pool) to a pool with a share; refused when not allowed or the share is bad. */
+  addMember(
+    sheetId: string,
+    pool: string,
+    member: { personId: number } | { memberPool: string },
+    share: string,
+  ): Observable<PoolMember> {
+    return this.http.post<PoolMember>(`${this.base(sheetId)}/pool-members`, { pool, share, ...member }).pipe(
       tap((added) => {
         if (this.session.sheetId() !== sheetId) return;
         this.seq++;
         this.state.update((l) =>
           l.map((p) =>
-            p.name === pool ? { ...p, members: [...p.members.filter((m) => m.personId !== added.personId), added] } : p,
+            p.name === pool ? { ...p, members: [...p.members.filter((m) => memberKey(m) !== memberKey(added)), added] } : p,
           ),
         );
       }),

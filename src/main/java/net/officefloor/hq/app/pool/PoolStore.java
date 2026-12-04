@@ -19,25 +19,56 @@ public class PoolStore {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's pools in the order added, each with its members in the order added. */
+    /** The sheet's pools in the order added, each with its members (people and pools) in the order added. */
     public List<Pool> list(String sheetId) {
         Map<String, List<PoolMember>> pools = new LinkedHashMap<>();
         jdbc.query("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq",
                 rs -> {
                     pools.put(rs.getString(1), new ArrayList<>());
                 }, sheetId);
-        jdbc.query("SELECT m.pool, m.person_id, p.name, m.share FROM pool_member m JOIN person p"
-                + " ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.seq",
+        jdbc.query("SELECT pool, person_id, name, share, seq FROM ("
+                + " SELECT m.pool, m.person_id, p.name, m.share, m.seq FROM pool_member m JOIN person p"
+                + " ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ?"
+                + " UNION ALL SELECT s.pool, NULL, s.member_pool, s.share, s.seq FROM pool_sub s WHERE s.sheet_id = ?"
+                + ") ORDER BY seq",
                 rs -> {
                     List<PoolMember> members = pools.get(rs.getString(1));
                     if (members != null) {
-                        members.add(new PoolMember(rs.getLong(2), rs.getString(3),
-                                rs.getBigDecimal(4).setScale(2).toPlainString()));
+                        long id = rs.getLong(2);
+                        boolean person = !rs.wasNull();
+                        members.add(new PoolMember(person ? id : null, rs.getString(3),
+                                rs.getBigDecimal(4).setScale(2).toPlainString(), person ? null : rs.getString(3)));
                     }
-                }, sheetId);
+                }, sheetId, sheetId);
         List<Pool> out = new ArrayList<>();
         pools.forEach((name, members) -> out.add(new Pool(name, members)));
         return out;
+    }
+
+    /** The next member seq of the sheet, one sequence across person and pool members. */
+    private Long nextMemberSeq(String sheetId) {
+        return jdbc.queryForObject("SELECT GREATEST(COALESCE((SELECT MAX(seq) FROM pool_member WHERE sheet_id = ?), 0),"
+                + " COALESCE((SELECT MAX(seq) FROM pool_sub WHERE sheet_id = ?), 0)) + 1", Long.class, sheetId, sheetId);
+    }
+
+    /** The pool the given pool is a member of; null: none. */
+    private String parentOf(String sheetId, String pool) {
+        List<String> p = jdbc.queryForList("SELECT pool FROM pool_sub WHERE sheet_id = ? AND member_pool = ?",
+                String.class, sheetId, pool);
+        return p.isEmpty() ? null : p.get(0);
+    }
+
+    /** How many pools deep the chain below the given pool runs, the pool itself counted. */
+    private int height(String sheetId, String pool, int guard) {
+        if (guard > 10) {
+            return guard;
+        }
+        int h = 0;
+        for (String child : jdbc.queryForList("SELECT member_pool FROM pool_sub WHERE sheet_id = ? AND pool = ?",
+                String.class, sheetId, pool)) {
+            h = Math.max(h, height(sheetId, child, guard + 1));
+        }
+        return h + 1;
     }
 
     private boolean has(String sheetId, String name) {
@@ -75,10 +106,51 @@ public class PoolStore {
         if (n != null && n > 0) {
             throw new InvalidSheetRequestException(name + " is already in pool \"" + pool + "\".");
         }
-        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool_member WHERE sheet_id = ?",
-                Long.class, sheetId);
+        Long seq = nextMemberSeq(sheetId);
         jdbc.update("INSERT INTO pool_member (sheet_id, pool, person_id, share, seq) VALUES (?, ?, ?, ?, ?)", sheetId,
                 pool, personId, share, seq);
-        return new PoolMember(personId, name, share.setScale(2).toPlainString());
+        return new PoolMember(personId, name, share.setScale(2).toPlainString(), null);
+    }
+
+    /** The deepest a chain of pools may run. */
+    static final int MAX_DEPTH = 3;
+
+    /**
+     * Add another pool as a member of a pool; refused (nothing written) when either pool is unknown, the member is
+     * already a member of a pool, the pool would contain itself through any chain, or the chain would be more than
+     * three pools deep.
+     */
+    public PoolMember addPoolMember(String sheetId, String pool, String memberPool, BigDecimal share)
+            throws InvalidSheetRequestException {
+        if (!has(sheetId, pool)) {
+            throw new InvalidSheetRequestException("There is no pool \"" + pool + "\".");
+        }
+        if (!has(sheetId, memberPool)) {
+            throw new InvalidSheetRequestException("There is no pool \"" + memberPool + "\".");
+        }
+        if (pool.equals(memberPool)) {
+            throw new InvalidSheetRequestException("A pool cannot be a member of itself.");
+        }
+        String parent = parentOf(sheetId, memberPool);
+        if (parent != null) {
+            throw new InvalidSheetRequestException(
+                    "Pool \"" + memberPool + "\" is already a member of pool \"" + parent + "\".");
+        }
+        // the pools above (and including) the pool: the member may be none of them, and they count toward the depth
+        int above = 0;
+        for (String p = pool; p != null && above <= 10; p = parentOf(sheetId, p)) {
+            if (p.equals(memberPool)) {
+                throw new InvalidSheetRequestException(
+                        "Pool \"" + pool + "\" cannot contain itself through pool \"" + memberPool + "\".");
+            }
+            above++;
+        }
+        if (above + height(sheetId, memberPool, 0) > MAX_DEPTH) {
+            throw new InvalidSheetRequestException("A chain of pools is at most " + MAX_DEPTH + " deep.");
+        }
+        Long seq = nextMemberSeq(sheetId);
+        jdbc.update("INSERT INTO pool_sub (sheet_id, pool, member_pool, share, seq) VALUES (?, ?, ?, ?, ?)", sheetId,
+                pool, memberPool, share, seq);
+        return new PoolMember(null, memberPool, share.setScale(2).toPlainString(), memberPool);
     }
 }

@@ -6,7 +6,7 @@ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validate a pool member before anything is written: a pool, a person, a share of at most two decimals in (0, 100]. */
+/** Validate a pool member before anything is written: a pool, a person or another pool, a share of at most two decimals in (0, 100]. */
 public class ValidatePoolMember {
 
     private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
@@ -18,8 +18,12 @@ public class ValidatePoolMember {
         if (pool.isEmpty()) {
             throw new InvalidSheetRequestException("Choose a pool.");
         }
-        if (request.personId() == null) {
-            throw new InvalidSheetRequestException("Choose a person.");
+        String memberPool = request.memberPool() == null ? "" : request.memberPool().trim();
+        if (request.personId() == null && memberPool.isEmpty()) {
+            throw new InvalidSheetRequestException("Choose a person or a pool.");
+        }
+        if (request.personId() != null && !memberPool.isEmpty()) {
+            throw new InvalidSheetRequestException("Choose a person or a pool, not both.");
         }
         String share = request.share() == null ? "" : request.share().trim();
         if (!SHARE.matcher(share).matches()) {
@@ -29,6 +33,7 @@ public class ValidatePoolMember {
         if (value.signum() <= 0 || value.compareTo(HUNDRED) > 0) {
             throw new InvalidSheetRequestException("A share is more than 0.00 and at most 100.00.");
         }
-        member.set(new PoolMemberRequest(pool, request.personId(), value.toPlainString()));
+        member.set(new PoolMemberRequest(pool, request.personId(), value.toPlainString(),
+                memberPool.isEmpty() ? null : memberPool));
     }
 }
