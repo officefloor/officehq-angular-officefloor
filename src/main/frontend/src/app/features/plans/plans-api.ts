@@ -4,13 +4,17 @@ import { Observable } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim } from '../claims/claims-api';
 
-/** A person's plan: an amount every `every` days from start to end (yyyy-mm-dd), and how many claims it has made. */
+/**
+ * A person's plan: an amount every `every` days, or monthly on day `day` of the month (the other null), from
+ * start to end (yyyy-mm-dd), and how many claims it has made.
+ */
 export interface Plan {
   id: number;
   personId: number;
   amount: string;
   start: string;
-  every: number;
+  every: number | null;
+  day: number | null;
   end: string;
   generated: number;
 }
@@ -37,7 +41,7 @@ export class PlansApi {
   }
 
   /** Add a plan to a person (a blank start: the sheet's today). */
-  add(sheetId: string, personId: number, body: { amount: string; start: string; every: string; end: string }): Observable<Plan> {
+  add(sheetId: string, personId: number, body: { amount: string; start: string; every: string; day: string; end: string }): Observable<Plan> {
     return this.http.post<Plan>(`${this.sheet(sheetId)}/people/${personId}/plans`, body);
   }
 

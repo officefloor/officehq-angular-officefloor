@@ -11,7 +11,7 @@ import { PlansApi, PlansStore } from './plans-api';
       <ul [attr.aria-label]="'Plans of ' + personName()">
         @for (pl of plans(); track pl.id) {
           <li [attr.data-testid]="'plan-row-' + pl.id">
-            {{ pl.amount }} every {{ pl.every }} days, {{ pl.start }} to {{ pl.end }};
+            {{ pl.amount }} @if (pl.day !== null) { monthly on day {{ pl.day }}, } @else { every {{ pl.every }} days, } {{ pl.start }} to {{ pl.end }};
             made: <span data-testid="plan-generated">{{ pl.generated }}</span>
           </li>
         }
@@ -27,6 +27,9 @@ import { PlansApi, PlansStore } from './plans-api';
       <label [for]="'plan-every-' + personId()">Every (days)</label>
       <input [id]="'plan-every-' + personId()" data-testid="plan-form-every" inputmode="numeric"
         [value]="every()" (input)="every.set(asValue($event)); error.set(null)" />
+      <label [for]="'plan-day-' + personId()">Or monthly on day (1 to 31)</label>
+      <input [id]="'plan-day-' + personId()" data-testid="plan-form-day" inputmode="numeric"
+        [value]="day()" (input)="day.set(asValue($event)); error.set(null)" />
       <label [for]="'plan-end-' + personId()">End (yyyy-mm-dd)</label>
       <input [id]="'plan-end-' + personId()" data-testid="plan-form-end" inputmode="numeric" placeholder="yyyy-mm-dd"
         [value]="end()" (input)="end.set(asValue($event)); error.set(null)" />
@@ -49,6 +52,7 @@ export class PersonPlans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   private busy = false;
@@ -67,7 +71,7 @@ export class PersonPlans {
       return;
     }
     this.busy = true;
-    const body = { amount: this.amount().trim(), start: this.start().trim(), every: this.every().trim(), end: this.end().trim() };
+    const body = { amount: this.amount().trim(), start: this.start().trim(), every: this.every().trim(), day: this.day().trim(), end: this.end().trim() };
     this.api.add(sheet, this.personId(), body).subscribe({
       next: (plan) => {
         this.busy = false;
@@ -76,6 +80,7 @@ export class PersonPlans {
         this.amount.set('');
         this.start.set('');
         this.every.set('');
+        this.day.set('');
         this.end.set('');
       },
       error: (e: unknown) => {

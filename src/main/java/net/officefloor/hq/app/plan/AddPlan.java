@@ -28,10 +28,10 @@ public class AddPlan {
         if (fields.end().isBefore(start)) {
             throw new InvalidSheetRequestException("The end date cannot be before the start date.");
         }
-        Plan added = store.add(sheet, person.id(), new PlanFields(fields.amount(), start, fields.every(), fields.end()));
+        Plan added = store.add(sheet, person.id(), new PlanFields(fields.amount(), start, fields.every(), fields.day(), fields.end()));
         audit.record("PLAN_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + person.name()
-                + " amount=" + added.amount() + " start=" + added.start() + " every=" + added.every() + " end="
-                + added.end());
+                + " amount=" + added.amount() + " start=" + added.start()
+                + (added.day() != null ? " day=" + added.day() : " every=" + added.every()) + " end=" + added.end());
         response.send(added);
     }
 

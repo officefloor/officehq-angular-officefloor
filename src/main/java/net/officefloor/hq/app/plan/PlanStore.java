@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class PlanStore {
     private static final String COLUMNS = "p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
-            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id)";
+            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day";
 
     private final JdbcTemplate jdbc;
 
@@ -25,8 +25,8 @@ public class PlanStore {
     public List<Plan> list(String sheetId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                        rs.getDate(4).toLocalDate().toString(), rs.getInt(5), rs.getDate(6).toLocalDate().toString(),
-                        rs.getInt(7)),
+                        rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class), rs.getObject(8, Integer.class),
+                        rs.getDate(6).toLocalDate().toString(), rs.getInt(7)),
                 sheetId);
     }
 
@@ -38,14 +38,15 @@ public class PlanStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date, month_day) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, fields.amount());
             ps.setDate(4, Date.valueOf(fields.start()));
-            ps.setInt(5, fields.every());
+            ps.setObject(5, fields.every(), java.sql.Types.INTEGER);
             ps.setDate(6, Date.valueOf(fields.end()));
+            ps.setObject(7, fields.day(), java.sql.Types.INTEGER);
             return ps;
         }, keys);
         return find(sheetId, keys.getKey().longValue());

@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * POST /api/sheets/{sheetId}/plans/generate: for every plan on the sheet, in the order added, a DRAFT claim
- * of the plan's amount (empty note) for each plan date (the start, then every N days) up to its end and the
+ * of the plan's amount (empty note) for each plan date (the start, then every N days; or the plan's day in each month) up to its end and the
  * sheet's today that the plan has not made one for yet. Each is added by the claim form's rules: a date they
  * refuse is skipped (and tried again next time).
  */
@@ -37,7 +37,7 @@ public class GeneratePlans {
             Set<LocalDate> done = plans.madeDates(plan.id());
             LocalDate end = LocalDate.parse(plan.end());
             LocalDate last = end.isBefore(today) ? end : today;
-            for (LocalDate d = LocalDate.parse(plan.start()); !d.isAfter(last); d = d.plusDays(plan.every())) {
+            for (LocalDate d : plan.datesUpTo(last)) {
                 if (done.contains(d)) {
                     continue;
                 }

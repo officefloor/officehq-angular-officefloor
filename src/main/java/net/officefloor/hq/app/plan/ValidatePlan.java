@@ -23,15 +23,29 @@ public class ValidatePlan {
             throw new InvalidSheetRequestException("Enter a plan amount above zero with up to two decimals.");
         }
         String every = request.every() == null ? "" : request.every().trim();
-        if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
-            throw new InvalidSheetRequestException("Enter every how many days as a whole number of at least 1.");
+        String day = request.day() == null ? "" : request.day().trim();
+        Integer everyDays = null;
+        Integer monthDay = null;
+        if (!day.isEmpty()) {
+            if (!every.isEmpty()) {
+                throw new InvalidSheetRequestException("Enter either every how many days or a day of the month, not both.");
+            }
+            if (!EVERY.matcher(day).matches() || Integer.parseInt(day) < 1 || Integer.parseInt(day) > 31) {
+                throw new InvalidSheetRequestException("Enter the day of the month as a whole number from 1 to 31.");
+            }
+            monthDay = Integer.parseInt(day);
+        } else {
+            if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
+                throw new InvalidSheetRequestException("Enter every how many days as a whole number of at least 1.");
+            }
+            everyDays = Integer.parseInt(every);
         }
         LocalDate start = date(request.start(), false, "Enter a start date as yyyy-mm-dd.");
         LocalDate end = date(request.end(), true, "Enter an end date as yyyy-mm-dd.");
         if (start != null && end.isBefore(start)) {
             throw new InvalidSheetRequestException("The end date cannot be before the start date.");
         }
-        fields.set(new PlanFields(new BigDecimal(amount).setScale(2), start, Integer.parseInt(every), end));
+        fields.set(new PlanFields(new BigDecimal(amount).setScale(2), start, everyDays, monthDay, end));
     }
 
     private static LocalDate date(String raw, boolean required, String message) throws InvalidSheetRequestException {
