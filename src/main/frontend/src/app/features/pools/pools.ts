@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
+import { csvField, downloadCsv } from '../../core/csv';
 import { Person } from '../people/people-api';
 import { Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
 import { formatCents, heldOnIds, inDates, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
@@ -50,6 +51,7 @@ interface PoolView {
           <p role="alert" data-testid="pool-form-error">{{ err }}</p>
         }
       </form>
+      <button type="button" data-testid="export-pools" (click)="exportPools()">Export pools (CSV)</button>
       <ul data-testid="pool-list">
         @for (v of views(); track v.pool.name) {
           <li [attr.data-testid]="'pool-row-' + v.pool.name">
@@ -222,6 +224,21 @@ export class Pools {
     if (up.includes(member)) return `Pool "${pool}" cannot contain itself through pool "${member}".`;
     if (up.length + this.height(member) > 3) return 'A chain of pools is at most 3 deep.';
     return null;
+  }
+
+  /**
+   * Download every pool member as CSV: pool, member, share, cut — pools and members in the order added, a pool
+   * member as pool:<name>, the cut as shown (empty when none).
+   */
+  protected exportPools(): void {
+    const lines = ['pool,member,share,cut'];
+    for (const v of this.views()) {
+      for (const m of v.pool.members) {
+        const member = m.pool !== null ? 'pool:' + m.pool : this.nameOf(m.personId, m.name);
+        lines.push([v.pool.name, member, m.share, v.cuts.get(this.key(m)) ?? ''].map(csvField).join(','));
+      }
+    }
+    downloadCsv(lines, 'pools.csv');
   }
 
   protected submit(event: Event): void {

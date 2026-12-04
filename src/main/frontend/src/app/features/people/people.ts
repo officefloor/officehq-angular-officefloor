@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
+import { csvField, downloadCsv } from '../../core/csv';
 import { Consolidated, GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
@@ -1878,21 +1879,6 @@ export class People {
 }
 
 /** Save the CSV lines, each ended by a line feed, as a download under the given file name. */
-function downloadCsv(lines: readonly string[], fileName: string): void {
-  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-/** A CSV value: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
-function csvField(v: string): string {
-  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-}
-
 /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
 function trimmedSum(figures: readonly number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);
