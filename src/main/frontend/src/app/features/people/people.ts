@@ -260,6 +260,22 @@ type SortKey = (typeof SORT_KEYS)[number];
           </tbody>
         </table>
       </section>
+      <section aria-labelledby="classic-summary-heading" data-testid="classic-summary">
+        <h3 id="classic-summary-heading">Classic summary</h3>
+        <p>Due total (not trimmed): <strong data-testid="classic-due-total">{{ classicDueTotal() }}</strong></p>
+        <table>
+          <caption>By period (claims by their status now)</caption>
+          <thead><tr><th scope="col">Period</th><th scope="col">Due total</th></tr></thead>
+          <tbody>
+            @for (t of classicPeriodTotals(); track t.name) {
+              <tr>
+                <th scope="row">{{ t.name }}</th>
+                <td [attr.data-testid]="'classic-period-' + t.name + '-due-total'">{{ t.dueTotal }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
       <p>
         <input
           id="show-retired"
@@ -834,6 +850,36 @@ export class People {
       dueTotal: formatCents(this.people().reduce((sum, p) => sum + this.personPeriodCents(p.id, period), 0)),
     })),
   );
+  /**
+   * The classic per-period due-total: the dues (as shown now) of the claims due in it (by due-by), each
+   * counted by its status now (OPEN, PENDING and SETTLED count; held or deferred ones do not); a closed
+   * period shows the figure fixed when it closed.
+   */
+  protected readonly classicPeriodTotals = computed(() => {
+    const live = new Map<string, number>();
+    const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
+    const holds = this.holdsById();
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    for (const c of this.claims()) {
+      const period = periodOf(this.periods(), c.dueBy);
+      const grades = gradesOf.get(c.personId);
+      if (period === null || grades === undefined || !counts(c, this.heldClaim(c, holds))) continue;
+      live.set(period.name, (live.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
+    }
+    return this.periods().map((period) => ({
+      name: period.name,
+      dueTotal: formatCents(period.closed
+        ? this.people().reduce((sum, p) => sum + this.personPeriodCents(p.id, period), 0)
+        : live.get(period.name) ?? 0),
+    }));
+  });
+  /** The classic due-total: everyone's due-total simply added up (n/a adds nothing), not trimmed. */
+  protected readonly classicDueTotal = computed(() => {
+    let sum = 0;
+    for (const due of this.dueCentsById().values()) sum += due ?? 0;
+    return formatCents(sum);
+  });
   /**
    * Each period's change in due-total from the period before it by start date (this minus previous);
    * the earliest period has no entry.
