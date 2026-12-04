@@ -509,6 +509,29 @@ public class ClaimStore {
         return new Redated(withLog(sheetId, claim), find(sheetId, id));
     }
 
+    /**
+     * Set a DRAFT, OPEN or PENDING claim's due-by directly: it stays as set (a holiday added later does not
+     * move it). Refused (nothing written) when there is no such claim or it is of another status.
+     */
+    public Redated setDueBy(String sheetId, long id, java.time.LocalDate dueBy) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        String refusal = "Only a draft, open or pending claim can have its due-by set.";
+        if (!ClaimStatus.DRAFT.equals(claim.status()) && !ClaimStatus.open(claim.status())) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        int n = jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ?",
+                Date.valueOf(dueBy), id, sheetId, claim.status());
+        if (n != 1) {
+            throw new InvalidSheetRequestException(refusal);
+        }
+        return new Redated(withLog(sheetId, claim), find(sheetId, id));
+    }
+
     /** A proof added: the claim as it was and as it is now. */
     public record Proved(Claim before, Claim after) {
     }
@@ -1020,13 +1043,13 @@ public class ClaimStore {
     /**
      * A holiday was added: every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after
      * the holiday has its due-by worked out again from its date, with the terms it was fixed with, over the
-     * holidays now on the sheet. Answers how many due-bys moved.
+     * holidays now on the sheet (a due-by a steward set directly stays as set). Answers how many due-bys moved.
      */
     public int refixDueBys(String sheetId, java.time.LocalDate holiday) {
         record Fixed(long id, java.time.LocalDate date, int terms, java.time.LocalDate dueBy) {
         }
         List<Fixed> fixed = jdbc.query("SELECT id, claim_date, due_terms, due_by FROM claim WHERE sheet_id = ? "
-                + "AND status NOT IN (?, ?) AND due_by >= ? FOR UPDATE",
+                + "AND status NOT IN (?, ?) AND due_by >= ? AND due_by_set = FALSE FOR UPDATE",
                 (rs, i) -> new Fixed(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3),
                         rs.getDate(4).toLocalDate()),
                 sheetId, ClaimStatus.SETTLED, ClaimStatus.VOID, Date.valueOf(holiday));
@@ -1288,10 +1311,10 @@ public class ClaimStore {
                 PreparedStatement ps = con.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due,"
                                 + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from,"
-                                + " late_entry, reminded_on, ext_ref, tags, edited_by, settle_batch, due_terms, proof_photos)"
+                                + " late_entry, reminded_on, ext_ref, tags, edited_by, settle_batch, due_terms, proof_photos, due_by_set)"
                                 + " SELECT ?, ?, amount, claim_date, note, status, ?, settled_due, opened_by, stated, stated_due,"
                                 + " corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, NULL,"
-                                + " tags, edited_by, NULL, due_terms, proof_photos FROM claim WHERE id = ? AND sheet_id = ?",
+                                + " tags, edited_by, NULL, due_terms, proof_photos, due_by_set FROM claim WHERE id = ? AND sheet_id = ?",
                         new String[] { "ID" });
                 ps.setString(1, toSheet);
                 ps.setLong(2, toPersonId);

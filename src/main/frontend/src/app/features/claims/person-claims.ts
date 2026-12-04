@@ -314,6 +314,17 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
             <button type="button" data-testid="claim-redate" (click)="redate(c)">
               Re-date<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-due-by-new-' + c.id">New due-by (yyyy-mm-dd)</label>
+            <input
+              [id]="'claim-due-by-new-' + c.id"
+              data-testid="claim-due-by-new"
+              placeholder="yyyy-mm-dd"
+              [value]="dueBys()[c.id] ?? ''"
+              (input)="setDueByInput(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-set-due-by" (click)="setDueBy(c)">
+              Set due-by<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
             <input
               [id]="'claim-split-amount-' + c.id"
@@ -471,6 +482,7 @@ export class PersonClaims implements OnInit {
   protected readonly commentTexts = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
   protected readonly redates = signal<Record<number, string>>({});
+  protected readonly dueBys = signal<Record<number, string>>({});
   /** The user typed to assign each claim's review to, by claim id. */
   protected readonly reviewUsers = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
@@ -666,6 +678,37 @@ export class PersonClaims implements OnInit {
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.redates.update((d) => ({ ...d, [c.id]: '' }));
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  protected setDueByInput(id: number, date: string): void {
+    this.dueBys.update((d) => ({ ...d, [id]: date }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Set a DRAFT, OPEN or PENDING claim's due-by directly; the server refuses anyone but a steward or a closed period. */
+  protected setDueBy(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const date = (this.dueBys()[c.id] ?? '').trim();
+    if (!date) {
+      this.actionError.set({ id: c.id, text: "Enter the claim's new due-by." });
+      return;
+    }
+    this.api.setDueBy(sheet, c.id, date).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.dueBys.update((d) => ({ ...d, [c.id]: '' }));
         this.saved.emit(claim);
       },
       error: (e: unknown) => {

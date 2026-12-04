@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: setDueBy
+setDueBy:
+  class: net.officefloor.hq.app.claim.SetClaimDueBy
+  govern: [ transaction ]

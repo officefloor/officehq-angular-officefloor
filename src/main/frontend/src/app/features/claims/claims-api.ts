@@ -370,6 +370,11 @@ export class ClaimsApi {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/date`, { date });
   }
 
+  /** Set a DRAFT, OPEN or PENDING claim's due-by directly (stewards only); it stays as set. */
+  setDueBy(sheetId: string, id: number, dueBy: string): Observable<Claim> {
+    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/due-by`, { dueBy });
+  }
+
   /** The audit lines about the claim, newest first, as the audit file holds them. */
   timeline(sheetId: string, id: number): Observable<string[]> {
     return this.http.get<string[]>(`${this.sheet(sheetId)}/claims/${id}/timeline`);
