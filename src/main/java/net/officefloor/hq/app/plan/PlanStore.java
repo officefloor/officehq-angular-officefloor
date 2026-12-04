@@ -20,7 +20,7 @@ public class PlanStore {
     public static final String NO_PLAN = "No such plan on this sheet.";
 
     private static final String COLUMNS = "p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
-            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day";
+            + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day, p.target_sheet";
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -56,7 +56,8 @@ public class PlanStore {
                     boolean paused = ps.stream().anyMatch(z -> z.until() == null);
                     return new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                             start, every, day, end, rs.getInt(7), Plan.nextDates(start, every, day, end, ps, today),
-                            paused, ps, List.copyOf(changes.getOrDefault(rs.getLong(1), List.of())));
+                            paused, ps, List.copyOf(changes.getOrDefault(rs.getLong(1), List.of())),
+                            rs.getString(9));
                 },
                 sheetId);
     }
@@ -69,7 +70,7 @@ public class PlanStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date, month_day) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date, month_day, target_sheet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -78,9 +79,25 @@ public class PlanStore {
             ps.setObject(5, fields.every(), java.sql.Types.INTEGER);
             ps.setDate(6, Date.valueOf(fields.end()));
             ps.setObject(7, fields.day(), java.sql.Types.INTEGER);
+            ps.setString(8, fields.sheet());
             return ps;
         }, keys);
         return find(sheetId, keys.getKey().longValue());
+    }
+
+    /** The sheet's descendants (sheets naming it as parent, and theirs in turn), the sheet itself left out. */
+    public java.util.Set<String> descendants(String sheetId) {
+        java.util.Set<String> found = new java.util.TreeSet<>();
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>();
+        todo.add(sheetId);
+        while (!todo.isEmpty()) {
+            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent = ?", String.class, todo.poll())) {
+                if (!child.equals(sheetId) && found.add(child)) {
+                    todo.add(child);
+                }
+            }
+        }
+        return found;
     }
 
     /** The plan dates the plan has already made a claim for. */

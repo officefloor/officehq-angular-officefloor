@@ -37,6 +37,7 @@ public class GeneratePlans {
         String by = SignedInUser.name(user);
         LocalDate today = claims.today(sheet);
         List<Claim> made = new ArrayList<>();
+        int count = 0;
         if (anyDue(plans, sheet, today)) {
             try {
                 new RefuseViewer().refuse(sheetId, user, settings);
@@ -47,6 +48,23 @@ public class GeneratePlans {
             }
         }
         for (Plan plan : plans.list(sheet)) {
+            // a plan naming a descendant sheet makes its claims there, for the person of the same name, by that
+            // sheet's rules and in that sheet's audit; none when there is no such person (or that sheet refuses)
+            String on = plan.sheet() != null ? plan.sheet() : sheet;
+            long personId = plan.personId();
+            if (plan.sheet() != null) {
+                net.officefloor.hq.app.person.Person there = people.findByName(on,
+                        claims.personName(sheet, plan.personId()));
+                if (there == null) {
+                    continue;
+                }
+                try {
+                    new RefuseViewer().refuse(on, user, settings);
+                } catch (InvalidSheetRequestException e) {
+                    continue;
+                }
+                personId = there.id();
+            }
             Set<LocalDate> done = plans.madeDates(plan.id());
             LocalDate end = LocalDate.parse(plan.end());
             LocalDate last = end.isBefore(today) ? end : today;
@@ -56,27 +74,30 @@ public class GeneratePlans {
                 }
                 ClaimFields fields = new ClaimFields(new java.math.BigDecimal(plan.amount()), d, "");
                 Claim claim;
-                Rollup.Snapshot before = rollup.snapshot(sheet);
+                Rollup.Snapshot before = rollup.snapshot(on);
                 try {
-                    periods.refuseIfClosed(sheet, claims.dueByFor(sheet, plan.personId(), d));
-                    people.refuseIfRetiredBefore(sheet, plan.personId(), d);
-                    claim = claims.add(sheet, plan.personId(), fields, by);
+                    periods.refuseIfClosed(on, claims.dueByFor(on, personId, d));
+                    people.refuseIfRetiredBefore(on, personId, d);
+                    claim = claims.add(on, personId, fields, by);
                 } catch (InvalidSheetRequestException e) {
                     continue; // refused by the claim form's rules: tried again next time
                 }
                 plans.recordMade(plan.id(), d, claim.id());
-                String name = claims.personName(sheet, plan.personId());
-                audit.record("CLAIM_ADDED sheet=" + sheet + " by=" + by + " person=" + name + " amount="
+                String name = claims.personName(on, personId);
+                audit.record("CLAIM_ADDED sheet=" + on + " by=" + by + " person=" + name + " amount="
                         + claim.amount() + " date=" + claim.date());
                 if (claim.lateEntry()) {
-                    audit.record("LATE_ENTRY sheet=" + sheet + " by=" + by + " person=" + name + " amount="
+                    audit.record("LATE_ENTRY sheet=" + on + " by=" + by + " person=" + name + " amount="
                             + claim.amount() + " date=" + claim.date());
                 }
-                rollup.report(sheet, by, before);
-                made.add(claim);
+                rollup.report(on, by, before);
+                count++;
+                if (on.equals(sheet)) {
+                    made.add(claim); // a claim made on a descendant sheet is not one of this sheet's
+                }
             }
         }
-        response.send(new GenerateResult(made.size(), made, plans.list(sheet)));
+        response.send(new GenerateResult(count, made, plans.list(sheet)));
     }
 
     /** Whether any plan on the sheet has a date up to its end and today it has not made a claim for. */

@@ -23,6 +23,8 @@ export interface Plan {
   paused: boolean;
   /** Its amount changes, oldest first, each as `<date> amount=<amount>`. */
   changes: string[];
+  /** The descendant sheet its claims are generated on, for the person of the same name; null: this sheet. */
+  sheet: string | null;
 }
 
 /** A generate done: how many claims were made, those claims, and every plan as it is now. */
@@ -46,8 +48,8 @@ export class PlansApi {
     return this.http.get<Plan[]>(`${this.sheet(sheetId)}/plans`);
   }
 
-  /** Add a plan to a person (a blank start: the sheet's today). */
-  add(sheetId: string, personId: number, body: { amount: string; start: string; every: string; day: string; end: string }): Observable<Plan> {
+  /** Add a plan to a person (a blank start: the sheet's today; a blank sheet: this sheet). */
+  add(sheetId: string, personId: number, body: { amount: string; start: string; every: string; day: string; end: string; sheet: string }): Observable<Plan> {
     return this.http.post<Plan>(`${this.sheet(sheetId)}/people/${personId}/plans`, body);
   }
 

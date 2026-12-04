@@ -28,10 +28,15 @@ public class AddPlan {
         if (fields.end().isBefore(start)) {
             throw new InvalidSheetRequestException("The end date cannot be before the start date.");
         }
-        Plan added = store.add(sheet, person.id(), new PlanFields(fields.amount(), start, fields.every(), fields.day(), fields.end()));
+        String target = fields.sheet();
+        if (target != null && (target.length() > 200 || !store.descendants(sheet).contains(target))) {
+            throw new InvalidSheetRequestException("The plan's sheet must be a descendant of this sheet.");
+        }
+        Plan added = store.add(sheet, person.id(), new PlanFields(fields.amount(), start, fields.every(), fields.day(), fields.end(), target));
         audit.record("PLAN_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " name=" + person.name()
                 + " amount=" + added.amount() + " start=" + added.start()
-                + (added.day() != null ? " day=" + added.day() : " every=" + added.every()) + " end=" + added.end());
+                + (added.day() != null ? " day=" + added.day() : " every=" + added.every()) + " end=" + added.end()
+                + (added.sheet() != null ? " sheet=" + added.sheet() : ""));
         response.send(added);
     }
 

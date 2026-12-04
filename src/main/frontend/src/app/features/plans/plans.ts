@@ -12,6 +12,7 @@ import { PlansApi, PlansStore } from './plans-api';
         @for (pl of plans(); track pl.id) {
           <li [attr.data-testid]="'plan-row-' + pl.id">
             {{ pl.amount }} @if (pl.day !== null) { monthly on day {{ pl.day }}, } @else { every {{ pl.every }} days, } {{ pl.start }} to {{ pl.end }};
+            @if (pl.sheet !== null) { on sheet <span data-testid="plan-sheet">{{ pl.sheet }}</span>; }
             made: <span data-testid="plan-generated">{{ pl.generated }}</span>;
             next: <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>;
             paused: <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
@@ -51,6 +52,9 @@ import { PlansApi, PlansStore } from './plans-api';
       <label [for]="'plan-end-' + personId()">End (yyyy-mm-dd)</label>
       <input [id]="'plan-end-' + personId()" data-testid="plan-form-end" inputmode="numeric" placeholder="yyyy-mm-dd"
         [value]="end()" (input)="end.set(asValue($event)); error.set(null)" />
+      <label [for]="'plan-sheet-' + personId()">On descendant sheet (blank: this sheet)</label>
+      <input [id]="'plan-sheet-' + personId()" data-testid="plan-form-sheet"
+        [value]="sheetTarget()" (input)="sheetTarget.set(asValue($event)); error.set(null)" />
       <button type="submit" data-testid="plan-form-submit">Add plan<span class="visually-hidden"> for {{ personName() }}</span></button>
       @if (error(); as err) {
         <p role="alert" data-testid="plan-error">{{ err }}</p>
@@ -72,6 +76,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheetTarget = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly newAmounts = signal<Readonly<Record<number, string>>>({});
   protected readonly rowErrors = signal<Readonly<Record<number, string>>>({});
@@ -154,7 +159,7 @@ export class PersonPlans {
       return;
     }
     this.busy = true;
-    const body = { amount: this.amount().trim(), start: this.start().trim(), every: this.every().trim(), day: this.day().trim(), end: this.end().trim() };
+    const body = { amount: this.amount().trim(), start: this.start().trim(), every: this.every().trim(), day: this.day().trim(), end: this.end().trim(), sheet: this.sheetTarget().trim() };
     this.api.add(sheet, this.personId(), body).subscribe({
       next: (plan) => {
         this.busy = false;
@@ -165,6 +170,7 @@ export class PersonPlans {
         this.every.set('');
         this.day.set('');
         this.end.set('');
+        this.sheetTarget.set('');
       },
       error: (e: unknown) => {
         this.busy = false;

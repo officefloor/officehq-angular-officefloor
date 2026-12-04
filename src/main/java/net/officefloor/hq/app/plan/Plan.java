@@ -11,11 +11,12 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
  * other null), from its start to its end date (yyyy-mm-dd), how many claims it has made so far, and its next
  * dates: the first five plan dates after the sheet's today and on or before its end, whether it is paused now,
  * its pauses: a plan date on or after the day paused and before the day resumed is skipped, and its amount
- * changes, oldest first, each as "<date> amount=<amount>".
+ * changes, oldest first, each as "<date> amount=<amount>", and the descendant sheet its claims are generated
+ * on (null: its own sheet).
  */
 public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
         int generated, List<String> nextDates, boolean paused, @JsonIgnore List<Pause> pauses,
-        List<String> changes) {
+        List<String> changes, String sheet) {
 
     /** A pause: from the day paused (inclusive) to the day resumed (exclusive; null while still paused). */
     public record Pause(LocalDate from, LocalDate until) {
@@ -30,7 +31,7 @@ public record Plan(long id, long personId, String amount, String start, Integer 
     /** The first {@link #NEXT_DATES} plan dates after the given today and on or before the plan's end. */
     public static List<String> nextDates(String start, Integer every, Integer day, String end, List<Pause> pauses,
             LocalDate today) {
-        Plan shape = new Plan(0, 0, "0.00", start, every, day, end, 0, List.of(), false, pauses, List.of());
+        Plan shape = new Plan(0, 0, "0.00", start, every, day, end, 0, List.of(), false, pauses, List.of(), null);
         List<String> next = new ArrayList<>();
         for (LocalDate d : shape.datesUpTo(LocalDate.parse(end))) {
             if (d.isAfter(today)) {

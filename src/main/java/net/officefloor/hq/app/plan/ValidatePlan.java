@@ -45,7 +45,8 @@ public class ValidatePlan {
         if (start != null && end.isBefore(start)) {
             throw new InvalidSheetRequestException("The end date cannot be before the start date.");
         }
-        fields.set(new PlanFields(new BigDecimal(amount).setScale(2), start, everyDays, monthDay, end));
+        fields.set(new PlanFields(new BigDecimal(amount).setScale(2), start, everyDays, monthDay, end,
+                request.sheet() == null || request.sheet().isBlank() ? null : request.sheet().trim()));
     }
 
     private static LocalDate date(String raw, boolean required, String message) throws InvalidSheetRequestException {
