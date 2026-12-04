@@ -1,7 +1,7 @@
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { validFrom } from '../rates/rates-api';
-import { Period, PeriodsApi } from './periods-api';
+import { Period, PeriodsApi, fiscalYearOf } from './periods-api';
 
 /** A period with the due-total of the counted claims due in it (by due-by), already formatted. */
 export interface PeriodTotal {
@@ -62,6 +62,16 @@ export interface PeriodTotal {
           (input)="genTo.set(asValue($event)); genError.set(null)"
         />
         <button type="submit" data-testid="period-generate">Generate monthly periods</button>
+        <label for="period-generate-fy-year">Fiscal year (yyyy)</label>
+        <input
+          id="period-generate-fy-year"
+          data-testid="period-generate-fy-year"
+          inputmode="numeric"
+          placeholder="yyyy"
+          [value]="fyYear()"
+          (input)="fyYear.set(asValue($event)); genError.set(null)"
+        />
+        <button type="button" data-testid="period-generate-fy" (click)="generateFy()">Generate fiscal year</button>
         @if (generated() !== null) {
           <span role="status">Made: <strong data-testid="period-generated">{{ generated() }}</strong></span>
         }
@@ -71,7 +81,7 @@ export interface PeriodTotal {
       </form>
       <table data-testid="period-list">
         <thead>
-          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (t of totals(); track t.period.name) {
@@ -81,6 +91,7 @@ export interface PeriodTotal {
               <td data-testid="period-to">{{ t.period.to }}</td>
               <td data-testid="period-due-total">{{ t.dueTotal }}</td>
               <td data-testid="period-closed">{{ t.period.soft ? 'soft' : t.period.closed ? 'yes' : 'no' }}</td>
+              <td data-testid="period-fy">{{ fyOf(t.period) }}</td>
               <td>
                 @if (!t.period.closed || t.period.soft) {
                   <button type="button" data-testid="period-close" (click)="close(t.period)">
@@ -133,6 +144,7 @@ export class Periods {
   /** How many periods the last generate made; gone while the next one runs. */
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal<string | null>(null);
+  protected readonly fyYear = signal('');
   private genBusy = false;
 
   constructor() {
@@ -171,6 +183,42 @@ export class Periods {
     }
     this.genBusy = true;
     this.api.generate(sheet, from, to).subscribe({
+      next: (r) => {
+        this.genBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const p of r.periods) this.added.emit(p);
+        this.generated.set(r.made);
+      },
+      error: (e: unknown) => {
+        this.genBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.genError.set(errorText(e));
+      },
+    });
+  }
+
+  /** The fiscal year the period's from-date falls in. */
+  protected fyOf(period: Period): string {
+    return fiscalYearOf(period.from, this.session.fiscalStartMonth());
+  }
+
+  /** Generate the twelve monthly periods of a fiscal year; months that clash are left out. */
+  protected generateFy(): void {
+    if (this.genBusy) return;
+    this.generated.set(null);
+    this.genError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.genError.set('Load a sheet first.');
+      return;
+    }
+    const year = this.fyYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Enter a fiscal year as yyyy.');
+      return;
+    }
+    this.genBusy = true;
+    this.api.generateFy(sheet, year).subscribe({
       next: (r) => {
         this.genBusy = false;
         if (this.session.sheetId() !== sheet) return;

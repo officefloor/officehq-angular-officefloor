@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1' };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -162,6 +162,15 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (focus)="potDirty = true"
           (input)="pot.set(asValue($event)); potDirty = true; settingsError.set(null)"
         />
+        <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+        <input
+          id="setting-fiscal-start-month"
+          data-testid="setting-fiscal-start-month"
+          inputmode="numeric"
+          [value]="fiscalStartMonth()"
+          (focus)="fiscalStartMonthDirty = true"
+          (input)="fiscalStartMonth.set(asValue($event)); fiscalStartMonthDirty = true; settingsError.set(null)"
+        />
         <label for="setting-parent">Parent sheet (its rates apply where this sheet has none; blank: none)</label>
         <input
           id="setting-parent"
@@ -275,6 +284,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Period numbering from: <strong data-testid="setting-period-numbering-from-current">{{ current().periodNumberingFrom ?? '' }}</strong></p>
       <p>Grace days: <strong data-testid="setting-grace-days-current">{{ current().graceDays ?? '' }}</strong></p>
       <p>Pot: <strong data-testid="setting-pot-current">{{ current().pot ?? '' }}</strong></p>
+      <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{{ current().fiscalStartMonth }}</strong></p>
       <p>Parent sheet: <strong data-testid="setting-parent-current">{{ current().parent ?? '' }}</strong></p>
       <p>Entry date: <strong data-testid="setting-entry-date-current">{{ current().entryDate ?? '' }}</strong></p>
       <p>Cap in force: <strong data-testid="setting-cap-current">{{ inForce().cap ?? '' }}</strong></p>
@@ -411,6 +421,7 @@ export class Settings {
   protected readonly periodNumberingFrom = signal('');
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
+  protected readonly fiscalStartMonth = signal('1');
   protected readonly parent = signal('');
   protected readonly entryDate = signal('');
   protected readonly cap = signal('');
@@ -432,6 +443,7 @@ export class Settings {
   protected periodNumberingFromDirty = false;
   protected graceDaysDirty = false;
   protected potDirty = false;
+  protected fiscalStartMonthDirty = false;
   protected parentDirty = false;
   protected entryDateDirty = false;
   protected capDirty = false;
@@ -482,6 +494,7 @@ export class Settings {
       [this.periodNumberingFrom, () => this.periodNumberingFromDirty, () => (this.periodNumberingFromDirty = true)],
       [this.graceDays, () => this.graceDaysDirty, () => (this.graceDaysDirty = true)],
       [this.pot, () => this.potDirty, () => (this.potDirty = true)],
+      [this.fiscalStartMonth, () => this.fiscalStartMonthDirty, () => (this.fiscalStartMonthDirty = true)],
       [this.parent, () => this.parentDirty, () => (this.parentDirty = true)],
       [this.entryDate, () => this.entryDateDirty, () => (this.entryDateDirty = true)],
       [this.cap, () => this.capDirty, () => (this.capDirty = true)],
@@ -549,6 +562,9 @@ export class Settings {
     this.pot.set(s.pot ?? '');
     this.potDirty = false;
     this.session.setPot(s.pot ?? null);
+    this.fiscalStartMonth.set(s.fiscalStartMonth ?? '1');
+    this.fiscalStartMonthDirty = false;
+    this.session.setFiscalStartMonth(Number(s.fiscalStartMonth ?? '1') || 1);
     this.parent.set(s.parent ?? '');
     this.parentDirty = false;
     this.session.setParent(s.parent ?? null);
@@ -709,6 +725,11 @@ export class Settings {
       this.settingsError.set('Enter a pot with up to two decimals, or leave it blank.');
       return;
     }
+    const fiscalStartMonth = this.fiscalStartMonth().trim();
+    if (this.fiscalStartMonthDirty && !/^(0?[1-9]|1[0-2])$/.test(fiscalStartMonth)) {
+      this.settingsError.set('Enter a fiscal year start month from 1 to 12.');
+      return;
+    }
     const parent = this.parent().trim();
     if (this.parentDirty && parent === sheet) {
       this.settingsError.set('A sheet cannot be its own parent.');
@@ -755,7 +776,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -798,6 +819,7 @@ export class Settings {
       proofThresholdCFrom: from('proof-threshold-C', thresholdChange('C') !== null),
       pot: this.potDirty ? pot : null,
       parent: this.parentDirty ? parent : null,
+      fiscalStartMonth: this.fiscalStartMonthDirty ? fiscalStartMonth : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

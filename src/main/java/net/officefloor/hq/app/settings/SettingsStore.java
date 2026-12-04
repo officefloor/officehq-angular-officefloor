@@ -49,6 +49,9 @@ public class SettingsStore {
     /** The pot each balanced pool shares out among its members (two decimals); blank: none (not dated). */
     public static final String POT = "pot";
 
+    /** The month (1 to 12) each fiscal year starts on; 1 unless set (not dated). */
+    public static final String FISCAL_START_MONTH = "fiscal-start-month";
+
     /** The sheet whose rates apply for a grade with no rate in force here (not dated; kept on the sheet's
      * own row, so an as-of view still shows it); blank: none. */
     public static final String PARENT = "parent";
@@ -109,7 +112,8 @@ public class SettingsStore {
                 gradeGraceText(sheetId, "A", today), gradeGraceText(sheetId, "B", today),
                 gradeGraceText(sheetId, "C", today), gradeProofThresholdText(sheetId, "A", today),
                 gradeProofThresholdText(sheetId, "B", today), gradeProofThresholdText(sheetId, "C", today),
-                pot(sheetId) == null ? null : pot(sheetId).toPlainString(), parent(sheetId));
+                pot(sheetId) == null ? null : pot(sheetId).toPlainString(), parent(sheetId),
+                String.valueOf(fiscalStartMonth(sheetId)));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -391,6 +395,20 @@ public class SettingsStore {
     public void setPot(String sheetId, BigDecimal pot) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, POT, pot == null ? null : pot.setScale(2).toPlainString());
+    }
+
+    /** The month (1 to 12) each fiscal year starts on; 1 unless set. */
+    public int fiscalStartMonth(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, FISCAL_START_MONTH);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? 1 : Integer.parseInt(v);
+    }
+
+    public void setFiscalStartMonth(String sheetId, int month) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, FISCAL_START_MONTH, String.valueOf(month));
     }
 
     /** The parent sheet's id; null when none. */

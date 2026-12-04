@@ -246,6 +246,16 @@ public class SaveSettings {
                 throw new InvalidSheetRequestException("Choose a parent sheet that does not have this sheet as an ancestor.");
             }
         }
+        // the fiscal year start month: a whole number 1 to 12 (not dated)
+        String rawFiscal = request == null || request.fiscalStartMonth() == null ? null
+                : request.fiscalStartMonth().trim();
+        Integer fiscalStart = null;
+        if (rawFiscal != null) {
+            if (!rawFiscal.matches("\\d{1,2}") || Integer.parseInt(rawFiscal) < 1 || Integer.parseInt(rawFiscal) > 12) {
+                throw new InvalidSheetRequestException("Enter a fiscal year start month from 1 to 12.");
+            }
+            fiscalStart = Integer.parseInt(rawFiscal);
+        }
         java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
             store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
@@ -364,6 +374,12 @@ public class SaveSettings {
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.PARENT
                     + " value=" + rawParent);
             rollup.report(sheet, by, before);
+        }
+        // the fiscal start month only names fiscal years: it moves no figure, so no roll-up lines follow
+        if (fiscalStart != null) {
+            store.setFiscalStartMonth(sheet, fiscalStart);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.FISCAL_START_MONTH
+                    + " value=" + fiscalStart);
         }
         response.send(store.load(sheet));
     }

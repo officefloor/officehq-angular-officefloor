@@ -46,6 +46,11 @@ export class PeriodsApi {
     return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate`, { from, to });
   }
 
+  /** Make the twelve monthly periods of the fiscal year FY<year>, as the monthly generate does. */
+  generateFy(sheetId: string, year: string): Observable<GenerateResult> {
+    return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-fy`, { year });
+  }
+
   /** Close a period, fixing its due-total as it is now. */
   close(sheetId: string, name: string): Observable<Period> {
     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});
@@ -65,6 +70,15 @@ export class PeriodsApi {
 /** The period whose dates (inclusive) contain the date; null when none does. */
 export function periodOf(periods: readonly Period[], date: string): Period | null {
   return periods.find((p) => p.from <= date && date <= p.to) ?? null;
+}
+
+/** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) a date (yyyy-mm-dd) falls in,
+ *  when fiscal years start on the first of the given month (1 to 12). */
+export function fiscalYearOf(date: string, startMonth: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  if (!year || !month) return '';
+  return `FY${month >= startMonth ? year : year - 1}`;
 }
 
 /** A sheet's periods with one added, kept by from-date. */
