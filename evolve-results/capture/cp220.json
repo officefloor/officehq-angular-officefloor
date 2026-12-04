@@ -1,0 +1,70 @@
+{
+  "checkpoint": 220,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp220_plan-amount-reaches-drafts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    205,
+    212
+  ],
+  "replaced_tests": [
+    "cp205_plan-history.spec.ts::plan history",
+    "cp212_score-without-corrections.spec.ts::score without corrections scenario 2"
+  ],
+  "request": {
+    "spec": "Changing a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nChanging a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e3da7b00d74e67f0f69e9160e28e811d58399da4",
+  "reset_sha": "",
+  "preagent_sha": "121cb44b2228a4dbe439e4b5fce84d3a19fe3cc2",
+  "prev_sha": "121cb44b2228a4dbe439e4b5fce84d3a19fe3cc2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9086396,
+    "input_tokens": 54,
+    "output_tokens": 10096,
+    "cache_read_tokens": 1295478,
+    "cache_creation_tokens": 55926,
+    "num_turns": 26,
+    "duration_ms": 922581,
+    "duration_api_ms": 104869,
+    "model": "claude-opus-5-5",
+    "session_id": "9c806f2f-c604-41d2-b5e0-0d2f30bde3a9",
+    "stop_reason": "success",
+    "result_text": "Changing a plan's amount now also changes the amount on that plan's generated claims that are still DRAFT. All 4 tests in `bin/e2e` pass.\n\n**Server** (`plan/ChangePlanAmount.java`)\n- After writing `PLAN_CHANGED`, it goes through the plan's generated claims in date order. It uses a new `PlanStore.madeClaimIds` lookup, which reads the existing `plan_claim` table, so no database change was needed.\n- Each claim that is still DRAFT is edited the way the claim form's save does it: same checks, same `CLAIM_EDITED` line, and the lock and roll-up handled as usual. Its date, note, ref, tags and correction link stay as they were; only the amount changes.\n- Claims in any other status, and drafts that already have the new amount, are not touched.\n- If a plan makes its claims on another sheet, its drafts there are edited and audited under that sheet.\n\n**Front end**\n- The endpoint now returns the plan together with the claims it edited. The person's plans row passes those claims up to the people list, so they show the new amount straight away instead of only after reloading the sheet.\n\n**Decision for you:** when the claim form would refuse to edit a particular draft, I skip that draft and still let the plan change through. That covers a draft locked by another user, one in a closed period, or one whose person retired before its date. The request didn't say what should happen here, and generating plan claims already skips refused dates in the same way. The other option is to refuse the whole plan change when any of its drafts can't be edited; say if you'd prefer that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9086396,
+        "num_turns": 26,
+        "duration_ms": 922581,
+        "duration_api_ms": 104869,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp220.agent.jsonl",
+  "agent_diff_file": "cp220.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
