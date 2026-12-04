@@ -1,0 +1,101 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 1b93cd67d..294e81c22 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -65,6 +65,13 @@ export class Claims {
+     return out;
+   });
+ 
++  /** Each person's counted claims (OPEN and SETTLED), by person id. */
++  readonly countedByPerson = computed(() => {
++    const out = new Map<string, Claim[]>();
++    for (const c of this.counted()) out.set(c.personId, [...(out.get(c.personId) ?? []), c]);
++    return out;
++  });
++
+   /** Everyone's claimed (counted claims only) added up, in cents. */
+   readonly total = computed(() => this.counted().reduce((s, c) => s + cents(c.amount), 0));
+ 
+diff --git a/src/main/frontend/src/app/core/rates.ts b/src/main/frontend/src/app/core/rates.ts
+index d4dcde316..6ea4ce65d 100644
+--- a/src/main/frontend/src/app/core/rates.ts
++++ b/src/main/frontend/src/app/core/rates.ts
+@@ -25,12 +25,16 @@ export function basisPoints(pct: string): number {
+ 
+ /**
+  * What is due on an amount in cents at a rate in hundredths of a percent, in cents: the amount
+- * times the rate divided by 100, rounded half up (a half rounds away from zero) to the cent.
++ * times the rate divided by 100, rounded half to even (a half goes to the even cent) to the cent.
+  */
+ export function dueCents(amountCents: number, rateBp: number): number {
+   const product = BigInt(amountCents) * BigInt(rateBp);
+   const sign = product < 0n ? -1n : 1n;
+-  return Number((sign * (sign * product + 5000n)) / 10000n);
++  const abs = sign * product;
++  let q = abs / 10000n;
++  const r = abs % 10000n;
++  if (r > 5000n || (r === 5000n && q % 2n === 1n)) q += 1n;
++  return Number(sign * q);
+ }
+ 
+ /** The sheet's rate for each grade; a grade with no rate is absent. */
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index a44211b4b..31343ab59 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -1,6 +1,6 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, inject, signal } from '@angular/core';
+-import { Claims, money } from '../../core/claims';
++import { Claims, cents, money } from '../../core/claims';
+ import { GRADES, Grade, People, Person } from '../../core/people';
+ import { Rates } from '../../core/rates';
+ import { Session } from '../../core/session';
+@@ -86,12 +86,25 @@ export class PeoplePanel {
+   );
+ 
+   /**
+-   * A person's due-total in cents: their claimed at their grade's rate in force on the sheet's today;
+-   * null (n/a) when none is.
++   * A person's due-total in cents: the sum of their counted claims' rounded figures — a settled
++   * claim's frozen due, otherwise its live due at their grade's rate in force on the claim's date
++   * (a claim with no figure adds nothing). 0 with nothing that counts. null (n/a) when their grade
++   * has no rate on the sheet's today, unless a settled claim keeps a figure.
+    */
+   protected personDue(p: Person): number | null {
+     const today = this.session.sheet()?.today ?? '';
+-    return this.rates.due(this.claims.claimedByPerson().get(p.id) ?? 0, p.grade, today);
++    let total = 0;
++    let frozen = false;
++    for (const c of this.claims.countedByPerson().get(p.id) ?? []) {
++      if (c.status === 'SETTLED' && c.settledDue) {
++        frozen = true;
++        total += cents(c.settledDue);
++      } else {
++        total += this.rates.due(cents(c.amount), p.grade, c.date) ?? 0;
++      }
++    }
++    if (!frozen && this.rates.inForce(p.grade, today) === undefined) return null;
++    return total;
+   }
+ 
+   protected shown(c: number | null): string {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index e20925e9e..e48db2955 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -29,8 +29,12 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
+         return String.format("%d.%02d", cents / 100, cents % 100);
+     }
+ 
+-    /** What is due on an amount in cents at a rate in hundredths of a percent, rounded half up to the cent. */
++    /** What is due on an amount in cents at a rate in hundredths of a percent, rounded half to even to the cent. */
+     public static long dueCents(long amountCents, long basisPoints) {
+-        return (amountCents * basisPoints + 5000) / 10000;
++        long product = amountCents * basisPoints;
++        long q = Math.floorDiv(product, 10000L);
++        long r = Math.floorMod(product, 10000L);
++        if (r > 5000 || (r == 5000 && q % 2 != 0)) q++;
++        return q;
+     }
+ }
