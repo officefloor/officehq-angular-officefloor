@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6114b1b59..4a172db9d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -472,7 +472,8 @@ type SortKey = (typeof SORT_KEYS)[number];
+               <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
+               <td>
+                 @for (period of periods(); track period.name) {
+-                  <p>{{ period.name }}: <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{ personPeriodTotal(p.id, period) }}</span></p>
++                  <p>{{ period.name }}: <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{ personPeriodTotal(p.id, period) }}</span>
++                    carried <span [attr.data-testid]="'person-period-' + period.name + '-carried'">{{ personPeriodCarried(p.id, period) }}</span></p>
+                 }
+               </td>
+               <td data-testid="person-cut-total">{{ cutTotalOf(p.id) }}</td>
+@@ -856,6 +857,39 @@ export class People {
+     }
+     return byPerson;
+   });
++  /**
++   * Each person's carried figure per period in cents: the dues (as shown now) of their claims that count
++   * which belong to a period ending before this one starts and were still OPEN or PENDING at its end.
++   */
++  private readonly personCarriedCents = computed(() => {
++    const byPerson = new Map<number, Map<string, number>>();
++    const gradesOf = new Map(this.people().map((p) => [p.id, p.grades]));
++    const holds = this.holdsById();
++    const floor = this.session.floorOn();
++    const late = this.session.late();
++    const periods = this.periods();
++    for (const c of this.claims()) {
++      const own = periodOf(periods, c.dueBy);
++      const grades = gradesOf.get(c.personId);
++      if (own === null || grades === undefined) continue;
++      const held = (isOpen(c) && heldBy(c, holds.get(c.personId) ?? [])) || isDeferred(c, this.session.today());
++      let due: number | null = null;
++      for (const period of periods) {
++        if (!(own.to < period.from)) continue;
++        const status = statusAt(c, period.to);
++        if (status !== 'OPEN' && status !== 'PENDING') continue;
++        if (!counts({ ...c, status }, held)) continue;
++        due ??= claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0;
++        const cents = byPerson.get(c.personId) ?? new Map<string, number>();
++        cents.set(period.name, (cents.get(period.name) ?? 0) + due);
++        byPerson.set(c.personId, cents);
++      }
++    }
++    return byPerson;
++  });
++  protected personPeriodCarried(personId: number, period: Period): string {
++    return formatCents(this.personCarriedCents().get(personId)?.get(period.name) ?? 0);
++  }
+   /** A person's due-total for a period in cents: fixed when it was closed (absent: 0), else live. */
+   private personPeriodCents(personId: number, period: Period): number {
+     if (period.closed) {

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 159,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp159_carried-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b5ad88fae03b1ffe6e2fed35c3cb177a233c294b",
+  "reset_sha": "",
+  "preagent_sha": "2adbb28c3bbe58aede97a83d0a0ee2bbcd36cd68",
+  "prev_sha": "2adbb28c3bbe58aede97a83d0a0ee2bbcd36cd68",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40570380000000006,
+    "input_tokens": 26,
+    "output_tokens": 3909,
+    "cache_read_tokens": 402259,
+    "cache_creation_tokens": 30871,
+    "num_turns": 14,
+    "duration_ms": 311631,
+    "duration_api_ms": 43243,
+    "model": "claude-opus-5-5",
+    "session_id": "35a4f1c1-1731-437d-92f0-4d93378f468b",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows a carried figure for every period, and all 4 acceptance tests pass under `bin/e2e`.\n\nThe whole change is in the front end, in `src/main/frontend/src/app/features/people/people.ts`. No stored data or server code needed to change.\n\n- **What's shown:** next to each period's due-total in a person's row there is a carried value, tagged `person-period-<name>-carried`. A period with nothing carried shows `0.00`.\n- **How it's worked out:** it adds up the dues of a person's claims that belong to an earlier period (one that ends before this period starts). A claim is included only if its status log shows it was still OPEN or PENDING at the end of this period. It uses the same rules as the existing per-period due-totals, so held and deferred claims are left out and dues are worked out the same way.\n\n**Decision for you:** carried figures are always worked out from the current data, even for a closed period. A period's own due-total is fixed when it closes, but its carried figure is not, so it can still change afterwards. None of the tests close a period (both close attempts in the spec are refused), so they don't cover this. If carried figures should be fixed at closing too, they would need to be stored with the period's other closing figures. That's a server and storage change I can make if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40570380000000006,
+        "num_turns": 14,
+        "duration_ms": 311631,
+        "duration_api_ms": 43243,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp159.agent.jsonl",
+  "agent_diff_file": "cp159.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
