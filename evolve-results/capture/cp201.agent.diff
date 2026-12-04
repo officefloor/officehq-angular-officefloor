@@ -1,0 +1,200 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 21bc5b2fe..cc77e6ea8 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -75,6 +75,10 @@ export interface Consolidated {
+   ownPeopleCount: number;
+   ownDueTotal: string;
+   ownOverdueTotal: string;
++  /** Per grade: the due-totals of their people on it (retired left out) added up (two decimals). */
++  gradeDueTotals: Record<string, string>;
++  /** Per status: how many of their claims have it. */
++  statusCounts: Record<string, number>;
+ }
+ 
+ /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6d60e4ee6..a78986fd5 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -205,6 +205,30 @@ type SortKey = (typeof SORT_KEYS)[number];
+         <p>People: <strong data-testid="consolidated-people-count">{{ consolidatedFigures().people }}</strong></p>
+         <p>Due total: <strong data-testid="consolidated-due-total">{{ consolidatedFigures().due }}</strong></p>
+         <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ consolidatedFigures().overdue }}</strong></p>
++        <table>
++          <caption>By grade (people not retired, on that grade)</caption>
++          <thead><tr><th scope="col">Grade</th><th scope="col">Due total</th></tr></thead>
++          <tbody>
++            @for (g of consolidatedGrades(); track g.grade) {
++              <tr>
++                <th scope="row">{{ g.grade }}</th>
++                <td [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
++              </tr>
++            }
++          </tbody>
++        </table>
++        <table>
++          <caption>By status</caption>
++          <thead><tr><th scope="col">Status</th><th scope="col">Claims</th></tr></thead>
++          <tbody>
++            @for (s of consolidatedStatuses(); track s.status) {
++              <tr>
++                <th scope="row">{{ s.status }}</th>
++                <td [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</td>
++              </tr>
++            }
++          </tbody>
++        </table>
+       </section>
+       <section aria-labelledby="summary-heading" data-testid="summary">
+         <h3 id="summary-heading">Summary</h3>
+@@ -946,6 +970,19 @@ export class People {
+       overdue: formatCents(this.overdue().cents + (d ? toCents(d.overdueTotal) : 0)),
+     };
+   });
++  /** Per grade: this sheet's grade due-total as shown here plus that of its descendants. */
++  protected readonly consolidatedGrades = computed(() => {
++    const d = this.descendants();
++    return this.gradeSummary().map((g) => ({
++      grade: g.grade,
++      dueTotal: formatCents(toCents(g.dueTotal) + toCents(d?.gradeDueTotals?.[g.grade] ?? '0.00')),
++    }));
++  });
++  /** Per status: this sheet's claims in it plus those of its descendants. */
++  protected readonly consolidatedStatuses = computed(() => {
++    const d = this.descendants();
++    return this.statusSummary().map((s) => ({ status: s.status, count: s.count + (d?.statusCounts?.[s.status] ?? 0) }));
++  });
+   /** Each person's live due-total per period in cents: the dues (as shown now) of their claims due in it (by due-by) that counted at its end. */
+   private readonly livePersonPeriodCents = computed(() => {
+     const byPerson = new Map<number, Map<string, number>>();
+@@ -1498,15 +1535,20 @@ export class People {
+     effect(() => {
+       this.session.loads();
+       const id = this.session.sheetId();
+-      this.people.set([]);
++      // re-loading the same sheet keeps what is shown until the store's figures arrive (no blank flash)
++      const other = id !== this.shownSheet;
++      this.shownSheet = id;
++      if (other) {
++        this.people.set([]);
++        this.watchedIds.set(new Set());
++        this.lockedIds.set([]);
++        this.claims.set([]);
++        this.usedTags.set(new Set());
++        this.rates.set([]);
++        this.periods.set([]);
++        this.descendants.set(null);
++      }
+       this.selectedPeople.set(new Set());
+-      this.watchedIds.set(new Set());
+-      this.lockedIds.set([]);
+-      this.claims.set([]);
+-      this.usedTags.set(new Set());
+-      this.rates.set([]);
+-      this.periods.set([]);
+-      this.descendants.set(null);
+       this.rowError.set(null);
+     this.patronError.set(null);
+       this.quickName.set('');
+@@ -1535,6 +1577,9 @@ export class People {
+     });
+   }
+ 
++  /** The sheet whose data is on screen (null: none yet). */
++  private shownSheet: string | null | undefined = undefined;
++
+   private static readonly NO_CLAIMS: Claim[] = [];
+ 
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java
+index 3faff8b45..d63442f3d 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java
+@@ -4,8 +4,11 @@ package net.officefloor.hq.app.consolidated;
+  * The figures of a sheet's descendants (its children, their children and so on; the sheet itself left
+  * out): how many people they hold, and their due-totals and overdue-totals (each as that sheet shows it)
+  * added up, two decimals. ownPeopleCount, ownDueTotal and ownOverdueTotal are the sheet's own figures, read
+- * the same way (as of the date when one is asked for).
++ * the same way (as of the date when one is asked for). gradeDueTotals are, per grade, the due-totals of the
++ * descendants' people on that grade (in force on their sheet's today; retired people left out, n/a adding
++ * nothing) added up, two decimals; statusCounts, per status, how many of the descendants' claims have it.
+  */
+ public record Consolidated(int peopleCount, String dueTotal, String overdueTotal, int ownPeopleCount,
+-        String ownDueTotal, String ownOverdueTotal) {
++        String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
++        java.util.Map<String, Integer> statusCounts) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+index 9686eb028..5743bd655 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+@@ -4,7 +4,13 @@ import java.math.BigDecimal;
+ import java.util.ArrayDeque;
+ import java.util.Deque;
+ import java.util.LinkedHashSet;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
+ import java.util.Set;
+ import net.officefloor.hq.app.asof.AsOfHistory;
+ import net.officefloor.hq.app.rollup.Rollup;
+@@ -24,13 +30,14 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ public class ListConsolidated {
+     public void list(@PathVariable("sheetId") String sheetId,
+             @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+-            SettingsStore settings, Rollup rollup, ObjectResponse<Consolidated> response)
++            SettingsStore settings, Rollup rollup, PersonStore personStore, ClaimStore claimStore,
++            ObjectResponse<Consolidated> response)
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         // the tree as it is now (the parent links are kept outside the sheets' history)
+         List<String> tree = descendants(settings, sheet);
+         // shown as of a date: every sheet of the tree as it stood at the end of that day, that date its today
+-        response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, sheet, tree)));
++        response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, personStore, claimStore, sheet, tree)));
+     }
+ 
+     private static List<String> descendants(SettingsStore settings, String sheet) {
+@@ -54,7 +61,13 @@ public class ListConsolidated {
+         return found;
+     }
+ 
+-    private static Consolidated figures(Rollup rollup, String sheet, List<String> tree) {
++    private static Consolidated figures(Rollup rollup, PersonStore personStore, ClaimStore claimStore,
++            String sheet, List<String> tree) {
++        Map<String, BigDecimal> byGrade = new LinkedHashMap<>();
++        for (String g : SettingsStore.GRADES) {
++            byGrade.put(g, BigDecimal.ZERO.setScale(2));
++        }
++        Map<String, Integer> byStatus = new LinkedHashMap<>();
+         int people = 0;
+         BigDecimal due = BigDecimal.ZERO.setScale(2);
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+@@ -63,9 +76,21 @@ public class ListConsolidated {
+             people += s.people().size();
+             due = due.add(new BigDecimal(s.dueTotal()));
+             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++            for (Person p : personStore.list(child)) {
++                Rollup.Figures f = s.people().get(p.id());
++                if (p.retiredFrom() != null || f == null || "n/a".equals(f.dueTotal())) {
++                    continue;
++                }
++                byGrade.merge(p.grade(), new BigDecimal(f.dueTotal()), BigDecimal::add);
++            }
++            for (Claim c : claimStore.list(child)) {
++                byStatus.merge(c.status(), 1, Integer::sum);
++            }
+         }
++        Map<String, String> gradeDue = new LinkedHashMap<>();
++        byGrade.forEach((g, v) -> gradeDue.put(g, v.toPlainString()));
+         Rollup.Snapshot own = rollup.snapshot(sheet);
+         return new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+-                own.dueTotal(), own.overdueTotal());
++                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus);
+     }
+ }
