@@ -7,6 +7,8 @@ import { Period, PeriodInput, PeriodsApi, fiscalYearOf } from './periods-api';
 export interface PeriodTotal {
   period: Period;
   dueTotal: string;
+  /** How many claims are due in it (by due-by), VOID and DELETED ones left out. */
+  claimsCount: number;
 }
 
 // The sheet's periods (by from-date), each with its due-total, and one form to add a period.
@@ -99,7 +101,7 @@ export interface PeriodTotal {
       </form>
       <table data-testid="period-list">
         <thead>
-          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col">Period</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Claims</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (t of totals(); track t.period.name) {
@@ -112,6 +114,7 @@ export interface PeriodTotal {
               <td data-testid="period-fy">{{ fyOf(t.period) }}</td>
               <td data-testid="period-cap">{{ t.period.cap ?? '' }}</td>
               <td data-testid="period-locked">{{ t.period.locked ? 'yes' : 'no' }}</td>
+              <td data-testid="period-claims-count">{{ t.claimsCount }}</td>
               <td>
                 @if (!t.period.closed || t.period.soft) {
                   <button type="button" data-testid="period-close" (click)="close(t.period)">

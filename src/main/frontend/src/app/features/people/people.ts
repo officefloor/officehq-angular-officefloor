@@ -1166,6 +1166,9 @@ export class People {
     this.periods().map((period) => ({
       period,
       dueTotal: formatCents(this.people().reduce((sum, p) => sum + this.personPeriodCents(p.id, period), 0)),
+      claimsCount: this.claims().filter(
+        (c) => c.status !== 'VOID' && c.status !== 'DELETED' && periodOf(this.periods(), c.dueBy)?.name === period.name,
+      ).length,
     })),
   );
   /**
