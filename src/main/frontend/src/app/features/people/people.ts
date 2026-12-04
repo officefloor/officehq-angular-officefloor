@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ApplicationRef, Component, ElementRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { csvField, downloadCsv } from '../../core/csv';
@@ -644,6 +644,9 @@ type SortKey = (typeof SORT_KEYS)[number];
                 </button>
                 <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)">
                   Cancel last statement<span class="visually-hidden"> for {{ p.name }}</span>
+                </button>
+                <button type="button" data-testid="person-export" (click)="exportPerson(p)">
+                  Download row (CSV)<span class="visually-hidden"> for {{ p.name }}</span>
                 </button>
                 <button type="button" data-testid="person-export-statement" (click)="exportStatement(p)">
                   Download statement (CSV)<span class="visually-hidden"> for {{ p.name }}</span>
@@ -1943,6 +1946,32 @@ export class People {
    * Download a person's statement as CSV: number, date, amount, figure, status — one line per claim of
    * theirs bound by their last statement, oldest first, with the bound figure as the claim shows it.
    */
+  /** The row cells a person's row download holds, in order. */
+  private static readonly ROW_CELLS = [
+    'person-name', 'person-grade', 'person-claimed', 'person-due-total', 'person-statement-count',
+    'person-overdue-total', 'person-hold', 'person-retired', 'person-aliases', 'person-score',
+  ] as const;
+
+  private readonly appRef = inject(ApplicationRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /** Download a person's row as CSV: cell,value — one line per cell, each as the row shows it. */
+  protected exportPerson(p: Person): void {
+    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadPersonRow(p.id));
+  }
+
+  private downloadPersonRow(personId: number): void {
+    this.appRef.tick(); // make sure the row shows the latest read before it is copied
+    const row = this.host.nativeElement.querySelector(`[data-testid="person-row-${personId}"]`);
+    if (!row) return;
+    const lines = ['cell,value'];
+    for (const cell of People.ROW_CELLS) {
+      const value = row.querySelector(`[data-testid="${cell}"]`)?.textContent?.trim() ?? '';
+      lines.push([cell, value].map(csvField).join(','));
+    }
+    downloadCsv(lines, `person-${personId}.csv`);
+  }
+
   protected exportStatement(p: Person): void {
     this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadStatement(p.id));
   }
