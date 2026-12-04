@@ -26,6 +26,34 @@ import { Grade, GradesApi } from './grades-api';
           <p role="alert" data-testid="grade-error">{{ err }}</p>
         }
       </form>
+      <form data-testid="grade-merge-form" (submit)="merge($event)">
+        <label for="grade-merge-from">Merge grade</label>
+        <select
+          id="grade-merge-from"
+          data-testid="grade-merge-from"
+          [value]="mergeFrom()"
+          (change)="mergeFrom.set(asValue($event)); error.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
+          }
+        </select>
+        <label for="grade-merge-into">into</label>
+        <select
+          id="grade-merge-into"
+          data-testid="grade-merge-into"
+          [value]="mergeInto()"
+          (change)="mergeInto.set(asValue($event)); error.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="grade-merge">Merge grades</button>
+        @if (merged() !== null) {
+          <span role="status">Changed: <strong data-testid="grade-merged">{{ merged() }}</strong></span>
+        }
+      </form>
       <table data-testid="grade-list">
         <caption>Grades</caption>
         <thead>
@@ -51,6 +79,11 @@ export class Grades {
   protected readonly list = signal<readonly Grade[]>([]);
   protected readonly grade = signal<string>('A');
   protected readonly error = signal<string | null>(null);
+  protected readonly mergeFrom = signal<string>('A');
+  protected readonly mergeInto = signal<string>('B');
+  /** How many people the last merge changed; null while none was made or one is running. */
+  protected readonly merged = signal<number | null>(null);
+  private mergeBusy = false;
   /** A retire is waiting for its answer: a second press is ignored until it comes. */
   private busy = false;
   private listSeq = 0;
@@ -62,6 +95,7 @@ export class Grades {
       const sheet = this.session.sheetId();
       this.list.set([]);
       this.error.set(null);
+      this.merged.set(null);
       const seq = ++this.listSeq;
       if (!sheet) return;
       this.api.list(sheet).subscribe({
@@ -103,6 +137,37 @@ export class Grades {
       },
       error: (e: unknown) => {
         this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.error.set(errorText(e));
+      },
+    });
+  }
+
+  protected merge(event: Event): void {
+    event.preventDefault();
+    if (this.mergeBusy) return;
+    this.error.set(null);
+    this.merged.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const from = this.mergeFrom();
+    const into = this.mergeInto();
+    if (from === into) {
+      this.error.set('Choose two different grades to merge.');
+      return;
+    }
+    this.mergeBusy = true;
+    this.api.merge(sheet, from, into).subscribe({
+      next: (r) => {
+        this.mergeBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.merged.set(r.merged);
+      },
+      error: (e: unknown) => {
+        this.mergeBusy = false;
         if (this.session.sheetId() !== sheet) return;
         this.error.set(errorText(e));
       },

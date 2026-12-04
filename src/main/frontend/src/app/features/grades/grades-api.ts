@@ -26,4 +26,9 @@ export class GradesApi {
   retire(sheetId: string, grade: string): Observable<Grade> {
     return this.http.post<Grade>(`${this.base(sheetId)}/retire`, { grade });
   }
+
+  /** A steward merges a grade into another: answers how many people were given the other grade. */
+  merge(sheetId: string, from: string, into: string): Observable<{ merged: number }> {
+    return this.http.post<{ merged: number }>(`${this.base(sheetId)}/merge`, { from, into });
+  }
 }
