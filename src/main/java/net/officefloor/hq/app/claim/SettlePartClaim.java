@@ -56,7 +56,7 @@ public class SettlePartClaim {
         String person = store.personName(sheet, after.personId());
         audit.record("CLAIM_SPLIT sheet=" + sheet + " by=" + by + " person=" + person + " amount=" + after.amount()
                 + " date=" + after.date() + (after.number() != null ? " number=" + after.number() : "")
-                + " into=" + made.number());
+                + " into=" + (made.number() != null ? made.number() : ""));
         audit.record(ClaimAudit.statusLine("CLAIM_OPENED", sheet, by, person, made, ""));
         rollup.report(sheet, by, before);
 

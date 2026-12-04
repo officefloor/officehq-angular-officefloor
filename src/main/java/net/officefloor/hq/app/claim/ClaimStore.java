@@ -274,8 +274,7 @@ public class ClaimStore {
             }
         }
         if (ClaimStatus.OPEN.equals(transition.to()) && reviewing) {
-            // a reviewed claim is numbered now; it keeps who opened it
-            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
+            // a reviewed claim stays unnumbered until it is settled; it keeps who opened it
         } else if (ClaimStatus.OPEN.equals(transition.to()) && !rejecting) {
             // a claim whose due is above the note threshold in force on its date cannot be opened with an empty note
             java.math.BigDecimal noteThreshold = settings.noteThreshold(sheetId, java.time.LocalDate.parse(claim.date()));
@@ -292,9 +291,8 @@ public class ClaimStore {
             java.math.BigDecimal shownDue = reviewThreshold == null ? null : shown(sheetId, claim);
             if (shownDue != null && shownDue.compareTo(reviewThreshold) > 0) {
                 made = ClaimStatus.REVIEW_IT;
-            } else {
-                number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
             }
+            // an opened claim is unnumbered: it is numbered when it is settled or approved
         }
         // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
         // statement binding (stated, stated_due): it stays bound while pending and once rejected
@@ -303,6 +301,11 @@ public class ClaimStore {
         Integer batch = (!approving && ClaimStatus.SETTLED.equals(transition.to())) || rejecting ? null : claim.batch();
         if (checkOnly) {
             return new Changed(claim, claim, made);
+        }
+        if (ClaimStatus.SETTLED.equals(made.to()) && number == null) {
+            // a claim is numbered when it is settled (or approved): the next of its sequence, placed by its due-by
+            // now; a claim numbered before (when claims were numbered on opening) keeps its number
+            number = nextNumber(sheetId, java.time.LocalDate.parse(claim.dueBy()));
         }
         int n = jdbc.update("UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ?, settle_batch = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
@@ -1052,8 +1055,9 @@ public class ClaimStore {
             ClaimStatus.PENDING);
 
     /**
-     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its date, takes the next
-     * number of its sequence (a draft stays unnumbered),
+     * Move a DRAFT, OPEN or PENDING claim on the sheet to another person on it. It keeps its date; a claim
+     * still carrying a number given on opening (before numbering moved to settlement) takes the next number of
+     * its sequence, any other stays unnumbered,
      * loses any figure a statement bound it to (live again) and is listed first under its new person.
      * Refused (nothing written) when there is no such claim or person, the person is its own, or its status
      * does not allow it.
@@ -1102,8 +1106,8 @@ public class ClaimStore {
 
     /**
      * Split an amount off an OPEN claim on the sheet: the claim keeps the rest of its amount and loses any
-     * figure a statement bound it to; a new OPEN claim with the amount, the same date and note, the next
-     * number, opened by the user, with a due-by fixed now from the terms in force on the sheet's today, splits from it.
+     * figure a statement bound it to; a new OPEN claim with the amount, the same date and note, no
+     * number (it is numbered when settled), opened by the user, with a due-by fixed now from the terms in force on the sheet's today, splits from it.
      * Refused (nothing written) when there is no such claim, it is not OPEN or is deferred, the amount is not
      * more than 0 and less than its amount, or the user's role may not open a claim.
      */
@@ -1147,7 +1151,7 @@ public class ClaimStore {
         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
         int terms = termsOn(sheetId, claim.personId(), sheets.today(sheetId)); // created now: today's terms
         java.time.LocalDate dueBy = splitDueBy(sheetId, claim);
-        String number = nextNumber(sheetId, dueBy);
+        String number = null; // a claim split off is unnumbered until it is settled
         boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {

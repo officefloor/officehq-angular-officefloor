@@ -10,7 +10,7 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** The claim's number on the sheet (1, 2, ... sheet-wide, or <period>-<n> / X-<n> under period numbering), given when it is opened; null for a draft (a voided claim keeps the number it had). */
+  /** The claim's number on the sheet (1, 2, ... sheet-wide, or <period>-<n> / X-<n> under period numbering), given when it is settled or approved; null before then (a voided settled claim keeps the number it had; claims numbered on opening before this keep theirs). */
   number: string | null;
   /**
    * The due fixed when the claim was settled (two decimals); null while its due is live (not settled,
@@ -285,7 +285,7 @@ export class ClaimsApi {
     return this.http.get<number[]>(`${this.sheet(sheetId)}/claim-locks`);
   }
 
-  /** Open the selected claims that can be opened, numbered in list order; the rest are refused. */
+  /** Open the selected claims that can be opened (unnumbered until settled); the rest are refused. */
   bulkOpen(sheetId: string, ids: readonly number[]): Observable<BulkOpenResult> {
     return this.http.post<BulkOpenResult>(`${this.sheet(sheetId)}/claims/bulk-open`, { ids });
   }
