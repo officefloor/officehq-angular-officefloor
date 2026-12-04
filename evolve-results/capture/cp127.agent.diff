@@ -1,0 +1,58 @@
+diff --git a/src/main/frontend/src/app/features/header/sheet-header.ts b/src/main/frontend/src/app/features/header/sheet-header.ts
+index 225af9cee..9d2409b37 100644
+--- a/src/main/frontend/src/app/features/header/sheet-header.ts
++++ b/src/main/frontend/src/app/features/header/sheet-header.ts
+@@ -22,6 +22,10 @@ export interface StatusCount {
+         <dd data-testid="header-due-total">{{ dueTotal() }}</dd>
+         <dt>Overdue total</dt>
+         <dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd>
++        <dt>My due total</dt>
++        <dd data-testid="my-due-total">{{ myDueTotal() }}</dd>
++        <dt>My overdue total</dt>
++        <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
+       </dl>
+     </header>
+   `,
+@@ -42,4 +46,8 @@ export class SheetHeader {
+   readonly dueTotal = input.required<string>();
+   /** The sheet's overdue-total. */
+   readonly overdueTotal = input.required<string>();
++  /** The signed-in user's own due-total (their person's on the sheet); blank when no person is theirs. */
++  readonly myDueTotal = input.required<string>();
++  /** The signed-in user's own overdue-total; blank when no person is theirs. */
++  readonly myOverdueTotal = input.required<string>();
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3b025a66c..5842e17b4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -34,6 +34,8 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+       [statusCounts]="statusSummary()"
+       [dueTotal]="dueTotal()"
+       [overdueTotal]="overdueTotal()"
++      [myDueTotal]="myFigures().due"
++      [myOverdueTotal]="myFigures().overdue"
+     />
+     <app-settings />
+     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+@@ -1182,6 +1184,20 @@ export class People {
+     return by;
+   });
+ 
++  /**
++   * The signed-in user's own figures: those of the person whose name or an alias is the user's name (as
++   * names are compared: trimmed, case ignored); blank when there is no such person.
++   */
++  protected readonly myFigures = computed(() => {
++    const key = (this.session.user() ?? '').trim().toLowerCase();
++    const sameName = (n: string) => n.trim().toLowerCase() === key;
++    const me = key === '' ? undefined : this.people().find((p) => sameName(p.name) || (p.aliases ?? []).some(sameName));
++    if (!me) return { due: '', overdue: '' };
++    const due = this.dueCentsById().get(me.id) ?? null;
++    const o = personOverdue(this.claimsOf(me.id), this.rates(), me.grades, this.session.floorOn(), this.session.late(), this.liveHolds(me));
++    return { due: due === null ? 'n/a' : formatCents(due), overdue: formatCents(o.cents) };
++  });
++
+   /** Download everyone (retired included), in list order, as CSV: name, grade today, retired-from, due-total. */
+   protected exportPeople(): void {
+     const due = this.dueCentsById();
