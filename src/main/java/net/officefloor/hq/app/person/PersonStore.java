@@ -25,7 +25,7 @@ public class PersonStore {
         this.sheets = sheets;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
@@ -35,7 +35,14 @@ public class PersonStore {
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false);
+                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11));
+    }
+
+    /** The sheet the person of this name (compared as names are) on the sheet was transferred from; null: none. */
+    public String originOf(String sheetId, String name) {
+        List<String> found = jdbc.queryForList("SELECT origin FROM person WHERE sheet_id = ? AND name_key = ?",
+                String.class, sheetId, nameKey(name));
+        return found.isEmpty() ? null : found.get(0);
     }
 
     public List<Person> list(String sheetId) {
@@ -89,7 +96,7 @@ public class PersonStore {
         String grade = grades.isEmpty() ? p.grade() : GradeFrom.on(grades, today);
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
-                List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing);
+                List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing, p.origin());
     }
 
     /** A person's holds, oldest first. */
@@ -632,7 +639,7 @@ public class PersonStore {
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         new String[] { "ID" }); // only the id: list_pos is generated too
                 ps.setString(1, toSheet);
                 ps.setString(2, person.name());
@@ -641,6 +648,7 @@ public class PersonStore {
                 ps.setObject(5, person.terms(), java.sql.Types.INTEGER);
                 ps.setDate(6, addedOn);
                 ps.setString(7, person.contact());
+                ps.setString(8, sheetId);
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {

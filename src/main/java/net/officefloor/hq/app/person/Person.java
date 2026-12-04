@@ -11,12 +11,14 @@ package net.officefloor.hq.app.person;
  * their OPEN and PENDING claims dated within a hold, unless bound by a statement, count in no live total. terms are their own terms (whole days; null: none). patronIds are the ids of the other people on the sheet they have named as
  * their patrons, in the order named. contact is their contact (trimmed, lower-cased); null: none. aliases are their
  * aliases (trimmed), sorted as names are compared. clashing is whether their name or an alias is also a name or
- * alias on another sheet of the sheet's tree (its ancestors and descendants).
+ * alias on another sheet of the sheet's tree (its ancestors and descendants). origin is the sheet they were
+ * transferred from; null when they were not transferred here.
  */
 public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
         String statementDate, String retiredFrom, boolean held,
         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
-        Integer terms, String contact, java.util.List<String> aliases, boolean clashing) {
+        Integer terms, String contact, java.util.List<String> aliases, boolean clashing,
+        String origin) {
 
     /** Whether a claim of this person dated on the date (yyyy-mm-dd) falls within one of their holds. */
     public boolean heldOn(String date) {
