@@ -1,0 +1,103 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 3217f6764..d7d45d1ce 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -72,14 +72,14 @@ export function claimDueCents(
+   return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp, overdueFrom(c, grades, late))); // the floor last
+ }
+ 
+-/** The figure under a claim's late charge: bound by a statement (not while PENDING), else its rate figure (no floor). */
++/** The figure under a claim's late charge: bound by a statement (PENDING included), else its rate figure (no floor). */
+ function figureCents(
+   c: Claim,
+   rates: readonly Rate[],
+   grades: readonly GradeFrom[],
+   halfUp: boolean,
+ ): number | null {
+-  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : toCents(c.statedDue);
++  if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
+   const grade = gradeOn(grades, c.date);
+   if (grade === null) return null;
+   return dueCents(toCents(c.amount), claimRateOn(rates, grade, c.date, c.addedSeq), halfUp);
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index aff06a0a2..db718256e 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -121,9 +121,9 @@ export interface HoldSpan {
+   to: string | null;
+ }
+ 
+-/** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
++/** Whether a statement bound the claim to a figure (a PENDING claim included). */
+ export function isBound(c: Pick<Claim, 'stated' | 'status'>): boolean {
+-  return c.stated && c.status !== 'PENDING';
++  return c.stated;
+ }
+ 
+ /** Whether the claim is held: dated within one of its person's holds and not bound by a statement. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 5529f7eee..10d42dbf4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -107,9 +107,9 @@ public final class ClaimStatus {
+                 && counts(status, open(c.status()) && p.heldOn(c.date(), today) && !bound(c));
+     }
+ 
+-    /** Whether a statement bound the claim to a figure (a PENDING claim is not bound). */
++    /** Whether a statement bound the claim to a figure (a PENDING claim included). */
+     public static boolean bound(Claim c) {
+-        return c.stated() && !PENDING.equals(c.status());
++        return c.stated();
+     }
+ 
+     /** The day (yyyy-mm-dd) a claim was last deleted as its status log records it; null when never. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index d447cb5a4..f580caeb6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -232,7 +232,7 @@ public class ClaimStore {
+             }
+         }
+         // a voided claim keeps the number it had; numbers are never reused. A pending claim keeps its
+-        // statement binding (stated, stated_due): it is not bound while pending, and is again once rejected
++        // statement binding (stated, stated_due): it stays bound while pending and once rejected
+         // settling one at a time (or a rejection back to OPEN) leaves the claim in no batch; a bulk settle
+         // sets the batch afterwards (assignBatch); approving keeps the batch that sent it to PENDING
+         Integer batch = (!approving && ClaimStatus.SETTLED.equals(transition.to())) || rejecting ? null : claim.batch();
+@@ -504,8 +504,8 @@ public class ClaimStore {
+      * start) divided by 100, rounded to cents as {@link Rounding} decides; null when no rate applies.
+      */
+     private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
+-        // a statement does not bind a PENDING claim: it shows and totals its live figure
+-        if (claim.stated() && !ClaimStatus.PENDING.equals(claim.status())) {
++        // a statement binds a PENDING claim like any other: it shows and totals the bound figure
++        if (claim.stated()) {
+             return claim.statedDue() == null ? null : new java.math.BigDecimal(claim.statedDue());
+         }
+         return liveDue(sheetId, claim);
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index fa489b6ab..2b8407285 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -277,7 +277,7 @@ public class Rollup {
+         if (c.due() != null) {
+             return new BigDecimal(c.due());
+         }
+-        if (c.stated() && !ClaimStatus.PENDING.equals(c.status())) { // a PENDING claim is not bound
++        if (c.stated()) { // a statement binds a PENDING claim like any other that counts
+             return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+         }
+         BigDecimal rate = rateOn(rateList, grade, c.date());
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index 1b825f46b..c9ebaf01b 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -124,7 +124,7 @@ public class StatementStore {
+                 status = c.status();
+                 settledDue = c.due();
+             }
+-            boolean bound = bindingThen && c.stated() && !ClaimStatus.PENDING.equals(status);
++            boolean bound = bindingThen && c.stated();
+             boolean counts = status != null
+                     && !(ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
+                             && c.deferredUntil().compareTo(asOf.toString()) > 0)
