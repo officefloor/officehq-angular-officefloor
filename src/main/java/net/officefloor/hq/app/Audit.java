@@ -159,6 +159,45 @@ public class Audit {
         return out;
     }
 
+    /**
+     * The audit lines about one claim, exactly as the file holds them, newest first: with a number, the
+     * sheet's lines carrying number=&lt;it&gt;; with none, the sheet's lines carrying no number whose person=,
+     * amount= and date= are the claim's (the person's name compared ignoring case and surrounding spaces).
+     */
+    public List<String> claimLines(String sheet, String number, String person, String amount, String date) {
+        List<String> out = new ArrayList<>();
+        for (String line : lines(sheet, null)) {
+            java.util.Map<String, String> f = fields(line);
+            if (number != null && !number.isBlank()) {
+                if (number.equals(f.get("number"))) {
+                    out.add(line);
+                }
+            } else if (!f.containsKey("number") && f.get("person") != null
+                    && f.get("person").toLowerCase(Locale.ROOT).equals(person.trim().toLowerCase(Locale.ROOT))
+                    && amount.equals(f.get("amount")) && date.equals(f.get("date"))) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
+    /** A line's fields by key (the first of each key), each value trimmed. */
+    private static java.util.Map<String, String> fields(String line) {
+        Matcher m = FIELD.matcher(line);
+        List<int[]> keys = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        while (m.find()) {
+            keys.add(new int[] { m.start(), m.end() });
+            names.add(m.group(1));
+        }
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        for (int i = 0; i < keys.size(); i++) {
+            int end = i + 1 < keys.size() ? keys.get(i + 1)[0] : line.length();
+            out.putIfAbsent(names.get(i), line.substring(keys.get(i)[1], end).trim());
+        }
+        return out;
+    }
+
     private static boolean aboutPerson(String line, String wanted) {
         Matcher m = FIELD.matcher(line);
         List<int[]> keys = new ArrayList<>();

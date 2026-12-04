@@ -237,6 +237,16 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-remind" (click)="remind(c)">
               Remind<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)">
+              Timeline<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            @if (timelines()[c.id]; as tl) {
+              <ol data-testid="claim-timeline-list" aria-label="Claim timeline">
+                @for (line of tl; track $index) {
+                  <li data-testid="claim-timeline-line">{{ line }}</li>
+                }
+              </ol>
+            }
             <label [for]="'claim-defer-date-' + c.id">Defer until (yyyy-mm-dd)</label>
             <input
               [id]="'claim-defer-date-' + c.id"
@@ -693,6 +703,33 @@ export class PersonClaims implements OnInit {
         if (this.session.sheetId() !== sheet) return;
         this.commentTexts.update((t) => ({ ...t, [c.id]: '' }));
         this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** The claims' shown timelines: the audit lines about each, newest first. */
+  protected readonly timelines = signal<Record<number, readonly string[]>>({});
+
+  /** Show the claim's timeline, read afresh from the audit file. */
+  protected showTimeline(c: Claim): void {
+    this.actionError.set(null);
+    this.timelines.update((t) => {
+      const { [c.id]: _gone, ...rest } = t;
+      return rest;
+    });
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    this.api.timeline(sheet, c.id).subscribe({
+      next: (lines) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.timelines.update((t) => ({ ...t, [c.id]: lines }));
       },
       error: (e: unknown) => {
         if (this.session.sheetId() !== sheet) return;

@@ -275,6 +275,11 @@ export class ClaimsApi {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/date`, { date });
   }
 
+  /** The audit lines about the claim, newest first, as the audit file holds them. */
+  timeline(sheetId: string, id: number): Observable<string[]> {
+    return this.http.get<string[]>(`${this.sheet(sheetId)}/claims/${id}/timeline`);
+  }
+
   /** Remind an OPEN or PENDING claim, once per sheet's today. */
   remind(sheetId: string, id: number): Observable<Claim> {
     return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/remind`, {});
