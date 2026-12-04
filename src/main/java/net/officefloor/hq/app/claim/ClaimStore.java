@@ -143,6 +143,17 @@ public class ClaimStore {
         if (reviewing && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
             throw new InvalidSheetRequestException("Only a steward can review a claim.");
         }
+        if (ClaimStatus.OPEN.equals(transition.to()) && !rejecting && !reviewing
+                && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
+            // while the person's flag is in force (the sheet's today on or before its until-date) only a steward opens
+            List<String> flag = jdbc.query("SELECT flag_reason FROM person WHERE sheet_id = ? AND id = ?"
+                    + " AND flag_reason IS NOT NULL AND flag_until >= ?", (rs, i) -> rs.getString(1), sheetId,
+                    claim.personId(), java.sql.Date.valueOf(sheets.today(sheetId)));
+            if (!flag.isEmpty()) {
+                throw new InvalidSheetRequestException(
+                        "This person is flagged (" + flag.get(0) + "): only a steward can open their claim.");
+            }
+        }
         if (ClaimStatus.SETTLED.equals(transition.to()) && claim.deferredOn(sheets.today(sheetId).toString())) {
             throw new InvalidSheetRequestException(
                     "This claim is deferred until " + claim.deferredUntil() + ": it cannot be settled before then.");

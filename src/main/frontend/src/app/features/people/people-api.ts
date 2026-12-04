@@ -51,6 +51,9 @@ export interface Person {
   snapshots?: string[];
   /** One line per statement still standing, oldest first (by date): its date and its due-total (n/a when none). */
   statements?: string[];
+  /** A steward's flag: its reason (null: none) and until-date (yyyy-mm-dd), in force while the sheet's today is on or before it. */
+  flagReason?: string | null;
+  flagUntil?: string | null;
 }
 
 /** A past retirement: retired from a date, unretired on a later date (yyyy-mm-dd). */
@@ -186,6 +189,11 @@ export class PeopleApi {
   /** Add a hold on a person from a date (blank: the sheet's today) to an optional date (blank: open-ended). */
   hold(sheetId: string, id: number, from: string, to: string): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { from, to });
+  }
+
+  /** Flag a person (stewards only) with a reason until a date (blank: the sheet's today). */
+  flag(sheetId: string, id: number, reason: string, until: string): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/flag`, { reason, until });
   }
 
   /** The ids of the people on the sheet the signed-in user watches. */

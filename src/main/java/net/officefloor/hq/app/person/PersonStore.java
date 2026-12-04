@@ -25,7 +25,7 @@ public class PersonStore {
         this.sheets = sheets;
     }
 
-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin, tags";
+    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin, tags, flag_reason, flag_until";
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.math.BigDecimal total = rs.getBigDecimal(6);
@@ -35,7 +35,8 @@ public class PersonStore {
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of());
+                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of(),
+                rs.getString(13), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString());
     }
 
     /** The sheet the person of this name (compared as names are) on the sheet was transferred from; null: none. */
@@ -152,7 +153,8 @@ public class PersonStore {
         Integer terms = termsOn(p.terms(), dated, today);
         return new Person(p.id(), p.name(), p.grade(), p.version(), p.statementCount(), p.statedTotal(),
                 p.statementDate(), p.retiredFrom(), p.held(), p.patronIds(), p.grades(), p.holds(), terms, p.contact(),
-                p.aliases(), p.clashing(), p.origin(), p.retirements(), p.tags(), p.snapshots(), p.statements());
+                p.aliases(), p.clashing(), p.origin(), p.retirements(), p.tags(), p.snapshots(), p.statements(),
+                p.flagReason(), p.flagUntil());
     }
 
     /** Record a person's terms (null: none) from a date, replacing those recorded from that same date. */
@@ -225,7 +227,8 @@ public class PersonStore {
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
                 List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing, p.origin(),
-                List.copyOf(retirements), p.tags(), List.copyOf(snapshots), List.copyOf(statements));
+                List.copyOf(retirements), p.tags(), List.copyOf(snapshots), List.copyOf(statements),
+                p.flagReason(), p.flagUntil());
     }
 
     /** A person's holds, oldest first. */
@@ -379,6 +382,14 @@ public class PersonStore {
                 (rs, i) -> rs.getDate(1), sheetId, id);
         return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
     }
+
+    /** Flag a person with a reason until a date, replacing any flag they had; null when there is no such person. */
+    public Person flag(String sheetId, long id, String reason, java.time.LocalDate until) {
+        int n = jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
+                reason, java.sql.Date.valueOf(until), id, sheetId);
+        return n == 0 ? null : find(sheetId, id);
+    }
+
 
     public static final String NO_PERSON = "No such person on this sheet.";
 

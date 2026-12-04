@@ -630,6 +630,26 @@ type SortKey = (typeof SORT_KEYS)[number];
                 <button type="button" data-testid="person-hold-toggle" (click)="addHold(p, holdFrom.value, holdTo.value)">
                   Hold<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
+                <p>Flag: <span data-testid="person-flag-shown">{{ flagShown(p) }}</span></p>
+                <label [for]="'person-flag-reason-' + p.id">Flag reason</label>
+                <input
+                  #flagReason
+                  [id]="'person-flag-reason-' + p.id"
+                  data-testid="person-flag-reason"
+                  (input)="clearRowError(p.id)"
+                />
+                <label [for]="'person-flag-until-' + p.id">Flag until (yyyy-mm-dd)</label>
+                <input
+                  #flagUntil
+                  [id]="'person-flag-until-' + p.id"
+                  data-testid="person-flag-until"
+                  inputmode="numeric"
+                  placeholder="yyyy-mm-dd"
+                  (input)="clearRowError(p.id)"
+                />
+                <button type="button" data-testid="person-flag" (click)="flag(p, flagReason.value, flagUntil.value)">
+                  Flag<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
               </td>
               <td>
                 @if (shows('patrons')) {
@@ -1946,6 +1966,43 @@ export class People {
   }
 
   /** Add a hold on a person from a date (blank: the sheet's today) to an optional date. */
+  /** The flag's reason while it is in force (the sheet's today on or before its until-date); else nothing. */
+  protected flagShown(p: Person): string {
+    const today = this.session.today();
+    return p.flagReason && p.flagUntil && today && today <= p.flagUntil ? p.flagReason : '';
+  }
+
+  private readonly flagging = new Set<number>();
+
+  protected flag(p: Person, reason: string, until: string): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (reason.trim() === '') {
+      this.rowError.set({ id: p.id, text: 'Enter a reason for the flag.' });
+      return;
+    }
+    if (this.flagging.has(p.id)) return;
+    this.flagging.add(p.id);
+    this.api.flag(sheet, p.id, reason.trim(), until.trim()).subscribe({
+      next: (person) => {
+        this.flagging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        if (this.editingId() === person.id) this.editingVersion = person.version;
+      },
+      error: (e: unknown) => {
+        this.flagging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
   protected addHold(p: Person, from: string, to: string): void {
     this.rowError.set(null);
     this.patronError.set(null);

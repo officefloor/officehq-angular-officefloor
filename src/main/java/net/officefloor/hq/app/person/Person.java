@@ -17,14 +17,20 @@ package net.officefloor.hq.app.person;
  * sorted and comma separated (no spaces); null: none. snapshots are their snapshot lines, one per SNAPSHOT
  * written for them, oldest first, as "<the day being left> <due-total>". statements are their statement lines,
  * one per statement still standing (a cancelled one is gone), oldest first (by date, then in the order taken),
- * as "<statement date> <due-total>" (n/a when it had none).
+ * as "<statement date> <due-total>" (n/a when it had none). flagReason and flagUntil are a steward's flag (null: none):
+ * while the sheet's today is on or before flagUntil (yyyy-mm-dd) only a steward may open a claim of theirs.
  */
 public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
         String statementDate, String retiredFrom, boolean held,
         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
         Integer terms, String contact, java.util.List<String> aliases, boolean clashing,
         String origin, java.util.List<RetirementSpan> retirements, String tags,
-        java.util.List<String> snapshots, java.util.List<String> statements) {
+        java.util.List<String> snapshots, java.util.List<String> statements, String flagReason, String flagUntil) {
+
+    /** Whether their flag is in force on the sheet's today (yyyy-mm-dd): set, and today is on or before its until-date. */
+    public boolean flaggedOn(String today) {
+        return flagReason != null && flagUntil != null && today != null && today.compareTo(flagUntil) <= 0;
+    }
 
     /** Whether a claim of this person dated on the date (yyyy-mm-dd) falls within one of their holds. */
     public boolean heldOn(String date) {

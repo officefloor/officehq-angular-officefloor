@@ -31,7 +31,9 @@ public class UpdatePerson {
         if (updated == null) {
             throw new InvalidSheetRequestException("No such person on this sheet.");
         }
-        boolean termsChanged = !termsWere.equals(store.termsRecord(sheet, id));
+        // a save giving terms other than those in force names the terms, even when nothing recorded moved
+        boolean termsChanged = !termsWere.equals(store.termsRecord(sheet, id))
+                || (was != null && !java.util.Objects.equals(was.terms(), fields.terms()));
         audit.record(edited(sheet, SignedInUser.name(user), was, updated, fields, termsChanged));
         rollup.report(sheet, SignedInUser.name(user), before);
         response.send(updated);
