@@ -1,0 +1,64 @@
+{
+  "checkpoint": 171,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp171_review-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9b5427b61543a432b5991ade18b801c44f81d8ee",
+  "reset_sha": "",
+  "preagent_sha": "4614d3fac3c07d22867e43cb7ce9c8b9f314eb80",
+  "prev_sha": "4614d3fac3c07d22867e43cb7ce9c8b9f314eb80",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0797152,
+    "input_tokens": 56,
+    "output_tokens": 12969,
+    "cache_read_tokens": 1434076,
+    "cache_creation_tokens": 66662,
+    "num_turns": 28,
+    "duration_ms": 345746,
+    "duration_api_ms": 121376,
+    "model": "claude-opus-5-5",
+    "session_id": "71e2f4ca-4fbe-4108-9911-966ecb4424e7",
+    "stop_reason": "success",
+    "result_text": "The review SLA is in place, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **Setting:** `review-sla` is a sheet setting in whole days. It isn't dated and blank means none. It's stored and checked the same way as the existing escalation gap: anything other than blank or a whole number of days is refused with an error. Saving it writes `SETTING_CHANGED sheet=<id> by=<user> key=review-sla value=<days>`, with an empty value when cleared.\n- **Settings screen:** there's a new field (`setting-review-sla`) and a \"Review SLA\" line showing the value in force (`setting-review-sla-current`). The value is also kept in the session so the other screens can use it.\n- **Per claim:** each claim row shows `claim-review-late` as yes or no. It's yes when the claim is in REVIEW and its review day plus the SLA days is before the sheet's today. With no SLA set, every claim shows no.\n- **Summary:** a \"Review late\" row in the By status table (`summary-review-late-count`) counts those claims across the sheet.\n\n**One choice to check:** I didn't add a database column for the review day. Instead it's read from the claim's existing status log, which already records the sheet's today for each status change. The app takes the date of the latest REVIEW line, so a claim that goes back to REVIEW gets a new review day. The late check itself is worked out in the front end, like overdue and deferred. If you'd rather the review day were its own column on the claim, that's a small migration plus a change to `ClaimStore`.\n\n**Files changed:**\n- **Server:** `Settings`, `SettingsRequest`, `SettingsStore` and `SaveSettings`\n- **Front end:** `core/session.ts`, the settings component and its API, `claims-api.ts` (a new `isReviewLate` helper), `person-claims.ts` and `people.ts`",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0797152,
+        "num_turns": 28,
+        "duration_ms": 345746,
+        "duration_api_ms": 121376,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp171.agent.jsonl",
+  "agent_diff_file": "cp171.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
