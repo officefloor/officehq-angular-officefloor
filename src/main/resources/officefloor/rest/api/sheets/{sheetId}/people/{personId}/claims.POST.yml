@@ -9,6 +9,10 @@ sheet:
 person:
   class: net.officefloor.hq.app.person.LoadPerson
   govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
   next: build
 build:
   class: net.officefloor.hq.app.claim.BuildClaim
@@ -16,6 +20,10 @@ build:
   next: audit
 audit:
   class: net.officefloor.hq.app.claim.RecordClaimAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordClaimRollup
   govern: [ transaction ]
   next: respond
 respond:

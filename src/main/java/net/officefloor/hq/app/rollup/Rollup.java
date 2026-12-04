@@ -1,0 +1,90 @@
+package net.officefloor.hq.app.rollup;
+
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.AuditLine;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.rate.RateRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+/**
+ * Works out a sheet's figures as the screen shows them, and audits what a change moved: one ROLLUP line per
+ * person whose claimed or due-total changed (people in the order they were added; a new person counts as
+ * changed), then a TOTALS line when the sheet's claimed-total or due-total changed.
+ */
+@Service
+public class Rollup {
+
+    private final PersonRepository people;
+    private final ClaimRepository claims;
+    private final RateRepository rates;
+    private final JdbcTemplate jdbc;
+    private final Audit audit;
+
+    public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates, JdbcTemplate jdbc,
+            Audit audit) {
+        this.people = people;
+        this.claims = claims;
+        this.rates = rates;
+        this.jdbc = jdbc;
+        this.audit = audit;
+    }
+
+    /** The sheet's figures now (empty when the sheet does not exist yet). */
+    public Figures figures(String sheetId) {
+        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate(), sheetId);
+        if (todays.isEmpty()) return Figures.empty();
+        LocalDate today = todays.get(0);
+        List<Rate> rateList = rates.list(sheetId);
+        List<Claim> claimList = claims.list(sheetId);
+        Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
+        long claimedTotal = 0;
+        long dueTotal = 0;
+        for (Person p : people.list(sheetId)) {
+            long claimed = 0;
+            long due = 0;
+            boolean kept = false;
+            for (Claim c : claimList) {
+                if (c.personId() != p.id() || !c.counts()) continue;
+                claimed += c.amountCents();
+                Long live = Rate.inForce(rateList, p.grade(), c.date())
+                        .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
+                Long figure = c.figure(live);
+                if (c.keepsFigure()) kept = true;
+                due += figure == null ? 0 : figure;
+            }
+            Long personDue = !kept && Rate.inForce(rateList, p.grade(), today).isEmpty() ? null : due;
+            byPerson.put(p.id(), new Figures.PersonFigures(p.name(), claimed, personDue));
+            claimedTotal += claimed;
+            dueTotal += personDue == null ? 0 : personDue;
+        }
+        return new Figures(byPerson, claimedTotal, dueTotal);
+    }
+
+    /** Audits the figures that moved on the sheet since {@code before}, by the user. */
+    public void record(String sheetId, String user, Figures before) {
+        Figures after = figures(sheetId);
+        boolean moved = false;
+        for (Map.Entry<Long, Figures.PersonFigures> e : after.people().entrySet()) {
+            Figures.PersonFigures now = e.getValue();
+            if (now.sameFiguresAs(before.people().get(e.getKey()))) continue;
+            moved = true;
+            audit.record(AuditLine.of("ROLLUP", sheetId, user, "person=" + now.name(),
+                    "claimed=" + Claim.money(now.claimed()),
+                    "due-total=" + (now.due() == null ? "n/a" : Claim.money(now.due()))));
+        }
+        if (moved && (after.claimedTotal() != before.claimedTotal() || after.dueTotal() != before.dueTotal())) {
+            audit.record(AuditLine.of("TOTALS", sheetId, user, "claimed-total=" + Claim.money(after.claimedTotal()),
+                    "due-total=" + Claim.money(after.dueTotal())));
+        }
+    }
+}

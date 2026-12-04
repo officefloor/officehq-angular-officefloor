@@ -2,6 +2,10 @@
 load:
   class: net.officefloor.hq.app.person.LoadPerson
   govern: [ transaction ]
+  next: figures
+figures:
+  class: net.officefloor.hq.app.rollup.TakeFigures
+  govern: [ transaction ]
   next: apply
 apply:
   class: net.officefloor.hq.app.statement.TakeStatement
@@ -9,6 +13,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.statement.RecordStatement
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.RecordPersonRollup
   govern: [ transaction ]
   next: respond
 respond:
