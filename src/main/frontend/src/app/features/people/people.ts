@@ -905,7 +905,9 @@ export class People {
     return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today)));
   });
   /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
-  protected readonly dueTotal = computed(() => {
+  protected readonly dueTotal = computed(() => formatCents(trimmedSum(this.dueFigures())));
+  /** Each person's due-total in cents as shown here, those with none (n/a) left out. */
+  private readonly dueFigures = computed(() => {
     const figures: number[] = [];
     const floor = this.session.floorOn();
     const late = this.session.late();
@@ -914,7 +916,7 @@ export class People {
       const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), cap);
       if (due !== null) figures.push(due);
     }
-    return formatCents(trimmedSum(figures));
+    return figures;
   });
   /** Everyone's settled-total and open-total, each simply added up (not trimmed). */
   protected readonly split = computed(() => {
@@ -955,7 +957,7 @@ export class People {
       count += o.count;
       figures.push(o.cents);
     }
-    return { count, cents: trimmedSum(figures) };
+    return { count, cents: trimmedSum(figures), figures };
   });
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
   /** The figures of the sheet's descendants as read on load; null until read. */
@@ -963,11 +965,19 @@ export class People {
   /** This sheet's figures as shown here plus those of its descendants (none: its own alone). */
   protected readonly consolidatedFigures = computed(() => {
     // shown as of a date, the descendants are read as of that date too, so the sheet's own part is what it shows
+    // the trim applies once over every person's figure of the whole tree
     const d = this.descendants();
+    const due = [...this.dueFigures(), ...(d?.dueFigures ?? []).map(toCents)];
+    const overdue = [...this.overdue().figures, ...(d?.overdueFigures ?? []).map(toCents)];
+    // a person counts once over the tree: people whose names or aliases match (as names are compared) are one
+    const names = [
+      ...this.people().map((p) => [p.name, ...(p.aliases ?? [])]),
+      ...(d?.names ?? []),
+    ];
     return {
-      people: this.people().length + (d?.peopleCount ?? 0),
-      due: formatCents(toCents(this.dueTotal()) + (d ? toCents(d.dueTotal) : 0)),
-      overdue: formatCents(this.overdue().cents + (d ? toCents(d.overdueTotal) : 0)),
+      people: distinctPeople(names),
+      due: formatCents(trimmedSum(due)),
+      overdue: formatCents(trimmedSum(overdue)),
     };
   });
   /** Per grade: this sheet's grade due-total as shown here plus that of its descendants. */
@@ -2476,6 +2486,32 @@ export class People {
 }
 
 /** Save the CSV lines, each ended by a line feed, as a download under the given file name. */
+/**
+ * How many distinct people the name lists (each a person's name then aliases) stand for: lists sharing a name
+ * (as names are compared: trimmed, case ignored), directly or through others, are one person.
+ */
+function distinctPeople(lists: readonly (readonly string[])[]): number {
+  const parent = lists.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const owner = new Map<string, number>();
+  lists.forEach((names, i) => {
+    for (const n of names) {
+      const key = n.trim().toLowerCase();
+      if (key === '') continue;
+      const at = owner.get(key);
+      if (at === undefined) owner.set(key, i);
+      else parent[find(i)] = find(at);
+    }
+  });
+  return lists.filter((_, i) => find(i) === i).length;
+}
+
 /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
 function trimmedSum(figures: readonly number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);

@@ -79,6 +79,12 @@ export interface Consolidated {
   gradeDueTotals: Record<string, string>;
   /** Per status: how many of their claims have it. */
   statusCounts: Record<string, number>;
+  /** Each of their people's due-total (n/a left out), two decimals. */
+  dueFigures?: string[];
+  /** Each of their people's overdue-total, two decimals. */
+  overdueFigures?: string[];
+  /** Per person of theirs: their name, then their aliases. */
+  names?: string[][];
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */

@@ -71,13 +71,30 @@ public class ListConsolidated {
         int people = 0;
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+        List<String> dueFigures = new java.util.ArrayList<>();
+        List<String> overdueFigures = new java.util.ArrayList<>();
+        List<List<String>> names = new java.util.ArrayList<>();
         for (String child : tree) {
             Rollup.Snapshot s = rollup.snapshot(child);
             people += s.people().size();
             due = due.add(new BigDecimal(s.dueTotal()));
             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+            for (Rollup.Figures f : s.people().values()) {
+                if (!"n/a".equals(f.dueTotal())) {
+                    dueFigures.add(f.dueTotal());
+                }
+                overdueFigures.add(f.overdueTotal());
+            }
             for (Person p : personStore.list(child)) {
                 Rollup.Figures f = s.people().get(p.id());
+                if (f != null) {
+                    List<String> known = new java.util.ArrayList<>();
+                    known.add(p.name());
+                    if (p.aliases() != null) {
+                        known.addAll(p.aliases());
+                    }
+                    names.add(known);
+                }
                 if (p.retiredFrom() != null || f == null || "n/a".equals(f.dueTotal())) {
                     continue;
                 }
@@ -91,6 +108,6 @@ public class ListConsolidated {
         byGrade.forEach((g, v) -> gradeDue.put(g, v.toPlainString()));
         Rollup.Snapshot own = rollup.snapshot(sheet);
         return new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
-                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus);
+                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus, dueFigures, overdueFigures, names);
     }
 }
