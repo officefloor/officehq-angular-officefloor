@@ -25,6 +25,7 @@ import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
 import { Pools } from '../pools/pools';
 import { Crews } from '../crews/crews';
+import { SheetCompare } from '../compare/sheet-compare';
 import { CrewsApi, crewDueCents } from '../crews/crews-api';
 import { MyRoleApi } from '../settings/my-role-api';
 import { PoolsApi } from '../pools/pools-api';
@@ -39,7 +40,7 @@ type SortKey = (typeof SORT_KEYS)[number];
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Rollover, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Rollover, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews, SheetCompare],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -315,6 +316,7 @@ type SortKey = (typeof SORT_KEYS)[number];
           </tbody>
         </table>
       </section>
+      <app-sheet-compare [grades]="gradeSummary()" />
       <section aria-labelledby="classic-summary-heading" data-testid="classic-summary">
         <h3 id="classic-summary-heading">Classic summary</h3>
         <p>Due total (not trimmed): <strong data-testid="classic-due-total">{{ classicDueTotal() }}</strong></p>

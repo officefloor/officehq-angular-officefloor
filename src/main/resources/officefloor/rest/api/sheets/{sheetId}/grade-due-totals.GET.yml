@@ -1,0 +1,3 @@
+load:
+  class: net.officefloor.hq.app.compare.LoadGradeDueTotals
+  govern: [ readonly-transaction ]
