@@ -1,0 +1,106 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 07402b521..b743d3da3 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -29,6 +29,7 @@ import { Crews } from '../crews/crews';
+ import { SheetCompare } from '../compare/sheet-compare';
+ import { CrewsApi, crewDueCents } from '../crews/crews-api';
+ import { MyRoleApi } from '../settings/my-role-api';
++import { SETTINGS_READ } from '../settings/settings-api';
+ import { PoolsApi } from '../pools/pools-api';
+ import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
+ 
+@@ -1778,7 +1779,7 @@ export class People {
+ 
+   /** Download everyone (retired included), in list order, as CSV: name, grade today, retired-from, due-total. */
+   protected exportPeople(): void {
+-    this.session.whenRead([PEOPLE_READ], () => this.downloadPeople());
++    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadPeople());
+   }
+ 
+   private downloadPeople(): void {
+@@ -1797,7 +1798,7 @@ export class People {
+    * order (retired included), each person's claims oldest first, figures as the screen shows them.
+    */
+   protected exportClaims(): void {
+-    this.session.whenRead([PEOPLE_READ], () => this.downloadClaims());
++    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadClaims());
+   }
+ 
+   private downloadClaims(): void {
+@@ -1821,7 +1822,7 @@ export class People {
+    * theirs bound by their last statement, oldest first, with the bound figure as the claim shows it.
+    */
+   protected exportStatement(p: Person): void {
+-    this.session.whenRead([PEOPLE_READ], () => this.downloadStatement(p.id));
++    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => this.downloadStatement(p.id));
+   }
+ 
+   private downloadStatement(personId: number): void {
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 14e1a3bd9..657690cb7 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
+ import { Session, errorText } from '../../core/session';
+ import { csvField, downloadCsv } from '../../core/csv';
+ import { PEOPLE_READ, Person } from '../people/people-api';
++import { SETTINGS_READ } from '../settings/settings-api';
+ import { POOLS_READ, Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
+ import { formatCents, heldOnIds, inDates, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
+ import { validFrom } from '../rates/rates-api';
+@@ -256,7 +257,7 @@ export class Pools {
+    * member as pool:<name>, the cut as shown (empty when none).
+    */
+   protected exportPools(): void {
+-    this.session.whenRead([POOLS_READ, PEOPLE_READ], () => this.downloadPools());
++    this.session.whenRead([POOLS_READ, PEOPLE_READ, SETTINGS_READ], () => this.downloadPools());
+   }
+ 
+   private downloadPools(): void {
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index 9753e49c3..22f9578e4 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -2,6 +2,9 @@ import { Injectable, inject } from '@angular/core';
+ import { HttpClient } from '@angular/common/http';
+ import { Observable } from 'rxjs';
+ 
++/** The key the settings read marks with `Session.markRead`: the sheet's dated settings (late percent, floor ...) are in. */
++export const SETTINGS_READ = 'settings';
++
+ /**
+  * A user name's role on a sheet: clerk (the default for any name), steward, viewer (sees everything, changes
+  * nothing) or restricted (a clerk who sees on the people list only their crews' people and their own person).
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index a22ecf48c..d5fef6ab8 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -1,6 +1,6 @@
+-import { Component, computed, effect, inject, signal } from '@angular/core';
++import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+ import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
+-import { Role, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
++import { Role, SETTINGS_READ, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
+ import { MyRoleApi } from './my-role-api';
+ 
+ const ROLES = ['clerk', 'steward', 'viewer', 'restricted'];
+@@ -640,6 +640,7 @@ export class Settings {
+       this.session.loads();
+       const sheet = this.session.sheetId();
+       const seq = ++this.loadSeq;
++      const load = untracked(() => this.session.loads());
+       this.showSettings(EMPTY);
+       this.settingsError.set(null);
+       this.delegateError.set(null);
+@@ -651,6 +652,10 @@ export class Settings {
+           const restore = this.keepTyped();
+           this.showSettings(s);
+           restore();
++          this.session.markRead(SETTINGS_READ, load);
++        },
++        error: () => {
++          if (seq === this.loadSeq) this.session.markRead(SETTINGS_READ, load);
+         },
+       });
+     });

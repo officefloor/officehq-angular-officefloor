@@ -1,0 +1,64 @@
+{
+  "checkpoint": 227,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp227_preview-exports",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Exports taken while a preview date is set use the preview figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nExports taken while a preview date is set use the preview figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "31cbd62ad0faa2a36779239f2161dbfa8d8d3e88",
+  "reset_sha": "",
+  "preagent_sha": "2614755c85d6aa7f1bfe248e2f98a7af12970bc0",
+  "prev_sha": "2614755c85d6aa7f1bfe248e2f98a7af12970bc0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0555265999999999,
+    "input_tokens": 64,
+    "output_tokens": 10037,
+    "cache_read_tokens": 1624773,
+    "cache_creation_tokens": 66197,
+    "num_turns": 32,
+    "duration_ms": 1310929,
+    "duration_api_ms": 121740,
+    "model": "claude-opus-5-5",
+    "session_id": "23b018c0-ebc9-4566-a5da-afb3a9e02c2d",
+    "stop_reason": "success",
+    "result_text": "Exports taken while a preview date is set now use the preview figures. `bin/e2e` passes all 4 tests.\n\n**The bug:** setting a preview reloads the sheet, and the reload resets the sheet's dated settings (including the late percent) to their defaults until the settings come back from the server. The exports only waited for the people and claims data. So an export clicked right after setting a preview used a late percent of 0.00 and left out the late charge. In the test, Ada's due came out as 10.00 instead of 11.00, even though the screen showed 11.00. The server was already sending the preview data correctly.\n\n**The fix (front end only):**\n- `features/settings/settings-api.ts`: added a `SETTINGS_READ` key.\n- `features/settings/settings.ts`: the settings component now records that key once the sheet's settings have loaded, or failed to load, so an export never waits forever.\n- `features/people/people.ts`: the people, claims and statement exports now wait for the settings as well as the people data.\n- `features/pools/pools.ts`: the pools export waits for the settings the same way.\n\nThis also covers the same race outside preview: any export taken right after a sheet loads could have used the default settings.\n\nOne run failed because Java itself crashed (a JVM SIGSEGV) at startup, so all four tests failed before reaching the app. I deleted the crash files it left in the project root and re-ran, and everything passed. While debugging I also added a temporary spec and a `.tmp` folder; I've removed both. Separately, a background helper I'd started to wait on the first test run was stopped when it hit its time limit; nothing depended on it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0555265999999999,
+        "num_turns": 32,
+        "duration_ms": 1310929,
+        "duration_api_ms": 121740,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp227.agent.jsonl",
+  "agent_diff_file": "cp227.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
