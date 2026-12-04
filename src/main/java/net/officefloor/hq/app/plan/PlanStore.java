@@ -106,6 +106,12 @@ public class PlanStore {
                 (rs, i) -> rs.getDate(1).toLocalDate(), planId));
     }
 
+    /** The ids of the claims the plan has made, in plan-date order. */
+    public List<Long> madeClaimIds(long planId) {
+        return jdbc.queryForList("SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY claim_date", Long.class,
+                planId);
+    }
+
     public void recordMade(long planId, LocalDate date, long claimId) {
         jdbc.update("INSERT INTO plan_claim (plan_id, claim_date, claim_id) VALUES (?, ?, ?)", planId,
                 Date.valueOf(date), claimId);

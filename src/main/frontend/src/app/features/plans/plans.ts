@@ -69,6 +69,8 @@ export class PersonPlans {
 
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
+  /** Each DRAFT claim a plan amount change edited to the new amount. */
+  readonly editedClaim = output<Claim>();
 
   protected readonly plans = computed(() => this.store.plans().filter((p) => p.personId === this.personId()));
   protected readonly amount = signal('');
@@ -121,10 +123,11 @@ export class PersonPlans {
     }
     this.rowBusy.add(planId);
     this.api.changeAmount(sheet, planId, (this.newAmounts()[planId] ?? '').trim()).subscribe({
-      next: (plan) => {
+      next: (r) => {
         this.rowBusy.delete(planId);
         if (this.session.sheetId() !== sheet) return;
-        this.store.changed(plan);
+        this.store.changed(r.plan);
+        for (const c of r.claims) this.editedClaim.emit(c);
         this.newAmounts.update((m) => ({ ...m, [planId]: '' }));
       },
       error: (e: unknown) => {

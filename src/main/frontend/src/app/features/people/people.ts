@@ -577,7 +577,7 @@ type SortKey = (typeof SORT_KEYS)[number];
                 />
               </td>
               <td>
-                <app-person-plans [personId]="p.id" [personName]="p.name" />
+                <app-person-plans [personId]="p.id" [personName]="p.name" (editedClaim)="claimSaved($event)" />
               </td>
               <td>
                 @if (shows('statement-count')) {

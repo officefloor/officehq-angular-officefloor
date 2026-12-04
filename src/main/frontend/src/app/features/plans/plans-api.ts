@@ -28,6 +28,12 @@ export interface Plan {
 }
 
 /** A generate done: how many claims were made, those claims, and every plan as it is now. */
+/** A plan after its amount changed, and the DRAFT claims of this sheet it edited to the new amount. */
+export interface PlanAmountResult {
+  plan: Plan;
+  claims: Claim[];
+}
+
 export interface GenerateResult {
   made: number;
   claims: Claim[];
@@ -58,9 +64,9 @@ export class PlansApi {
     return this.http.post<Plan>(`${this.sheet(sheetId)}/plans/${planId}/${paused ? 'pause' : 'resume'}`, {});
   }
 
-  /** Change a plan's amount from the sheet's today. */
-  changeAmount(sheetId: string, planId: number, amount: string): Observable<Plan> {
-    return this.http.post<Plan>(`${this.sheet(sheetId)}/plans/${planId}/amount`, { amount });
+  /** Change a plan's amount from the sheet's today; its DRAFT claims are edited to it. */
+  changeAmount(sheetId: string, planId: number, amount: string): Observable<PlanAmountResult> {
+    return this.http.post<PlanAmountResult>(`${this.sheet(sheetId)}/plans/${planId}/amount`, { amount });
   }
 
   /** Make the plans' due DRAFT claims. */
