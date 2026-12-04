@@ -1,0 +1,111 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 55687b152..6414085b2 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -52,8 +52,9 @@ const LATE_PERIOD_DAYS = 30;
+ /**
+  * A claim's due in cents: the figure frozen when it was settled (late charge included), otherwise the
+  * due the person's last statement bound it to as shown then (late charge included; it no longer follows
+- * the sheet's today), otherwise the greater of the floor in force on the claim's date (`floorOn`) and the figure under it plus its late
+- * charge — that figure being its amount at the
++ * the sheet's today), otherwise its floored figure — the greater of the floor in force on the claim's date
++ * (`floorOn`) and the figure under it — plus the late charge worked out on that floored figure; the figure
++ * under it being its amount at the
+  * rate of the grade the person held on the claim's date (`grades`), in force on that date (rounded half to
+  * even). A correction has no floor and no charge. Null when it has no figure.
+  */
+@@ -71,7 +72,8 @@ export function claimDueCents(
+   const figure = figureCents(c, rates, grades, halfUp);
+   if (figure === null) return null;
+   if (isCorrection(c)) return figure; // a correction has no floor and no charge
+-  return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp, overdueFrom(c, grades, late))); // the floor last
++  const floored = Math.max(floorOn(c.date), figure); // the floor first
++  return floored + lateChargeCents(c, floored, late, halfUp, overdueFrom(c, grades, late)); // the charge on the floored figure
+ }
+ 
+ /** The figure under an unbound claim's late charge: its rate figure (no floor). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 87345f0fe..ed69d258a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -628,7 +628,7 @@ public class ClaimStore {
+     /**
+      * The due an unsettled claim shows now: the figure its person's last statement bound it to as shown
+      * then (late charge and floor included; it no longer follows the sheet's today), else its live due
+-     * with the late charge on top and the floor applied last.
++     * floored, with the late charge on the floored figure on top.
+      */
+     private java.math.BigDecimal shownDue(String sheetId, Claim claim) {
+         if (claim.stated()) {
+@@ -639,16 +639,17 @@ public class ClaimStore {
+ 
+     /**
+      * A claim's due from the figure under it (its rate figure, or the one a statement bound): the greater of
+-     * the floor in force on its date and the figure plus its late charge. A correction has neither.
++     * the floor in force on its date and the figure (its floored figure), plus the late charge worked out on
++     * that floored figure. A correction has neither.
+      */
+     private java.math.BigDecimal withLateCharge(String sheetId, Claim claim, java.math.BigDecimal figure) {
+         if (claim.correction()) {
+             return figure; // a correction carries no late charge and no floor
+         }
+-        java.math.BigDecimal charged = claim.waived() ? figure : LateCharge.withCharge(figure, claim.status(), overdueFrom(sheetId, claim),
++        // the floor is applied first, the late charge is worked out on the floored figure
++        java.math.BigDecimal floored = SettingsStore.floored(figure, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
++        return claim.waived() ? floored : LateCharge.withCharge(floored, claim.status(), overdueFrom(sheetId, claim),
+                 sheets.today(sheetId), d -> settings.latePct(sheetId, d), rounding(sheetId, claim));
+-        // the floor is applied last
+-        return SettingsStore.floored(charged, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
+     }
+ 
+     /**
+@@ -675,7 +676,8 @@ public class ClaimStore {
+ 
+     /**
+      * The due a claim of the given status showed on a past day from the figure under it: the late charge
+-     * as it was on that day (at the late percents then) on top, and the floor then on its date applied last.
++     * floored first (the floor then on its date), with the late charge as it was on that day (at the late
++     * percents then) worked out on the floored figure on top.
+      * A correction has neither.
+      */
+     public java.math.BigDecimal shownOn(String sheetId, Claim claim, String status, java.math.BigDecimal figure,
+@@ -684,9 +686,9 @@ public class ClaimStore {
+         if (claim.correction()) {
+             return figure;
+         }
+-        java.math.BigDecimal charged = claim.waived() ? figure : LateCharge.withCharge(figure, status, overdueFrom(sheetId, claim), day, latePct,
++        java.math.BigDecimal floored = SettingsStore.floored(figure, floor); // the floor first
++        return claim.waived() ? floored : LateCharge.withCharge(floored, status, overdueFrom(sheetId, claim), day, latePct,
+                 rounding(sheetId, claim));
+-        return SettingsStore.floored(charged, floor);
+     }
+ 
+     /** Whether the person's grade in force on the date has a rate in force on that date. */
+@@ -762,7 +764,7 @@ public class ClaimStore {
+         if (rate == null) {
+             return null;
+         }
+-        // the floor is applied after the late charge (see withLateCharge)
++        // the floor is applied before the late charge (see withLateCharge)
+         return new java.math.BigDecimal(claim.amount()).multiply(rate)
+                 .divide(java.math.BigDecimal.valueOf(100)).setScale(2, rounding(sheetId, claim));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 808ac324a..fbb908f4e 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -110,11 +110,11 @@ public class Rollup {
+             BigDecimal figure = figure(c, under, grade, rounding);
+             if (c.due() == null && !c.stated() && !c.correction()) {
+                 // a statement binds the due as shown, late charge and floor included
+-                // the late charge on the rate (or stated) figure, then the floor in force on its date last
+-                figure = c.waived() ? figure : LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
+-                        d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
++                // the floor in force on its date first, then the late charge worked out on the floored figure
+                 figure = SettingsStore.floored(figure,
+                         floors.decimalOn(java.time.LocalDate.parse(c.date()), SettingsStore.DEFAULT_FLOOR));
++                figure = c.waived() ? figure : LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
++                        d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
+             }
+             return figure;
+         }
