@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: retire
+retire:
+  class: net.officefloor.hq.app.grade.RetireGrade
+  govern: [ transaction ]

@@ -26,6 +26,7 @@ public class BulkGradePeople {
     public void grade(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
             PersonStore store, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
             Audit audit, Rollup rollup, net.officefloor.hq.app.settings.SettingsStore settings,
+            net.officefloor.hq.app.grade.GradeStore grades,
             ObjectResponse<BulkGradeResult> response)
             throws InvalidSheetRequestException, PersonConflictException {
         String sheet = SheetIds.check(sheetId);
@@ -55,6 +56,12 @@ public class BulkGradePeople {
         if (settings.isViewer(sheet, by)) {
             response.send(new BulkGradeResult(0, List.of()));
             return;
+        }
+        // a retired grade cannot be chosen: refused, writing nothing, when any selected person would be given it
+        for (Person p : found) {
+            if (check.gradeFrom() != null || !check.grade().equals(p.grade())) {
+                grades.refuseIfRetired(sheet, check.grade());
+            }
         }
         List<Person> changed = new ArrayList<>();
         for (Person p : found) {

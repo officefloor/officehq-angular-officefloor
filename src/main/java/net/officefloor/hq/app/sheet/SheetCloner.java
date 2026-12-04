@@ -60,6 +60,7 @@ public class SheetCloner {
         copy("grade_rate_version", "grade, from_date, version, rate, to_date, forward_seq", from, to);
         copy("grade_rate_history", "grade, rate, from_date, to_date, made_on, forward_seq", from, to);
         copy("holiday", "holiday_date", from, to);
+        copy("grade_retired", "grade", from, to);
         copy("void_reason", "reason, seq", from, to);
         copy("claim_template", "name, amount, note, seq", from, to);
         copy("claim_tag_used", "tag", from, to);

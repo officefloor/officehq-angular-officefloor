@@ -567,6 +567,7 @@ public class PersonStore {
 
     /** Refuse, writing nothing, when the person's name or contact is already taken as an add would find it. */
     public void checkAddable(String sheetId, PersonFields fields) throws InvalidSheetRequestException {
+        refuseRetiredGrade(sheetId, fields.grade());
         checkNameFree(sheetId, nameKey(fields.name()), null);
         checkContactFree(sheetId, fields.contact(), null);
     }
@@ -577,6 +578,9 @@ public class PersonStore {
         if (current == null) {
             throw new InvalidSheetRequestException(NO_PERSON);
         }
+        if (choosesGrade(current, fields)) {
+            refuseRetiredGrade(sheetId, fields.grade());
+        }
         checkNameFree(sheetId, nameKey(fields.name()), id);
         for (String alias : current.aliases()) {
             if (usedInTree(sheetId, nameKey(alias))) {
@@ -586,8 +590,23 @@ public class PersonStore {
         checkContactFree(sheetId, fields.contact(), id);
     }
 
+    /** Whether a save chooses its grade: one with a from-date, or other than the grade the row shows. */
+    private static boolean choosesGrade(Person current, PersonFields fields) {
+        return fields.gradeFrom() != null || !fields.grade().equals(current.grade());
+    }
+
+    /** Refuse, writing nothing, a grade retired on the sheet as a choice for a person. */
+    private void refuseRetiredGrade(String sheetId, String grade) throws InvalidSheetRequestException {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM grade_retired WHERE sheet_id = ? AND grade = ?",
+                Integer.class, sheetId, grade);
+        if (n != null && n > 0) {
+            throw new InvalidSheetRequestException("Grade " + grade + " is retired: choose another grade.");
+        }
+    }
+
     public Person add(String sheetId, PersonFields fields) throws InvalidSheetRequestException {
         String key = nameKey(fields.name());
+        refuseRetiredGrade(sheetId, fields.grade());
         checkNameFree(sheetId, key, null);
         checkContactFree(sheetId, fields.contact(), null);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
@@ -635,6 +654,9 @@ public class PersonStore {
         if (fields.version() != null && fields.version() != current.version()) {
             throw new PersonConflictException(current);
         }
+        if (choosesGrade(current, fields)) {
+            refuseRetiredGrade(sheetId, fields.grade());
+        }
         checkNameFree(sheetId, key, id);
         for (String alias : current.aliases()) {
             if (usedInTree(sheetId, nameKey(alias))) {
@@ -669,7 +691,7 @@ public class PersonStore {
             recordTerms(sheetId, id, fields.terms(), fields.termsFrom());
         }
         // a save leaving the grade as the row showed it, with no from-date, records no grade
-        if (fields.gradeFrom() != null || !fields.grade().equals(current.grade())) {
+        if (choosesGrade(current, fields)) {
             recordGrade(sheetId, id, fields.grade(),
                     fields.gradeFrom() != null ? fields.gradeFrom() : sheets.today(sheetId));
         }

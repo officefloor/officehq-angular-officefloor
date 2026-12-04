@@ -14,6 +14,7 @@ import { PeriodTotal, Periods } from '../periods/periods';
 import { OpeningImport } from '../periods/opening-import';
 import { Rollover } from '../periods/rollover';
 import { Holidays } from '../holidays/holidays';
+import { Grades } from '../grades/grades';
 import { AuditViewer } from '../audit/audit-viewer';
 import { ActivityView } from '../audit/activity';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
@@ -40,7 +41,7 @@ type SortKey = (typeof SORT_KEYS)[number];
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Rollover, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews, SheetCompare],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Rollover, Holidays, Grades, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews, SheetCompare],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -57,6 +58,7 @@ type SortKey = (typeof SORT_KEYS)[number];
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
     <app-holidays />
+    <app-grades />
     <app-void-reasons />
     <app-notes />
     <app-templates />

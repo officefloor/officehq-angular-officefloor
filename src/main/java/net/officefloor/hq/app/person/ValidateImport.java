@@ -16,9 +16,11 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ValidateImport {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ImportRequest request,
-            net.officefloor.hq.app.settings.SettingsStore settings, Out<ImportLines> lines)
-            throws InvalidSheetRequestException {
-        String defaultGrade = settings.defaultGrade(net.officefloor.hq.app.sheet.SheetIds.check(sheetId));
+            net.officefloor.hq.app.settings.SettingsStore settings, net.officefloor.hq.app.grade.GradeStore grades,
+            Out<ImportLines> lines) throws InvalidSheetRequestException {
+        String sheet = net.officefloor.hq.app.sheet.SheetIds.check(sheetId);
+        // a retired default grade falls back to A
+        String defaultGrade = grades.defaultFor(sheet, settings.defaultGrade(sheet));
         String text = request == null || request.text() == null ? "" : request.text();
         String[] raw = text.split("\r?\n|\r", -1);
         List<PersonFields> checked = new ArrayList<>();

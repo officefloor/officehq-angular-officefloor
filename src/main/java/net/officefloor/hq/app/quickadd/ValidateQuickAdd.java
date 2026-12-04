@@ -14,8 +14,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Validate a quick-add by the person form's and the claim form's rules before anything is written. */
 public class ValidateQuickAdd {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
-            SettingsStore settings, Out<QuickAddFields> fields) throws InvalidSheetRequestException {
-        String grade = settings.defaultGrade(SheetIds.check(sheetId));
+            SettingsStore settings, net.officefloor.hq.app.grade.GradeStore grades, Out<QuickAddFields> fields)
+            throws InvalidSheetRequestException {
+        String sheet = SheetIds.check(sheetId);
+        // a retired default grade falls back to A
+        String grade = grades.defaultFor(sheet, settings.defaultGrade(sheet));
         QuickAddRequest r = request == null ? new QuickAddRequest(null, null) : request;
         fields.set(new QuickAddFields(PersonRules.check(new PersonRequest(r.name(), grade, null, null, null, null)),
                 ClaimRules.check(new ClaimRequest(r.amount(), null, ""))));
