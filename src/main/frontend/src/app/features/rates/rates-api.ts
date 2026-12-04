@@ -30,6 +30,12 @@ export interface RatePreview {
   diff: string;
 }
 
+/** What a rate import set: how many, and each rate as set, in order. */
+export interface RateImportResult {
+  set: number;
+  rates: Rate[];
+}
+
 /** The rates endpoints of a sheet. */
 @Injectable({ providedIn: 'root' })
 export class RatesApi {
@@ -45,6 +51,11 @@ export class RatesApi {
 
   set(sheetId: string, rate: RateInput): Observable<Rate> {
     return this.http.put<Rate>(this.base(sheetId), rate);
+  }
+
+  /** Set every pasted line of grade,rate,from,to in order, or none when any line is refused. */
+  importRates(sheetId: string, text: string): Observable<RateImportResult> {
+    return this.http.post<RateImportResult>(`${this.base(sheetId)}/import`, { text });
   }
 
   /** How many open or pending claims of a grade would change due under a candidate rate; nothing is saved. */

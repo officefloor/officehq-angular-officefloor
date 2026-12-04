@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRateImport
+  next: import
+import:
+  class: net.officefloor.hq.app.rate.ImportRates
+  govern: [ transaction ]

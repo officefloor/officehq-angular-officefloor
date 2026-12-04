@@ -52,6 +52,23 @@ import { Rate, RatePreview, RatesApi, rateOn, validFrom, validRate } from './rat
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
         }
       </form>
+      <form data-testid="rate-import-form" aria-label="Import rates" (submit)="importSubmit($event)">
+        <label for="import-rates">Import rates (one per line: grade,rate,from,to; from and to may be left out)</label>
+        <textarea
+          id="import-rates"
+          data-testid="import-rates"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set(asValue($event)); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-rates-submit">Import rates</button>
+        @if (importSet() !== null) {
+          <span role="status">Set: <strong data-testid="import-rates-set">{{ importSet() }}</strong></span>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-rates-error">{{ err }}</p>
+        }
+      </form>
       <form data-testid="rate-preview-form" (submit)="runPreview($event)">
         <label for="rate-preview-grade">Preview grade</label>
         <select
@@ -148,6 +165,11 @@ export class Rates {
   protected readonly preview = signal<RatePreview | null>(null);
   protected readonly previewError = signal<string | null>(null);
   private previewBusy = false;
+  protected readonly importText = signal('');
+  /** How many the last import set (null: none shown, e.g. while an import runs). */
+  protected readonly importSet = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  private importBusy = false;
 
   constructor() {
     // a preview is of the rates and claims as they were: reloaded or changed rates clear it
@@ -241,6 +263,34 @@ export class Rates {
       error: (e: unknown) => {
         this.previewBusy = false;
         this.previewError.set(errorText(e));
+      },
+    });
+  }
+
+  /** Import: a rate per line, all set in order or none (the refusal shows on the box). */
+  protected importSubmit(event: Event): void {
+    event.preventDefault();
+    if (this.importBusy) return;
+    this.importSet.set(null);
+    this.importError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.importError.set('Load a sheet first.');
+      return;
+    }
+    this.importBusy = true;
+    this.api.importRates(sheet, this.importText()).subscribe({
+      next: (r) => {
+        this.importBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const rate of r.rates) this.saved.emit(rate);
+        this.importText.set('');
+        this.importSet.set(r.set);
+      },
+      error: (e: unknown) => {
+        this.importBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.importError.set(errorText(e));
       },
     });
   }
