@@ -35,7 +35,7 @@ public class PersonStore {
                 total == null ? null : total.setScale(2).toPlainString(),
                 date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12), List.of());
+                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of());
     }
 
     /** The sheet the person of this name (compared as names are) on the sheet was transferred from; null: none. */
@@ -79,12 +79,18 @@ public class PersonStore {
                 (java.sql.ResultSet rs) -> {
                     snapshots.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(snapshot(rs));
                 }, sheetId);
+        java.util.Map<Long, List<String>> statements = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+                + " ORDER BY person_id, statement_date, seq, id",
+                (java.sql.ResultSet rs) -> {
+                    statements.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(statementLine(rs));
+                }, sheetId);
         String today = sheets.today(sheetId).toString();
         java.util.Set<String> treeKeys = treeKeys(sheetId);
         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
                 grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
                 aliases.getOrDefault(p.id(), List.of()), retirements.getOrDefault(p.id(), List.of()),
-                snapshots.getOrDefault(p.id(), List.of()), today,
+                snapshots.getOrDefault(p.id(), List.of()), statements.getOrDefault(p.id(), List.of()), today,
                 treeKeys)).toList();
     }
 
@@ -108,6 +114,17 @@ public class PersonStore {
         return rs.getDate(2).toLocalDate() + " " + rs.getString(3);
     }
 
+    private static String statementLine(java.sql.ResultSet rs) throws java.sql.SQLException {
+        java.math.BigDecimal due = rs.getBigDecimal(3);
+        return rs.getDate(2).toLocalDate() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString());
+    }
+
+    /** A person's statement lines (each still standing), oldest first: by date, then in the order taken. */
+    private List<String> statementsOf(String sheetId, long personId) {
+        return jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+                + " AND person_id = ? ORDER BY statement_date, seq, id", (rs, i) -> statementLine(rs), sheetId, personId);
+    }
+
     /** A person's snapshot lines, oldest first. */
     private List<String> snapshotsOf(String sheetId, long personId) {
         return jdbc.query("SELECT person_id, day_left, due_total FROM person_snapshot WHERE sheet_id = ? AND person_id = ?"
@@ -128,7 +145,7 @@ public class PersonStore {
 
     /** The person with their patrons, grades and holds, showing the grade in force on the sheet's today. */
     private static Person complete(Person p, List<Long> patronIds, List<GradeFrom> grades, List<HoldSpan> holds,
-            List<String> aliases, List<RetirementSpan> retirements, List<String> snapshots, String today,
+            List<String> aliases, List<RetirementSpan> retirements, List<String> snapshots, List<String> statements, String today,
             java.util.Set<String> treeKeys) {
         boolean clashing = treeKeys.contains(nameKey(p.name()))
                 || aliases.stream().anyMatch(a -> treeKeys.contains(nameKey(a)));
@@ -136,7 +153,7 @@ public class PersonStore {
         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
                 List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing, p.origin(),
-                List.copyOf(retirements), p.tags(), List.copyOf(snapshots));
+                List.copyOf(retirements), p.tags(), List.copyOf(snapshots), List.copyOf(statements));
     }
 
     /** A person's holds, oldest first. */
@@ -185,7 +202,7 @@ public class PersonStore {
                 : complete(p, jdbc.queryForList(
                         "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named",
                         Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
-                        aliasesOf(sheetId, p.id()), retirementsOf(sheetId, p.id()), snapshotsOf(sheetId, p.id()), sheets.today(sheetId).toString(),
+                        aliasesOf(sheetId, p.id()), retirementsOf(sheetId, p.id()), snapshotsOf(sheetId, p.id()), statementsOf(sheetId, p.id()), sheets.today(sheetId).toString(),
                         treeKeys(sheetId));
     }
 

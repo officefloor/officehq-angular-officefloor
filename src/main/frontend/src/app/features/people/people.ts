@@ -504,6 +504,11 @@ type SortKey = (typeof SORT_KEYS)[number];
                 @if (shows('statement-date')) {
                   <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
                 }
+                <ul aria-label="Statements">
+                  @for (s of p.statements ?? []; track $index) {
+                    <li data-testid="person-statement-line-line">{{ s }}</li>
+                  }
+                </ul>
                 <label [for]="'person-statement-asof-' + p.id">Statement as of (yyyy-mm-dd; blank: now)</label>
                 <input
                   #statementAsOf

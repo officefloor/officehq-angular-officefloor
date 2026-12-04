@@ -80,7 +80,7 @@ public class AsOfStore {
     public String gradeOn(String sheetId, long personId, LocalDate date, LocalDate asOf) {
         Map<LocalDate, String> byFrom = new LinkedHashMap<>();
         jdbc.query("SELECT from_date, grade FROM person_grade_history WHERE sheet_id = ? AND person_id = ? "
-                + "AND made_on <= ? AND (forward_seq IS NULL OR forward_seq < ?) ORDER BY id", rs -> {
+                + "AND made_on <= ? ORDER BY id", rs -> {
                     Date from = rs.getDate(1);
                     byFrom.put(from == null ? null : from.toLocalDate(), rs.getString(2));
                 }, sheetId, personId, Date.valueOf(asOf));

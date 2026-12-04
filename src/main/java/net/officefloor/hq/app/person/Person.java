@@ -15,14 +15,16 @@ package net.officefloor.hq.app.person;
  * transferred from; null when they were not transferred here. retirements are their past retirements (each from
  * the date retired from to the day unretired), oldest first. tags are their tags,
  * sorted and comma separated (no spaces); null: none. snapshots are their snapshot lines, one per SNAPSHOT
- * written for them, oldest first, as "<the day being left> <due-total>".
+ * written for them, oldest first, as "<the day being left> <due-total>". statements are their statement lines,
+ * one per statement still standing (a cancelled one is gone), oldest first (by date, then in the order taken),
+ * as "<statement date> <due-total>" (n/a when it had none).
  */
 public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
         String statementDate, String retiredFrom, boolean held,
         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
         Integer terms, String contact, java.util.List<String> aliases, boolean clashing,
         String origin, java.util.List<RetirementSpan> retirements, String tags,
-        java.util.List<String> snapshots) {
+        java.util.List<String> snapshots, java.util.List<String> statements) {
 
     /** Whether a claim of this person dated on the date (yyyy-mm-dd) falls within one of their holds. */
     public boolean heldOn(String date) {
