@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /** GET /api/sheets/{sheetId}/people: the sheet's people in their list order (by position). */
 public class ListPeople {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, PersonStore store,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, PersonStore store,
             ObjectResponse<List<Person>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
+        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
     }
 }

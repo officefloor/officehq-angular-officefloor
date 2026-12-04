@@ -73,7 +73,7 @@ export class Holidays {
       this.error.set('Load a sheet first.');
       return;
     }
-    const date = this.date().trim() || (this.session.today() ?? '');
+    const date = this.date().trim() || (this.session.realToday() ?? '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       this.error.set('Enter a holiday date as yyyy-mm-dd.');
       return;

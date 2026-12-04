@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /** GET /api/sheets/{sheetId}/claims: every claim on the sheet, newest first. */
 public class ListClaims {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, ClaimStore store,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, ClaimStore store,
             ObjectResponse<List<Claim>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
+        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
     }
 }

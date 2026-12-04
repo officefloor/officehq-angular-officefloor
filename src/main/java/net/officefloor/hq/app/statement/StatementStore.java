@@ -32,9 +32,12 @@ public class StatementStore {
     private final SettingsStore settings;
     private final AsOfStore history;
     private final net.officefloor.hq.app.pool.PoolStore pools;
+    private final org.springframework.beans.factory.ObjectProvider<net.officefloor.hq.app.rollup.Rollup> rollup;
 
     public StatementStore(PersonStore people, ClaimStore claims, SheetStore sheets, SettingsStore settings,
-            AsOfStore history, net.officefloor.hq.app.pool.PoolStore pools) {
+            AsOfStore history, net.officefloor.hq.app.pool.PoolStore pools,
+            org.springframework.beans.factory.ObjectProvider<net.officefloor.hq.app.rollup.Rollup> rollup) {
+        this.rollup = rollup;
         this.history = history;
         this.pools = pools;
         this.settings = settings;
@@ -65,6 +68,12 @@ public class StatementStore {
             } else {
                 claims.bind(sheetId, c.id(), false, null);
             }
+        }
+        // a share's part moves from the claim's own person to its holder, as in the live due-total
+        BigDecimal part = rollup.getObject().sharePart(sheetId, personId);
+        if (part.signum() != 0) {
+            total = total.add(part);
+            anyFigure = true;
         }
         // n/a when the grade in force today has no rate today and no counted claim has a figure
         BigDecimal dueTotal = anyFigure || claims.hasRate(sheetId, personId, today)

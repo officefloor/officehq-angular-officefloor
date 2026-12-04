@@ -48,6 +48,7 @@ export class Session {
   private readonly inheritedChangesState = signal(0);
   private readonly datedState = signal<Record<string, DatedValue[]>>({});
   private readonly asOfState = signal<string | null>(null);
+  private readonly previewState = signal<string | null>(null);
   private loadSeq = 0;
   /** Whether a load of the sheet is in flight. */
   private loading = false;
@@ -57,8 +58,18 @@ export class Session {
 
   readonly user = this.userState.asReadonly();
   readonly sheetId = this.sheetState.asReadonly();
-  /** The active sheet's today (yyyy-mm-dd), null until it has been read from the store. */
-  readonly today = this.todayState.asReadonly();
+  /**
+   * The date every figure on this screen is worked out on (yyyy-mm-dd): the preview date while one is set,
+   * else the active sheet's today; null until the sheet has been read from the store.
+   */
+  readonly today = computed(() => (this.todayState() === null ? null : (this.previewState() ?? this.todayState())));
+  /** The active sheet's real today (yyyy-mm-dd), null until read: every change and every default date uses it. */
+  readonly realToday = this.todayState.asReadonly();
+  /**
+   * The date this user's screen previews the sheet as if it were its today (yyyy-mm-dd), null: none. While set,
+   * every figure is shown as of that date over the sheet's current records; changes still use the real today.
+   */
+  readonly preview = this.previewState.asReadonly();
   /** Whether the active sheet is archived: it stays visible and every change to it is refused. */
   readonly archived = this.archivedState.asReadonly();
   /** The number of the active sheet's last settle batch (bulk settle that settled any); null when none. */
@@ -82,7 +93,7 @@ export class Session {
   readonly latePct = this.latePctState.asReadonly();
   /** The active sheet's cap (two decimals) on a person's due-total in force on its today; null: none. */
   readonly cap = computed(() => {
-    const dated = valueOn(this.datedState()['cap'], this.todayState());
+    const dated = valueOn(this.datedState()['cap'], this.today());
     return dated === undefined ? this.capState() : dated;
   });
   /** The cap in cents; null: none. */
@@ -100,7 +111,7 @@ export class Session {
     const pcts = this.datedState()['late-pct'];
     const dated = this.datedState();
     return {
-      today: this.todayState(),
+      today: this.today(),
       pctOn: (date: string) => valueOn(pcts, date) ?? DEFAULT_LATE_PCT,
       policyDate: this.policyDateState(),
       graceOn: (grade: string, date: string) => Number(valueOn(dated[`grace-${grade}`], date) || 0),
@@ -190,6 +201,15 @@ export class Session {
     const trimmed = date === null ? null : date.trim();
     if (trimmed !== null && !isDate(trimmed)) return of('Enter the as-of date as yyyy-mm-dd.');
     this.asOfState.set(trimmed);
+    const id = this.sheetState();
+    return id ? this.loadSheet(id) : of(null);
+  }
+
+  /** Preview the sheet as if its today were a date (null: clear), re-reading it. Emits null on success, else an error. */
+  setPreview(date: string | null): Observable<string | null> {
+    const trimmed = date === null ? null : date.trim();
+    if (trimmed !== null && !isDate(trimmed)) return of('Enter the preview date as yyyy-mm-dd.');
+    this.previewState.set(trimmed);
     const id = this.sheetState();
     return id ? this.loadSheet(id) : of(null);
   }

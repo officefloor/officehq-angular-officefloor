@@ -44,7 +44,7 @@ import { LocaleFigures } from '../../core/locale-figures';
         </form>
         @if (session.sheetId(); as id) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ id }}</strong></p>
-          @if (session.today(); as today) {
+          @if (session.realToday(); as today) {
             <p>Today: <strong data-testid="sheet-today">{{ today }}</strong></p>
           }
           <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
@@ -124,6 +124,23 @@ import { LocaleFigures } from '../../core/locale-figures';
               <p role="alert" data-testid="asof-error">{{ err }}</p>
             }
           </form>
+          <form data-testid="preview-form" (submit)="setPreview($event)">
+            <label for="preview-date">Preview as if today were (yyyy-mm-dd)</label>
+            <input
+              id="preview-date"
+              data-testid="preview-date"
+              inputmode="numeric"
+              placeholder="yyyy-mm-dd"
+              [value]="previewInput()"
+              (input)="previewInput.set(asValue($event)); previewError.set(null)"
+            />
+            <button type="submit" data-testid="preview-set">Set preview</button>
+            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
+            <p>Preview: <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
+            @if (previewError(); as err) {
+              <p role="alert" data-testid="preview-error">{{ err }}</p>
+            }
+          </form>
           <app-dashboard />
           <app-duplicates />
           <app-snapshots />
@@ -148,6 +165,8 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal<string | null>(null);
   protected readonly cloneInput = signal('');
   protected readonly locales = LOCALES;
   /** The locale chosen in the select: the user's saved locale until they pick another. */
@@ -229,6 +248,17 @@ export class Home {
   protected clearAsOf(): void {
     this.asOfError.set(null);
     this.session.setAsOf(null).subscribe((err) => this.asOfError.set(err));
+  }
+
+  protected setPreview(event: Event): void {
+    event.preventDefault();
+    this.previewError.set(null);
+    this.session.setPreview(this.previewInput()).subscribe((err) => this.previewError.set(err));
+  }
+
+  protected clearPreview(): void {
+    this.previewError.set(null);
+    this.session.setPreview(null).subscribe((err) => this.previewError.set(err));
   }
 
   protected saveToday(event: Event): void {

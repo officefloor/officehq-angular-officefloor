@@ -20,14 +20,15 @@ public class LoadDashboard {
     }
 
     public void load(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, SettingsStore settings,
             Rollup rollup, ObjectResponse<DashboardResponse> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         String name = SignedInUser.name(user);
         // the tree as it is now (the parent links are kept outside the sheets' history)
         java.util.List<String> tree = SheetTree.descendants(settings, sheet);
-        response.send(history.readTree(sheet, tree, asOf, () -> {
+        response.send(history.readTree(sheet, tree, asOf, preview, () -> {
             if (!SettingsStore.STEWARD.equals(settings.role(sheet, name))) {
                 return new DashboardResponse(null, null, null);
             }

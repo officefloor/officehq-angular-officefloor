@@ -283,6 +283,12 @@ public class Rollup {
         return parts;
     }
 
+    /** The person's net part (two decimals) of the shared claims that count on the sheet's today; zero when none. */
+    public BigDecimal sharePart(String sheetId, long personId) {
+        BigDecimal part = shareParts(new Context(sheetId), people.list(sheetId)).get(personId);
+        return part == null ? BigDecimal.ZERO.setScale(2) : part;
+    }
+
     /** A holder's part of a claim's due: the due times the share divided by 100, rounded half to even. */
     public static BigDecimal partOf(BigDecimal due, String share) {
         return due.setScale(2, RoundingMode.HALF_EVEN).multiply(new BigDecimal(share))

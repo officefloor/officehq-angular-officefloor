@@ -195,7 +195,7 @@ export class Periods {
       this.genError.set('Load a sheet first.');
       return;
     }
-    const from = this.genFrom().trim() || (this.session.today() ?? '');
+    const from = this.genFrom().trim() || (this.session.realToday() ?? '');
     const to = this.genTo().trim();
     if (!from || !validFrom(from)) {
       this.genError.set('Enter a from-date as yyyy-mm-dd.');
@@ -358,7 +358,7 @@ export class Periods {
       this.error.set('Load a sheet first.');
       return;
     }
-    const today = this.session.today() ?? '';
+    const today = this.session.realToday() ?? '';
     const input: PeriodInput = {
       name: this.name().trim(),
       from: this.from().trim() || today,

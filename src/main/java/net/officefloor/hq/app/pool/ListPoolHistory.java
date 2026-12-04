@@ -22,14 +22,16 @@ import org.springframework.web.bind.annotation.RequestHeader;
  */
 public class ListPoolHistory {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
             SheetStore sheets, PeriodStore periods, PoolStore pools, PersonStore people, SettingsStore settings, PoolSnapshots snapshots,
             ObjectResponse<List<PoolHistory>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
         LocalDate shown = AsOfHistory.parse(asOf);
-        LocalDate today = shown != null ? shown : sheets.today(sheet);
-        List<Period> list = history.read(sheet, asOf, () -> periods.list(sheet));
-        java.util.Map<String, PoolHistory> fixed = history.read(sheet, asOf, () -> snapshots.fixed(sheet));
+        LocalDate previewed = shown == null ? AsOfHistory.parsePreview(preview) : null;
+        LocalDate today = shown != null ? shown : previewed != null ? previewed : sheets.today(sheet);
+        List<Period> list = history.read(sheet, asOf, preview, () -> periods.list(sheet));
+        java.util.Map<String, PoolHistory> fixed = history.read(sheet, asOf, preview, () -> snapshots.fixed(sheet));
         List<PoolHistory> out = new ArrayList<>();
         for (Period p : list) {
             if (p.to() == null || p.to().compareTo(today.toString()) > 0) {

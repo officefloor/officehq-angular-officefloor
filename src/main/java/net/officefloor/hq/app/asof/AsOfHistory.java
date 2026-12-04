@@ -48,6 +48,13 @@ public class AsOfHistory {
     /** The header the front end sends while its screen shows the sheet as of a date (yyyy-mm-dd). */
     public static final String HEADER = "X-As-Of";
 
+    /**
+     * The header the front end sends on its reads while its screen previews the sheet as if its today were a
+     * date (yyyy-mm-dd): the sheet's current records, with that date standing in for its today. Changes never
+     * carry it, so they always use the sheet's real today.
+     */
+    public static final String PREVIEW_HEADER = "X-Preview";
+
     /** The label of the snapshot of a sheet before its first change. */
     private static final LocalDate START = LocalDate.of(1, 1, 1);
 
@@ -76,6 +83,75 @@ public class AsOfHistory {
             return LocalDate.parse(header.trim());
         } catch (DateTimeParseException e) {
             throw new InvalidSheetRequestException("Enter the as-of date as yyyy-mm-dd.");
+        }
+    }
+
+    /**
+     * Read the sheet as it stood at the end of the as-of header's date; else, with a preview date, its current
+     * records as if its today were that date (worked out in a transaction rolled back, so nothing a change of
+     * today does happens and nothing is written); as it is now when there is neither.
+     */
+    public <T> T read(String sheetId, String header, String previewHeader, Supplier<T> reader)
+            throws InvalidSheetRequestException {
+        if (parse(header) == null) {
+            LocalDate preview = parsePreview(previewHeader);
+            if (preview != null) {
+                return readTreePreview(sheetId, List.of(), preview, reader);
+            }
+        }
+        return read(sheetId, header, reader);
+    }
+
+    /** Read a tree of sheets as {@link #readTree}; with only a preview date, each with that date as its today. */
+    public <T> T readTree(String sheetId, java.util.Collection<String> others, String header, String previewHeader,
+            Supplier<T> reader) throws InvalidSheetRequestException {
+        if (parse(header) == null) {
+            LocalDate preview = parsePreview(previewHeader);
+            if (preview != null) {
+                return readTreePreview(sheetId, others, preview, reader);
+            }
+        }
+        return readTree(sheetId, others, header, reader);
+    }
+
+    /** The preview date the header asks for; null when none. */
+    public static LocalDate parsePreview(String header) throws InvalidSheetRequestException {
+        if (header == null || header.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(header.trim());
+        } catch (DateTimeParseException e) {
+            throw new InvalidSheetRequestException("Enter the preview date as yyyy-mm-dd.");
+        }
+    }
+
+    private <T> T readTreePreview(String sheetId, java.util.Collection<String> others, LocalDate preview,
+            Supplier<T> reader) {
+        sheets.today(sheetId);
+        Set<String> all = new java.util.TreeSet<>();
+        all.add(sheetId);
+        all.addAll(others);
+        List<ReentrantLock> held = new ArrayList<>();
+        try {
+            for (String id : all) {
+                ReentrantLock lock = locks.computeIfAbsent(id, k -> new ReentrantLock());
+                lock.lock();
+                held.add(lock);
+            }
+            return tx.execute(status -> {
+                status.setRollbackOnly();
+                for (String id : all) {
+                    if (id.equals(sheetId) || sheets.exists(id)) {
+                        jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(preview), id);
+                    }
+                }
+                return reader.get();
+            });
+        } finally {
+            for (int i = held.size() - 1; i >= 0; i--) {
+                held.get(i).unlock();
+            }
         }
     }
 

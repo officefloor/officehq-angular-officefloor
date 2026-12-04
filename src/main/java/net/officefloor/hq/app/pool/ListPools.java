@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /** GET /api/sheets/{sheetId}/pools: the sheet's pools in the order added, each with its members. */
 public class ListPools {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
             PoolStore store, ObjectResponse<List<Pool>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
+        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
     }
 }

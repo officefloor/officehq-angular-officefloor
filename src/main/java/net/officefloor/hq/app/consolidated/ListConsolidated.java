@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  */
 public class ListConsolidated {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
             SettingsStore settings, Rollup rollup, PersonStore personStore, ClaimStore claimStore,
             ObjectResponse<Consolidated> response)
             throws InvalidSheetRequestException {
@@ -33,7 +34,7 @@ public class ListConsolidated {
         // the tree as it is now (the parent links are kept outside the sheets' history)
         List<String> tree = SheetTree.descendants(settings, sheet);
         // shown as of a date: every sheet of the tree as it stood at the end of that day, that date its today
-        response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, personStore, claimStore, sheet, tree)));
+        response.send(history.readTree(sheet, tree, asOf, preview, () -> figures(rollup, personStore, claimStore, sheet, tree)));
     }
 
     private static Consolidated figures(Rollup rollup, PersonStore personStore, ClaimStore claimStore,

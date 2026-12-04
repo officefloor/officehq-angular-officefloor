@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /** GET /api/sheets/{sheetId}/notes: the sheet's notes newest first (as of a date: those added by its end). */
 public class ListNotes {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
             NoteStore store, ObjectResponse<List<Note>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
+        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
     }
 }

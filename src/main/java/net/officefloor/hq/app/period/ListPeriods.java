@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /** GET /api/sheets/{sheetId}/periods: the sheet's periods, by from-date. */
 public class ListPeriods {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, PeriodStore store,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, PeriodStore store,
             ObjectResponse<List<Period>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        response.send(history.read(sheet, asOf, () -> store.list(sheet)));
+        response.send(history.read(sheet, asOf, preview, () -> store.list(sheet)));
     }
 }

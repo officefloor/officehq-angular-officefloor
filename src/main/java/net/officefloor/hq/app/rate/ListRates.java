@@ -11,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /** GET /api/sheets/{sheetId}/rates: the sheet's rate for each grade that has one, then the rates its parent sheets supply (marked inherited). */
 public class ListRates {
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history, RateStore store,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history, RateStore store,
             ObjectResponse<List<Rate>> response) throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        response.send(history.read(sheet, asOf, () -> store.withInherited(sheet)));
+        response.send(history.read(sheet, asOf, preview, () -> store.withInherited(sheet)));
     }
 }

@@ -32,11 +32,12 @@ public class ListDuplicates {
     }
 
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
+            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
             PersonStore people, ClaimStore claims, ObjectResponse<List<String>> response)
             throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
-        response.send(history.read(sheet, asOf, () -> {
+        response.send(history.read(sheet, asOf, preview, () -> {
             Map<Long, TreeMap<Key, Integer>> counts = new java.util.HashMap<>();
             for (Claim c : claims.list(sheet)) {
                 if (ClaimStatus.VOID.equals(c.status()) || ClaimStatus.DELETED.equals(c.status())) continue;
