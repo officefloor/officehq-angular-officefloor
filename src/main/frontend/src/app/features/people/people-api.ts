@@ -213,6 +213,11 @@ export class PeopleApi {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/merge`, { intoId });
   }
 
+  /** Undo the transfer that brought the person here (a steward, the day they arrived): they go back. */
+  undoTransfer(sheetId: string, id: number): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/transfer-undo`, {});
+  }
+
   /** Transfer the person to another sheet by id (a steward only): they leave this sheet. */
   transfer(sheetId: string, id: number, toSheet: string): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/transfer`, { toSheet });

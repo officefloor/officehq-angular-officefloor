@@ -683,6 +683,9 @@ type SortKey = (typeof SORT_KEYS)[number];
                 <button type="button" data-testid="person-transfer" (click)="transfer(p, transferTo.value)">
                   Transfer<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
+                <button type="button" data-testid="person-transfer-undo" (click)="undoTransfer(p)">
+                  Undo transfer<span class="visually-hidden"> of {{ p.name }}</span>
+                </button>
               </td>
               <td>
                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
@@ -1747,6 +1750,31 @@ export class People {
         this.transferring.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
         // the row goes when the sheet is read again, together with everyone's links to them
+        this.reload(sheet);
+      },
+      error: (e: unknown) => {
+        this.transferring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Undo the transfer that brought the person here (a steward, the day they arrived): their row goes. */
+  protected undoTransfer(p: Person): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.transferring.has(p.id)) return;
+    this.transferring.add(p.id);
+    this.api.undoTransfer(sheet, p.id).subscribe({
+      next: () => {
+        this.transferring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
         this.reload(sheet);
       },
       error: (e: unknown) => {

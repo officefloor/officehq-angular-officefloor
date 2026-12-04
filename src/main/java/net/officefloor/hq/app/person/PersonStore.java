@@ -373,6 +373,13 @@ public class PersonStore {
         return found.isEmpty() ? null : withPatrons(sheetId, found.get(0));
     }
 
+    /** The sheet-today a transfer brought the person to the sheet; null when they did not arrive by transfer. */
+    public java.time.LocalDate arrivedOn(String sheetId, long id) {
+        List<java.sql.Date> found = jdbc.query("SELECT arrived_on FROM person WHERE sheet_id = ? AND id = ?",
+                (rs, i) -> rs.getDate(1), sheetId, id);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+    }
+
     public static final String NO_PERSON = "No such person on this sheet.";
 
     static final String CLAIM_IN_PAST_RETIREMENT = "This person was retired from %s to %s: a claim cannot be dated between.";
@@ -945,6 +952,9 @@ public class PersonStore {
         }
         claims.transfer(sheetId, f, toSheet, t);
         // their statements go with them: count, last statement and its history
+        if (!merging) {
+            jdbc.update("UPDATE person SET arrived_on = ? WHERE id = ?", addedOn, t);
+        }
         jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE id = ?",
                 person.statementCount(),
                 person.statedTotal() == null ? null : new java.math.BigDecimal(person.statedTotal()),
