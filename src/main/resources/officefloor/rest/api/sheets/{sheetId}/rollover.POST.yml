@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.period.ValidateRollover
+  next: rollover
+rollover:
+  class: net.officefloor.hq.app.period.RolloverYear
+  govern: [ transaction ]

@@ -67,6 +67,12 @@ export class PeriodsApi {
     return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-fy`, { year });
   }
 
+  /** Roll the fiscal year FY<year> over (stewards only): make the next fiscal year's periods and carry each
+   * person's open figure into its first period. */
+  rollover(sheetId: string, year: string): Observable<GenerateResult> {
+    return this.http.post<GenerateResult>(`/api/sheets/${encodeURIComponent(sheetId)}/rollover`, { year });
+  }
+
   /** Make the four calendar quarters of the year, named <year>-Q1 to <year>-Q4; clashing quarters are left out. */
   generateQuarters(sheetId: string, year: string): Observable<GenerateResult> {
     return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-quarters`, { year });

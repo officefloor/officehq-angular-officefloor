@@ -12,6 +12,7 @@ import { addDays, cappedCents, claimDueCents, personAgedCents, personDueCents, p
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { OpeningImport } from '../periods/opening-import';
+import { Rollover } from '../periods/rollover';
 import { Holidays } from '../holidays/holidays';
 import { AuditViewer } from '../audit/audit-viewer';
 import { ActivityView } from '../audit/activity';
@@ -38,7 +39,7 @@ type SortKey = (typeof SORT_KEYS)[number];
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Rollover, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -172,6 +173,7 @@ type SortKey = (typeof SORT_KEYS)[number];
       </form>
       <app-plan-generate (madeClaim)="claimSaved($event)" />
       <app-opening-import (imported)="openingsImported($event)" />
+      <app-rollover (rolled)="openingsImported($event)" />
       <form data-testid="paste-form" aria-label="Paste claims" (submit)="pasteSubmit($event)">
         <label for="paste-claims">Paste claims (one per line: name,amount,date,note; end the note with " #ref" to give a reference)</label>
         <textarea
