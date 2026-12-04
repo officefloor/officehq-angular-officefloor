@@ -72,8 +72,9 @@ function hasCut(m: PoolMember, retired: ReadonlySet<number>, held: ReadonlySet<n
  * Each member's cut of the pot in cents, by member key: the pot times their share divided by the shares of the
  * members with a cut added up, rounded half to even, so a retired or held member's share is spread over the others in
  * proportion to their shares; a retired or held member cuts 0, an out-of-dates member has no cut; the remainder goes
- * to the member with a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot
- * (when no member has a cut, each cuts 0). Null when every member within their dates is retired: no cuts at all.
+ * to the member with the smallest non-zero cut, the latest added on a tie (a member whose cut is 0 gets none; when no
+ * cut is non-zero it goes to the last added member with a share), so the cuts total exactly the pot (when no member
+ * has a cut, each cuts 0). Null when every member within their dates is retired: no cuts at all.
  */
 function cutsOf(
   pool: Pool,
@@ -88,7 +89,8 @@ function cutsOf(
   let base = 0n;
   for (const m of pool.members) if (hasCut(m, retired, held, today)) base += BigInt(toHundredths(m.share));
   let sum = 0n;
-  let top: { id: string; share: number } | null = null;
+  let smallest: { id: string; cut: bigint } | null = null;
+  let lastWithShare: string | null = null;
   for (const m of pool.members) {
     const key = memberKey(m);
     if (!inDates(m, today)) continue; // left out entirely: no cut, not even 0
@@ -100,9 +102,11 @@ function cutsOf(
     const cut = divHalfEven(potCents * BigInt(share), base);
     cuts.set(key, cut);
     sum += cut;
-    if (top === null || share > top.share) top = { id: key, share };
+    if (share > 0) lastWithShare = key;
+    if (cut !== 0n && (smallest === null || cut <= smallest.cut)) smallest = { id: key, cut };
   }
-  if (top !== null) cuts.set(top.id, (cuts.get(top.id) ?? 0n) + potCents - sum);
+  const to = smallest?.id ?? lastWithShare;
+  if (to !== null) cuts.set(to, (cuts.get(to) ?? 0n) + potCents - sum);
   return cuts;
 }
 
