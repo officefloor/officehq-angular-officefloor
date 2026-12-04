@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6ab6b9ef5fc85fa6a39c813cc3a217d7bf97ea8c",
+  "reset_sha": "",
+  "preagent_sha": "1b3785980acc949836820cf2fbacded5ab8e6dde",
+  "prev_sha": "1b3785980acc949836820cf2fbacded5ab8e6dde",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1355436,
+    "input_tokens": 52,
+    "output_tokens": 12238,
+    "cache_read_tokens": 1445958,
+    "cache_creation_tokens": 75173,
+    "num_turns": 29,
+    "duration_ms": 446361,
+    "duration_api_ms": 116291,
+    "model": "claude-opus-5-5",
+    "session_id": "2345c29e-c81f-41af-a4d0-0321934e964c",
+    "stop_reason": "success",
+    "result_text": "The clerk limit can now be set per grade, and all 4 tests in the spec pass with `bin/e2e`.\n\n**How it works**\n- **New settings:** `clerk-limit-A`, `clerk-limit-B` and `clerk-limit-C`. Each one has a start date like the floor does, and a blank value means that grade has no limit of its own.\n- **Audit:** saving one writes `SETTING_CHANGED \u2026 key=clerk-limit-<grade> value=<amount>`, with `from=<date>` added when a start date is given.\n- **Which limit applies:** when a clerk settles a claim, the app takes the person's grade on the sheet's today. If that grade has a limit on that day, it is used; otherwise the sheet's own clerk limit applies. A claim over the limit waits for a steward, as before.\n- **Storage:** the values go in the existing table for dated settings, so no database migration was needed.\n\n**What I changed**\n- **Server:** the settings store, the settings save step, the request and response records, and the clerk-limit check in `ClaimStore`.\n- **Screen:** the settings form has three new limit fields (`setting-clerk-limit-<grade>`), each with a start-date field (`-from`) and a display of the value in force (`-current`). A badly formed amount shows the existing settings error and saves nothing.\n\n**One judgement call:** the request didn't say whether to use the person's grade on the claim's date or on the sheet's today. I used the sheet's today, to match \"on the sheet's today\" in the request. The tests pass either way they exercise it, but a person whose grade changed after a claim was made gets the limit of their current grade.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1355436,
+        "num_turns": 29,
+        "duration_ms": 446361,
+        "duration_api_ms": 116291,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
