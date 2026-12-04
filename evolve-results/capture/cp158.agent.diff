@@ -1,0 +1,530 @@
+diff --git a/src/main/frontend/src/app/core/columns-api.ts b/src/main/frontend/src/app/core/columns-api.ts
+new file mode 100644
+index 000000000..42e64421b
+--- /dev/null
++++ b/src/main/frontend/src/app/core/columns-api.ts
+@@ -0,0 +1,42 @@
++import { Injectable, inject } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { Observable } from 'rxjs';
++
++/** The columns of the people list each user may switch off on their screen, in the order they are offered. */
++export const PEOPLE_COLUMNS = [
++  'claimed',
++  'due-total',
++  'excess',
++  'statement-count',
++  'stated-total',
++  'statement-date',
++  'overdue-count',
++  'overdue-total',
++  'patrons',
++  'backing',
++  'hold',
++  'retired',
++  'terms',
++  'contact',
++  'aliases',
++] as const;
++export type PeopleColumn = (typeof PEOPLE_COLUMNS)[number];
++
++/** The people-list columns the signed-in user has switched off on a sheet, as the server returns them. */
++export interface UserColumns {
++  hidden: string[];
++}
++
++/** The signed-in user's column endpoints, kept per sheet and per user. */
++@Injectable({ providedIn: 'root' })
++export class ColumnsApi {
++  private readonly http = inject(HttpClient);
++
++  load(sheetId: string): Observable<UserColumns> {
++    return this.http.get<UserColumns>(`/api/user-columns/${encodeURIComponent(sheetId)}`);
++  }
++
++  save(sheetId: string, hidden: readonly string[]): Observable<UserColumns> {
++    return this.http.put<UserColumns>(`/api/user-columns/${encodeURIComponent(sheetId)}`, { hidden });
++  }
++}
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index fe3947c89..99b74a70a 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1,6 +1,7 @@
+ import { Injectable, computed, inject, signal } from '@angular/core';
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Observable, forkJoin, map, of, catchError } from 'rxjs';
++import { Observable, forkJoin, map, of, catchError, defer, from, switchMap, firstValueFrom } from 'rxjs';
++import { ColumnsApi } from './columns-api';
+ import { SheetApi, SheetInfo } from './sheet-api';
+ import { DEFAULT_LOCALE, Locale, LocaleApi } from './locale-api';
+ import type { FloorOn, LateTerms } from '../features/claims/claim-due';
+@@ -24,6 +25,10 @@ export class Session {
+   private readonly api = inject(SheetApi);
+   private readonly localeApi = inject(LocaleApi);
+   private readonly localeState = signal<Locale>(DEFAULT_LOCALE);
++  private readonly columnsApi = inject(ColumnsApi);
++  private readonly hiddenColumnsState = signal<ReadonlySet<string>>(new Set());
++  /** The column saves not yet answered, in order: a load of the sheet waits for them. */
++  private columnSaves: Promise<unknown> = Promise.resolve();
+   private readonly userState = signal<string | null>(null);
+   private readonly sheetState = signal<string | null>(null);
+   private readonly todayState = signal<string | null>(null);
+@@ -58,6 +63,8 @@ export class Session {
+   readonly asOf = this.asOfState.asReadonly();
+   /** The signed-in user's locale on the active sheet: the figures the screen shows are in it. */
+   readonly locale = this.localeState.asReadonly();
++  /** The people-list columns the signed-in user has switched off on the active sheet. */
++  readonly hiddenColumns = this.hiddenColumnsState.asReadonly();
+   readonly signedIn = computed(() => this.userState() !== null);
+   /** Bumped every time a sheet is (re-)loaded, so features re-read their data from the store. */
+   readonly loads = this.loadsState.asReadonly();
+@@ -116,10 +123,12 @@ export class Session {
+     this.fiscalStartMonthState.set(1);
+     this.parentState.set(null);
+     this.datedState.set({});
+-    return forkJoin([this.api.load(trimmed), this.localeApi.load(trimmed)]).pipe(
+-      map(([sheet, mine]) => {
++    const columns = defer(() => from(this.columnSaves)).pipe(switchMap(() => this.columnsApi.load(trimmed)));
++    return forkJoin([this.api.load(trimmed), this.localeApi.load(trimmed), columns]).pipe(
++      map(([sheet, mine, cols]) => {
+         if (seq === this.loadSeq) {
+           this.localeState.set(mine.locale);
++          this.hiddenColumnsState.set(new Set(cols.hidden));
+           this.apply(sheet);
+           this.loadsState.update((n) => n + 1);
+         }
+@@ -168,6 +177,25 @@ export class Session {
+     );
+   }
+ 
++  /**
++   * Switch a people-list column on or off on the signed-in user's screen for the active sheet. The screen
++   * follows at once; the choice is saved (in order) for the next load. Emits null on success, else an error.
++   */
++  setColumnShown(column: string, shown: boolean): Observable<string | null> {
++    const id = this.sheetState();
++    if (!id) return of('Load a sheet first.');
++    const next = new Set(this.hiddenColumnsState());
++    if (shown) next.delete(column);
++    else next.add(column);
++    this.hiddenColumnsState.set(next);
++    const save = this.columnSaves.then(() => firstValueFrom(this.columnsApi.save(id, [...next])));
++    this.columnSaves = save.catch(() => undefined);
++    return from(save).pipe(
++      map(() => null),
++      catchError((e: unknown) => of(errorText(e))),
++    );
++  }
++
+   /** Archive the active sheet (a steward only). Emits null on success, else an error. */
+   archive(): Observable<string | null> {
+     const id = this.sheetState();
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index bb0aba0f4..9c903788c 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -13,13 +13,23 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
+ @Component({
+   selector: 'app-person-claims',
+   template: `
+-    <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
+-    <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
++    @if (shows('claimed')) {
++      <p>Claimed: <strong data-testid="person-claimed">{{ claimed() }}</strong></p>
++    }
++    @if (shows('due-total')) {
++      <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
++    }
+     <p>Settled: <strong data-testid="person-settled-total">{{ settledTotal() }}</strong></p>
+     <p>Open: <strong data-testid="person-open-total">{{ openTotal() }}</strong></p>
+-    <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
+-    <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
+-    <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
++    @if (shows('excess')) {
++      <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
++    }
++    @if (shows('overdue-count')) {
++      <p>Overdue: <strong data-testid="person-overdue-count">{{ overdue().count }}</strong></p>
++    }
++    @if (shows('overdue-total')) {
++      <p>Overdue total: <strong data-testid="person-overdue-total">{{ overdueTotal() }}</strong></p>
++    }
+     <p>
+       Due by age: 0–30 days <strong data-testid="person-aged-0-30">{{ aged().upTo30 }}</strong>,
+       31–60 days <strong data-testid="person-aged-31-60">{{ aged().upTo60 }}</strong>,
+@@ -312,6 +322,10 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
+ })
+ export class PersonClaims implements OnInit {
+   private readonly session = inject(Session);
++  /** Whether the signed-in user's screen shows this people-list column. */
++  protected shows(column: string): boolean {
++    return !this.session.hiddenColumns().has(column);
++  }
+   private readonly api = inject(ClaimsApi);
+   protected readonly selection = inject(ClaimSelection);
+ 
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index be6b65532..965889769 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -3,6 +3,7 @@ import { Session } from '../../core/session';
+ import { People } from '../people/people';
+ import { TreeSearch } from '../search/tree-search';
+ import { LOCALES } from '../../core/locale-api';
++import { PEOPLE_COLUMNS } from '../../core/columns-api';
+ import { LocaleFigures } from '../../core/locale-figures';
+ 
+ // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
+@@ -75,6 +76,22 @@ import { LocaleFigures } from '../../core/locale-figures';
+               <p role="alert" data-testid="user-locale-error">{{ err }}</p>
+             }
+           </form>
++          <fieldset data-testid="columns-form">
++            <legend>Columns of the people list on your screen</legend>
++            @for (c of peopleColumns; track c) {
++              <input
++                type="checkbox"
++                [id]="'column-' + c"
++                [attr.data-testid]="'column-' + c"
++                [checked]="!session.hiddenColumns().has(c)"
++                (change)="setColumn(c, asChecked($event))"
++              />
++              <label [for]="'column-' + c">{{ c }}</label>
++            }
++            @if (columnsError(); as err) {
++              <p role="alert" data-testid="columns-error">{{ err }}</p>
++            }
++          </fieldset>
+           <form data-testid="sheet-today-form" (submit)="saveToday($event)">
+             <label for="sheet-today-input">Change today (yyyy-mm-dd)</label>
+             <input
+@@ -130,6 +147,8 @@ export class Home {
+   /** The locale chosen in the select: the user's saved locale until they pick another. */
+   protected readonly localeInput = linkedSignal<string>(() => this.session.locale());
+   protected readonly localeError = signal<string | null>(null);
++  protected readonly peopleColumns = PEOPLE_COLUMNS;
++  protected readonly columnsError = signal<string | null>(null);
+   /** The id the last clone went to; cleared while a clone runs. */
+   protected readonly clonedTo = signal<string | null>(null);
+   /** A clone is waiting for its answer: a second press is ignored until it comes. */
+@@ -154,6 +173,15 @@ export class Home {
+     this.session.loadSheet(this.sheetInput()).subscribe((err) => this.sheetError.set(err));
+   }
+ 
++  protected asChecked(event: Event): boolean {
++    return (event.target as HTMLInputElement).checked;
++  }
++
++  protected setColumn(column: string, shown: boolean): void {
++    this.columnsError.set(null);
++    this.session.setColumnShown(column, shown).subscribe((err) => this.columnsError.set(err));
++  }
++
+   protected saveLocale(event: Event): void {
+     event.preventDefault();
+     this.localeError.set(null);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3266470ae..6114b1b59 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -412,7 +412,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+       </p>
+       <table data-testid="people-list">
+         <thead>
+-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
++          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">From sheet</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Plans</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (p of sortedPeople(); track p.id) {
+@@ -430,7 +430,9 @@ type SortKey = (typeof SORT_KEYS)[number];
+               <td data-testid="person-name">{{ p.name }}</td>
+               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
+               <td>
+-                <span data-testid="person-aliases">{{ aliasesOf(p) }}</span>
++                @if (shows('aliases')) {
++                  <span data-testid="person-aliases">{{ aliasesOf(p) }}</span>
++                }
+                 <label class="visually-hidden" [for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
+                 <input
+                   #aliasInput
+@@ -460,8 +462,12 @@ type SortKey = (typeof SORT_KEYS)[number];
+                   Save grade<span class="visually-hidden"> for {{ p.name }}</span>
+                 </button>
+               </td>
+-              <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+-              <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
++              @if (shows('terms')) {
++                <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
++              }
++              @if (shows('contact')) {
++                <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
++              }
+               <td data-testid="person-tags">{{ tagList(p).join(', ') }}</td>
+               <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
+               <td>
+@@ -488,9 +494,15 @@ type SortKey = (typeof SORT_KEYS)[number];
+                 <app-person-plans [personId]="p.id" [personName]="p.name" />
+               </td>
+               <td>
+-                <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>
+-                <p>Last stated due: <span data-testid="person-stated-total">{{ statedTotalOf(p) }}</span></p>
+-                <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
++                @if (shows('statement-count')) {
++                  <p>Statements: <span data-testid="person-statement-count">{{ p.statementCount }}</span></p>
++                }
++                @if (shows('stated-total')) {
++                  <p>Last stated due: <span data-testid="person-stated-total">{{ statedTotalOf(p) }}</span></p>
++                }
++                @if (shows('statement-date')) {
++                  <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
++                }
+                 <label [for]="'person-statement-asof-' + p.id">Statement as of (yyyy-mm-dd; blank: now)</label>
+                 <input
+                   #statementAsOf
+@@ -526,7 +538,9 @@ type SortKey = (typeof SORT_KEYS)[number];
+                 }
+               </td>
+               <td>
+-                <p>Retired: <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span></p>
++                @if (shows('retired')) {
++                  <p>Retired: <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span></p>
++                }
+                 <p>From: <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></p>
+                 <label [for]="'person-retire-date-' + p.id">Retire from (yyyy-mm-dd)</label>
+                 <input
+@@ -560,7 +574,9 @@ type SortKey = (typeof SORT_KEYS)[number];
+                 }
+               </td>
+               <td>
+-                <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
++                @if (shows('hold')) {
++                  <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
++                }
+                 @if (p.holds.length > 0) {
+                   <ul>
+                     @for (h of p.holds; track $index) {
+@@ -591,8 +607,12 @@ type SortKey = (typeof SORT_KEYS)[number];
+                 </button>
+               </td>
+               <td>
+-                <p>Patrons: <span data-testid="person-patrons">{{ patronNamesOf(p) }}</span></p>
+-                <p>Backing: <span data-testid="person-backing">{{ backingOf(p) }}</span></p>
++                @if (shows('patrons')) {
++                  <p>Patrons: <span data-testid="person-patrons">{{ patronNamesOf(p) }}</span></p>
++                }
++                @if (shows('backing')) {
++                  <p>Backing: <span data-testid="person-backing">{{ backingOf(p) }}</span></p>
++                }
+                 <label [for]="'person-patron-select-' + p.id">Add patron</label>
+                 <select
+                   #patronSelect
+@@ -653,6 +673,10 @@ type SortKey = (typeof SORT_KEYS)[number];
+ })
+ export class People {
+   protected readonly session = inject(Session);
++  /** Whether the signed-in user's screen shows this people-list column. */
++  protected shows(column: string): boolean {
++    return !this.session.hiddenColumns().has(column);
++  }
+   private readonly api = inject(PeopleApi);
+   private readonly claimsApi = inject(ClaimsApi);
+   private readonly ratesApi = inject(RatesApi);
+diff --git a/src/main/java/net/officefloor/hq/app/TestSupportController.java b/src/main/java/net/officefloor/hq/app/TestSupportController.java
+index 564f48aed..fad77892a 100644
+--- a/src/main/java/net/officefloor/hq/app/TestSupportController.java
++++ b/src/main/java/net/officefloor/hq/app/TestSupportController.java
+@@ -34,11 +34,14 @@ public class TestSupportController {
+     private final net.officefloor.hq.app.person.WatchStore watches;
+     private final net.officefloor.hq.app.claim.ClaimLockStore locks;
+     private final net.officefloor.hq.app.locale.LocaleStore locales;
++    private final net.officefloor.hq.app.columns.ColumnStore columns;
+ 
+     public TestSupportController(Audit audit, SheetStore sheets, PersonStore people, ClaimStore claims,
+             RateStore rates, PeriodStore periods, SettingsStore settings,
+             net.officefloor.hq.app.person.WatchStore watches, net.officefloor.hq.app.claim.ClaimLockStore locks,
+-            net.officefloor.hq.app.locale.LocaleStore locales) {
++            net.officefloor.hq.app.locale.LocaleStore locales,
++            net.officefloor.hq.app.columns.ColumnStore columns) {
++        this.columns = columns;
+         this.locks = locks;
+         this.locales = locales;
+         this.watches = watches;
+@@ -57,6 +60,7 @@ public class TestSupportController {
+         audit.clear();
+         locks.clear();
+         locales.clear();
++        columns.clear();
+         claims.clear();
+         periods.clear();
+         rates.clear();
+diff --git a/src/main/java/net/officefloor/hq/app/columns/ColumnStore.java b/src/main/java/net/officefloor/hq/app/columns/ColumnStore.java
+new file mode 100644
+index 000000000..a38c545da
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/ColumnStore.java
+@@ -0,0 +1,43 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.Arrays;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Service;
++
++/** The people-list columns each user has switched off, per sheet and per user; none unless chosen. */
++@Service
++public class ColumnStore {
++
++    /** The columns of the people list a user may switch off, in the order they are offered. */
++    public static final List<String> COLUMNS = List.of("claimed", "due-total", "excess", "statement-count",
++            "stated-total", "statement-date", "overdue-count", "overdue-total", "patrons", "backing", "hold",
++            "retired", "terms", "contact", "aliases");
++
++    private final JdbcTemplate jdbc;
++
++    public ColumnStore(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The columns the user has switched off on the sheet; none when they never chose. */
++    public List<String> hiddenOf(String sheetId, String user) {
++        List<String> found = jdbc.queryForList(
++                "SELECT hidden FROM user_columns WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
++        if (found.isEmpty() || found.get(0).isEmpty()) {
++            return List.of();
++        }
++        return Arrays.asList(found.get(0).split(","));
++    }
++
++    /** Save the columns the user has switched off on the sheet. */
++    public void save(String sheetId, String user, List<String> hidden) {
++        jdbc.update("MERGE INTO user_columns (sheet_id, user_name, hidden) KEY (sheet_id, user_name) VALUES (?, ?, ?)",
++                sheetId, user, String.join(",", hidden));
++    }
++
++    /** Remove every saved choice (test reset). */
++    public void clear() {
++        jdbc.update("DELETE FROM user_columns");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/ColumnsRequest.java b/src/main/java/net/officefloor/hq/app/columns/ColumnsRequest.java
+new file mode 100644
+index 000000000..93639db15
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/ColumnsRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++
++/** Body of choosing columns: the ones to switch off (every other column is shown). */
++public record ColumnsRequest(List<String> hidden) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/LoadUserColumns.java b/src/main/java/net/officefloor/hq/app/columns/LoadUserColumns.java
+new file mode 100644
+index 000000000..40813f982
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/LoadUserColumns.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.columns;
++
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/** GET /api/user-columns/{sheetId}: the people-list columns the signed-in user has switched off on the sheet. */
++public class LoadUserColumns {
++    public void load(@PathVariable("sheetId") String sheetId, ColumnStore columns,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
++            ObjectResponse<UserColumns> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        response.send(new UserColumns(columns.hiddenOf(sheet, SignedInUser.name(user))));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/SaveUserColumns.java b/src/main/java/net/officefloor/hq/app/columns/SaveUserColumns.java
+new file mode 100644
+index 000000000..69931099b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/SaveUserColumns.java
+@@ -0,0 +1,34 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * PUT /api/user-columns/{sheetId}: save the people-list columns the signed-in user switches off on the sheet.
++ * It is the user's own display choice: it changes nothing on the sheet and is not audited (so it is outside
++ * /api/sheets/, which an archived sheet, a viewer role or an as-of date would refuse). Refused for an unknown column.
++ */
++public class SaveUserColumns {
++    public void save(@PathVariable("sheetId") String sheetId, @RequestBody ColumnsRequest request,
++            ColumnStore columns, @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
++            ObjectResponse<UserColumns> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        List<String> asked = request == null || request.hidden() == null ? List.of() : request.hidden();
++        for (String c : asked) {
++            if (c == null || !ColumnStore.COLUMNS.contains(c.trim())) {
++                throw new InvalidSheetRequestException("Choose only columns of the people list.");
++            }
++        }
++        // Kept in the order the columns are offered, each once.
++        List<String> hidden = ColumnStore.COLUMNS.stream().filter(c -> asked.stream().anyMatch(a -> a.trim().equals(c)))
++                .toList();
++        columns.save(sheet, SignedInUser.name(user), hidden);
++        response.send(new UserColumns(hidden));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/columns/UserColumns.java b/src/main/java/net/officefloor/hq/app/columns/UserColumns.java
+new file mode 100644
+index 000000000..c7f5de0f8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/columns/UserColumns.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.columns;
++
++import java.util.List;
++
++/** The people-list columns the signed-in user has switched off on a sheet. */
++public record UserColumns(List<String> hidden) {
++}
+diff --git a/src/main/resources/db/migration/V74__user_columns.sql b/src/main/resources/db/migration/V74__user_columns.sql
+new file mode 100644
+index 000000000..0314b872a
+--- /dev/null
++++ b/src/main/resources/db/migration/V74__user_columns.sql
+@@ -0,0 +1,7 @@
++-- The people-list columns each user has switched off on a sheet, kept per sheet and per user. No row: every column shown.
++CREATE TABLE user_columns (
++    sheet_id   VARCHAR(200)   NOT NULL,
++    user_name  VARCHAR(200)   NOT NULL,
++    hidden     VARCHAR(1000)  NOT NULL,
++    CONSTRAINT user_columns_pk PRIMARY KEY (sheet_id, user_name)
++);
+diff --git a/src/main/resources/officefloor/rest/api/user-columns/{sheetId}.GET.yml b/src/main/resources/officefloor/rest/api/user-columns/{sheetId}.GET.yml
+new file mode 100644
+index 000000000..823c6d330
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/user-columns/{sheetId}.GET.yml
+@@ -0,0 +1,3 @@
++load:
++  class: net.officefloor.hq.app.columns.LoadUserColumns
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/user-columns/{sheetId}.PUT.yml b/src/main/resources/officefloor/rest/api/user-columns/{sheetId}.PUT.yml
+new file mode 100644
+index 000000000..5875236eb
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/user-columns/{sheetId}.PUT.yml
+@@ -0,0 +1,3 @@
++save:
++  class: net.officefloor.hq.app.columns.SaveUserColumns
++  govern: [ transaction ]

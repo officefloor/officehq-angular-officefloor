@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "df16d047dbed9a910cf5ce33fc46654d18501ed1",
+  "reset_sha": "",
+  "preagent_sha": "7344072a02fd3798f7deb7d20594be9ae41280a9",
+  "prev_sha": "7344072a02fd3798f7deb7d20594be9ae41280a9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9187102,
+    "input_tokens": 40,
+    "output_tokens": 11858,
+    "cache_read_tokens": 937591,
+    "cache_creation_tokens": 61734,
+    "num_turns": 20,
+    "duration_ms": 381201,
+    "duration_api_ms": 113988,
+    "model": "claude-opus-5-5",
+    "session_id": "951b03db-74e2-4355-878e-093b7b345f89",
+    "stop_reason": "success",
+    "result_text": "Each user can now switch columns of the people list on and off for their own screen. All 4 tests in `bin/e2e` pass.\n\n**What I built**\n- **Storage:** a new table (`V74__user_columns.sql`) records which columns each user has switched off. It works like the existing per-user locale setting. Choosing columns doesn't change the sheet and writes nothing to the audit file. The test reset clears the table.\n- **Server:** `GET` and `PUT /api/user-columns/{sheetId}`, in the new `columns` package. The server refuses any column name it doesn't know.\n- **Screen:** a \"Columns of the people list\" set of checkboxes (`column-<name>`) sits next to the locale form. The screen changes as soon as a box is clicked, and the choice is saved for the next load. Saves go out one at a time and a sheet load waits for them, so quick clicks followed by a re-load can't bring back an old choice.\n- **Cells:** a switched-off column's cell is removed entirely. The totals, header, summary and every other figure stay the same.\n\n**Decisions you may want to revisit**\n- **An extra \"excess\" column.** The request lists 14 columns, but the test also switches off `excess` and expects that figure gone. I added it as a 15th checkbox.\n- **The choice is kept per sheet as well as per user**, as the locale is. \"Per user's screen\" could also mean one choice that applies to every sheet; the test only uses one sheet.\n- **The Terms and Contact headings disappear with their cells**, so the table stays lined up. I read \"the header is unaffected\" as meaning the sheet's header figures, which don't change.\n- **Some cells also hold buttons and inputs**: aliases, hold, retired, the statement fields, patrons and backing. For these only the value is removed and the buttons stay, so those actions still work while the column is off.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9187102,
+        "num_turns": 20,
+        "duration_ms": 381201,
+        "duration_api_ms": 113988,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
