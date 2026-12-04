@@ -1,0 +1,167 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index cc77e6ea8..a164610c0 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -79,6 +79,12 @@ export interface Consolidated {
+   gradeDueTotals: Record<string, string>;
+   /** Per status: how many of their claims have it. */
+   statusCounts: Record<string, number>;
++  /** Each of their people's due-total (n/a left out), two decimals. */
++  dueFigures?: string[];
++  /** Each of their people's overdue-total, two decimals. */
++  overdueFigures?: string[];
++  /** Per person of theirs: their name, then their aliases. */
++  names?: string[][];
+ }
+ 
+ /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a78986fd5..60b125733 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -905,7 +905,9 @@ export class People {
+     return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today)));
+   });
+   /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
+-  protected readonly dueTotal = computed(() => {
++  protected readonly dueTotal = computed(() => formatCents(trimmedSum(this.dueFigures())));
++  /** Each person's due-total in cents as shown here, those with none (n/a) left out. */
++  private readonly dueFigures = computed(() => {
+     const figures: number[] = [];
+     const floor = this.session.floorOn();
+     const late = this.session.late();
+@@ -914,7 +916,7 @@ export class People {
+       const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), cap);
+       if (due !== null) figures.push(due);
+     }
+-    return formatCents(trimmedSum(figures));
++    return figures;
+   });
+   /** Everyone's settled-total and open-total, each simply added up (not trimmed). */
+   protected readonly split = computed(() => {
+@@ -955,7 +957,7 @@ export class People {
+       count += o.count;
+       figures.push(o.cents);
+     }
+-    return { count, cents: trimmedSum(figures) };
++    return { count, cents: trimmedSum(figures), figures };
+   });
+   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+   /** The figures of the sheet's descendants as read on load; null until read. */
+@@ -963,11 +965,19 @@ export class People {
+   /** This sheet's figures as shown here plus those of its descendants (none: its own alone). */
+   protected readonly consolidatedFigures = computed(() => {
+     // shown as of a date, the descendants are read as of that date too, so the sheet's own part is what it shows
++    // the trim applies once over every person's figure of the whole tree
+     const d = this.descendants();
++    const due = [...this.dueFigures(), ...(d?.dueFigures ?? []).map(toCents)];
++    const overdue = [...this.overdue().figures, ...(d?.overdueFigures ?? []).map(toCents)];
++    // a person counts once over the tree: people whose names or aliases match (as names are compared) are one
++    const names = [
++      ...this.people().map((p) => [p.name, ...(p.aliases ?? [])]),
++      ...(d?.names ?? []),
++    ];
+     return {
+-      people: this.people().length + (d?.peopleCount ?? 0),
+-      due: formatCents(toCents(this.dueTotal()) + (d ? toCents(d.dueTotal) : 0)),
+-      overdue: formatCents(this.overdue().cents + (d ? toCents(d.overdueTotal) : 0)),
++      people: distinctPeople(names),
++      due: formatCents(trimmedSum(due)),
++      overdue: formatCents(trimmedSum(overdue)),
+     };
+   });
+   /** Per grade: this sheet's grade due-total as shown here plus that of its descendants. */
+@@ -2476,6 +2486,32 @@ export class People {
+ }
+ 
+ /** Save the CSV lines, each ended by a line feed, as a download under the given file name. */
++/**
++ * How many distinct people the name lists (each a person's name then aliases) stand for: lists sharing a name
++ * (as names are compared: trimmed, case ignored), directly or through others, are one person.
++ */
++function distinctPeople(lists: readonly (readonly string[])[]): number {
++  const parent = lists.map((_, i) => i);
++  const find = (i: number): number => {
++    while (parent[i] !== i) {
++      parent[i] = parent[parent[i]];
++      i = parent[i];
++    }
++    return i;
++  };
++  const owner = new Map<string, number>();
++  lists.forEach((names, i) => {
++    for (const n of names) {
++      const key = n.trim().toLowerCase();
++      if (key === '') continue;
++      const at = owner.get(key);
++      if (at === undefined) owner.set(key, i);
++      else parent[find(i)] = find(at);
++    }
++  });
++  return lists.filter((_, i) => find(i) === i).length;
++}
++
+ /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
+ function trimmedSum(figures: readonly number[]): number {
+   const sum = figures.reduce((a, b) => a + b, 0);
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java
+index d63442f3d..a37482d77 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/Consolidated.java
+@@ -7,8 +7,12 @@ package net.officefloor.hq.app.consolidated;
+  * the same way (as of the date when one is asked for). gradeDueTotals are, per grade, the due-totals of the
+  * descendants' people on that grade (in force on their sheet's today; retired people left out, n/a adding
+  * nothing) added up, two decimals; statusCounts, per status, how many of the descendants' claims have it.
++ * dueFigures are each descendant person's due-total (n/a left out) and overdueFigures each one's overdue-total,
++ * two decimals, so the trim can be applied once over the whole tree; names are, per descendant person, their
++ * name followed by their aliases, so a person on several sheets of the tree is counted once.
+  */
+ public record Consolidated(int peopleCount, String dueTotal, String overdueTotal, int ownPeopleCount,
+         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+-        java.util.Map<String, Integer> statusCounts) {
++        java.util.Map<String, Integer> statusCounts, java.util.List<String> dueFigures,
++        java.util.List<String> overdueFigures, java.util.List<java.util.List<String>> names) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+index 5743bd655..3bdd63623 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+@@ -71,13 +71,30 @@ public class ListConsolidated {
+         int people = 0;
+         BigDecimal due = BigDecimal.ZERO.setScale(2);
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++        List<String> dueFigures = new java.util.ArrayList<>();
++        List<String> overdueFigures = new java.util.ArrayList<>();
++        List<List<String>> names = new java.util.ArrayList<>();
+         for (String child : tree) {
+             Rollup.Snapshot s = rollup.snapshot(child);
+             people += s.people().size();
+             due = due.add(new BigDecimal(s.dueTotal()));
+             overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++            for (Rollup.Figures f : s.people().values()) {
++                if (!"n/a".equals(f.dueTotal())) {
++                    dueFigures.add(f.dueTotal());
++                }
++                overdueFigures.add(f.overdueTotal());
++            }
+             for (Person p : personStore.list(child)) {
+                 Rollup.Figures f = s.people().get(p.id());
++                if (f != null) {
++                    List<String> known = new java.util.ArrayList<>();
++                    known.add(p.name());
++                    if (p.aliases() != null) {
++                        known.addAll(p.aliases());
++                    }
++                    names.add(known);
++                }
+                 if (p.retiredFrom() != null || f == null || "n/a".equals(f.dueTotal())) {
+                     continue;
+                 }
+@@ -91,6 +108,6 @@ public class ListConsolidated {
+         byGrade.forEach((g, v) -> gradeDue.put(g, v.toPlainString()));
+         Rollup.Snapshot own = rollup.snapshot(sheet);
+         return new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+-                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus);
++                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus, dueFigures, overdueFigures, names);
+     }
+ }
