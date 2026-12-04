@@ -94,11 +94,6 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ?", user, id);
     }
 
-    /** Clears a claim's number (it is not given to anyone else). */
-    public void clearNumber(long id) {
-        jdbc.update("UPDATE claim SET claim_number = NULL WHERE id = ?", id);
-    }
-
     /** The person's claims on the sheet, newest first. */
     public List<Claim> listForPerson(String sheetId, long personId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",

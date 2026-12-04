@@ -139,8 +139,13 @@ export class PersonClaims {
     return (e.target as HTMLInputElement).value;
   }
 
+  /** Opens a DRAFT claim in the form; any other claim cannot be edited, which shows the error on its row. */
   protected open(c: Claim): void {
     this.setRowError(c.id, '');
+    if (c.status !== 'DRAFT') {
+      this.setRowError(c.id, `A ${c.status} claim cannot be edited; only a DRAFT can. To change it, void it and add a new one.`);
+      return;
+    }
     this.editing.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
@@ -176,7 +181,10 @@ export class PersonClaims {
       this.reset();
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
-      this.error.set(reason || (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
+      const message = reason || (id ? 'The claim could not be saved.' : 'The claim could not be added.');
+      this.error.set(message);
+      // A claim no longer a DRAFT (another user opened it) is refused on its row too.
+      if (id && err instanceof HttpErrorResponse && err.status === 409) this.setRowError(id, message);
     } finally {
       this.busy.set(false);
     }

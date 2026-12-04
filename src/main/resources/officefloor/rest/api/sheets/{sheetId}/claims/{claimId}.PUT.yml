@@ -1,4 +1,4 @@
-# Edit a claim's amount, date and note. Validate first so an invalid body is a 400, not masked by a 404.
+# Edit a DRAFT claim's amount, date and note (any other status is refused, 409). Validate first so an invalid body is a 400, not masked by a 404.
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaim
   next: sheet
@@ -8,6 +8,10 @@ sheet:
   next: load
 load:
   class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: editable
+editable:
+  class: net.officefloor.hq.app.claim.CheckClaimEditable
   govern: [ transaction ]
   next: period
 period:
