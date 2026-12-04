@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index cf0fd5088..874c19747 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -49,6 +49,8 @@ export interface Person {
+   retirements: RetirementSpan[];
+   /** One line per SNAPSHOT written for them, oldest first: the day being left and their due-total then. */
+   snapshots?: string[];
++  /** One line per statement still standing, oldest first (by date): its date and its due-total (n/a when none). */
++  statements?: string[];
+ }
+ 
+ /** A past retirement: retired from a date, unretired on a later date (yyyy-mm-dd). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 81348e440..6a6f2d6e0 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -504,6 +504,11 @@ type SortKey = (typeof SORT_KEYS)[number];
+                 @if (shows('statement-date')) {
+                   <p>Last statement on: <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></p>
+                 }
++                <ul aria-label="Statements">
++                  @for (s of p.statements ?? []; track $index) {
++                    <li data-testid="person-statement-line-line">{{ s }}</li>
++                  }
++                </ul>
+                 <label [for]="'person-statement-asof-' + p.id">Statement as of (yyyy-mm-dd; blank: now)</label>
+                 <input
+                   #statementAsOf
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 93a730298..7311c4630 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -15,14 +15,16 @@ package net.officefloor.hq.app.person;
+  * transferred from; null when they were not transferred here. retirements are their past retirements (each from
+  * the date retired from to the day unretired), oldest first. tags are their tags,
+  * sorted and comma separated (no spaces); null: none. snapshots are their snapshot lines, one per SNAPSHOT
+- * written for them, oldest first, as "<the day being left> <due-total>".
++ * written for them, oldest first, as "<the day being left> <due-total>". statements are their statement lines,
++ * one per statement still standing (a cancelled one is gone), oldest first (by date, then in the order taken),
++ * as "<statement date> <due-total>" (n/a when it had none).
+  */
+ public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
+         String statementDate, String retiredFrom, boolean held,
+         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
+         Integer terms, String contact, java.util.List<String> aliases, boolean clashing,
+         String origin, java.util.List<RetirementSpan> retirements, String tags,
+-        java.util.List<String> snapshots) {
++        java.util.List<String> snapshots, java.util.List<String> statements) {
+ 
+     /** Whether a claim of this person dated on the date (yyyy-mm-dd) falls within one of their holds. */
+     public boolean heldOn(String date) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 691096f11..9fee263df 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -35,7 +35,7 @@ public class PersonStore {
+                 total == null ? null : total.setScale(2).toPlainString(),
+                 date == null ? null : date.toLocalDate().toString(),
+                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
+-                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12), List.of());
++                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of());
+     }
+ 
+     /** The sheet the person of this name (compared as names are) on the sheet was transferred from; null: none. */
+@@ -79,12 +79,18 @@ public class PersonStore {
+                 (java.sql.ResultSet rs) -> {
+                     snapshots.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(snapshot(rs));
+                 }, sheetId);
++        java.util.Map<Long, List<String>> statements = new java.util.HashMap<>();
++        jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
++                + " ORDER BY person_id, statement_date, seq, id",
++                (java.sql.ResultSet rs) -> {
++                    statements.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(statementLine(rs));
++                }, sheetId);
+         String today = sheets.today(sheetId).toString();
+         java.util.Set<String> treeKeys = treeKeys(sheetId);
+         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
+                 grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
+                 aliases.getOrDefault(p.id(), List.of()), retirements.getOrDefault(p.id(), List.of()),
+-                snapshots.getOrDefault(p.id(), List.of()), today,
++                snapshots.getOrDefault(p.id(), List.of()), statements.getOrDefault(p.id(), List.of()), today,
+                 treeKeys)).toList();
+     }
+ 
+@@ -108,6 +114,17 @@ public class PersonStore {
+         return rs.getDate(2).toLocalDate() + " " + rs.getString(3);
+     }
+ 
++    private static String statementLine(java.sql.ResultSet rs) throws java.sql.SQLException {
++        java.math.BigDecimal due = rs.getBigDecimal(3);
++        return rs.getDate(2).toLocalDate() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString());
++    }
++
++    /** A person's statement lines (each still standing), oldest first: by date, then in the order taken. */
++    private List<String> statementsOf(String sheetId, long personId) {
++        return jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
++                + " AND person_id = ? ORDER BY statement_date, seq, id", (rs, i) -> statementLine(rs), sheetId, personId);
++    }
++
+     /** A person's snapshot lines, oldest first. */
+     private List<String> snapshotsOf(String sheetId, long personId) {
+         return jdbc.query("SELECT person_id, day_left, due_total FROM person_snapshot WHERE sheet_id = ? AND person_id = ?"
+@@ -128,7 +145,7 @@ public class PersonStore {
+ 
+     /** The person with their patrons, grades and holds, showing the grade in force on the sheet's today. */
+     private static Person complete(Person p, List<Long> patronIds, List<GradeFrom> grades, List<HoldSpan> holds,
+-            List<String> aliases, List<RetirementSpan> retirements, List<String> snapshots, String today,
++            List<String> aliases, List<RetirementSpan> retirements, List<String> snapshots, List<String> statements, String today,
+             java.util.Set<String> treeKeys) {
+         boolean clashing = treeKeys.contains(nameKey(p.name()))
+                 || aliases.stream().anyMatch(a -> treeKeys.contains(nameKey(a)));
+@@ -136,7 +153,7 @@ public class PersonStore {
+         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
+                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
+                 List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing, p.origin(),
+-                List.copyOf(retirements), p.tags(), List.copyOf(snapshots));
++                List.copyOf(retirements), p.tags(), List.copyOf(snapshots), List.copyOf(statements));
+     }
+ 
+     /** A person's holds, oldest first. */
+@@ -185,7 +202,7 @@ public class PersonStore {
+                 : complete(p, jdbc.queryForList(
+                         "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named",
+                         Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
+-                        aliasesOf(sheetId, p.id()), retirementsOf(sheetId, p.id()), snapshotsOf(sheetId, p.id()), sheets.today(sheetId).toString(),
++                        aliasesOf(sheetId, p.id()), retirementsOf(sheetId, p.id()), snapshotsOf(sheetId, p.id()), statementsOf(sheetId, p.id()), sheets.today(sheetId).toString(),
+                         treeKeys(sheetId));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+index a4f940e60..9eaed687e 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+@@ -80,7 +80,7 @@ public class AsOfStore {
+     public String gradeOn(String sheetId, long personId, LocalDate date, LocalDate asOf) {
+         Map<LocalDate, String> byFrom = new LinkedHashMap<>();
+         jdbc.query("SELECT from_date, grade FROM person_grade_history WHERE sheet_id = ? AND person_id = ? "
+-                + "AND made_on <= ? AND (forward_seq IS NULL OR forward_seq < ?) ORDER BY id", rs -> {
++                + "AND made_on <= ? ORDER BY id", rs -> {
+                     Date from = rs.getDate(1);
+                     byFrom.put(from == null ? null : from.toLocalDate(), rs.getString(2));
+                 }, sheetId, personId, Date.valueOf(asOf));
