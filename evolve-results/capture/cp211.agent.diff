@@ -1,0 +1,315 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index d7c259250..b14670924 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -102,6 +102,8 @@ export interface Settings {
+   /** The score thresholds, mid and high (whole numbers; not dated); null: none. */
+   scoreMid?: string | null;
+   scoreHigh?: string | null;
++  /** The score log switch (on; not dated); null: off (blank). */
++  scoreLog?: string | null;
+   /** The proof kinds (a comma separated list of receipt and photo; not dated); null: none. */
+   proofKinds?: string | null;
+   /** The default grade (A, B or C; not dated) a quick-added person, or an imported line with a blank grade, takes; null: blank (A). */
+@@ -187,6 +189,8 @@ export interface SettingsChange {
+   /** The score thresholds, mid and high (whole numbers; blank: none); null: left as it is. */
+   scoreMid?: string | null;
+   scoreHigh?: string | null;
++  /** The score log switch (on; not dated); null: off (blank). */
++  scoreLog?: string | null;
+   /** The proof kinds (a comma separated list of receipt and photo; blank: none); null: left as it is. */
+   proofKinds?: string | null;
+   /** The default grade (A, B or C; blank: A); null: left as it is. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 97d5d1d80..eeb4629c4 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -12,7 +12,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+ const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
+ const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
++const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: null, defaultGrade: null, clerkLimitA: null, clerkLimitB: null, clerkLimitC: null };
+ const GRADE_TERMS = ['A', 'B', 'C'] as const;
+ type Grade = (typeof GRADE_TERMS)[number];
+ /** The settings recorded from a from-date. */
+@@ -241,6 +241,14 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+           (focus)="scoreHighDirty = true"
+           (input)="scoreHigh.set(asValue($event)); scoreHighDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-score-log">Score log (on: changing the sheet's today logs each person's score; blank: off)</label>
++        <input
++          id="setting-score-log"
++          data-testid="setting-score-log"
++          [value]="scoreLog()"
++          (focus)="scoreLogDirty = true"
++          (input)="scoreLog.set(asValue($event)); scoreLogDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label>
+         <input
+           id="setting-proof-kinds"
+@@ -404,6 +412,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+       <p>Review SLA: <strong data-testid="setting-review-sla-current">{{ current().reviewSla ?? '' }}</strong></p>
+       <p>Score mid threshold: <strong data-testid="setting-score-mid-current">{{ current().scoreMid ?? '' }}</strong></p>
+       <p>Score high threshold: <strong data-testid="setting-score-high-current">{{ current().scoreHigh ?? '' }}</strong></p>
++      <p>Score log: <strong data-testid="setting-score-log-current">{{ current().scoreLog ?? '' }}</strong></p>
+       <p>Proof kinds: <strong data-testid="setting-proof-kinds-current">{{ current().proofKinds ?? '' }}</strong></p>
+       <p>Default grade: <strong data-testid="setting-default-grade-current">{{ current().defaultGrade ?? '' }}</strong></p>
+       <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{{ current().fiscalStartMonth }}</strong></p>
+@@ -555,6 +564,7 @@ export class Settings {
+   protected readonly reviewSla = signal('');
+   protected readonly scoreMid = signal('');
+   protected readonly scoreHigh = signal('');
++  protected readonly scoreLog = signal('');
+   protected readonly proofKinds = signal('');
+   protected readonly defaultGrade = signal('');
+   protected readonly fiscalStartMonth = signal('1');
+@@ -589,6 +599,7 @@ export class Settings {
+   protected reviewSlaDirty = false;
+   protected scoreMidDirty = false;
+   protected scoreHighDirty = false;
++  protected scoreLogDirty = false;
+   protected proofKindsDirty = false;
+   protected defaultGradeDirty = false;
+   protected fiscalStartMonthDirty = false;
+@@ -649,6 +660,7 @@ export class Settings {
+       [this.reviewSla, () => this.reviewSlaDirty, () => (this.reviewSlaDirty = true)],
+       [this.scoreMid, () => this.scoreMidDirty, () => (this.scoreMidDirty = true)],
+       [this.scoreHigh, () => this.scoreHighDirty, () => (this.scoreHighDirty = true)],
++      [this.scoreLog, () => this.scoreLogDirty, () => (this.scoreLogDirty = true)],
+       [this.proofKinds, () => this.proofKindsDirty, () => (this.proofKindsDirty = true)],
+       [this.defaultGrade, () => this.defaultGradeDirty, () => (this.defaultGradeDirty = true)],
+       [this.fiscalStartMonth, () => this.fiscalStartMonthDirty, () => (this.fiscalStartMonthDirty = true)],
+@@ -733,6 +745,8 @@ export class Settings {
+     this.scoreMidDirty = false;
+     this.scoreHigh.set(s.scoreHigh ?? '');
+     this.scoreHighDirty = false;
++    this.scoreLog.set(s.scoreLog ?? '');
++    this.scoreLogDirty = false;
+     this.session.setScoreThresholds(s.scoreMid ?? null, s.scoreHigh ?? null);
+     this.proofKinds.set(s.proofKinds ?? '');
+     this.proofKindsDirty = false;
+@@ -953,6 +967,11 @@ export class Settings {
+       this.settingsError.set('Enter a score threshold as a whole number, or leave it blank.');
+       return;
+     }
++    const scoreLog = this.scoreLog().trim();
++    if (this.scoreLogDirty && scoreLog && scoreLog !== 'on') {
++      this.settingsError.set('Enter the score log as on, or leave it blank.');
++      return;
++    }
+     const proofKinds = this.proofKinds().trim();
+     if (this.proofKindsDirty && proofKinds && !proofKinds.split(',').every((k) => k.trim() === 'receipt' || k.trim() === 'photo')) {
+       this.settingsError.set('Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank.');
+@@ -1024,7 +1043,7 @@ export class Settings {
+     const permTouched = Object.keys(permissions).length > 0;
+     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
+     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
+-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
++      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.scoreMidDirty && !this.scoreHighDirty && !this.scoreLogDirty && !this.proofKindsDirty && !this.defaultGradeDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !limitTouched && !this.capDirty
+       && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
+     this.savingSettings = true;
+     this.api.save(sheet, {
+@@ -1077,6 +1096,7 @@ export class Settings {
+       reviewSla: this.reviewSlaDirty ? reviewSla : null,
+       scoreMid: this.scoreMidDirty ? scoreMid : null,
+       scoreHigh: this.scoreHighDirty ? scoreHigh : null,
++      scoreLog: this.scoreLogDirty ? scoreLog : null,
+       proofKinds: this.proofKindsDirty ? proofKinds : null,
+       defaultGrade: this.defaultGradeDirty ? defaultGrade : null,
+       clerkLimitA: limitChange('A'),
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index fbb908f4e..b901dfcbd 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -34,7 +34,19 @@ public class Rollup {
+      * A person's figures: claimed (two decimals), due-total (two decimals, or n/a) and overdue-total (two
+      * decimals: the dues, late charges included, of their counted claims that are overdue; not capped).
+      */
+-    public record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
++    public record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) {
++        public Figures(String name, String claimed, String dueTotal, String overdueTotal) {
++            this(name, claimed, dueTotal, overdueTotal, 0);
++        }
++    }
++
++    /**
++     * A person's score: their settled figures (uncapped) as money divided by 100, minus 5 for every overdue
++     * claim that counts, rounded half to even to a whole number.
++     */
++    static int score(BigDecimal settled, int overdueCount) {
++        return settled.divide(BigDecimal.valueOf(100)).subtract(BigDecimal.valueOf(5L * overdueCount))
++                .setScale(0, RoundingMode.HALF_EVEN).intValueExact();
+     }
+ 
+     /** The sheet's figures at one moment, people by id in list order. */
+@@ -176,6 +188,8 @@ public class Rollup {
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++            BigDecimal settled = BigDecimal.ZERO.setScale(2);
++            int overdueCount = 0;
+             boolean anyFigure = false;
+             for (Claim c : claimList) {
+                 if (c.personId() != p.id()) {
+@@ -191,6 +205,12 @@ public class Rollup {
+                 String grade = GradeFrom.on(p.grades(), c.date());
+                 BigDecimal figure = ctx.due(c, grade, ctx.ratesOf(c));
+                 String overdueFrom = ctx.overdueFrom(c, grade);
++                if (overdue(c, overdueFrom, today)) {
++                    overdueCount++;
++                }
++                if (figure != null && ClaimStatus.SETTLED.equals(c.status())) {
++                    settled = settled.add(figure.setScale(2, RoundingMode.HALF_EVEN));
++                }
+                 if (figure != null) {
+                     due = due.add(figure);
+                     anyFigure = true;
+@@ -207,7 +227,8 @@ public class Rollup {
+             if (!na) {
+                 dueFigures.add(due);
+             }
+-            figures.put(p.id(), new Figures(p.name(), text(claimed), na ? "n/a" : text(due), text(overdue)));
++            figures.put(p.id(), new Figures(p.name(), text(claimed), na ? "n/a" : text(due), text(overdue),
++                    score(settled, overdueCount)));
+         }
+         return new Snapshot(figures, text(claimedTotal), text(trimmedSum(dueFigures)),
+                 text(trimmedSum(overdueFigures)));
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+index 65af91946..9d3159b94 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SaveSettings.java
+@@ -324,6 +324,11 @@ public class SaveSettings {
+         Integer scoreMid = wholeNumber(rawScoreMid, "mid");
+         String rawScoreHigh = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
+         Integer scoreHigh = wholeNumber(rawScoreHigh, "high");
++        // the score log switch: on or blank (not dated)
++        String rawScoreLog = request == null || request.scoreLog() == null ? null : request.scoreLog().trim();
++        if (rawScoreLog != null && !rawScoreLog.isEmpty() && !"on".equals(rawScoreLog)) {
++            throw new InvalidSheetRequestException("Enter the score log as on, or leave it blank.");
++        }
+         // the proof kinds: a comma separated list of receipt and photo (blank: none; not dated)
+         String rawProofKinds = request == null || request.proofKinds() == null ? null : request.proofKinds().trim();
+         java.util.List<String> proofKinds = new java.util.ArrayList<>();
+@@ -522,6 +527,12 @@ public class SaveSettings {
+             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_HIGH
+                     + " value=" + (scoreHigh == null ? "" : String.valueOf(scoreHigh)));
+         }
++        // the score log only decides what a change of the sheet's today writes: it moves no figure
++        if (rawScoreLog != null) {
++            store.setScoreLog(sheet, !rawScoreLog.isEmpty());
++            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_LOG
++                    + " value=" + rawScoreLog);
++        }
+         // the proof kinds only decide which proofs a settle needs: they move no figure, so no roll-up lines follow
+         if (rawProofKinds != null) {
+             store.setProofKinds(sheet, proofKinds);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Settings.java b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+index 743b52b76..351a6b96a 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Settings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.settings;
+ 
+ import java.util.List;
+ 
+-/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none), and the entry date (yyyy-mm-dd; null: off — a new claim defaults to the sheet's today), and each grade's grace days in force on the sheet's today (whole days; null: none), and each grade's own proof threshold in force on the sheet's today (two decimals; null: none — the sheet's applies), and the pot (two decimals; null: none; not dated), and the parent sheet id (null: none; not dated), and the fiscal year start month (1 to 12; 1 unless set; not dated), and the alert threshold (two decimals; null: off; not dated), and the rounding mode in force on the sheet's today (half-up or half-even; null: none), and the review threshold in force on the sheet's today (two decimals; null: none), and the escalation gap (whole days; null: off; not dated), and the review SLA (whole days; null: none; not dated), and the proof kinds (a comma separated list of receipt and photo; null: none; not dated), and the default grade (A, B or C; null: blank, which means A; not dated), and each grade's own clerk limit in force on the sheet's today (two decimals; null: none — the sheet's applies), and the score thresholds, mid and high (whole numbers; null: none; not dated). */
++/** A sheet's settings as the screen sees them: each user's role, and the clerk limit (two decimals; null: no limit) the floor (two decimals), the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd; null: the sheet's today) and the period numbering from-date (yyyy-mm-dd; null: off), and each grade's own terms (whole days; null: the sheet's terms), and the cap on a person's due-total (two decimals; null: none), and the proof threshold (two decimals; null: none) — each figure the one in force on the sheet's today — and, for each dated key, every value recorded from its from-date (oldest first), and the permission matrix: each action's roles as a comma separated list (blank: the standing rule), and the grace days (whole days; null: off), and every delegation of the steward role made on the sheet, and the note threshold in force on the sheet's today (two decimals; null: none), and the entry date (yyyy-mm-dd; null: off — a new claim defaults to the sheet's today), and each grade's grace days in force on the sheet's today (whole days; null: none), and each grade's own proof threshold in force on the sheet's today (two decimals; null: none — the sheet's applies), and the pot (two decimals; null: none; not dated), and the parent sheet id (null: none; not dated), and the fiscal year start month (1 to 12; 1 unless set; not dated), and the alert threshold (two decimals; null: off; not dated), and the rounding mode in force on the sheet's today (half-up or half-even; null: none), and the review threshold in force on the sheet's today (two decimals; null: none), and the escalation gap (whole days; null: off; not dated), and the review SLA (whole days; null: none; not dated), and the proof kinds (a comma separated list of receipt and photo; null: none; not dated), and the default grade (A, B or C; null: blank, which means A; not dated), and each grade's own clerk limit in force on the sheet's today (two decimals; null: none — the sheet's applies), and the score thresholds, mid and high (whole numbers; null: none; not dated), and the score log switch (on; null: off; not dated). */
+ public record Settings(List<Role> roles, String clerkLimit, String floor, String terms, String latePct,
+         String policyDate, String periodNumberingFrom, String termsA, String termsB, String termsC, String cap, String proofThreshold,
+         java.util.Map<String, List<SettingsStore.DatedValue>> dated,
+@@ -11,5 +11,5 @@ public record Settings(List<Role> roles, String clerkLimit, String floor, String
+         String proofThresholdA, String proofThresholdB, String proofThresholdC, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+         String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh) {
++        String clerkLimitA, String clerkLimitB, String clerkLimitC, String scoreMid, String scoreHigh, String scoreLog) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+index a9d11d38f..ceeaa4991 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. The entry date (yyyy-mm-dd; blank: off). Each grade's grace days (whole days; blank: none) and their from-dates. Each grade's own proof threshold (two decimals; blank: none) and their from-dates. The pot (two decimals; blank: none; not dated). The parent sheet id (blank: none; not dated). The fiscal year start month (1 to 12; not dated). The alert threshold (two decimals; blank: off; not dated). The rounding mode (half-up or half-even; blank: none) and its from-date. The review threshold (blank: none) and its from-date. The escalation gap (whole days; blank: off; not dated). The review SLA (whole days; blank: none; not dated). The proof kinds (a comma separated list of receipt and photo; blank: none; not dated). The default grade (A, B or C; blank: A; not dated). Each grade's own clerk limit (two decimals; blank: none) and their from-dates. The score thresholds, mid and high (whole numbers; blank: none; not dated). */
++/** Body of saving the sheet's settings: each setting to change; a setting left out (null) is left as it is. The clerk limit (blank: no limit), the floor (two decimals), the terms (whole days), the late percent (two decimals), the policy date (blank: the sheet's today), the period numbering from-date (blank: off), each grade's own terms (whole days), the cap (blank: none), the proof threshold (blank: none). Each dated setting's from-date (blank: the sheet's today). Each permission entry to change, by action (open, settle, void, reassign, close, reopen): a comma separated list of roles (blank: the standing rule). The grace days (whole days; blank: off). The note threshold (blank: none) and its from-date. The entry date (yyyy-mm-dd; blank: off). Each grade's grace days (whole days; blank: none) and their from-dates. Each grade's own proof threshold (two decimals; blank: none) and their from-dates. The pot (two decimals; blank: none; not dated). The parent sheet id (blank: none; not dated). The fiscal year start month (1 to 12; not dated). The alert threshold (two decimals; blank: off; not dated). The rounding mode (half-up or half-even; blank: none) and its from-date. The review threshold (blank: none) and its from-date. The escalation gap (whole days; blank: off; not dated). The review SLA (whole days; blank: none; not dated). The proof kinds (a comma separated list of receipt and photo; blank: none; not dated). The default grade (A, B or C; blank: A; not dated). Each grade's own clerk limit (two decimals; blank: none) and their from-dates. The score thresholds, mid and high (whole numbers; blank: none; not dated). The score log switch (on; blank: off; not dated). */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         String termsA, String termsB, String termsC, String cap,
+         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
+@@ -13,5 +13,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
+         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+         String clerkLimitA, String clerkLimitB, String clerkLimitC,
+-        String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom, String scoreMid, String scoreHigh) {
++        String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom, String scoreMid, String scoreHigh, String scoreLog) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 21c024588..0ecce36bf 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -70,6 +70,8 @@ public class SettingsStore {
+     public static final String SCORE_MID = "score-mid";
+     /** The score at or above which a person's band is HIGH (whole number); blank: none (not dated). */
+     public static final String SCORE_HIGH = "score-high";
++    /** The score log switch: on writes a SCORE line per person when the sheet's today changes; blank: off (not dated). */
++    public static final String SCORE_LOG = "score-log";
+     /** The kinds of proof a claim above the proof threshold needs one of each (comma separated); blank: none. Not dated. */
+     public static final String PROOF_KINDS = "proof-kinds";
+     /** The grade a person added by the quick-add bar, or by an import line with a blank grade, is given;
+@@ -155,7 +157,8 @@ public class SettingsStore {
+                 proofKinds(sheetId).isEmpty() ? null : String.join(",", proofKinds(sheetId)),
+                 defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
+                 gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
+-                wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH));
++                wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH),
++                scoreLog(sheetId) ? "on" : null);
+     }
+ 
+     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
+@@ -531,6 +534,19 @@ public class SettingsStore {
+                 + "VALUES (?, ?, ?)", sheetId, DEFAULT_GRADE, grade == null || grade.isEmpty() ? null : grade);
+     }
+ 
++    /** Whether the score log switch is on. */
++    public boolean scoreLog(String sheetId) {
++        List<String> found = jdbc.query(
++                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
++                (rs, i) -> rs.getString(1), sheetId, SCORE_LOG);
++        return !found.isEmpty() && "on".equals(found.get(0));
++    }
++
++    public void setScoreLog(String sheetId, boolean on) {
++        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
++                + "VALUES (?, ?, ?)", sheetId, SCORE_LOG, on ? "on" : null);
++    }
++
+     /** An undated whole-number setting as stored; null when blank (none). */
+     public String wholeSetting(String sheetId, String key) {
+         List<String> found = jdbc.query(
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java b/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java
+index 966a4cf35..20d549fbe 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SaveToday.java
+@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+- * PUT /api/sheets/{sheetId}/today: first audit one SNAPSHOT line per person (list order) with their
++ * PUT /api/sheets/{sheetId}/today: first, with the score log on, audit one SCORE line per person (list order)
++ * with their score on the day being left; then audit one SNAPSHOT line per person (list order) with their
+  * due-total on the day being left; then store the sheet's new today; when the sheet has grace days, close
+  * (in order of their to-dates, as a close by hand would) every open period whose to-date plus the grace
+  * days is before the new today; release every claim lock on the sheet, auditing each with auto=yes; then audit the figures the change moved
+@@ -32,6 +33,12 @@ public class SaveToday {
+         String by = SignedInUser.name(user);
+         Rollup.Snapshot before = rollup.snapshot(id);
+         LocalDate dayLeft = store.today(id);
++        // with the score log on: one SCORE per person, in list order, with the score on the day being left
++        if (settings.scoreLog(id)) {
++            for (Rollup.Figures f : before.people().values()) {
++                audit.record("SCORE sheet=" + id + " by=" + by + " name=" + f.name() + " score=" + f.score());
++            }
++        }
+         // one SNAPSHOT per person, in list order, with the due-total on the day being left
+         for (Rollup.Figures f : before.people().values()) {
+             audit.record("SNAPSHOT sheet=" + id + " by=" + by + " name=" + f.name() + " due-total=" + f.dueTotal());
