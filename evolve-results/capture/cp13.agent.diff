@@ -1,0 +1,214 @@
+diff --git a/src/main/frontend/src/app/core/claims.ts b/src/main/frontend/src/app/core/claims.ts
+index 294e81c22..10aff4159 100644
+--- a/src/main/frontend/src/app/core/claims.ts
++++ b/src/main/frontend/src/app/core/claims.ts
+@@ -15,6 +15,8 @@ export interface Claim {
+   number: string;
+   /** The due fixed when the claim was settled, two decimals; "" when none was fixed (it is worked out live). */
+   settledDue: string;
++  /** The user who opened the claim; "" when it was never opened. That user cannot settle it. */
++  openedBy: string;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index d752de280..d4af2f18d 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -52,6 +52,7 @@ import { Session } from '../../core/session';
+           <span data-testid="claim-note">{{ c.note }}</span>
+           — due <span data-testid="claim-due">{{ due(c) }}</span>
+           — <span data-testid="claim-status">{{ c.status }}</span>
++          @if (c.openedBy) {<span> opened by </span>}<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
+           <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
+             [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+           <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 8c6a7e4c4..f8d7e7e69 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -7,7 +7,8 @@ import net.officefloor.plugin.variable.Val;
+ public class ApplyClaim {
+     public Claim apply(@Val ValidClaim request, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository) {
+         Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amountCents(),
+-                request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number(), claim.settledDueCents());
++                request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number(), claim.settledDueCents(),
++                claim.openedBy());
+         repository.update(updated);
+         return updated;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index e48db2955..e3582a1a6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -4,24 +4,30 @@ import java.time.LocalDate;
+ 
+ /**
+  * A claim a person on a sheet makes: an amount in cents (0 or more), a date, a note, its status, its number
+- * (null when it has none) and the due fixed when it was settled, in cents (null when none was fixed).
++ * (null when it has none) and the due fixed when it was settled, in cents (null when none was fixed) and
++ * the user who opened it (null when it was never opened).
+  */
+ public record Claim(long id, String sheetId, long personId, long amountCents, LocalDate date, String note,
+-        ClaimStatus status, Long number, Long settledDueCents) {
++        ClaimStatus status, Long number, Long settledDueCents, String openedBy) {
+ 
+     /** The same claim in another status. */
+     public Claim withStatus(ClaimStatus next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents);
++        return new Claim(id, sheetId, personId, amountCents, date, note, next, number, settledDueCents, openedBy);
+     }
+ 
+     /** The same claim with another number (null for none). */
+     public Claim withNumber(Long next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, next, settledDueCents, openedBy);
+     }
+ 
+     /** The same claim with another fixed due (null for none). */
+     public Claim withSettledDue(Long next) {
+-        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next);
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, next, openedBy);
++    }
++
++    /** The same claim opened by another user (null for none). */
++    public Claim withOpenedBy(String next) {
++        return new Claim(id, sheetId, personId, amountCents, date, note, status, number, settledDueCents, next);
+     }
+ 
+     /** Cents as money with two decimals, e.g. "12.50". */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 5831a77f1..8a822e45f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents";
++    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents, opened_by";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -27,7 +27,8 @@ public class ClaimRepository {
+         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
+                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
+                 ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class),
+-                rs.getObject("settled_due_cents", Long.class));
++                rs.getObject("settled_due_cents", Long.class),
++                rs.getString("opened_by"));
+     }
+ 
+     /** The sheet's claims, newest first. */
+@@ -57,7 +58,7 @@ public class ClaimRepository {
+             ps.setString(5, note);
+             return ps;
+         }, keys);
+-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null);
++        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null, null);
+     }
+ 
+     /** Changes a claim's amount, date and note. */
+@@ -88,6 +89,11 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET settled_due_cents = ? WHERE id = ?", dueCents, id);
+     }
+ 
++    /** Records the user who opened a claim. */
++    public void setOpenedBy(long id, String user) {
++        jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ?", user, id);
++    }
++
+     /** Clears a claim's number (it is not given to anyone else). */
+     public void clearNumber(long id) {
+         jdbc.update("UPDATE claim SET claim_number = NULL WHERE id = ?", id);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 56767b3b8..551a29db1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -2,15 +2,17 @@ package net.officefloor.hq.app.claim;
+ 
+ /**
+  * A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, the status, the number
+- * ("" when none) and the due fixed when it was settled ("" when none, so the screen works it out live).
++ * ("" when none) and the due fixed when it was settled ("" when none, so the screen works it out live)
++ * and who opened it ("" when never opened).
+  */
+ public record ClaimResponse(String id, String personId, String amount, String date, String note,
+-        String status, String number, String settledDue) {
++        String status, String number, String settledDue, String openedBy) {
+     public static ClaimResponse from(Claim c) {
+         return new ClaimResponse(String.valueOf(c.id()), String.valueOf(c.personId()),
+                 Claim.money(c.amountCents()),
+                 c.date().toString(), c.note(), c.status().name(),
+                 c.number() == null ? "" : String.valueOf(c.number()),
+-                c.settledDueCents() == null ? "" : Claim.money(c.settledDueCents()));
++                c.settledDueCents() == null ? "" : Claim.money(c.settledDueCents()),
++                c.openedBy() == null ? "" : c.openedBy());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+index 9f0dd76fa..25afbb5d1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/OpenClaim.java
+@@ -1,14 +1,19 @@
+ package net.officefloor.hq.app.claim;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Moves the claim to OPEN, refusing it when its status does not allow, and gives it the sheet's next
+- * number; the claim as it now is goes on.
++ * Moves the claim to OPEN, refusing it when its status does not allow, gives it the sheet's next number and
++ * records the signed-in user as the one who opened it; the claim as it now is goes on.
+  */
+ public class OpenClaim {
+-    public Claim apply(@Val Claim claim, ClaimRepository repository) throws InvalidClaimStatusException {
++    public Claim apply(@Val Claim claim, ClaimRepository repository, HttpServletRequest request)
++            throws InvalidClaimStatusException {
+         Claim opened = ClaimStatusChange.to(claim, ClaimStatus.OPEN, repository);
+-        return opened.withNumber(repository.assignNextNumber(opened.sheetId(), opened.id()));
++        String user = AuditLine.user(request);
++        repository.setOpenedBy(opened.id(), user);
++        return opened.withNumber(repository.assignNextNumber(opened.sheetId(), opened.id())).withOpenedBy(user);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+index f02a4487e..1c31c0986 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleClaim.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.claim;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.AuditLine;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rate.Rate;
+@@ -9,10 +11,15 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Moves the claim to SETTLED, refusing it when its status does not allow, and fixes its due at its person's
+  * grade's rate in force on its date (none when the grade has no rate); the claim as it now is goes on.
++ * The user who opened the claim may not settle it (four eyes): that is refused and nothing changes.
+  */
+ public class SettleClaim {
+     public Claim apply(@Val Claim claim, ClaimRepository repository, PersonRepository people,
+-            RateRepository rates) throws InvalidClaimStatusException {
++            RateRepository rates, HttpServletRequest request) throws InvalidClaimStatusException {
++        if (claim.status() == ClaimStatus.OPEN && claim.openedBy() != null
++                && claim.openedBy().equals(AuditLine.user(request))) {
++            throw new InvalidClaimStatusException("The user who opened a claim cannot settle it.");
++        }
+         Claim settled = ClaimStatusChange.to(claim, ClaimStatus.SETTLED, repository);
+         Person person = people.find(claim.sheetId(), claim.personId());
+         Long due = person == null ? null : Rate.inForce(rates.list(claim.sheetId()), person.grade(), claim.date())
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 000000000..70a03fe40
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,3 @@
++-- The user who opened the claim (moved it to OPEN); NULL while it has never been opened.
++-- That user may not settle it (four eyes).
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(100);
