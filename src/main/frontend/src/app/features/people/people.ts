@@ -406,7 +406,23 @@ type SortKey = (typeof SORT_KEYS)[number];
                 </button>
               </td>
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
-              <td data-testid="person-grade">{{ gradeShown(p) }}</td>
+              <td>
+                <span data-testid="person-grade">{{ gradeShown(p) }}</span>
+                <label [for]="'person-inline-grade-' + p.id" class="visually-hidden">Grade for {{ p.name }}</label>
+                <select
+                  #inlineGradeSelect
+                  [id]="'person-inline-grade-' + p.id"
+                  data-testid="person-inline-grade"
+                  (change)="clearRowError(p.id)"
+                >
+                  @for (g of grades; track g) {
+                    <option [value]="g" [selected]="g === gradeShown(p)">{{ g }}</option>
+                  }
+                </select>
+                <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p, inlineGradeSelect.value)">
+                  Save grade<span class="visually-hidden"> for {{ p.name }}</span>
+                </button>
+              </td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
               <td data-testid="person-tags">{{ tagList(p).join(', ') }}</td>
@@ -1515,6 +1531,45 @@ export class People {
   private readonly retiring = new Set<number>();
 
   /** Retire a person from a date (blank: the sheet's today). */
+  /** Save the grade chosen on the person's row from the sheet's today, as the person form would. */
+  protected saveInlineGrade(p: Person, grade: string): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.inlineGrading.has(p.id)) return;
+    this.inlineGrading.add(p.id);
+    const input = {
+      name: p.name,
+      grade,
+      gradeFrom: '',
+      terms: p.terms === null || p.terms === undefined ? '' : String(p.terms),
+      contact: p.contact ?? '',
+      tags: tagList(p).join(', '),
+      version: p.version,
+    };
+    this.api.update(sheet, p.id, input).subscribe({
+      next: (person) => {
+        this.inlineGrading.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        if (this.editingId() === person.id) this.editingVersion = person.version;
+      },
+      error: (e: unknown) => {
+        this.inlineGrading.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        const current = conflictCurrent(e);
+        if (current) this.people.update((list) => list.map((x) => (x.id === current.id ? current : x)));
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+  /** People whose row grade save is waiting for its answer: a second press is ignored until it comes. */
+  private readonly inlineGrading = new Set<number>();
+
   protected retire(p: Person, from: string): void {
     this.rowError.set(null);
     this.patronError.set(null);
