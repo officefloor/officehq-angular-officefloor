@@ -302,6 +302,17 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-split" (click)="split(c)">
               Split<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-settle-part-amount-' + c.id">Settle part amount</label>
+            <input
+              [id]="'claim-settle-part-amount-' + c.id"
+              data-testid="claim-settle-part-amount"
+              inputmode="decimal"
+              [value]="settlePartAmounts()[c.id] ?? ''"
+              (input)="setSettlePartAmount(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-settle-part" (click)="settlePart(c)">
+              Settle part<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
               [id]="'claim-reject-reason-' + c.id"
@@ -411,6 +422,8 @@ export class PersonClaims implements OnInit {
   protected readonly redates = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
+  /** The amount typed to part-settle off each claim, by claim id. */
+  protected readonly settlePartAmounts = signal<Record<number, string>>({});
   /** The person each claim is to be moved to (a person id), by claim id. */
   protected readonly reassignTo = signal<Record<number, string>>({});
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
@@ -554,6 +567,38 @@ export class PersonClaims implements OnInit {
   protected setSplitAmount(id: number, amount: string): void {
     this.splitAmounts.update((d) => ({ ...d, [id]: amount }));
     if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  protected setSettlePartAmount(id: number, amount: string): void {
+    this.settlePartAmounts.update((d) => ({ ...d, [id]: amount }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Part-settle an OPEN claim: split the amount typed for it off and settle the new claim; all or nothing on the server. */
+  protected settlePart(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.settlePartAmounts()[c.id] ?? '').trim();
+    if (!amount) {
+      this.actionError.set({ id: c.id, text: 'Enter the amount to settle off the claim.' });
+      return;
+    }
+    this.api.settlePart(sheet, c.id, amount).subscribe({
+      next: (r) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.settlePartAmounts.update((d) => ({ ...d, [c.id]: '' }));
+        this.saved.emit(r.claim);
+        this.saved.emit(r.split);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
   }
 
   /** Split the amount typed for it off an OPEN claim; the server refuses any other claim, a bad amount, a closed period or a role that may not open. */

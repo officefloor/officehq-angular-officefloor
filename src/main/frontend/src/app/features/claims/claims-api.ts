@@ -335,6 +335,11 @@ export class ClaimsApi {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/defer`, { until });
   }
 
+  /** Part-settle an OPEN claim: split the amount off it and settle the new claim at once. */
+  settlePart(sheetId: string, id: number, amount: string): Observable<SplitResult> {
+    return this.http.post<SplitResult>(`${this.sheet(sheetId)}/claims/${id}/settle-part`, { amount });
+  }
+
   /** Split an amount off an OPEN claim into a new OPEN claim. */
   split(sheetId: string, id: number, amount: string): Observable<SplitResult> {
     return this.http.post<SplitResult>(`${this.sheet(sheetId)}/claims/${id}/split`, { amount });

@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: settlePart
+settlePart:
+  class: net.officefloor.hq.app.claim.SettlePartClaim
+  govern: [ transaction ]

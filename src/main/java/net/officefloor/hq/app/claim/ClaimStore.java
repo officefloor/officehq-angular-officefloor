@@ -113,8 +113,21 @@ public class ClaimStore {
         return changeStatus(sheetId, id, transition, user, true).made();
     }
 
+    /**
+     * Settle the claim just split off another by a part-settle: exactly as a settle (PENDING for a clerk above
+     * the clerk limit), except that the four-eyes rules and the proof rule were judged on the original claim.
+     */
+    public Changed settleSplitOff(String sheetId, long id, String user) throws InvalidSheetRequestException {
+        return changeStatus(sheetId, id, ClaimStatus.transition("settle"), user, false, true);
+    }
+
     private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
             boolean checkOnly) throws InvalidSheetRequestException {
+        return changeStatus(sheetId, id, transition, user, checkOnly, false);
+    }
+
+    private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
+            boolean checkOnly, boolean judgedOnOriginal) throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
                 ClaimStore::row, id, sheetId);
         if (found.isEmpty()) {
@@ -161,10 +174,10 @@ public class ClaimStore {
         if (approving && user.equals(claim.openedBy())) {
             throw new InvalidSheetRequestException("The user who opened a claim cannot approve it.");
         }
-        if (ClaimStatus.SETTLED.equals(transition.to()) && !approving && user.equals(claim.openedBy())) {
+        if (ClaimStatus.SETTLED.equals(transition.to()) && !approving && !judgedOnOriginal && user.equals(claim.openedBy())) {
             throw new InvalidSheetRequestException("The user who opened a claim cannot settle it.");
         }
-        if (ClaimStatus.SETTLED.equals(transition.to()) && user.equals(editedBy(sheetId, id))) {
+        if (ClaimStatus.SETTLED.equals(transition.to()) && !judgedOnOriginal && user.equals(editedBy(sheetId, id))) {
             throw new InvalidSheetRequestException("The user who last edited a claim cannot "
                     + (approving ? "approve" : "settle") + " it.");
         }
@@ -205,6 +218,9 @@ public class ClaimStore {
             java.time.LocalDate claimDate = java.time.LocalDate.parse(claim.date());
             java.math.BigDecimal threshold = settings.proofThresholdOf(sheetId,
                     gradeOn(sheetId, claim.personId(), claimDate), claimDate);
+            if (judgedOnOriginal) {
+                threshold = null; // the proof rule was judged on the claim it was split off
+            }
             if (threshold != null && settledDue != null && settledDue.compareTo(threshold) > 0 && claim.proofs() == 0) {
                 throw new InvalidSheetRequestException("This claim's due (" + settledDue.setScale(2).toPlainString()
                         + ") is above the proof threshold (" + threshold.toPlainString()
@@ -1062,6 +1078,12 @@ public class ClaimStore {
      * Refused (nothing written) when there is no such claim, it is not OPEN or is deferred, the amount is not
      * more than 0 and less than its amount, or the user's role may not open a claim.
      */
+    /** The due-by a claim split off the claim now takes: its date plus the terms in force on the sheet's today. */
+    public java.time.LocalDate splitDueBy(String sheetId, Claim claim) {
+        int terms = termsOn(sheetId, claim.personId(), sheets.today(sheetId));
+        return businessDaysAfter(sheetId, java.time.LocalDate.parse(claim.date()), terms);
+    }
+
     public Split split(String sheetId, long id, java.math.BigDecimal amount, String user)
             throws InvalidSheetRequestException {
         List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
@@ -1095,7 +1117,7 @@ public class ClaimStore {
         }
         java.time.LocalDate date = java.time.LocalDate.parse(claim.date());
         int terms = termsOn(sheetId, claim.personId(), sheets.today(sheetId)); // created now: today's terms
-        java.time.LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
+        java.time.LocalDate dueBy = splitDueBy(sheetId, claim);
         String number = nextNumber(sheetId, dueBy);
         boolean lateEntry = inSoftClosed(sheetId, dueBy);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
