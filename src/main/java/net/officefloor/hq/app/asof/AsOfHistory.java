@@ -92,7 +92,7 @@ public class AsOfHistory {
             return tx.execute(status -> {
                 status.setRollbackOnly();
                 // the parent sheets whose rates fill in are shown as they stood at the end of that date too
-                List<String> lineage = net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, sheetId,
+                List<String> lineage = net.officefloor.hq.app.settings.SettingsStore.rateLineage(jdbc, sheetId,
                         net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS);
                 for (String id : lineage) {
                     if (id.equals(sheetId) || sheets.exists(id)) {
@@ -122,7 +122,7 @@ public class AsOfHistory {
         all.add(sheetId);
         all.addAll(others);
         for (String id : List.copyOf(all)) {
-            for (String up : net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, id,
+            for (String up : net.officefloor.hq.app.settings.SettingsStore.rateLineage(jdbc, id,
                     net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
                 if (up.equals(sheetId) || sheets.exists(up)) {
                     all.add(up);

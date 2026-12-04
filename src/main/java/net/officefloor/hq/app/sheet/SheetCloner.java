@@ -16,7 +16,8 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 
 /**
- * Clones a sheet to a never used id. The clone gets the sheet's today, settings (and parent), roles, rates,
+ * Clones a sheet to a never used id; the clone remembers it as its source (whose rates fill in
+ * where neither the clone nor its parents has one in force). The clone gets the sheet's today, settings (and parent), roles, rates,
  * holidays, void reasons, templates, tags used, people (grades, terms, contacts, aliases, holds, retirements,
  * patrons, in the same list order), pools, crews, periods (all open, no fixed figures) and claims (status, frozen
  * figures, dates, notes, references, tags, proofs, logs, comments and void reasons). No statements are copied:
@@ -48,7 +49,8 @@ public class SheetCloner {
         // the clone before its first change was empty, as every change to a sheet keeps it
         history.beforeChange(to);
         jdbc.update("UPDATE sheet SET parent = (SELECT s.parent FROM sheet s WHERE s.id = ?),"
-                + " last_batch = (SELECT s.last_batch FROM sheet s WHERE s.id = ?) WHERE id = ?", from, from, to);
+                + " last_batch = (SELECT s.last_batch FROM sheet s WHERE s.id = ?), cloned_from = ? WHERE id = ?",
+                from, from, from, to);
 
         copy("sheet_setting", "setting_key, setting_value", from, to);
         copy("sheet_setting_dated", "setting_key, from_date, setting_value", from, to);

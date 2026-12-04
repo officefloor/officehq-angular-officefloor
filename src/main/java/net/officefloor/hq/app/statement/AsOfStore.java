@@ -107,7 +107,7 @@ public class AsOfStore {
             return null;
         }
         // the sheet's own rate, else its parent's, then the parent's parent, up so many levels
-        for (String level : SettingsStore.lineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
+        for (String level : SettingsStore.rateLineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
             BigDecimal rate = ownRateOn(level, grade, date, asOf, addedSeq);
             if (rate != null) {
                 return rate;

@@ -524,6 +524,31 @@ public class SettingsStore {
         return chain;
     }
 
+    /** The sheet this sheet was cloned from; null when it is not a clone. */
+    public static String sourceOf(JdbcTemplate jdbc, String sheetId) {
+        List<String> found = jdbc.query("SELECT cloned_from FROM sheet WHERE id = ?", (rs, i) -> rs.getString(1), sheetId);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /**
+     * The sheets whose rates apply, nearest first: the sheet and its ancestors (at most {@code levels}), then
+     * the sheet it was cloned from and so on up that sheet's parents and source; each sheet once.
+     */
+    public static List<String> rateLineage(JdbcTemplate jdbc, String sheetId, int levels) {
+        List<String> chain = new java.util.ArrayList<>();
+        String at = sheetId;
+        while (at != null && !chain.contains(at)) {
+            for (String s : lineage(jdbc, at, levels)) {
+                if (!chain.contains(s)) {
+                    chain.add(s);
+                }
+            }
+            at = sourceOf(jdbc, at);
+        }
+        return chain;
+    }
+
     /**
      * The sheets of the tree the sheet is in: its top-most ancestor and every sheet below it, in id order
      * (just the sheet when it has no parent and no child).

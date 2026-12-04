@@ -156,9 +156,9 @@ public class RateStore {
     /** How many parent sheets up a grade's rate is looked for when a sheet has none in force. */
     public static final int PARENT_LEVELS = 3;
 
-    /** The sheet then its parent sheets whose rates apply, nearest first. */
+    /** The sheet then its parent sheets whose rates apply, then the sheet it was cloned from (and so on), nearest first. */
     public List<String> lineage(String sheetId) {
-        return net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, sheetId, PARENT_LEVELS);
+        return net.officefloor.hq.app.settings.SettingsStore.rateLineage(jdbc, sheetId, PARENT_LEVELS);
     }
 
     /**
