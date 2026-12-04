@@ -1,0 +1,368 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 59bc21d68..b0a7bcd25 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -55,6 +55,8 @@ export interface Claim {
+   addedSeq?: number;
+   /** Whether a steward waived the claim's late charge: from then on it bears none. */
+   waived?: boolean;
++  /** The user a steward assigned the claim's review to; null when none. */
++  reviewAssignee?: string | null;
+   /** Whether the claim itself is held: while not bound by a statement it counts in no live total, as a held person's claims. */
+   held?: boolean;
+   /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
+@@ -328,6 +330,11 @@ export class ClaimsApi {
+     return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/waive`, {});
+   }
+ 
++  /** Assign a REVIEW claim's review to a user (a steward only). */
++  assignReview(sheetId: string, id: number, user: string): Observable<Claim> {
++    return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/review-assignee`, { user });
++  }
++
+   /** Hold an OPEN or PENDING claim, or release it when held. */
+   hold(sheetId: string, id: number): Observable<Claim> {
+     return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/hold`, {});
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 194cbbc07..00291bb4e 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -136,6 +136,7 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
+             <span>Held: <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
+             <span>Shared with: <span data-testid="claim-shares">{{ sharesOf(c) }}</span></span>
+             <span>Waived: <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
++            <span>Review assigned to: <span data-testid="claim-review-assigned">{{ c.reviewAssignee ?? '' }}</span></span>
+             <span>Review late: <span data-testid="claim-review-late">{{ reviewLateOf(c) ? 'yes' : 'no' }}</span></span>
+             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
+             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
+@@ -291,6 +292,16 @@ import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAg
+             <button type="button" data-testid="claim-defer" (click)="defer(c)">
+               Defer<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
++            <label [for]="'claim-review-user-' + c.id">Assign review to</label>
++            <input
++              [id]="'claim-review-user-' + c.id"
++              data-testid="claim-review-user"
++              [value]="reviewUsers()[c.id] ?? ''"
++              (input)="setReviewUser(c.id, asValue($event))"
++            />
++            <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)">
++              Assign review<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
+             <label [for]="'claim-date-new-' + c.id">New date (yyyy-mm-dd)</label>
+             <input
+               [id]="'claim-date-new-' + c.id"
+@@ -457,6 +468,8 @@ export class PersonClaims implements OnInit {
+   protected readonly commentTexts = signal<Record<number, string>>({});
+   /** The new date typed to re-date each claim to, by claim id. */
+   protected readonly redates = signal<Record<number, string>>({});
++  /** The user typed to assign each claim's review to, by claim id. */
++  protected readonly reviewUsers = signal<Record<number, string>>({});
+   /** The amount typed to split off each claim, by claim id. */
+   protected readonly splitAmounts = signal<Record<number, string>>({});
+   /** The amount typed to part-settle off each claim, by claim id. */
+@@ -593,6 +606,37 @@ export class PersonClaims implements OnInit {
+     });
+   }
+ 
++  protected setReviewUser(id: number, user: string): void {
++    this.reviewUsers.update((d) => ({ ...d, [id]: user }));
++    if (this.actionError()?.id === id) this.actionError.set(null);
++  }
++
++  /** Assign a REVIEW claim's review to a user; the server refuses anyone but a steward, a blank user or another status. */
++  protected assignReview(c: Claim): void {
++    this.actionError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
++      return;
++    }
++    const user = (this.reviewUsers()[c.id] ?? '').trim();
++    if (!user) {
++      this.actionError.set({ id: c.id, text: 'Enter the user to assign the review to.' });
++      return;
++    }
++    this.api.assignReview(sheet, c.id, user).subscribe({
++      next: (claim) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.reviewUsers.update((d) => ({ ...d, [c.id]: '' }));
++        this.saved.emit(claim);
++      },
++      error: (e: unknown) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.actionError.set({ id: c.id, text: errorText(e) });
++      },
++    });
++  }
++
+   protected setRedate(id: number, date: string): void {
+     this.redates.update((d) => ({ ...d, [id]: date }));
+     if (this.actionError()?.id === id) this.actionError.set(null);
+diff --git a/src/main/frontend/src/app/features/header/sheet-header.ts b/src/main/frontend/src/app/features/header/sheet-header.ts
+index 86496510d..dead90f4f 100644
+--- a/src/main/frontend/src/app/features/header/sheet-header.ts
++++ b/src/main/frontend/src/app/features/header/sheet-header.ts
+@@ -28,6 +28,8 @@ export interface StatusCount {
+         <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
+         <dt>My crew due total</dt>
+         <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
++        <dt>My reviews</dt>
++        <dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd>
+       </dl>
+     </header>
+   `,
+@@ -54,4 +56,6 @@ export class SheetHeader {
+   readonly myOverdueTotal = input.required<string>();
+   /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
+   readonly myCrewDueTotal = input.required<string>();
++  /** How many REVIEW claims are assigned to the signed-in user. */
++  readonly myReviewsCount = input.required<number>();
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bd2dae5a6..ef361167f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -50,6 +50,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+       [myDueTotal]="myFigures().due"
+       [myOverdueTotal]="myFigures().overdue"
+       [myCrewDueTotal]="myCrewDueTotal()"
++      [myReviewsCount]="myReviewsCount()"
+     />
+     <app-settings />
+     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+@@ -1734,6 +1735,13 @@ export class People {
+ 
+   private readonly crewsApi = inject(CrewsApi);
+ 
++  /** How many REVIEW claims a steward assigned to the signed-in user. */
++  protected readonly myReviewsCount = computed(() => {
++    const me = (this.session.user() ?? '').trim();
++    if (!me) return 0;
++    return this.claims().filter((c) => c.status === 'REVIEW' && c.reviewAssignee === me).length;
++  });
++
+   /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
+   protected readonly myCrewDueTotal = computed(() => {
+     const me = this.myPerson();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AssignReview.java b/src/main/java/net/officefloor/hq/app/claim/AssignReview.java
+new file mode 100644
+index 000000000..9f2db3cfc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/AssignReview.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * PUT /api/sheets/{sheetId}/claims/{claimId}/review-assignee: a steward assigns a REVIEW claim's review to a
++ * user, audits it (REVIEW_ASSIGNED naming the claim, ending user=&lt;user&gt;) and answers with it. Refused,
++ * writing nothing, for anyone but a steward, a blank user, or a claim of any other status.
++ */
++public class AssignReview {
++    public void assign(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @RequestBody ReviewAssignRequest request, ClaimStore store, SettingsStore settings,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
++            ObjectResponse<Claim> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
++        String by = SignedInUser.name(user);
++        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
++            throw new InvalidSheetRequestException("Only a steward can assign a claim's review.");
++        }
++        Claim after = store.assignReview(sheet, id, request == null ? null : request.user());
++        audit.record("REVIEW_ASSIGNED sheet=" + sheet + " by=" + by + " person="
++                + store.personName(sheet, after.personId()) + " amount=" + after.amount() + " date=" + after.date()
++                + (after.number() != null ? " number=" + after.number() : "")
++                + " user=" + after.reviewAssignee());
++        response.send(after);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index f8d383c67..f94bc4092 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -23,7 +23,8 @@ package net.officefloor.hq.app.claim;
+  * (a forward-only rate applies only to claims added after it was saved); waived: whether a steward waived its
+  * late charge (a waived claim bears no late charge from then on); proofPhotos: how many of its proofs are of
+  * kind photo (the rest are receipts); held: whether the claim itself is held (a held claim still counts in every
+- * total); shares: the people it is shared with and their share percents, in the order they were added.
++ * total); shares: the people it is shared with and their share percents, in the order they were added;
++ * reviewAssignee: the user a steward assigned its review to, null when none.
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+         String number, String due, String openedBy,
+@@ -31,7 +32,19 @@ public record Claim(long id, long personId, String amount, String date, String n
+         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
+         boolean lateEntry, String remindedOn, String ref, String tags,
+         java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq, boolean waived,
+-        int proofPhotos, boolean held, java.util.List<ClaimShare> shares) {
++        int proofPhotos, boolean held, java.util.List<ClaimShare> shares, String reviewAssignee) {
++
++    public Claim(long id, long personId, String amount, String date, String note, String status,
++            String number, String due, String openedBy,
++            boolean stated, String statedDue, String corrects, long listed, String dueBy,
++            String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
++            boolean lateEntry, String remindedOn, String ref, String tags,
++            java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq, boolean waived,
++            int proofPhotos, boolean held, java.util.List<ClaimShare> shares) {
++        this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, listed,
++                dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch,
++                lines, addedSeq, waived, proofPhotos, held, shares, null);
++    }
+ 
+     public Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String due, String openedBy,
+@@ -93,31 +106,37 @@ public record Claim(long id, long personId, String amount, String date, String n
+     /** This claim with the given status log. */
+     public Claim withLog(java.util.List<String> logged) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, held, shares);
++                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, held, shares, reviewAssignee);
+     }
+ 
+     /** This claim with the given waived flag. */
+     public Claim withWaived(boolean isWaived) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, isWaived, proofPhotos, held, shares);
++                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, isWaived, proofPhotos, held, shares, reviewAssignee);
+     }
+ 
+     /** This claim with the given count of photo proofs (the rest of its proofs are receipts). */
+     public Claim withProofPhotos(int photos) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, photos, held, shares);
++                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, photos, held, shares, reviewAssignee);
+     }
+ 
+     /** This claim with the given held flag. */
+     public Claim withHeld(boolean isHeld) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, isHeld, shares);
++                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, isHeld, shares, reviewAssignee);
+     }
+ 
+     /** This claim with the given shares (its holders, in the order they were added). */
+     public Claim withShares(java.util.List<ClaimShare> holders) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, held, holders);
++                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, held, holders, reviewAssignee);
++    }
++
++    /** This claim with the given review assignee (null: none). */
++    public Claim withReviewAssignee(String assignee) {
++        return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
++                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived, proofPhotos, held, shares, assignee);
+     }
+ 
+     /** How many of its proofs are receipts (every proof not a photo). */
+@@ -128,13 +147,13 @@ public record Claim(long id, long personId, String amount, String date, String n
+     /** This claim with the given comments. */
+     public Claim withComments(java.util.List<String> written) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines, addedSeq, waived, proofPhotos, held, shares);
++                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines, addedSeq, waived, proofPhotos, held, shares, reviewAssignee);
+     }
+ 
+     /** This claim with the given lines. */
+     public Claim withLines(java.util.List<String> added) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added, addedSeq, waived, proofPhotos, held, shares);
++                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added, addedSeq, waived, proofPhotos, held, shares, reviewAssignee);
+     }
+ 
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 43744b8b0..698161a6e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -37,7 +37,7 @@ public class ClaimStore {
+                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
+     }
+ 
+-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq, waived, proof_photos, held";
++    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq, waived, proof_photos, held, review_assignee";
+ 
+     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+@@ -47,7 +47,7 @@ public class ClaimStore {
+                 rs.getDate(14).toLocalDate().toString(),
+                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
+                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of(),
+-                (Integer) rs.getObject(22, Integer.class), rs.getLong(23)).withWaived(rs.getBoolean(24)).withProofPhotos(rs.getInt(25)).withHeld(rs.getBoolean(26));
++                (Integer) rs.getObject(22, Integer.class), rs.getLong(23)).withWaived(rs.getBoolean(24)).withProofPhotos(rs.getInt(25)).withHeld(rs.getBoolean(26)).withReviewAssignee(rs.getString(27));
+     }
+ 
+     /** The claims with their status logs attached (read in one query for the sheet). */
+@@ -573,6 +573,31 @@ public class ClaimStore {
+         return find(sheetId, id);
+     }
+ 
++    /**
++     * Assign a REVIEW claim's review to a user (trimmed, not blank). Refused (nothing written) when there is no
++     * such claim, the user is blank, or the claim is of any other status. Answers with the claim now.
++     */
++    public Claim assignReview(String sheetId, long id, String user) throws InvalidSheetRequestException {
++        String assignee = user == null ? "" : user.trim();
++        if (assignee.isEmpty()) {
++            throw new InvalidSheetRequestException("Enter the user to assign the review to.");
++        }
++        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
++                ClaimStore::row, id, sheetId);
++        if (found.isEmpty()) {
++            throw new InvalidSheetRequestException(NO_CLAIM);
++        }
++        if (!ClaimStatus.REVIEW.equals(found.get(0).status())) {
++            throw new InvalidSheetRequestException("Only a claim in review can have its review assigned.");
++        }
++        int n = jdbc.update("UPDATE claim SET review_assignee = ? WHERE id = ? AND sheet_id = ? AND status = ?",
++                assignee, id, sheetId, ClaimStatus.REVIEW);
++        if (n != 1) {
++            throw new InvalidSheetRequestException("This claim's review cannot be assigned.");
++        }
++        return find(sheetId, id);
++    }
++
+     /**
+      * Share a claim with another person on the sheet: they hold the given percent (two decimals, more than
+      * 0.00) of its due. Refused (nothing written) when there is no such claim, it is SETTLED, VOID or DELETED,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReviewAssignRequest.java b/src/main/java/net/officefloor/hq/app/claim/ReviewAssignRequest.java
+new file mode 100644
+index 000000000..da8578346
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ReviewAssignRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** The body of assigning a REVIEW claim's review: the user to assign it to. */
++public record ReviewAssignRequest(String user) {
++}
+diff --git a/src/main/resources/db/migration/V97__claim_review_assignee.sql b/src/main/resources/db/migration/V97__claim_review_assignee.sql
+new file mode 100644
+index 000000000..220a291f9
+--- /dev/null
++++ b/src/main/resources/db/migration/V97__claim_review_assignee.sql
+@@ -0,0 +1,2 @@
++-- A steward may assign a REVIEW claim's review to a user: review_assignee names them (null: none).
++ALTER TABLE claim ADD COLUMN review_assignee VARCHAR(200);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assignee.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assignee.PUT.yml
+new file mode 100644
+index 000000000..df5cc8fb4
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assignee.PUT.yml
+@@ -0,0 +1,6 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: assign
++assign:
++  class: net.officefloor.hq.app.claim.AssignReview
++  govern: [ transaction ]
