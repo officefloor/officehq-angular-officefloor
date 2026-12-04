@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { csvField, downloadCsv } from '../../core/csv';
-import { Consolidated, GRADES, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
+import { Consolidated, GRADES, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
 import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonPlans, PlanGenerate } from '../plans/plans';
@@ -1468,6 +1468,10 @@ export class People {
 
   /** Download everyone (retired included), in list order, as CSV: name, grade today, retired-from, due-total. */
   protected exportPeople(): void {
+    this.session.whenRead([PEOPLE_READ], () => this.downloadPeople());
+  }
+
+  private downloadPeople(): void {
     const due = this.dueCentsById();
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of this.people()) {
@@ -1483,6 +1487,10 @@ export class People {
    * order (retired included), each person's claims oldest first, figures as the screen shows them.
    */
   protected exportClaims(): void {
+    this.session.whenRead([PEOPLE_READ], () => this.downloadClaims());
+  }
+
+  private downloadClaims(): void {
     const floor = this.session.floorOn();
     const late = this.session.late();
     const lines = ['person,number,date,amount,due,status,period'];
@@ -2080,6 +2088,7 @@ export class People {
 
   private reload(sheet: string): void {
     const seq = ++this.listSeq;
+    const load = untracked(() => this.session.loads());
     forkJoin({
       people: this.api.list(sheet),
       claims: this.claimsApi.list(sheet),
@@ -2100,9 +2109,11 @@ export class People {
         this.periods.set(periods);
         this.claims.set(claims);
         this.people.set(people);
+        this.session.markRead(PEOPLE_READ, load);
       },
       error: (e: unknown) => {
         if (seq === this.listSeq) this.error.set(errorText(e));
+        if (seq === this.listSeq) this.session.markRead(PEOPLE_READ, load);
       },
     });
   }

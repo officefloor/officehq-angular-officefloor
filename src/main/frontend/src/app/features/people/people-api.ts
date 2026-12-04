@@ -4,6 +4,9 @@ import { Observable } from 'rxjs';
 import { Claim, HoldSpan } from '../claims/claims-api';
 import { GradeFrom } from '../rates/rates-api';
 
+/** The key the people list's read of the sheet is marked by (see `Session.whenRead`). */
+export const PEOPLE_READ = 'people';
+
 export const GRADES = ['A', 'B', 'C'] as const;
 
 /** A person on a sheet as the server returns it. */

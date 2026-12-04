@@ -1,8 +1,8 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { csvField, downloadCsv } from '../../core/csv';
-import { Person } from '../people/people-api';
-import { Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
+import { PEOPLE_READ, Person } from '../people/people-api';
+import { POOLS_READ, Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
 import { formatCents, heldOnIds, inDates, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
 import { validFrom } from '../rates/rates-api';
 
@@ -231,6 +231,10 @@ export class Pools {
    * member as pool:<name>, the cut as shown (empty when none).
    */
   protected exportPools(): void {
+    this.session.whenRead([POOLS_READ, PEOPLE_READ], () => this.downloadPools());
+  }
+
+  private downloadPools(): void {
     const lines = ['pool,member,share,cut'];
     for (const v of this.views()) {
       for (const m of v.pool.members) {

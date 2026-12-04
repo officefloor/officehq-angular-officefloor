@@ -1,4 +1,4 @@
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { Session } from '../../core/session';
@@ -26,6 +26,9 @@ export interface Pool {
   name: string;
   members: PoolMember[];
 }
+
+/** The key the pools' read of the sheet is marked by (see `Session.whenRead`). */
+export const POOLS_READ = 'pools';
 
 /** The sheet's pools (in the order added), re-read on every sheet load. */
 @Injectable({ providedIn: 'root' })
@@ -55,11 +58,16 @@ export class PoolsApi {
     const sheet = this.session.sheetId();
     const seq = ++this.seq;
     if (!sheet) return;
+    const load = untracked(() => this.session.loads());
+    const done = () => {
+      if (this.session.sheetId() === sheet) this.session.markRead(POOLS_READ, load);
+    };
     this.http.get<Pool[]>(`${this.base(sheet)}/pools`).subscribe({
       next: (list) => {
         if (seq === this.seq && this.session.sheetId() === sheet) this.state.set(list);
+        done();
       },
-      error: () => undefined,
+      error: () => done(),
     });
   }
 

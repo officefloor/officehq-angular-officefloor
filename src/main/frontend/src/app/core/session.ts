@@ -46,6 +46,11 @@ export class Session {
   private readonly datedState = signal<Record<string, DatedValue[]>>({});
   private readonly asOfState = signal<string | null>(null);
   private loadSeq = 0;
+  /** Whether a load of the sheet is in flight. */
+  private loading = false;
+  /** For each feature's read, the load (`loads()`) it last came back for. */
+  private readonly reads = new Map<string, number>();
+  private waiters: { keys: readonly string[]; run: () => void }[] = [];
 
   readonly user = this.userState.asReadonly();
   readonly sheetId = this.sheetState.asReadonly();
@@ -112,6 +117,7 @@ export class Session {
     const trimmed = id.trim();
     if (!trimmed) return of('Enter a sheet id.');
     const seq = ++this.loadSeq;
+    this.loading = true;
     this.todayState.set(null);
     this.archivedState.set(false);
     this.lastBatchState.set(null);
@@ -130,12 +136,47 @@ export class Session {
           this.localeState.set(mine.locale);
           this.hiddenColumnsState.set(new Set(cols.hidden));
           this.apply(sheet);
+          this.loading = false;
           this.loadsState.update((n) => n + 1);
         }
         return null;
       }),
-      catchError((e: unknown) => of(seq === this.loadSeq ? errorText(e) : null)),
+      catchError((e: unknown) => {
+        if (seq !== this.loadSeq) return of(null);
+        this.loading = false;
+        this.flushWaiters();
+        return of(errorText(e));
+      }),
     );
+  }
+
+  /** Note that a feature's read of the sheet has come back for the given load (`loads()` when it started). */
+  markRead(key: string, load: number): void {
+    this.reads.set(key, load);
+    this.flushWaiters();
+  }
+
+  /**
+   * Run once the sheet's load, and each named feature's read for it, have come back — so what runs (an export)
+   * works on the sheet as the screen now shows it (as of its as-of date while one is set), not on a stale read.
+   */
+  whenRead(keys: readonly string[], run: () => void): void {
+    if (this.readsDone(keys)) run();
+    else this.waiters.push({ keys, run });
+  }
+
+  private readsDone(keys: readonly string[]): boolean {
+    if (!this.sheetState()) return true;
+    if (this.loading) return false;
+    const load = this.loadsState();
+    return keys.every((k) => this.reads.get(k) === load);
+  }
+
+  private flushWaiters(): void {
+    const ready = this.waiters.filter((w) => this.readsDone(w.keys));
+    if (!ready.length) return;
+    this.waiters = this.waiters.filter((w) => !ready.includes(w));
+    ready.forEach((w) => w.run());
   }
 
   /** Show the sheet as of a date (null: as it is now), re-reading it. Emits null on success, else an error. */
