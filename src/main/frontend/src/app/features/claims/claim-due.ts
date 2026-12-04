@@ -127,7 +127,7 @@ export function personDueCents(
   late: LateTerms,
   holds: readonly HoldSpan[] = [],
 ): number | null {
-  const counted = claims.filter((c) => counts(c, heldBy(c, holds) || isDeferred(c, late.today)));
+  const counted = claims.filter((c) => counts(c, heldBy(c, holds), isDeferred(c, late.today)));
   const dues = counted.map((c) => claimDueCents(c, rates, grades, floorOn, late, claims));
   const gradeToday = gradeOn(grades, today);
   const rateToday = gradeToday === null ? null : rateOn(rates, gradeToday, today);
@@ -153,7 +153,7 @@ export function personSplitCents(
   let open = 0;
   let scored = 0;
   for (const c of claims) {
-    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
+    if (!counts(c, heldBy(c, holds), isDeferred(c, late.today))) continue;
     const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
     if (c.status === 'SETTLED') {
       settled += due;
@@ -216,7 +216,7 @@ export function personOverdue(
   let count = 0;
   let cents = 0;
   for (const c of claims) {
-    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today)) || !isOverdue(c, late, grades)) continue;
+    if (!counts(c, heldBy(c, holds), isDeferred(c, late.today)) || !isOverdue(c, late, grades)) continue;
     count++;
     cents += claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
   }
@@ -269,7 +269,7 @@ export function personAgedCents(
   const [ty, tm, td] = late.today.split('-').map(Number);
   const todayDay = toDayNumber(ty, tm, td);
   for (const c of claims) {
-    if (!isOpen(c) || !counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
+    if (!isOpen(c) || !counts(c, heldBy(c, holds), isDeferred(c, late.today))) continue;
     const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
     const [y, m, d] = c.date.split('-').map(Number);
     const age = todayDay - toDayNumber(y, m, d);
@@ -313,7 +313,7 @@ export function sharePartsByPerson(
   };
   for (const o of owners) {
     for (const c of o.claims) {
-      if (!c.shares?.length || !counts(c, heldBy(c, o.holds) || isDeferred(c, late.today))) continue;
+      if (!c.shares?.length || !counts(c, heldBy(c, o.holds), isDeferred(c, late.today))) continue;
       const due = claimDueCents(c, rates, o.grades, floorOn, late, o.claims);
       if (due === null) continue;
       const settled = c.status === 'SETTLED';

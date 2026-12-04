@@ -945,6 +945,10 @@ export class People {
   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
     return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
   }
+  /** Whether a claim counts in the live totals: not held (see heldClaim), and not deferred whatever its status. */
+  private countsLive(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
+    return counts(c, this.heldClaim(c, holds), isDeferred(c, this.session.today()));
+  }
   private readonly poolsApi = inject(PoolsApi);
   /** Each person's cut total in cents: their cuts across every pool they are a member of. */
   private readonly cutCents = computed(() => {
@@ -976,7 +980,8 @@ export class People {
   protected readonly claimedTotal = computed(() => {
     const today = this.session.today();
     const retired = new Set(this.people().filter((p) => this.retiredNow(p)).map((p) => p.id));
-    return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today)));
+    return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today),
+      (c) => isDeferred(c, today)));
   });
   /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
   protected readonly dueTotal = computed(() => formatCents(trimmedSum(this.dueFigures())));
@@ -1092,8 +1097,9 @@ export class People {
       // counted by the status the claim had at the end of the period's last day
       const status = statusAt(c, period.to);
       // a hold keeps out only claims open now: one settled or voided since is not held
-      const held = (isOpen(c) && heldBy(c, holds.get(c.personId) ?? [])) || isDeferred(c, this.session.today());
-      if (status === null || !counts({ ...c, status }, held)) continue;
+      const deferred = isDeferred(c, this.session.today());
+      const held = (isOpen(c) && heldBy(c, holds.get(c.personId) ?? [])) || deferred;
+      if (status === null || !counts({ ...c, status }, held, deferred)) continue;
       const cents = byPerson.get(c.personId) ?? new Map<string, number>();
       cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
       byPerson.set(c.personId, cents);
@@ -1173,7 +1179,7 @@ export class People {
     for (const c of this.claims()) {
       const period = periodOf(this.periods(), c.dueBy);
       const grades = gradesOf.get(c.personId);
-      if (period === null || grades === undefined || !counts(c, this.heldClaim(c, holds))) continue;
+      if (period === null || grades === undefined || !this.countsLive(c, holds)) continue;
       live.set(period.name, (live.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
     }
     return this.periods().map((period) => ({
@@ -1214,7 +1220,7 @@ export class People {
     const since = addDays(today, -29);
     const holds = this.holdsById();
     for (const c of this.claims()) {
-      if (isOpen(c) && counts(c, this.heldClaim(c, holds)) && c.date >= since && c.date <= today) ids.add(c.personId);
+      if (isOpen(c) && this.countsLive(c, holds) && c.date >= since && c.date <= today) ids.add(c.personId);
     }
     return ids;
   });
@@ -1250,7 +1256,7 @@ export class People {
     const late = this.session.late();
     for (const c of this.claims()) {
       const tags = new Set([...tagList(c), ...(personTags.get(c.personId) ?? [])]);
-      if (tags.size === 0 || !counts(c, this.heldClaim(c, holds))) continue;
+      if (tags.size === 0 || !this.countsLive(c, holds)) continue;
       const due = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
       for (const t of tags) cents.set(t, (cents.get(t) ?? 0) + due);
     }
@@ -1266,7 +1272,7 @@ export class People {
     for (const c of this.claims()) {
       const month = c.date.slice(0, 7);
       if (!cents.has(month)) cents.set(month, 0);
-      if (!counts(c, this.heldClaim(c, holds))) continue;
+      if (!this.countsLive(c, holds)) continue;
       const due = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
       cents.set(month, (cents.get(month) ?? 0) + due);
     }

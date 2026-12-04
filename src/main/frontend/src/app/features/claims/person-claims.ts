@@ -516,7 +516,8 @@ export class PersonClaims implements OnInit {
   }
 
   protected readonly claimed = computed(() =>
-    formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, this.retired(), this.session.today()))),
+    formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, this.retired(), this.session.today()),
+      (c) => isDeferred(c, this.session.today()))),
   );
 
   /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */

@@ -358,7 +358,8 @@ public class ClaimStore {
 
     /**
      * Defer an OPEN claim on the sheet to a date after the sheet's today: until then it counts in no total,
-     * is not overdue, cannot be settled and is not bound by a statement. Refused (nothing written) when
+     * is not overdue, cannot be settled and is not bound by a statement — but one a statement binds now
+     * stays counted (and can be settled) until the binding ends (see {@link Claim#deferredOn}). Refused (nothing written) when
      * there is no such claim, it is not OPEN, or the date is not after the sheet's today.
      */
     public Deferred defer(String sheetId, long id, java.time.LocalDate until) throws InvalidSheetRequestException {

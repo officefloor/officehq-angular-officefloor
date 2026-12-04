@@ -158,11 +158,15 @@ public record Claim(long id, long personId, String amount, String date, String n
 
 
     /**
-     * Whether this claim is deferred on the given today (yyyy-mm-dd): OPEN and deferred to a date after it.
-     * A deferred claim counts in no total, is not overdue, cannot be settled and is not bound by a statement.
+     * Whether this claim is deferred on the given today (yyyy-mm-dd): OPEN (or SETTLED while a statement
+     * bound it) and deferred to a date after it, and not bound by a statement now. A deferred claim counts in
+     * no total, is not overdue, cannot be settled and is not bound by a statement. While a statement binds
+     * it the deferral waits: it takes effect once the binding ends (the statement cancelled, or the next
+     * statement leaving it unbound).
      */
     public boolean deferredOn(String today) {
-        return ClaimStatus.OPEN.equals(status) && deferredUntil != null && deferredUntil.compareTo(today) > 0;
+        return !stated && (ClaimStatus.OPEN.equals(status) || ClaimStatus.SETTLED.equals(status))
+                && deferredUntil != null && deferredUntil.compareTo(today) > 0;
     }
 
     /** Whether this claim is a correction: a negative amount, due with no floor and no late charge. */

@@ -143,7 +143,7 @@ public class StatementStore {
             }
             boolean bound = bindingThen && c.stated();
             boolean counts = status != null
-                    && !(ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
+                    && !(!bound && ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
                             && c.deferredUntil().compareTo(asOf.toString()) > 0)
                     && ClaimStatus.counts(status, then.heldOn(c.date(), asOf) && !bound);
             if (!counts) {

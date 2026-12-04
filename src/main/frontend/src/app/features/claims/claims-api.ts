@@ -105,10 +105,12 @@ export function isOpen(c: Pick<Claim, 'status'>): boolean {
 
 /**
  * Whether a claim is deferred on the sheet's today: OPEN and deferred to a date after it. Until then it
- * counts in no total, is not overdue, cannot be settled and is not bound by a statement.
+ * counts in no total, is not overdue, cannot be settled and is not bound by a statement. While a statement
+ * binds it the deferral waits (a claim settled while bound is deferred once the binding ends).
  */
-export function isDeferred(c: Pick<Claim, 'status' | 'deferredUntil'>, today: string | null): boolean {
-  return c.status === 'OPEN' && c.deferredUntil != null && today !== null && c.deferredUntil > today;
+export function isDeferred(c: Pick<Claim, 'status' | 'deferredUntil' | 'stated'>, today: string | null): boolean {
+  return !c.stated && (c.status === 'OPEN' || c.status === 'SETTLED')
+    && c.deferredUntil != null && today !== null && c.deferredUntil > today;
 }
 
 /**
@@ -176,8 +178,9 @@ export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
  * Whether a claim counts toward due and every due total (claimed: see `outOfClaimed`): only OPEN, PENDING and SETTLED ones do,
  * and an OPEN or PENDING one only while it is not held (see `heldBy`).
  */
-export function counts(c: Claim, held = false): boolean {
-  return c.status === 'SETTLED' || (isOpen(c) && !held);
+export function counts(c: Claim, held = false, deferred = false): boolean {
+  // a deferral (see `isDeferred`) keeps it out whatever its status; a hold only an OPEN or PENDING one
+  return !deferred && (c.status === 'SETTLED' || (isOpen(c) && !held));
 }
 
 const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
@@ -208,9 +211,10 @@ export function outOfClaimed(c: Claim, retired: boolean, today: string | null): 
 }
 
 /** The whole cents of the claims that count toward claimed, leaving out corrections (`held`: whether the claim is held). */
-export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
+export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false,
+  deferred: (c: Claim) => boolean = () => false): number {
   // a correction (a claim that corrects another) is left out of claimed
-  return claims.reduce((sum, c) => (counts(c, held(c)) && !c.corrects ? sum + toCents(c.amount) : sum), 0);
+  return claims.reduce((sum, c) => (counts(c, held(c), deferred(c)) && !c.corrects ? sum + toCents(c.amount) : sum), 0);
 }
 
 /** The answer to a bulk open: how many were opened and refused, and the claims opened. */
