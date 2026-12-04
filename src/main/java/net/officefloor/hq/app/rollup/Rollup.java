@@ -250,8 +250,10 @@ public class Rollup {
     }
 
     /**
-     * The parts of the shared claims that count, by person: each holder gains the claim's due times their
-     * share divided by 100 (rounded half to even), and the claim's own person loses the holders' parts. A
+     * The parts of the shared claims that count, by person: each holder gains the claim's amount times their
+     * share divided by 100 times the rate of their own grade in force on the claim's date divided by 100
+     * (rounded like the claim; nothing when their grade has no rate), and the claim's own person loses the
+     * holders' parts. A SETTLED claim keeps its parts as frozen: its frozen due times each share divided by 100. A
      * person with no part in any counted shared claim with a figure is left out.
      */
     private Map<Long, BigDecimal> shareParts(Context ctx, List<Person> everyone) {
@@ -269,12 +271,26 @@ public class Rollup {
             if (figure == null) {
                 continue;
             }
+            // a settled claim keeps its parts as frozen: its frozen due times the share
+            boolean frozen = ClaimStatus.SETTLED.equals(c.status());
+            RoundingMode rounding = Rounding.of(Rounding.dateOf(c, ctx.claimList), ctx.policy, ctx.roundings);
             BigDecimal given = BigDecimal.ZERO.setScale(2);
             for (net.officefloor.hq.app.claim.ClaimShare s : c.shares()) {
-                if (!byId.containsKey(s.personId())) {
+                Person holder = byId.get(s.personId());
+                if (holder == null) {
                     continue;
                 }
-                BigDecimal part = partOf(figure, s.share());
+                BigDecimal part;
+                if (frozen) {
+                    part = partOf(figure, s.share());
+                } else {
+                    // the holder's own grade's rate in force on the claim's date; 0.00 when none
+                    BigDecimal rate = rateOn(ctx.ratesOf(c), GradeFrom.on(holder.grades(), c.date()), c.date());
+                    if (rate == null) {
+                        continue;
+                    }
+                    part = holderPart(c.amount(), s.share(), rate, rounding);
+                }
                 parts.merge(s.personId(), part, BigDecimal::add);
                 given = given.add(part);
             }
@@ -293,6 +309,12 @@ public class Rollup {
     public static BigDecimal partOf(BigDecimal due, String share) {
         return due.setScale(2, RoundingMode.HALF_EVEN).multiply(new BigDecimal(share))
                 .divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /** A holder's part of an open claim: the amount times the share / 100 times the holder's rate / 100, rounded like the claim. */
+    static BigDecimal holderPart(String amount, String share, BigDecimal rate, RoundingMode rounding) {
+        return new BigDecimal(amount).multiply(new BigDecimal(share)).multiply(rate)
+                .divide(BigDecimal.valueOf(10000)).setScale(2, rounding);
     }
 
     /** A steward's dashboard: how many PENDING and REVIEW claims, and how many counted claims are overdue. */

@@ -296,6 +296,25 @@ export function sharePartCents(dueCents: number, share: string): number {
   return dueCents < 0 ? -q : q;
 }
 
+/**
+ * A holder's part of an unsettled claim (cents): the amount times the share percent divided by 100 times
+ * the holder's rate percent divided by 100, rounded like the claim (half up or half to even).
+ */
+export function holderPartCents(amountCents: number, share: string, rate: string, halfUp: boolean): number {
+  const hundredths = (v: string) => {
+    const [whole, frac = ''] = v.trim().split('.');
+    const sign = whole.startsWith('-') ? -1n : 1n;
+    return sign * (BigInt(whole.replace('-', '')) * 100n + BigInt((frac + '00').slice(0, 2)));
+  };
+  const signed = BigInt(amountCents) * hundredths(share) * hundredths(rate);
+  const negative = signed < 0n;
+  const product = negative ? -signed : signed;
+  let q = product / 100_000_000n;
+  const r = product % 100_000_000n;
+  if (r > 50_000_000n || (r === 50_000_000n && (halfUp || q % 2n === 1n))) q += 1n;
+  return Number(negative ? -q : q);
+}
+
 /** The share parts of the shared claims that count for their own person, by person id. */
 export function sharePartsByPerson(
   owners: readonly { id: number; grades: readonly GradeFrom[]; holds: readonly HoldSpan[]; claims: readonly Claim[] }[],
@@ -303,7 +322,7 @@ export function sharePartsByPerson(
   floorOn: FloorOn,
   late: LateTerms,
 ): Map<number, SharePart> {
-  const ids = new Set(owners.map((o) => o.id));
+  const byId = new Map(owners.map((o) => [o.id, o]));
   const parts = new Map<number, SharePart>();
   const add = (id: number, settled: boolean, cents: number) => {
     const p = parts.get(id) ?? { settled: 0, open: 0 };
@@ -317,10 +336,21 @@ export function sharePartsByPerson(
       const due = claimDueCents(c, rates, o.grades, floorOn, late, o.claims);
       if (due === null) continue;
       const settled = c.status === 'SETTLED';
+      const halfUp = roundsHalfUp(c, late, o.claims);
       let given = 0;
       for (const s of c.shares) {
-        if (!ids.has(s.personId)) continue;
-        const part = sharePartCents(due, s.share);
+        const holder = byId.get(s.personId);
+        if (!holder) continue;
+        let part: number;
+        if (settled) {
+          part = sharePartCents(due, s.share); // a settled claim keeps its parts as frozen
+        } else {
+          // the holder's own grade's rate in force on the claim's date; nothing when none
+          const grade = gradeOn(holder.grades, c.date);
+          const rate = grade === null ? null : claimRateOn(rates, grade, c.date, c.addedSeq);
+          if (rate === null) continue;
+          part = holderPartCents(toCents(c.amount), s.share, rate, halfUp);
+        }
         add(s.personId, settled, part);
         given += part;
       }
