@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "05f71150ae134e171af691de2c3ecaccb1f8c86d",
+  "reset_sha": "",
+  "preagent_sha": "9600d5d7aa8f6c1a81682ede14ebbe0ee6cab22d",
+  "prev_sha": "9600d5d7aa8f6c1a81682ede14ebbe0ee6cab22d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8968139999999999,
+    "input_tokens": 40,
+    "output_tokens": 9966,
+    "cache_read_tokens": 903110,
+    "cache_creation_tokens": 64589,
+    "num_turns": 22,
+    "duration_ms": 328838,
+    "duration_api_ms": 87068,
+    "model": "claude-opus-5-5",
+    "session_id": "52799df2-e382-42a3-b351-786e23ea351f",
+    "stop_reason": "success",
+    "result_text": "I added the escalation gap, and all 4 tests in `bin/e2e` pass, including the main `escalate` test, which checks the full audit file.\n\n**How it behaves**\n- **Setting:** the settings form has a new \"Escalation gap\" field (`setting-escalate-after`), and the current value shows in `setting-escalate-after-current`. It takes a whole number of days, blank means off, and it has no from-date. Saving it writes `SETTING_CHANGED \u2026 key=escalate-after value=<days>`. Anything other than a whole number is refused with an error and nothing is saved.\n- **Escalating:** when you remind a claim, its previous reminder date is compared with the sheet's today. If the gap is set and that reminder was at least that many calendar days earlier, an `ESCALATE` line naming the claim is written right after the `REMIND` line.\n- **Once per claim:** each claim now stores whether it has been escalated, so it can only escalate once. A claim that has never been reminded before can't escalate on its first reminder.\n\n**Where the changes are**\n- **Database:** a new migration, `V76__claim_escalated.sql`, adds the escalated flag to claims.\n- **Server:** the remind logic in `ClaimStore.remind` and `RemindClaim`, plus the settings files (`SettingsStore`, `Settings`, `SettingsRequest`, `SaveSettings`).\n- **Front end:** the settings form and its API types (`settings.ts`, `settings-api.ts`).\n\nWhen a claim is copied (line ~1082 of `ClaimStore`), the copy starts out not escalated, so it can escalate once on its own.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8968139999999999,
+        "num_turns": 22,
+        "duration_ms": 328838,
+        "duration_api_ms": 87068,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
