@@ -1,0 +1,231 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index 6e6f6baf7..f4f63cf56 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -127,7 +127,7 @@ export function personDueCents(
+   late: LateTerms,
+   holds: readonly HoldSpan[] = [],
+ ): number | null {
+-  const counted = claims.filter((c) => counts(c, heldBy(c, holds) || isDeferred(c, late.today)));
++  const counted = claims.filter((c) => counts(c, heldBy(c, holds), isDeferred(c, late.today)));
+   const dues = counted.map((c) => claimDueCents(c, rates, grades, floorOn, late, claims));
+   const gradeToday = gradeOn(grades, today);
+   const rateToday = gradeToday === null ? null : rateOn(rates, gradeToday, today);
+@@ -153,7 +153,7 @@ export function personSplitCents(
+   let open = 0;
+   let scored = 0;
+   for (const c of claims) {
+-    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
++    if (!counts(c, heldBy(c, holds), isDeferred(c, late.today))) continue;
+     const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
+     if (c.status === 'SETTLED') {
+       settled += due;
+@@ -216,7 +216,7 @@ export function personOverdue(
+   let count = 0;
+   let cents = 0;
+   for (const c of claims) {
+-    if (!counts(c, heldBy(c, holds) || isDeferred(c, late.today)) || !isOverdue(c, late, grades)) continue;
++    if (!counts(c, heldBy(c, holds), isDeferred(c, late.today)) || !isOverdue(c, late, grades)) continue;
+     count++;
+     cents += claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
+   }
+@@ -269,7 +269,7 @@ export function personAgedCents(
+   const [ty, tm, td] = late.today.split('-').map(Number);
+   const todayDay = toDayNumber(ty, tm, td);
+   for (const c of claims) {
+-    if (!isOpen(c) || !counts(c, heldBy(c, holds) || isDeferred(c, late.today))) continue;
++    if (!isOpen(c) || !counts(c, heldBy(c, holds), isDeferred(c, late.today))) continue;
+     const due = claimDueCents(c, rates, grades, floorOn, late, claims) ?? 0;
+     const [y, m, d] = c.date.split('-').map(Number);
+     const age = todayDay - toDayNumber(y, m, d);
+@@ -313,7 +313,7 @@ export function sharePartsByPerson(
+   };
+   for (const o of owners) {
+     for (const c of o.claims) {
+-      if (!c.shares?.length || !counts(c, heldBy(c, o.holds) || isDeferred(c, late.today))) continue;
++      if (!c.shares?.length || !counts(c, heldBy(c, o.holds), isDeferred(c, late.today))) continue;
+       const due = claimDueCents(c, rates, o.grades, floorOn, late, o.claims);
+       if (due === null) continue;
+       const settled = c.status === 'SETTLED';
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 5598f9dc5..7d95f0dfd 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -105,10 +105,12 @@ export function isOpen(c: Pick<Claim, 'status'>): boolean {
+ 
+ /**
+  * Whether a claim is deferred on the sheet's today: OPEN and deferred to a date after it. Until then it
+- * counts in no total, is not overdue, cannot be settled and is not bound by a statement.
++ * counts in no total, is not overdue, cannot be settled and is not bound by a statement. While a statement
++ * binds it the deferral waits (a claim settled while bound is deferred once the binding ends).
+  */
+-export function isDeferred(c: Pick<Claim, 'status' | 'deferredUntil'>, today: string | null): boolean {
+-  return c.status === 'OPEN' && c.deferredUntil != null && today !== null && c.deferredUntil > today;
++export function isDeferred(c: Pick<Claim, 'status' | 'deferredUntil' | 'stated'>, today: string | null): boolean {
++  return !c.stated && (c.status === 'OPEN' || c.status === 'SETTLED')
++    && c.deferredUntil != null && today !== null && c.deferredUntil > today;
+ }
+ 
+ /**
+@@ -176,8 +178,9 @@ export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
+  * Whether a claim counts toward due and every due total (claimed: see `outOfClaimed`): only OPEN, PENDING and SETTLED ones do,
+  * and an OPEN or PENDING one only while it is not held (see `heldBy`).
+  */
+-export function counts(c: Claim, held = false): boolean {
+-  return c.status === 'SETTLED' || (isOpen(c) && !held);
++export function counts(c: Claim, held = false, deferred = false): boolean {
++  // a deferral (see `isDeferred`) keeps it out whatever its status; a hold only an OPEN or PENDING one
++  return !deferred && (c.status === 'SETTLED' || (isOpen(c) && !held));
+ }
+ 
+ const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
+@@ -208,9 +211,10 @@ export function outOfClaimed(c: Claim, retired: boolean, today: string | null):
+ }
+ 
+ /** The whole cents of the claims that count toward claimed, leaving out corrections (`held`: whether the claim is held). */
+-export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false): number {
++export function countedCents(claims: readonly Claim[], held: (c: Claim) => boolean = () => false,
++  deferred: (c: Claim) => boolean = () => false): number {
+   // a correction (a claim that corrects another) is left out of claimed
+-  return claims.reduce((sum, c) => (counts(c, held(c)) && !c.corrects ? sum + toCents(c.amount) : sum), 0);
++  return claims.reduce((sum, c) => (counts(c, held(c), deferred(c)) && !c.corrects ? sum + toCents(c.amount) : sum), 0);
+ }
+ 
+ /** The answer to a bulk open: how many were opened and refused, and the claims opened. */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index b8e5e92e8..51963b745 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -516,7 +516,8 @@ export class PersonClaims implements OnInit {
+   }
+ 
+   protected readonly claimed = computed(() =>
+-    formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, this.retired(), this.session.today()))),
++    formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, this.retired(), this.session.today()),
++      (c) => isDeferred(c, this.session.today()))),
+   );
+ 
+   /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4d9c456cd..1e77bbf95 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -945,6 +945,10 @@ export class People {
+   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
+     return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
+   }
++  /** Whether a claim counts in the live totals: not held (see heldClaim), and not deferred whatever its status. */
++  private countsLive(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
++    return counts(c, this.heldClaim(c, holds), isDeferred(c, this.session.today()));
++  }
+   private readonly poolsApi = inject(PoolsApi);
+   /** Each person's cut total in cents: their cuts across every pool they are a member of. */
+   private readonly cutCents = computed(() => {
+@@ -976,7 +980,8 @@ export class People {
+   protected readonly claimedTotal = computed(() => {
+     const today = this.session.today();
+     const retired = new Set(this.people().filter((p) => this.retiredNow(p)).map((p) => p.id));
+-    return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today)));
++    return formatCents(countedCents(this.claims(), (c) => outOfClaimed(c, retired.has(c.personId), today),
++      (c) => isDeferred(c, today)));
+   });
+   /** Everyone's due-total added up, skipping those with none (n/a); trimmed of the highest and lowest. */
+   protected readonly dueTotal = computed(() => formatCents(trimmedSum(this.dueFigures())));
+@@ -1092,8 +1097,9 @@ export class People {
+       // counted by the status the claim had at the end of the period's last day
+       const status = statusAt(c, period.to);
+       // a hold keeps out only claims open now: one settled or voided since is not held
+-      const held = (isOpen(c) && heldBy(c, holds.get(c.personId) ?? [])) || isDeferred(c, this.session.today());
+-      if (status === null || !counts({ ...c, status }, held)) continue;
++      const deferred = isDeferred(c, this.session.today());
++      const held = (isOpen(c) && heldBy(c, holds.get(c.personId) ?? [])) || deferred;
++      if (status === null || !counts({ ...c, status }, held, deferred)) continue;
+       const cents = byPerson.get(c.personId) ?? new Map<string, number>();
+       cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
+       byPerson.set(c.personId, cents);
+@@ -1173,7 +1179,7 @@ export class People {
+     for (const c of this.claims()) {
+       const period = periodOf(this.periods(), c.dueBy);
+       const grades = gradesOf.get(c.personId);
+-      if (period === null || grades === undefined || !counts(c, this.heldClaim(c, holds))) continue;
++      if (period === null || grades === undefined || !this.countsLive(c, holds)) continue;
+       live.set(period.name, (live.get(period.name) ?? 0) + (claimDueCents(c, this.rates(), grades, floor, late, this.claimsOf(c.personId)) ?? 0));
+     }
+     return this.periods().map((period) => ({
+@@ -1214,7 +1220,7 @@ export class People {
+     const since = addDays(today, -29);
+     const holds = this.holdsById();
+     for (const c of this.claims()) {
+-      if (isOpen(c) && counts(c, this.heldClaim(c, holds)) && c.date >= since && c.date <= today) ids.add(c.personId);
++      if (isOpen(c) && this.countsLive(c, holds) && c.date >= since && c.date <= today) ids.add(c.personId);
+     }
+     return ids;
+   });
+@@ -1250,7 +1256,7 @@ export class People {
+     const late = this.session.late();
+     for (const c of this.claims()) {
+       const tags = new Set([...tagList(c), ...(personTags.get(c.personId) ?? [])]);
+-      if (tags.size === 0 || !counts(c, this.heldClaim(c, holds))) continue;
++      if (tags.size === 0 || !this.countsLive(c, holds)) continue;
+       const due = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
+       for (const t of tags) cents.set(t, (cents.get(t) ?? 0) + due);
+     }
+@@ -1266,7 +1272,7 @@ export class People {
+     for (const c of this.claims()) {
+       const month = c.date.slice(0, 7);
+       if (!cents.has(month)) cents.set(month, 0);
+-      if (!counts(c, this.heldClaim(c, holds))) continue;
++      if (!this.countsLive(c, holds)) continue;
+       const due = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
+       cents.set(month, (cents.get(month) ?? 0) + due);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index f94bc4092..af9d4654d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -158,11 +158,15 @@ public record Claim(long id, long personId, String amount, String date, String n
+ 
+ 
+     /**
+-     * Whether this claim is deferred on the given today (yyyy-mm-dd): OPEN and deferred to a date after it.
+-     * A deferred claim counts in no total, is not overdue, cannot be settled and is not bound by a statement.
++     * Whether this claim is deferred on the given today (yyyy-mm-dd): OPEN (or SETTLED while a statement
++     * bound it) and deferred to a date after it, and not bound by a statement now. A deferred claim counts in
++     * no total, is not overdue, cannot be settled and is not bound by a statement. While a statement binds
++     * it the deferral waits: it takes effect once the binding ends (the statement cancelled, or the next
++     * statement leaving it unbound).
+      */
+     public boolean deferredOn(String today) {
+-        return ClaimStatus.OPEN.equals(status) && deferredUntil != null && deferredUntil.compareTo(today) > 0;
++        return !stated && (ClaimStatus.OPEN.equals(status) || ClaimStatus.SETTLED.equals(status))
++                && deferredUntil != null && deferredUntil.compareTo(today) > 0;
+     }
+ 
+     /** Whether this claim is a correction: a negative amount, due with no floor and no late charge. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 99fe5897d..dd3c0f1b2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -358,7 +358,8 @@ public class ClaimStore {
+ 
+     /**
+      * Defer an OPEN claim on the sheet to a date after the sheet's today: until then it counts in no total,
+-     * is not overdue, cannot be settled and is not bound by a statement. Refused (nothing written) when
++     * is not overdue, cannot be settled and is not bound by a statement — but one a statement binds now
++     * stays counted (and can be settled) until the binding ends (see {@link Claim#deferredOn}). Refused (nothing written) when
+      * there is no such claim, it is not OPEN, or the date is not after the sheet's today.
+      */
+     public Deferred defer(String sheetId, long id, java.time.LocalDate until) throws InvalidSheetRequestException {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index 9c0b86767..9a444005b 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -143,7 +143,7 @@ public class StatementStore {
+             }
+             boolean bound = bindingThen && c.stated();
+             boolean counts = status != null
+-                    && !(ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
++                    && !(!bound && ClaimStatus.OPEN.equals(status) && c.deferredUntil() != null
+                             && c.deferredUntil().compareTo(asOf.toString()) > 0)
+                     && ClaimStatus.counts(status, then.heldOn(c.date(), asOf) && !bound);
+             if (!counts) {
