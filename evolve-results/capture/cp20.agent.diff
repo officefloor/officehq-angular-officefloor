@@ -1,0 +1,126 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 3e31f25e4..07ce781d7 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -139,8 +139,13 @@ export class PersonClaims {
+     return (e.target as HTMLInputElement).value;
+   }
+ 
++  /** Opens a DRAFT claim in the form; any other claim cannot be edited, which shows the error on its row. */
+   protected open(c: Claim): void {
+     this.setRowError(c.id, '');
++    if (c.status !== 'DRAFT') {
++      this.setRowError(c.id, `A ${c.status} claim cannot be edited; only a DRAFT can. To change it, void it and add a new one.`);
++      return;
++    }
+     this.editing.set(c.id);
+     this.amount.set(c.amount);
+     this.date.set(c.date);
+@@ -176,7 +181,10 @@ export class PersonClaims {
+       this.reset();
+     } catch (err) {
+       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+-      this.error.set(reason || (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
++      const message = reason || (id ? 'The claim could not be saved.' : 'The claim could not be added.');
++      this.error.set(message);
++      // A claim no longer a DRAFT (another user opened it) is refused on its row too.
++      if (id && err instanceof HttpErrorResponse && err.status === 409) this.setRowError(id, message);
+     } finally {
+       this.busy.set(false);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/CheckClaimEditable.java b/src/main/java/net/officefloor/hq/app/claim/CheckClaimEditable.java
+new file mode 100644
+index 000000000..e831cf3f4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/CheckClaimEditable.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Refuses the edit of a claim that is not a DRAFT: an OPEN claim is changed by voiding it and adding a new one. */
++public class CheckClaimEditable {
++    public void check(@Val Claim claim) throws InvalidClaimStatusException {
++        if (claim.status() != ClaimStatus.DRAFT) {
++            throw new InvalidClaimStatusException(
++                    "A " + claim.status() + " claim cannot be edited; only a DRAFT can. To change it, void it and add a new one.");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 07185716a..28345753a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -94,11 +94,6 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ?", user, id);
+     }
+ 
+-    /** Clears a claim's number (it is not given to anyone else). */
+-    public void clearNumber(long id) {
+-        jdbc.update("UPDATE claim SET claim_number = NULL WHERE id = ?", id);
+-    }
+-
+     /** The person's claims on the sheet, newest first. */
+     public List<Claim> listForPerson(String sheetId, long personId) {
+         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+index 5e83ef77f..05ca89dba 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimVoided.java
+@@ -6,12 +6,12 @@ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.plugin.section.clazz.Parameter;
+ import jakarta.servlet.http.HttpServletRequest;
+ 
+-/** Audits the claim just moved to VOID (CLAIM_VOIDED) with the number it had; the claim goes on, now without a number. */
++/** Audits the claim just moved to VOID (CLAIM_VOIDED) with the number it keeps; the claim goes on. */
+ public class RecordClaimVoided {
+     public Claim record(@Parameter Claim claim,
+             HttpServletRequest request,
+             PersonRepository people, Audit audit) {
+         ClaimAudit.record(audit, "CLAIM_VOIDED", claim, AuditLine.user(request), people);
+-        return claim.withNumber(null);
++        return claim;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java b/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
+index a2c7d0768..fa26ecb2a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/VoidClaim.java
+@@ -3,13 +3,11 @@ package net.officefloor.hq.app.claim;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Moves the claim to VOID, refusing it when its status does not allow, and clears its stored number;
+- * the claim goes on still carrying the number it had, for the audit.
++ * Moves the claim to VOID, refusing it when its status does not allow; the claim keeps the number it had
++ * (a number is never reused) and goes on to the next step.
+  */
+ public class VoidClaim {
+     public Claim apply(@Val Claim claim, ClaimRepository repository) throws InvalidClaimStatusException {
+-        Claim voided = ClaimStatusChange.to(claim, ClaimStatus.VOID, repository);
+-        repository.clearNumber(voided.id());
+-        return voided;
++        return ClaimStatusChange.to(claim, ClaimStatus.VOID, repository);
+     }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index d0889ec6e..fadf05111 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -1,4 +1,4 @@
+-# Edit a claim's amount, date and note. Validate first so an invalid body is a 400, not masked by a 404.
++# Edit a DRAFT claim's amount, date and note (any other status is refused, 409). Validate first so an invalid body is a 400, not masked by a 404.
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaim
+   next: sheet
+@@ -9,6 +9,10 @@ sheet:
+ load:
+   class: net.officefloor.hq.app.claim.LoadClaim
+   govern: [ transaction ]
++  next: editable
++editable:
++  class: net.officefloor.hq.app.claim.CheckClaimEditable
++  govern: [ transaction ]
+   next: period
+ period:
+   class: net.officefloor.hq.app.claim.CheckEditedClaimPeriod
