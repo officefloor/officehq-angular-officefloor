@@ -1,0 +1,64 @@
+{
+  "checkpoint": 243,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp243_person-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their row as a CSV file: a header line cell,value then one\nline per cell for person-name, person-grade, person-claimed, person-due-total, person-statement-count,\nperson-overdue-total, person-hold, person-retired, person-aliases and person-score, in that order,\neach with the value as the row shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their row as a CSV file: a header line cell,value then one\nline per cell for person-name, person-grade, person-claimed, person-due-total, person-statement-count,\nperson-overdue-total, person-hold, person-retired, person-aliases and person-score, in that order,\neach with the value as the row shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2e9d003767b51b5c96751c94b3f5550afe985509",
+  "reset_sha": "",
+  "preagent_sha": "a0dee296d27b7025faf8a55067e4090509eaf582",
+  "prev_sha": "a0dee296d27b7025faf8a55067e4090509eaf582",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4629472000000001,
+    "input_tokens": 32,
+    "output_tokens": 4717,
+    "cache_read_tokens": 452476,
+    "cache_creation_tokens": 34748,
+    "num_turns": 15,
+    "duration_ms": 343182,
+    "duration_api_ms": 52100,
+    "model": "claude-opus-5-5",
+    "session_id": "8c3d517a-b950-40a5-93de-a3ea71999da8",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a \"Download row (CSV)\" button that saves a CSV of that row, and `bin/e2e` passes all 4 tests.\n\nThe file starts with a `cell,value` header, then has one line for each of the ten cells in the requested order. Each value is copied from what the row shows at that moment. A value with a comma in it, like `Lee, Jo (B)`, is put in quotes. The file is named `person-<id>.csv`.\n\nThe change is all in the front end, in `src/main/frontend/src/app/features/people/people.ts`. The new button has `data-testid=\"person-export\"`, which matches the test. The download waits for any pending re-read of the sheet to finish and the screen to refresh before copying, so it never uses stale values. Nothing was needed on the server, in the stored data or in the audit file.\n\nThe values are read off the screen rather than worked out again. So if a column is hidden, for example aliases or retired, its line in the file has an empty value.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4629472000000001,
+        "num_turns": 15,
+        "duration_ms": 343182,
+        "duration_api_ms": 52100,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp243.agent.jsonl",
+  "agent_diff_file": "cp243.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
