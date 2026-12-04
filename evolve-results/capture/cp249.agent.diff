@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index 2adb0632d..817e0af3d 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -231,6 +231,11 @@ export class SettingsApi {
+     return this.http.get<Settings>(`${this.base(sheetId)}/settings`);
+   }
+ 
++  /** The policy versions, oldest first: one line each as `<version> <from or start> <key>=<value> <claims>`. */
++  policyVersions(sheetId: string): Observable<string[]> {
++    return this.http.get<string[]>(`${this.base(sheetId)}/policy-versions`);
++  }
++
+   save(sheetId: string, change: SettingsChange): Observable<Settings> {
+     return this.http.put<Settings>(`${this.base(sheetId)}/settings`, change);
+   }
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index c8b4834c6..24ff6ccb1 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -412,6 +412,17 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+         <p>Grade {{ g }} clerk limit: <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ gradeLimitOf(inForce(), g) ?? '' }}</strong></p>
+       }
+       <p>Policy version: <strong data-testid="policy-version">{{ session.policyVersion() }}</strong></p>
++      <button type="button" data-testid="policy-show" (click)="showPolicy()">Show policy versions</button>
++      @if (policyShown()) {
++        <ol aria-label="Policy versions (version, from-date, key=value, claims)">
++          @for (line of policyLines(); track $index) {
++            <li data-testid="policy-line">{{ line }}</li>
++          }
++        </ol>
++        @if (policyError(); as err) {
++          <p role="alert" data-testid="policy-error">{{ err }}</p>
++        }
++      }
+       <p>Floor in force: <strong data-testid="setting-floor-current">{{ inForce().floor }}</strong></p>
+       <p>Terms in force: <strong data-testid="setting-terms-current">{{ inForce().terms }}</strong></p>
+       @for (g of gradeTerms; track g) {
+@@ -577,6 +588,10 @@ export class Settings {
+   /** Each grade's own terms as typed (blank: none set). */
+   protected readonly gradeTermsValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
+   protected readonly policyDate = signal('');
++  /** Whether the policy versions are shown; their lines as last read from the store. */
++  protected readonly policyShown = signal(false);
++  protected readonly policyLines = signal<readonly string[]>([]);
++  protected readonly policyError = signal<string | null>(null);
+   protected readonly periodNumberingFrom = signal('');
+   protected readonly graceDays = signal('');
+   protected readonly pot = signal('');
+@@ -812,11 +827,37 @@ export class Settings {
+     this.roundingDirty = false;
+     this.session.setDated(s.dated ?? {});
+     this.session.setPolicyVersions(s.policyVersions ?? []);
++    if (this.policyShown()) this.loadPolicyLines();
+     this.fromValue.set(NO_FROM);
+     this.permValue.set({ ...NO_PERMS, ...(s.permissions ?? {}) });
+     this.permDirty = {};
+   }
+ 
++  /** Show the policy versions, read afresh from the store. */
++  protected showPolicy(): void {
++    this.policyShown.set(true);
++    this.loadPolicyLines();
++  }
++
++  private loadPolicyLines(): void {
++    const sheet = this.session.sheetId();
++    this.policyError.set(null);
++    if (!sheet) {
++      this.policyLines.set([]);
++      return;
++    }
++    this.api.policyVersions(sheet).subscribe({
++      next: (lines) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.policyLines.set(lines);
++      },
++      error: () => {
++        if (this.session.sheetId() !== sheet) return;
++        this.policyError.set('Could not read the policy versions.');
++      },
++    });
++  }
++
+   protected setPerm(action: string, value: string): void {
+     this.permValue.update((v) => ({ ...v, [action]: value }));
+     this.permDirty[action] = true;
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ListPolicyVersions.java b/src/main/java/net/officefloor/hq/app/settings/ListPolicyVersions.java
+new file mode 100644
+index 000000000..fe56f1bbc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/ListPolicyVersions.java
+@@ -0,0 +1,23 @@
++package net.officefloor.hq.app.settings;
++
++import java.util.List;
++import net.officefloor.hq.app.asof.AsOfHistory;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * GET /api/sheets/{sheetId}/policy-versions: the sheet's policy versions, oldest first, one line each as
++ * {@code <version> <from or start> <key>=<value> <count of claims whose policy version it is>}.
++ */
++public class ListPolicyVersions {
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf,
++            @RequestHeader(name = AsOfHistory.PREVIEW_HEADER, required = false) String preview, AsOfHistory history,
++            SettingsStore store, ObjectResponse<List<String>> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        response.send(history.read(sheet, asOf, preview, () -> store.policyLines(sheet)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index db67020b4..6b5c9a7ac 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -318,9 +318,9 @@ public class SettingsStore {
+         if (POLICY_KEYS.contains(key)) {
+             Integer last = jdbc.queryForObject("SELECT MAX(version) FROM policy_version WHERE sheet_id = ?",
+                     Integer.class, sheetId);
+-            jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, made_on) "
+-                    + "VALUES (?, ?, ?, ?, ?)", sheetId, last == null ? 1 : last + 1, key, java.sql.Date.valueOf(from),
+-                    java.sql.Date.valueOf(sheets.today(sheetId)));
++            jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, made_on, setting_value) "
++                    + "VALUES (?, ?, ?, ?, ?, ?)", sheetId, last == null ? 1 : last + 1, key, java.sql.Date.valueOf(from),
++                    java.sql.Date.valueOf(sheets.today(sheetId)), value);
+         }
+     }
+ 
+@@ -332,6 +332,29 @@ public class SettingsStore {
+         }, sheetId);
+     }
+ 
++    /**
++     * Each policy version, oldest first, as one line: its number, its from-date (start when it has none), its
++     * key=value, and the count of the sheet's claims whose policy version it is (the version in force on the
++     * claim's date).
++     */
++    public List<String> policyLines(String sheetId) {
++        List<String> versions = policyVersions(sheetId);
++        int[] counts = new int[versions.size() + 1];
++        for (String date : jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ?",
++                (rs, i) -> rs.getDate(1).toLocalDate().toString(), sheetId)) {
++            counts[policyOn(versions, date)]++;
++        }
++        return jdbc.query("SELECT version, from_date, setting_key, setting_value FROM policy_version "
++                + "WHERE sheet_id = ? ORDER BY version", (rs, i) -> {
++                    int version = rs.getInt(1);
++                    java.sql.Date d = rs.getDate(2);
++                    String value = rs.getString(4);
++                    return version + " " + (d == null ? "start" : d.toLocalDate().toString()) + " " + rs.getString(3)
++                            + "=" + (value == null ? "" : value) + " "
++                            + (version < counts.length ? counts[version] : 0);
++                }, sheetId);
++    }
++
+     /** The policy version in force on a date: the number of versions from on or before it (one with no from-date counts always). */
+     public static int policyOn(List<String> versions, String date) {
+         int n = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index bdca1d0e5..f1a03294b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -55,7 +55,7 @@ public class SheetCloner {
+         copy("sheet_setting", "setting_key, setting_value", from, to);
+         copy("sheet_setting_dated", "setting_key, from_date, setting_value", from, to);
+         copy("sheet_setting_dated_history", "setting_key, from_date, setting_value, made_on", from, to);
+-        copy("policy_version", "version, setting_key, from_date, made_on", from, to);
++        copy("policy_version", "version, setting_key, from_date, made_on, setting_value", from, to);
+         copy("sheet_role", "user_name, role", from, to);
+         copy("grade_rate", "grade, rate, from_date, to_date, version, forward_seq", from, to);
+         copy("grade_rate_version", "grade, from_date, version, rate, to_date, forward_seq", from, to);
+diff --git a/src/main/resources/db/migration/V105__policy_version_value.sql b/src/main/resources/db/migration/V105__policy_version_value.sql
+new file mode 100644
+index 000000000..0fa219d5d
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__policy_version_value.sql
+@@ -0,0 +1,10 @@
++-- Each policy version keeps the value it set for its key (null: blank), so the versions can be listed as
++-- <version> <from-date> <key>=<value>. Versions made before this keep the value recorded with them in the
++-- dated history, matched by the order made (as V104 numbered them).
++ALTER TABLE policy_version ADD COLUMN setting_value VARCHAR(200);
++UPDATE policy_version p SET setting_value = (
++    SELECT h.setting_value FROM (
++        SELECT sheet_id, setting_value, ROW_NUMBER() OVER (PARTITION BY sheet_id ORDER BY id) AS rn
++        FROM sheet_setting_dated_history
++        WHERE setting_key IN ('rounding', 'floor', 'cap', 'terms', 'late-pct', 'clerk-limit')) h
++    WHERE h.sheet_id = p.sheet_id AND h.rn = p.version);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+new file mode 100644
+index 000000000..8547b69a2
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+@@ -0,0 +1,3 @@
++List:
++  class: net.officefloor.hq.app.settings.ListPolicyVersions
++  govern: [ readonly-transaction ]
