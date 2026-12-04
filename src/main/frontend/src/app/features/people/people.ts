@@ -821,17 +821,20 @@ export class People {
     return visible === null ? list : list.filter((p) => visible.has(p.id));
   });
   private readonly myRoleApi = inject(MyRoleApi);
+  /** The ids of the people added on this screen since the sheet was last loaded. */
+  private readonly addedHere = signal<ReadonlySet<number>>(new Set());
   /**
    * The ids a restricted user may see on the people list: their own person (by name or alias) and the
    * leads and members of every crew that person leads or belongs to; null: everyone (any other role).
    * While the role is not yet read for this load nobody is listed, so no other row ever shows.
+   * A person the user added on this screen (add or quick add) stays listed until the sheet is loaded again.
    */
   private readonly visibleIds = computed((): ReadonlySet<number> | null => {
     const role = this.myRoleApi.role();
     if (role === null) return new Set();
     if (role !== 'restricted') return null;
     const me = this.myPerson();
-    const ids = new Set<number>();
+    const ids = new Set<number>(this.addedHere());
     if (!me) return ids;
     ids.add(me.id);
     for (const c of this.crewsApi.list()) {
@@ -1586,6 +1589,7 @@ export class People {
         this.descendants.set(null);
       }
       this.selectedPeople.set(new Set());
+      this.addedHere.set(new Set());
       this.rowError.set(null);
     this.patronError.set(null);
       this.quickName.set('');
@@ -2349,6 +2353,7 @@ export class People {
         this.people.update((list) =>
           editing === null ? [...list, saved] : list.map((p) => (p.id === saved.id ? saved : p)),
         );
+        if (editing === null) this.addedHere.update((ids) => new Set([...ids, saved.id]));
         this.reset();
       },
       error: (e: unknown) => {
@@ -2395,6 +2400,7 @@ export class People {
             ? list.map((p) => (p.id === person.id ? person : p))
             : [...list, person],
         );
+        this.addedHere.update((ids) => new Set([...ids, person.id]));
         this.claimSaved(claim);
         this.quickName.set('');
         this.quickAmount.set('');

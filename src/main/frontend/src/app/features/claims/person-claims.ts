@@ -7,7 +7,7 @@ import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
 import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { ClaimTemplates } from '../templates/templates-api';
-import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personSplitCents } from './claim-due';
+import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personScore, personSplitCents } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -20,6 +20,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
       <p>Due: <strong data-testid="person-due-total">{{ dueTotal() }}</strong></p>
     }
     <p>Settled: <strong data-testid="person-settled-total">{{ settledTotal() }}</strong></p>
+    <p>Score: <strong data-testid="person-score">{{ score() }}</strong></p>
     <p>Open: <strong data-testid="person-open-total">{{ openTotal() }}</strong></p>
     @if (shows('excess')) {
       <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
@@ -482,6 +483,9 @@ export class PersonClaims implements OnInit {
     this.claims(), this.rates(), this.grades(), this.session.floorOn(), this.session.late(), this.holds(),
   ));
   protected readonly overdueTotal = computed(() => formatCents(this.overdue().cents));
+
+  /** The score: settled figures / 100, minus 5 per overdue claim that counts, rounded half to even. */
+  protected readonly score = computed(() => String(personScore(this.splitCents().settled, this.overdue().count)));
 
   /** This person's OPEN and PENDING claims' dues that count, by age on the sheet's today. */
   protected readonly aged = computed(() => {

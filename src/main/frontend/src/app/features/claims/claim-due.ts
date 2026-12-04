@@ -159,6 +159,18 @@ export function personSplitCents(
   return { settled, open };
 }
 
+/**
+ * A person's score: their settled figures (cents) divided by 100 (as money), minus 5 for every overdue
+ * claim that counts, rounded half to even to a whole number.
+ */
+export function personScore(settledCents: number, overdueCount: number): number {
+  const n = settledCents - 50_000 * overdueCount; // the score in ten-thousandths
+  const q = Math.floor(n / 10_000);
+  const r = n - q * 10_000;
+  const whole = r > 5_000 || (r === 5_000 && q % 2 !== 0) ? q + 1 : q;
+  return whole === 0 ? 0 : whole;
+}
+
 /** A due-total in cents held to the cap (cents; null: no cap); n/a (null) is not capped. */
 export function cappedCents(total: number | null, capCents: number | null): number | null {
   return total === null || capCents === null ? total : Math.min(total, capCents);
