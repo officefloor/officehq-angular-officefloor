@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3e8285ab82746f1e6c86dfdc47832986beca8c5f",
+  "reset_sha": "",
+  "preagent_sha": "87c64d140dca07f0d11f7bf13544bda65acd1bce",
+  "prev_sha": "87c64d140dca07f0d11f7bf13544bda65acd1bce",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1213351999999996,
+    "input_tokens": 48,
+    "output_tokens": 10057,
+    "cache_read_tokens": 1465936,
+    "cache_creation_tokens": 78352,
+    "num_turns": 25,
+    "duration_ms": 369395,
+    "duration_api_ms": 103522,
+    "model": "claude-opus-5-5",
+    "session_id": "ec747983-53d4-4679-8afd-b35619a1c460",
+    "stop_reason": "success",
+    "result_text": "I added the claim hold toggle and all 4 acceptance tests pass under `bin/e2e`.\n\n**What it does**\n- Each claim now has a Hold/Release button (`claim-hold`) and shows `Held: yes/no` (`claim-held`).\n- Holding or releasing only works on an OPEN or PENDING claim. Any other status is refused with the error on the claim, and nothing is saved or written to the audit file. Viewers are refused too, as they are for the other claim actions.\n- Each toggle writes `CLAIM_HELD` or `CLAIM_RELEASED` naming the claim (person, amount, date, number), followed by the usual roll-up lines if any totals changed.\n- A held claim counts in totals exactly as a held person's claims do, because it goes through the same two checks the person hold already uses (one on the server, one in the browser). A claim bound by a statement still counts, and a held claim that is later settled counts like any settled claim.\n\n**Where the changes are**\n- **Stored data:** new migration `V88__claim_held.sql` adds a `held` column to claims. Copying a sheet now copies the held flag as well.\n- **Server:** `Claim` and `ClaimStore` carry the flag, `ClaimStore.toggleHold` does the change, and the new endpoint is `POST /api/sheets/{sheetId}/claims/{claimId}/hold` (`HoldClaim.java`, `hold.POST.yml`). The totals rule is in `ClaimStatus.counts` and `countsAtEnd`.\n- **Front end:** `claims-api.ts` (the `held` field, the `hold()` call, and the `heldBy` check) and `person-claims.ts` (the button and the yes/no display).\n\n**Not covered:** statements taken as of a past date use the person's hold history, but a claim's hold has no history. Those past statements therefore ignore claim holds; the request only covers live totals.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1213351999999996,
+        "num_turns": 25,
+        "duration_ms": 369395,
+        "duration_api_ms": 103522,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
