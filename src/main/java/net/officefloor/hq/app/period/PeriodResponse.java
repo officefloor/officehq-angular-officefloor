@@ -1,8 +1,14 @@
 package net.officefloor.hq.app.period;
 
-/** A period as the screen shows it: its id, name and from and to dates (yyyy-mm-dd). */
-public record PeriodResponse(String id, String name, String from, String to) {
+import net.officefloor.hq.app.claim.Claim;
+
+/**
+ * A period as the screen shows it: its id, name and from and to dates (yyyy-mm-dd), whether it is closed and,
+ * when closed, the due-total fixed at closing (two decimals; "" when open).
+ */
+public record PeriodResponse(String id, String name, String from, String to, boolean closed, String closedTotal) {
     public static PeriodResponse from(Period p) {
-        return new PeriodResponse(String.valueOf(p.id()), p.name(), p.from().toString(), p.to().toString());
+        return new PeriodResponse(String.valueOf(p.id()), p.name(), p.from().toString(), p.to().toString(),
+                p.closed(), p.closed() && p.closedTotalCents() != null ? Claim.money(p.closedTotalCents()) : "");
     }
 }

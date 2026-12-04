@@ -19,11 +19,27 @@ public class PeriodRepository {
 
     /** The sheet's periods, by from-date. */
     public List<Period> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date FROM period WHERE sheet_id = ?"
-                + " ORDER BY from_date, id",
+        return jdbc.query("SELECT id, sheet_id, name, from_date, to_date, closed, closed_total FROM period"
+                + " WHERE sheet_id = ? ORDER BY from_date, id",
                 (rs, i) -> new Period(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"),
-                        rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate()),
+                        rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate(),
+                        rs.getBoolean("closed"), (Long) rs.getObject("closed_total", Long.class)),
                 sheetId);
+    }
+
+    /** The period on the sheet with the id; null when none. */
+    public Period find(String sheetId, long id) {
+        return list(sheetId).stream().filter(p -> p.id() == id).findFirst().orElse(null);
+    }
+
+    /** The closed period on the sheet containing the date; null when none does. */
+    public Period closedContaining(String sheetId, java.time.LocalDate date) {
+        return list(sheetId).stream().filter(p -> p.closed() && p.contains(date)).findFirst().orElse(null);
+    }
+
+    /** Closes the period, fixing its due-total in cents. */
+    public void close(long id, long totalCents) {
+        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ?", totalCents, id);
     }
 
     /** Locks the sheet's row so periods are added to it one at a time. */

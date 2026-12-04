@@ -70,6 +70,27 @@ public class Rollup {
         return new Figures(byPerson, claimedTotal, dueTotal);
     }
 
+    /**
+     * The due-total in cents of the counted claims (OPEN and SETTLED) dated from..to (inclusive): each claim's
+     * figure — its settled due, else its stated figure, else its live due at its person's grade's rate in force
+     * on its date (a claim with no figure adds nothing).
+     */
+    public long periodDue(String sheetId, LocalDate from, LocalDate to) {
+        List<Rate> rateList = rates.list(sheetId);
+        Map<Long, Person> byId = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) byId.put(p.id(), p);
+        long total = 0;
+        for (Claim c : claims.list(sheetId)) {
+            if (!c.counts() || c.date().isBefore(from) || c.date().isAfter(to)) continue;
+            Person p = byId.get(c.personId());
+            Long live = p == null ? null : Rate.inForce(rateList, p.grade(), c.date())
+                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
+            Long figure = c.figure(live);
+            total += figure == null ? 0 : figure;
+        }
+        return total;
+    }
+
     /** Audits the figures that moved on the sheet since {@code before}, by the user. */
     public void record(String sheetId, String user, Figures before) {
         Figures after = figures(sheetId);

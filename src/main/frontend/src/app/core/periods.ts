@@ -10,6 +10,10 @@ export interface Period {
   from: string;
   /** yyyy-mm-dd, inclusive. */
   to: string;
+  /** Closed: no claim dated inside it can be added, edited, opened, settled or voided. */
+  closed: boolean;
+  /** The due-total fixed when it was closed, two decimals; "" while open. */
+  closedTotal: string;
 }
 
 /** A date: yyyy-mm-dd. */
@@ -49,6 +53,18 @@ export class Periods {
       ),
     );
     this.list.update((l) => [...l.filter((p) => p.id !== period.id), period]);
+  }
+
+  /** Closes a period, fixing its due-total; rejects (and changes nothing) when refused. */
+  async close(sheetId: string, user: string, id: string): Promise<void> {
+    const period = await firstValueFrom(
+      this.http.post<Period>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/periods/${encodeURIComponent(id)}/close`,
+        null,
+        { headers: headers(user) },
+      ),
+    );
+    this.list.update((l) => l.map((p) => (p.id === period.id ? period : p)));
   }
 }
 

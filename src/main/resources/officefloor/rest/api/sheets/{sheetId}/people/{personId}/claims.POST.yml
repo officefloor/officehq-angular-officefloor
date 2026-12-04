@@ -9,6 +9,10 @@ sheet:
 person:
   class: net.officefloor.hq.app.person.LoadPerson
   govern: [ transaction ]
+  next: period
+period:
+  class: net.officefloor.hq.app.claim.CheckNewClaimPeriod
+  govern: [ transaction ]
   next: figures
 figures:
   class: net.officefloor.hq.app.rollup.TakeFigures

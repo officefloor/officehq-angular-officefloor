@@ -2,6 +2,10 @@
 load:
   class: net.officefloor.hq.app.claim.LoadClaim
   govern: [ transaction ]
+  next: period
+period:
+  class: net.officefloor.hq.app.claim.CheckClaimPeriod
+  govern: [ transaction ]
   next: figures
 figures:
   class: net.officefloor.hq.app.rollup.TakeFigures

@@ -6,7 +6,8 @@ import { DATE_PATTERN, Period, Periods } from '../../core/periods';
 import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 
-// The sheet's periods: a form that adds one, and each period with its dates and due-total.
+// The sheet's periods: a form that adds one, and each period with its dates, due-total (fixed once
+// closed) and whether it is closed, with a button that closes it.
 @Component({
   selector: 'app-periods-panel',
   template: `
@@ -47,7 +48,15 @@ import { Session } from '../../core/session';
             <span data-testid="period-name">{{ p.name }}</span>:
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
-            — due <span data-testid="period-due-total">{{ money(dueTotals().get(p.id) ?? 0) }}</span>
+            — due <span data-testid="period-due-total">{{ p.closed ? p.closedTotal : money(dueTotals().get(p.id) ?? 0) }}</span>
+            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
+            @if (!p.closed) {
+              <button type="button" data-testid="period-close" (click)="close(p)"
+                [attr.aria-label]="'Close period ' + p.name">Close</button>
+            }
+            @if (rowError()[p.id]; as message) {
+              <p role="alert" data-testid="period-error">{{ message }}</p>
+            }
           </li>
         }
       </ul>
@@ -65,6 +74,8 @@ export class PeriodsPanel {
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly error = signal('');
+  /** The error of each period's last refused action, by period id. */
+  protected readonly rowError = signal<Record<string, string>>({});
   /** A submit is waiting for its answer; another submit meanwhile is ignored. */
   protected readonly busy = signal(false);
 
@@ -88,6 +99,19 @@ export class PeriodsPanel {
     }
     return out;
   });
+
+  /** Closes a period, fixing its due-total; a refusal shows the error on its row. */
+  protected async close(p: Period): Promise<void> {
+    const sheet = this.session.sheet();
+    if (!sheet) return;
+    this.rowError.update((m) => ({ ...m, [p.id]: '' }));
+    try {
+      await this.periods.close(sheet.id, this.session.user() ?? '', p.id);
+    } catch (err) {
+      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.rowError.update((m) => ({ ...m, [p.id]: reason || 'The period could not be closed.' }));
+    }
+  }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
