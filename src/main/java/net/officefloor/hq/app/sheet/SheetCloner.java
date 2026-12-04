@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 /**
  * Clones a sheet to a never used id. The clone gets the sheet's today, settings (and parent), roles, rates,
  * holidays, void reasons, templates, tags used, people (grades, terms, contacts, aliases, holds, retirements,
- * patrons, in the same list order), pools, periods (all open, no fixed figures) and claims (status, frozen
+ * patrons, in the same list order), pools, crews, periods (all open, no fixed figures) and claims (status, frozen
  * figures, dates, notes, references, tags, proofs, logs, comments and void reasons). No statements are copied:
  * no claim is bound and every person's statement count starts at 0. Watches, delegations, claim locks and
  * as-of history are not copied. Each claim that had a number takes a new one by the clone's own numbering, in
@@ -70,6 +70,14 @@ public class SheetCloner {
         for (Map.Entry<Long, Long> p : people.entrySet()) {
             jdbc.update("INSERT INTO pool_member (sheet_id, pool, person_id, share, seq, from_date, to_date)"
                     + " SELECT ?, pool, ?, share, seq, from_date, to_date FROM pool_member WHERE sheet_id = ? AND person_id = ?",
+                    to, p.getValue(), from, p.getKey());
+            jdbc.update("INSERT INTO crew (sheet_id, name, lead_id, seq)"
+                    + " SELECT ?, name, ?, seq FROM crew WHERE sheet_id = ? AND lead_id = ?",
+                    to, p.getValue(), from, p.getKey());
+        }
+        for (Map.Entry<Long, Long> p : people.entrySet()) {
+            jdbc.update("INSERT INTO crew_member (sheet_id, crew, person_id, seq)"
+                    + " SELECT ?, crew, ?, seq FROM crew_member WHERE sheet_id = ? AND person_id = ?",
                     to, p.getValue(), from, p.getKey());
         }
         copyClaims(from, to, people);

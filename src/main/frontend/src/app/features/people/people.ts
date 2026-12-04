@@ -20,6 +20,7 @@ import { Settings } from '../settings/settings';
 import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
 import { Pools } from '../pools/pools';
+import { Crews } from '../crews/crews';
 import { PoolsApi } from '../pools/pools-api';
 import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
 
@@ -32,7 +33,7 @@ type SortKey = (typeof SORT_KEYS)[number];
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools],
+  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, Holidays, AuditViewer, VoidReasonsList, Templates, Settings, SheetHeader, Pools, Crews],
   template: `
     <app-sheet-header
       [peopleCount]="people().length"
@@ -49,6 +50,7 @@ type SortKey = (typeof SORT_KEYS)[number];
     <app-void-reasons />
     <app-templates />
     <app-pools [people]="people()" />
+    <app-crews [people]="people()" [dueCents]="dueCentsById()" />
     <app-audit-viewer />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -1445,7 +1447,7 @@ export class People {
   }
 
   /** Each person's due-total in cents, held to the cap; null when n/a. */
-  private readonly dueCentsById = computed(() => {
+  protected readonly dueCentsById = computed(() => {
     const cap = this.session.capCents();
     const floor = this.session.floorOn();
     const late = this.session.late();

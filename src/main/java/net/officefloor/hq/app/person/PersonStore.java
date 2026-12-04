@@ -656,6 +656,15 @@ public class PersonStore {
             }
         }
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        // crews they lead pass to the other; crew memberships move, unless the other leads or is in the crew
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?", t, sheetId, f);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ? AND crew IN (SELECT name FROM crew"
+                + " WHERE sheet_id = ? AND lead_id = ?)", sheetId, t, sheetId, t);
+        jdbc.update("UPDATE crew_member m SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND NOT EXISTS ("
+                + "SELECT 1 FROM crew_member o WHERE o.sheet_id = m.sheet_id AND o.crew = m.crew AND o.person_id = ?)"
+                + " AND crew NOT IN (SELECT name FROM crew WHERE sheet_id = ? AND lead_id = ?)", t, sheetId, f, t,
+                sheetId, t);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         // a closed period's fixed due-totals and carried figures follow the claims
         List<Object[]> totals = jdbc.query("SELECT period_name, total, carried FROM period_person_total WHERE sheet_id = ?"
                 + " AND person_id = ?", (rs, i) -> new Object[] { rs.getString(1), rs.getBigDecimal(2), rs.getBigDecimal(3) },
@@ -840,6 +849,7 @@ public class PersonStore {
         // the person leaves this sheet entirely
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, f, f);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, f);

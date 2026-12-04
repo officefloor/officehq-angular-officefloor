@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.crew.ValidateCrewMember
+  next: add
+add:
+  class: net.officefloor.hq.app.crew.AddCrewMember
+  govern: [ transaction ]
