@@ -592,14 +592,20 @@ public class ClaimStore {
 
     /** The grade a person holds on a date: the one with the latest from-date on or before it; null when none. */
     /**
-     * The terms (days) for a claim of the person dated on the date: the person's own terms, else the
-     * terms of their grade on that date, else the sheet's terms in force on that date.
+     * The terms (days) for a claim of the person dated on the date: the person's own terms in force on that
+     * date (the latest from-date on or before it, else those from the beginning of time), else the terms of their grade on that date, else the sheet's terms in force on that date.
      */
     private int termsOn(String sheetId, long personId, java.time.LocalDate date) {
-        List<Integer> own = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+        List<Integer> always = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
                 (rs, i) -> rs.getObject(1, Integer.class), personId, sheetId);
-        if (!own.isEmpty() && own.get(0) != null) {
-            return own.get(0);
+        List<net.officefloor.hq.app.person.PersonStore.TermsFrom> dated = jdbc.query(
+                "SELECT person_id, from_date, terms FROM person_terms_dated WHERE sheet_id = ? AND person_id = ? ORDER BY from_date",
+                (rs, i) -> new net.officefloor.hq.app.person.PersonStore.TermsFrom(rs.getDate(2).toLocalDate().toString(),
+                        (Integer) rs.getObject(3, Integer.class)), sheetId, personId);
+        Integer own = net.officefloor.hq.app.person.PersonStore.termsOn(always.isEmpty() ? null : always.get(0), dated,
+                date.toString());
+        if (own != null) {
+            return own;
         }
         return settings.termsOf(sheetId, gradeOn(sheetId, personId, date), date);
     }

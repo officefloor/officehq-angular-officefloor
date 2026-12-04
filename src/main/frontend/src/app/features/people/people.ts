@@ -92,6 +92,15 @@ type SortKey = (typeof SORT_KEYS)[number];
           [value]="terms()"
           (input)="terms.set(asValue($event)); error.set(null)"
         />
+        <label for="person-form-terms-from">Terms from (yyyy-mm-dd; blank: from the beginning of time)</label>
+        <input
+          id="person-form-terms-from"
+          data-testid="person-form-terms-from"
+          inputmode="numeric"
+          placeholder="yyyy-mm-dd"
+          [value]="termsFrom()"
+          (input)="termsFrom.set(asValue($event)); error.set(null)"
+        />
         <label for="person-form-contact">Contact (blank: none)</label>
         <input
           id="person-form-contact"
@@ -1038,6 +1047,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms (whole days); blank: none. */
   protected readonly terms = signal('');
+  /** The date the terms are given from (yyyy-mm-dd); blank: from the beginning of time. */
+  protected readonly termsFrom = signal('');
   /** The person's contact; blank: none. */
   protected readonly contact = signal('');
   /** The person's tags as typed: comma separated; blank: none. */
@@ -1947,6 +1958,7 @@ export class People {
     this.grade.set(this.gradeShown(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
+    this.termsFrom.set('');
     this.contact.set(p.contact ?? '');
     this.personTags.set(tagList(p).join(', '));
     this.error.set(null);
@@ -1959,6 +1971,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.termsFrom.set('');
     this.contact.set('');
     this.personTags.set('');
     this.error.set(null);
@@ -1973,7 +1986,7 @@ export class People {
       this.error.set('Load a sheet first.');
       return;
     }
-    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.personTags() };
+    const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), termsFrom: this.termsFrom().trim(), contact: this.contact().trim(), tags: this.personTags() };
     if (!input.name.trim()) {
       this.error.set('Enter a name.');
       return;

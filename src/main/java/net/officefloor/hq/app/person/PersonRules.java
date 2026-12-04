@@ -42,11 +42,20 @@ public final class PersonRules {
             }
             terms = Integer.parseInt(rawTerms);
         }
+        String rawTermsFrom = request.termsFrom() == null ? "" : request.termsFrom().trim();
+        java.time.LocalDate termsFrom = null;
+        if (!rawTermsFrom.isEmpty()) {
+            try {
+                termsFrom = java.time.LocalDate.parse(rawTermsFrom, ISO);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetRequestException("Enter a terms from-date as yyyy-mm-dd.");
+            }
+        }
         String contact = request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
         if (contact.length() > 200) {
             throw new InvalidSheetRequestException("Enter a contact of at most 200 characters.");
         }
         return new PersonFields(name, grade, from, request.version(), terms, contact.isEmpty() ? null : contact,
-                net.officefloor.hq.app.claim.ClaimRules.tags(request.tags()));
+                net.officefloor.hq.app.claim.ClaimRules.tags(request.tags()), termsFrom);
     }
 }

@@ -33,7 +33,7 @@ export interface Person {
   holds: HoldSpan[];
   /** The ids of the other people on the sheet named as their patrons, in the order named (shares are split in this order). */
   patronIds: number[];
-  /** Their own terms (whole days a claim is due by after its date); null when they have none. */
+  /** Their own terms in force on the sheet's today (whole days a claim is due by after its date); null when they have none. */
   terms: number | null;
   /** Their contact (trimmed, lower-cased); null when they have none. */
   contact: string | null;
@@ -85,6 +85,8 @@ export interface PersonInput {
   gradeFrom: string;
   /** Their own terms (whole days); blank: none. */
   terms: string;
+  /** The date their terms are given from (yyyy-mm-dd); blank: from the beginning of time. */
+  termsFrom?: string;
   /** Their contact; blank: none. */
   contact: string;
   /** Their tags, comma separated (each trimmed and lower-cased, repeats dropped); blank: none. */

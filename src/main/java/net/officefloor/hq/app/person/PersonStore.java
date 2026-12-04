@@ -85,13 +85,85 @@ public class PersonStore {
                 (java.sql.ResultSet rs) -> {
                     statements.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(statementLine(rs));
                 }, sheetId);
+        java.util.Map<Long, List<TermsFrom>> dated = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, from_date, terms FROM person_terms_dated WHERE sheet_id = ? ORDER BY person_id, from_date",
+                (java.sql.ResultSet rs) -> {
+                    dated.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(termsFrom(rs));
+                }, sheetId);
         String today = sheets.today(sheetId).toString();
         java.util.Set<String> treeKeys = treeKeys(sheetId);
-        return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
+        return people.stream().map(p -> withTermsOn(complete(p, patrons.getOrDefault(p.id(), List.of()),
                 grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
                 aliases.getOrDefault(p.id(), List.of()), retirements.getOrDefault(p.id(), List.of()),
                 snapshots.getOrDefault(p.id(), List.of()), statements.getOrDefault(p.id(), List.of()), today,
-                treeKeys)).toList();
+                treeKeys), dated.getOrDefault(p.id(), List.of()), today)).toList();
+    }
+
+    /** Terms recorded for a person from a date (yyyy-mm-dd); null terms: none from that date. */
+    public record TermsFrom(String from, Integer terms) {
+    }
+
+    private static TermsFrom termsFrom(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new TermsFrom(rs.getDate(2).toLocalDate().toString(), (Integer) rs.getObject(3, Integer.class));
+    }
+
+    /** A person's dated terms, oldest from-date first. */
+    private List<TermsFrom> datedTermsOf(String sheetId, long personId) {
+        return jdbc.query("SELECT person_id, from_date, terms FROM person_terms_dated WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY from_date", (rs, i) -> termsFrom(rs), sheetId, personId);
+    }
+
+    /**
+     * The person's own terms in force on a date (yyyy-mm-dd) given their terms from the beginning of time and
+     * their dated terms: those with the latest from-date on or before it, else those from the beginning of time.
+     */
+    public static Integer termsOn(Integer always, List<TermsFrom> dated, String date) {
+        TermsFrom best = null;
+        for (TermsFrom t : dated) {
+            if (t.from().compareTo(date) <= 0 && (best == null || best.from().compareTo(t.from()) <= 0)) {
+                best = t;
+            }
+        }
+        return best == null ? always : best.terms();
+    }
+
+    /** The person's own terms (whole days; null: none) in force on a date, as a claim dated on it is due by. */
+    public Integer termsOn(String sheetId, long personId, java.time.LocalDate date) {
+        List<Integer> always = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, i) -> rs.getObject(1, Integer.class), personId, sheetId);
+        return termsOn(always.isEmpty() ? null : always.get(0), datedTermsOf(sheetId, personId), date.toString());
+    }
+
+    /**
+     * Everything recorded of a person's own terms (from the beginning of time, and each from its date), so a
+     * save can tell whether it changed them.
+     */
+    public String termsRecord(String sheetId, long personId) {
+        List<Integer> always = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, i) -> rs.getObject(1, Integer.class), personId, sheetId);
+        return (always.isEmpty() ? "-" : String.valueOf(always.get(0))) + " " + datedTermsOf(sheetId, personId);
+    }
+
+    /** The person showing the terms in force on the sheet's today (the row stores those from the beginning of time). */
+    private static Person withTermsOn(Person p, List<TermsFrom> dated, String today) {
+        if (p == null || dated.isEmpty()) {
+            return p;
+        }
+        Integer terms = termsOn(p.terms(), dated, today);
+        return new Person(p.id(), p.name(), p.grade(), p.version(), p.statementCount(), p.statedTotal(),
+                p.statementDate(), p.retiredFrom(), p.held(), p.patronIds(), p.grades(), p.holds(), terms, p.contact(),
+                p.aliases(), p.clashing(), p.origin(), p.retirements(), p.tags(), p.snapshots(), p.statements());
+    }
+
+    /** Record a person's terms (null: none) from a date, replacing those recorded from that same date. */
+    private void recordTerms(String sheetId, long personId, Integer terms, java.time.LocalDate from) {
+        java.sql.Date date = java.sql.Date.valueOf(from);
+        int n = jdbc.update("UPDATE person_terms_dated SET terms = ? WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
+                terms, sheetId, personId, date);
+        if (n == 0) {
+            jdbc.update("INSERT INTO person_terms_dated (sheet_id, person_id, from_date, terms) VALUES (?, ?, ?, ?)",
+                    sheetId, personId, date, terms);
+        }
     }
 
     private static GradeFrom grade(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -199,11 +271,11 @@ public class PersonStore {
 
     private Person withPatrons(String sheetId, Person p) {
         return p == null ? null
-                : complete(p, jdbc.queryForList(
+                : withTermsOn(complete(p, jdbc.queryForList(
                         "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named",
                         Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
                         aliasesOf(sheetId, p.id()), retirementsOf(sheetId, p.id()), snapshotsOf(sheetId, p.id()), statementsOf(sheetId, p.id()), sheets.today(sheetId).toString(),
-                        treeKeys(sheetId));
+                        treeKeys(sheetId)), datedTermsOf(sheetId, p.id()), sheets.today(sheetId).toString());
     }
 
     /** Record a grade for a person from a date (null: from the start), replacing one from that same date. */
@@ -497,7 +569,7 @@ public class PersonStore {
                 ps.setString(2, fields.name());
                 ps.setString(3, key);
                 ps.setString(4, fields.grade());
-                ps.setObject(5, fields.terms(), java.sql.Types.INTEGER);
+                ps.setObject(5, fields.termsFrom() == null ? fields.terms() : null, java.sql.Types.INTEGER);
                 ps.setDate(6, addedOn);
                 ps.setString(7, fields.contact());
                 ps.setString(8, fields.tags());
@@ -510,6 +582,9 @@ public class PersonStore {
         markTagsUsed(sheetId, fields.tagList());
         // the first grade a person is given applies from the beginning of time
         recordGrade(sheetId, id, fields.grade(), null);
+        if (fields.termsFrom() != null) {
+            recordTerms(sheetId, id, fields.terms(), fields.termsFrom());
+        }
         return find(sheetId, id);
     }
 
@@ -535,11 +610,18 @@ public class PersonStore {
             }
         }
         checkContactFree(sheetId, fields.contact(), id);
+        // terms with no from-date apply from the beginning of time; left as the row showed them, they record nothing
+        List<Integer> stored = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, i) -> rs.getObject(1, Integer.class), id, sheetId);
+        Integer always = stored.isEmpty() ? null : stored.get(0);
+        if (fields.termsFrom() == null && !java.util.Objects.equals(fields.terms(), current.terms())) {
+            always = fields.terms();
+        }
         int n;
         try {
             n = jdbc.update("UPDATE person SET name = ?, name_key = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    fields.name(), key, fields.terms(), fields.contact(), fields.tags(), id, sheetId, current.version());
+                    fields.name(), key, always, fields.contact(), fields.tags(), id, sheetId, current.version());
         } catch (DuplicateKeyException e) {
             throw duplicate(e);
         }
@@ -551,6 +633,9 @@ public class PersonStore {
             throw new PersonConflictException(now);
         }
         markTagsUsed(sheetId, fields.tagList());
+        if (fields.termsFrom() != null) {
+            recordTerms(sheetId, id, fields.terms(), fields.termsFrom());
+        }
         // a save leaving the grade as the row showed it, with no from-date, records no grade
         if (fields.gradeFrom() != null || !fields.grade().equals(current.grade())) {
             recordGrade(sheetId, id, fields.grade(),
@@ -686,6 +771,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_grade_history WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_terms_dated WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         jdbc.update("UPDATE person SET version = version + 1 WHERE sheet_id = ? AND id = ?", sheetId, t);
         return find(sheetId, t);
@@ -798,6 +884,11 @@ public class PersonStore {
         // the grade column holds the first grade they were given, as an add stores it
         List<GradeFrom> grades = gradesOf(sheetId, f);
         String firstGrade = grades.isEmpty() ? person.grade() : grades.get(0).grade();
+        // their terms go with them as recorded: from the beginning of time, and each from its date
+        List<Integer> storedTerms = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, i) -> rs.getObject(1, Integer.class), f, sheetId);
+        Integer alwaysTerms = storedTerms.isEmpty() ? person.terms() : storedTerms.get(0);
+        List<TermsFrom> datedTerms = datedTermsOf(sheetId, f);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         try {
             jdbc.update(con -> {
@@ -808,7 +899,7 @@ public class PersonStore {
                 ps.setString(2, person.name());
                 ps.setString(3, arrivingKey);
                 ps.setString(4, firstGrade);
-                ps.setObject(5, person.terms(), java.sql.Types.INTEGER);
+                ps.setObject(5, alwaysTerms, java.sql.Types.INTEGER);
                 ps.setDate(6, addedOn);
                 ps.setString(7, arrivingContact);
                 ps.setString(8, sheetId);
@@ -828,6 +919,9 @@ public class PersonStore {
                     toSheet, t, g.grade(), from);
             jdbc.update("INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on) VALUES (?, ?, ?, ?, ?)",
                     toSheet, t, g.grade(), from, addedOn);
+        }
+        for (TermsFrom d : datedTerms) {
+            recordTerms(toSheet, t, d.terms(), java.time.LocalDate.parse(d.from()));
         }
         for (String alias : aliasesOf(sheetId, f)) {
             try {
@@ -858,6 +952,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person_grade_history WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_terms_dated WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         return find(toSheet, t);
     }
@@ -874,6 +969,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_alias");
         jdbc.update("DELETE FROM person_grade");
         jdbc.update("DELETE FROM person_grade_history");
+        jdbc.update("DELETE FROM person_terms_dated");
         jdbc.update("DELETE FROM person_hold");
         jdbc.update("DELETE FROM person_retirement");
         jdbc.update("DELETE FROM person_statement");

@@ -117,6 +117,8 @@ public class SheetCloner {
             jdbc.update("INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on)"
                     + " SELECT ?, ?, grade, from_date, made_on FROM person_grade_history WHERE sheet_id = ? AND person_id = ?"
                     + " ORDER BY id", to, id, from, old);
+            jdbc.update("INSERT INTO person_terms_dated (sheet_id, person_id, from_date, terms) SELECT ?, ?, from_date, terms"
+                    + " FROM person_terms_dated WHERE sheet_id = ? AND person_id = ? ORDER BY from_date", to, id, from, old);
             jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, made_on)"
                     + " SELECT ?, ?, from_date, to_date, made_on FROM person_hold WHERE sheet_id = ? AND person_id = ?"
                     + " ORDER BY id", to, id, from, old);
