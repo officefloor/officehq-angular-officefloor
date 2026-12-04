@@ -1,14 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
+import { Claims, money } from '../../core/claims';
 import { GRADES, Grade, People, Person } from '../../core/people';
 import { Session } from '../../core/session';
+import { PersonClaims } from '../claims/person-claims';
 
 // The people on the sheet: a form that adds a person or edits the one opened, and the list.
 @Component({
   selector: 'app-people-panel',
+  imports: [PersonClaims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
+      <p>Claimed total <strong data-testid="rollup-claimed-total">{{ money(claims.total()) }}</strong></p>
       <form (submit)="submit($event)">
         <label for="person-name">Name</label>
         <input
@@ -51,6 +55,9 @@ import { Session } from '../../core/session';
             >
               Edit
             </button>
+            — claimed
+            <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
+            <app-person-claims [personId]="p.id" [personName]="p.name" />
           </li>
         }
       </ul>
@@ -59,6 +66,8 @@ import { Session } from '../../core/session';
 })
 export class PeoplePanel {
   protected readonly people = inject(People);
+  protected readonly claims = inject(Claims);
+  protected readonly money = money;
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly name = signal('');

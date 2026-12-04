@@ -1,0 +1,4 @@
+# Every claim on the sheet, newest first (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaims
+  govern: [ readonly-transaction ]

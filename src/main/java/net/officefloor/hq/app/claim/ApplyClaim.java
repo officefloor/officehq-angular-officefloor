@@ -1,0 +1,14 @@
+package net.officefloor.hq.app.claim;
+
+import net.officefloor.hq.app.sheet.Sheet;
+import net.officefloor.plugin.variable.Val;
+
+/** Stores the claim's new amount, date (blank = the sheet's today) and note; the claim as it now is goes on. */
+public class ApplyClaim {
+    public Claim apply(@Val ValidClaim request, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository) {
+        Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amountCents(),
+                request.dateOr(sheet.todayDate()), request.note());
+        repository.update(updated);
+        return updated;
+    }
+}
