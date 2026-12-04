@@ -70,7 +70,7 @@ export interface Settings {
   noteThreshold: string | null;
   /** For each dated key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap, proof-threshold, note-threshold, grace-A/B/C, proof-threshold-A/B/C, rounding, review-threshold), every value recorded, oldest from-date first. */
   dated: Record<string, DatedValue[]>;
-  /** The permission matrix: for each action (open, settle, void, reassign, close, reopen) the roles that may do it, comma separated; blank: the standing rule. */
+  /** The permission matrix: for each action (open, settle, void, reassign, close, reopen, today) the roles that may do it, comma separated; blank: the standing rule. */
   permissions: Record<string, string>;
   /** Whole days after a period's to-date before a today change closes it; null (blank when changing): off. */
   graceDays: string | null;

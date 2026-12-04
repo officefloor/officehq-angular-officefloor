@@ -95,11 +95,11 @@ public class SettingsStore {
     public static final String PARENT = "parent";
 
     /** The actions whose roles the permission matrix sets (key perm-<action>; not dated). */
-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
     /** The standing rule of each action: the roles that may do it while its entry is blank. */
     private static final Map<String, List<String>> PERM_DEFAULTS = Map.of("open", List.of(CLERK, STEWARD), "settle",
             List.of(CLERK, STEWARD), "void", List.of(CLERK, STEWARD), "close", List.of(CLERK, STEWARD), "reassign",
-            List.of(STEWARD), "reopen", List.of(STEWARD));
+            List.of(STEWARD), "reopen", List.of(STEWARD), "today", List.of(CLERK, STEWARD));
 
     /** The settings key of an action's permission entry. */
     public static String permKey(String action) {

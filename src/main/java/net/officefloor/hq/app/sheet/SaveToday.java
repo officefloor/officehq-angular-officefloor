@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * PUT /api/sheets/{sheetId}/today: first, with the score log on, audit one SCORE line per person (list order)
+ * PUT /api/sheets/{sheetId}/today: refused (nothing written) when the permission matrix does not let the
+ * user's role change the today (blank: anyone but a viewer); first, with the score log on, audit one SCORE line per person (list order)
  * with their score on the day being left; then audit one SNAPSHOT line per person (list order) with their
  * due-total on the day being left; then store the sheet's new today; when the sheet has grace days, close
  * (in order of their to-dates, as a close by hand would) every open period whose to-date plus the grace
@@ -31,6 +32,10 @@ public class SaveToday {
             net.officefloor.hq.app.person.PersonStore people, ObjectResponse<SheetResponse> response) throws InvalidSheetRequestException {
         String id = SheetIds.check(sheetId);
         String by = SignedInUser.name(user);
+        // the permission matrix decides who may change the today (blank: anyone but a viewer)
+        if (!settings.allowed(id, by, "today")) {
+            throw new InvalidSheetRequestException("Your role (" + settings.role(id, by) + ") may not change the sheet's today.");
+        }
         Rollup.Snapshot before = rollup.snapshot(id);
         LocalDate dayLeft = store.today(id);
         // with the score log on: one SCORE per person, in list order, with the score on the day being left

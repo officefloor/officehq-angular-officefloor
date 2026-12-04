@@ -254,7 +254,7 @@ public class SaveSettings {
                 : request.permissions();
         for (String key : rawPerms.keySet()) {
             if (!SettingsStore.PERM_ACTIONS.contains(key)) {
-                throw new InvalidSheetRequestException("Choose a permission of open, settle, void, reassign, close or reopen.");
+                throw new InvalidSheetRequestException("Choose a permission of open, settle, void, reassign, close, reopen or today.");
             }
         }
         for (String action : SettingsStore.PERM_ACTIONS) {
