@@ -100,6 +100,10 @@ export interface Settings {
   proofKinds?: string | null;
   /** The default grade (A, B or C; not dated) a quick-added person, or an imported line with a blank grade, takes; null: blank (A). */
   defaultGrade?: string | null;
+  /** Each grade's own clerk limit (two decimals) in force on the sheet's today; null: none (the sheet's applies). */
+  clerkLimitA?: string | null;
+  clerkLimitB?: string | null;
+  clerkLimitC?: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -178,6 +182,14 @@ export interface SettingsChange {
   proofKinds?: string | null;
   /** The default grade (A, B or C; blank: A); null: left as it is. */
   defaultGrade?: string | null;
+  /** Each grade's own clerk limit (two decimals; blank: none); null: left as it is. */
+  clerkLimitA?: string | null;
+  clerkLimitB?: string | null;
+  clerkLimitC?: string | null;
+  /** Each grade's clerk limit from-date (yyyy-mm-dd); blank or null: the sheet's today. */
+  clerkLimitAFrom?: string | null;
+  clerkLimitBFrom?: string | null;
+  clerkLimitCFrom?: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

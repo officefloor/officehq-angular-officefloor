@@ -195,6 +195,26 @@ public class SaveSettings {
             gradeThreshold.put(grade, raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString());
             gradeThresholdFrom.put(grade, from(rawGradeThresholdFrom[g], "grade " + grade + " proof threshold"));
         }
+        // each grade's own clerk limit (dated): blank means none (the sheet's applies)
+        java.util.Map<String, String> gradeLimit = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.time.LocalDate> gradeLimitFrom = new java.util.HashMap<>();
+        String[] rawGradeLimit = request == null ? new String[3]
+                : new String[] { request.clerkLimitA(), request.clerkLimitB(), request.clerkLimitC() };
+        String[] rawGradeLimitFrom = request == null ? new String[3]
+                : new String[] { request.clerkLimitAFrom(), request.clerkLimitBFrom(), request.clerkLimitCFrom() };
+        for (int g = 0; g < SettingsStore.GRADES.size(); g++) {
+            String raw = rawGradeLimit[g] == null ? null : rawGradeLimit[g].trim();
+            if (raw == null) {
+                continue;
+            }
+            String grade = SettingsStore.GRADES.get(g);
+            if (!raw.isEmpty() && !AMOUNT.matcher(raw).matches()) {
+                throw new InvalidSheetRequestException(
+                        "Enter a grade " + grade + " clerk limit with up to two decimals, or leave it blank.");
+            }
+            gradeLimit.put(grade, raw.isEmpty() ? "" : new BigDecimal(raw).setScale(2).toPlainString());
+            gradeLimitFrom.put(grade, from(rawGradeLimitFrom[g], "grade " + grade + " clerk limit"));
+        }
         String rawEntry = request == null || request.entryDate() == null ? null : request.entryDate().trim();
         java.time.LocalDate entryDate = null;
         if (rawEntry != null && !rawEntry.isEmpty()) {
@@ -325,6 +345,14 @@ public class SaveSettings {
                     limit == null ? null : limit.toPlainString());
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.CLERK_LIMIT
                     + " value=" + (limit == null ? "" : limit.toPlainString()) + fromText(limitFrom));
+        }
+        // a grade's clerk limit only decides whether a clerk's settle waits for a steward: it moves no figure
+        for (java.util.Map.Entry<String, String> e : gradeLimit.entrySet()) {
+            java.time.LocalDate given = gradeLimitFrom.get(e.getKey());
+            store.setDated(sheet, SettingsStore.clerkLimitKey(e.getKey()), or(given, today),
+                    e.getValue().isEmpty() ? null : e.getValue());
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key="
+                    + SettingsStore.clerkLimitKey(e.getKey()) + " value=" + e.getValue() + fromText(given));
         }
         if (floor != null) {
             Rollup.Snapshot before = rollup.snapshot(sheet);

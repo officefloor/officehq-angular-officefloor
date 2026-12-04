@@ -96,7 +96,8 @@ public class SettingsStore {
     /** The keys whose values are dated: each is recorded from a from-date. */
     public static final List<String> DATED_KEYS = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
             termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
-            proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"), ROUNDING, REVIEW_THRESHOLD);
+            proofThresholdKey("A"), proofThresholdKey("B"), proofThresholdKey("C"), ROUNDING, REVIEW_THRESHOLD,
+            clerkLimitKey("A"), clerkLimitKey("B"), clerkLimitKey("C"));
 
     private final JdbcTemplate jdbc;
     private final SheetStore sheets;
@@ -146,7 +147,8 @@ public class SettingsStore {
                 escalateAfter(sheetId) == null ? null : String.valueOf(escalateAfter(sheetId)),
                 reviewSla(sheetId) == null ? null : String.valueOf(reviewSla(sheetId)),
                 proofKinds(sheetId).isEmpty() ? null : String.join(",", proofKinds(sheetId)),
-                defaultGradeSetting(sheetId));
+                defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
+                gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -294,6 +296,30 @@ public class SettingsStore {
     /** The clerk limit in force on the sheet's today (two decimals); null when there is no limit. */
     public BigDecimal clerkLimit(String sheetId) {
         return history(sheetId, CLERK_LIMIT).decimalOn(sheets.today(sheetId), null);
+    }
+
+    /** The key of a grade's own clerk limit (dated like the floor; blank: none). */
+    public static String clerkLimitKey(String grade) {
+        return CLERK_LIMIT + "-" + grade;
+    }
+
+    /** A grade's own clerk limit in force on a date (two decimals); null when it has none (a null grade has none). */
+    public BigDecimal gradeClerkLimit(String sheetId, String grade, LocalDate date) {
+        return grade == null ? null : history(sheetId, clerkLimitKey(grade)).decimalOn(date, null);
+    }
+
+    private String gradeClerkLimitText(String sheetId, String grade, LocalDate date) {
+        BigDecimal l = gradeClerkLimit(sheetId, grade, date);
+        return l == null ? null : l.toPlainString();
+    }
+
+    /**
+     * The clerk limit in force for a claim whose person holds a grade: the grade's own limit on the sheet's today
+     * when one is set, else the sheet's (null: no limit).
+     */
+    public BigDecimal clerkLimitOf(String sheetId, String grade) {
+        BigDecimal own = gradeClerkLimit(sheetId, grade, sheets.today(sheetId));
+        return own != null ? own : clerkLimit(sheetId);
     }
 
     /** The floor in force on a date (two decimals): the least a claim's live due can be; 1.00 before any is set. */
