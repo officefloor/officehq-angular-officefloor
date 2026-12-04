@@ -1,11 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
+import { TreeSearch } from '../search/tree-search';
 
 // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
 @Component({
   selector: 'app-home',
-  imports: [People],
+  imports: [People, TreeSearch],
   template: `
     @if (!session.signedIn()) {
       <form data-testid="signin-form" (submit)="signIn($event)">
@@ -84,6 +85,7 @@ import { People } from '../people/people';
             }
           </form>
           <app-people />
+          <app-tree-search />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }
