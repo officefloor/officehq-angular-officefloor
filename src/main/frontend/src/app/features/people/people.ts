@@ -3,7 +3,7 @@ import { Observable, forkJoin } from 'rxjs';
 import { Session, errorText } from '../../core/session';
 import { csvField, downloadCsv } from '../../core/csv';
 import { Consolidated, GRADES, PEOPLE_READ, PeopleApi, Person, StatementResult, conflictCurrent } from './people-api';
-import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, statusAt, tagList, toCents } from '../claims/claims-api';
+import { Claim, ClaimsApi, HoldSpan, byListed, counts, countedCents, formatCents, heldBy, isDeferred, isOpen, isReviewLate, statusAt, tagList, toCents } from '../claims/claims-api';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonPlans, PlanGenerate } from '../plans/plans';
 import { ClaimSelection } from '../claims/claim-selection';
@@ -234,6 +234,10 @@ type SortKey = (typeof SORT_KEYS)[number];
                 <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
               </tr>
             }
+            <tr>
+              <th scope="row">Review late</th>
+              <td data-testid="summary-review-late-count">{{ reviewLateCount() }}</td>
+            </tr>
           </tbody>
         </table>
         <table>
@@ -1041,6 +1045,12 @@ export class People {
   protected readonly statusSummary = computed(() =>
     CLAIM_STATUSES.map((status) => ({ status, count: this.claims().filter((c) => c.status === status).length })),
   );
+  /** How many of the sheet's claims are review-late on the sheet's today. */
+  protected readonly reviewLateCount = computed(() => {
+    const sla = this.session.reviewSla();
+    const today = this.session.today();
+    return this.claims().filter((c) => isReviewLate(c, sla, today)).length;
+  });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   /** The date the grade is given from; blank: the sheet's today. */

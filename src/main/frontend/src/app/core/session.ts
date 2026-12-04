@@ -40,6 +40,7 @@ export class Session {
   private readonly policyDateState = signal<string | null>(null);
   private readonly capState = signal<string | null>(null);
   private readonly potState = signal<string | null>(null);
+  private readonly reviewSlaState = signal<string | null>(null);
   private readonly fiscalStartMonthState = signal(1);
   private readonly parentState = signal<string | null>(null);
   private readonly inheritedChangesState = signal(0);
@@ -126,6 +127,7 @@ export class Session {
     this.policyDateState.set(null);
     this.capState.set(null);
     this.potState.set(null);
+    this.reviewSlaState.set(null);
     this.fiscalStartMonthState.set(1);
     this.parentState.set(null);
     this.datedState.set({});
@@ -284,6 +286,14 @@ export class Session {
   /** The pot as read from (or just saved to) the store; null: none. */
   setPot(pot: string | null): void {
     this.potState.set(pot);
+  }
+
+  /** The active sheet's review SLA (whole days; not dated); null: none. */
+  readonly reviewSla = this.reviewSlaState.asReadonly();
+
+  /** The review SLA as read from (or just saved to) the store; null: none. */
+  setReviewSla(days: string | null): void {
+    this.reviewSlaState.set(days);
   }
 
   /** The month (1 to 12; not dated) each of the active sheet's fiscal years starts on. */

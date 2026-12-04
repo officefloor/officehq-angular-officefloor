@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 const PERM_ROLES = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/i;
 const NO_PERMS: Record<string, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
-const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null };
+const EMPTY: SheetSettings = { roles: [], clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, policyDate: null, periodNumberingFrom: null, termsA: null, termsB: null, termsC: null, cap: null, proofThreshold: null, noteThreshold: null, dated: {}, permissions: NO_PERMS, graceDays: null, entryDate: null, delegations: [], graceA: null, graceB: null, graceC: null, proofThresholdA: null, proofThresholdB: null, proofThresholdC: null, pot: null, parent: null, fiscalStartMonth: '1', alertThreshold: null, escalateAfter: null, rounding: null, reviewThreshold: null, reviewSla: null };
 const GRADE_TERMS = ['A', 'B', 'C'] as const;
 type Grade = (typeof GRADE_TERMS)[number];
 /** The settings recorded from a from-date. */
@@ -195,6 +195,15 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
           (focus)="escalateAfterDirty = true"
           (input)="escalateAfter.set(asValue($event)); escalateAfterDirty = true; settingsError.set(null)"
         />
+        <label for="setting-review-sla">Review SLA (whole days a claim may stay in review past the day it went there; blank: none)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          inputmode="numeric"
+          [value]="reviewSla()"
+          (focus)="reviewSlaDirty = true"
+          (input)="reviewSla.set(asValue($event)); reviewSlaDirty = true; settingsError.set(null)"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -336,6 +345,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
       <p>Pot: <strong data-testid="setting-pot-current">{{ current().pot ?? '' }}</strong></p>
       <p>Alert threshold: <strong data-testid="setting-alert-threshold-current">{{ current().alertThreshold ?? '' }}</strong></p>
       <p>Escalation gap: <strong data-testid="setting-escalate-after-current">{{ current().escalateAfter ?? '' }}</strong></p>
+      <p>Review SLA: <strong data-testid="setting-review-sla-current">{{ current().reviewSla ?? '' }}</strong></p>
       <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{{ current().fiscalStartMonth }}</strong></p>
       <p>Parent sheet: <strong data-testid="setting-parent-current">{{ current().parent ?? '' }}</strong></p>
       <p>Entry date: <strong data-testid="setting-entry-date-current">{{ current().entryDate ?? '' }}</strong></p>
@@ -478,6 +488,7 @@ export class Settings {
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly escalateAfter = signal('');
+  protected readonly reviewSla = signal('');
   protected readonly fiscalStartMonth = signal('1');
   protected readonly parent = signal('');
   protected readonly entryDate = signal('');
@@ -504,6 +515,7 @@ export class Settings {
   protected potDirty = false;
   protected alertThresholdDirty = false;
   protected escalateAfterDirty = false;
+  protected reviewSlaDirty = false;
   protected fiscalStartMonthDirty = false;
   protected parentDirty = false;
   protected entryDateDirty = false;
@@ -559,6 +571,7 @@ export class Settings {
       [this.pot, () => this.potDirty, () => (this.potDirty = true)],
       [this.alertThreshold, () => this.alertThresholdDirty, () => (this.alertThresholdDirty = true)],
       [this.escalateAfter, () => this.escalateAfterDirty, () => (this.escalateAfterDirty = true)],
+      [this.reviewSla, () => this.reviewSlaDirty, () => (this.reviewSlaDirty = true)],
       [this.fiscalStartMonth, () => this.fiscalStartMonthDirty, () => (this.fiscalStartMonthDirty = true)],
       [this.parent, () => this.parentDirty, () => (this.parentDirty = true)],
       [this.entryDate, () => this.entryDateDirty, () => (this.entryDateDirty = true)],
@@ -632,6 +645,9 @@ export class Settings {
     this.alertThresholdDirty = false;
     this.escalateAfter.set(s.escalateAfter ?? '');
     this.escalateAfterDirty = false;
+    this.reviewSla.set(s.reviewSla ?? '');
+    this.reviewSlaDirty = false;
+    this.session.setReviewSla(s.reviewSla ?? null);
     this.session.setPot(s.pot ?? null);
     this.fiscalStartMonth.set(s.fiscalStartMonth ?? '1');
     this.fiscalStartMonthDirty = false;
@@ -810,6 +826,11 @@ export class Settings {
       this.settingsError.set('Enter an escalation gap as a whole number of days (0 or more), or leave it blank.');
       return;
     }
+    const reviewSla = this.reviewSla().trim();
+    if (this.reviewSlaDirty && reviewSla && !/^\d{1,4}$/.test(reviewSla)) {
+      this.settingsError.set('Enter a review SLA as a whole number of days (0 or more), or leave it blank.');
+      return;
+    }
     const fiscalStartMonth = this.fiscalStartMonth().trim();
     if (this.fiscalStartMonthDirty && !/^(0?[1-9]|1[0-2])$/.test(fiscalStartMonth)) {
       this.settingsError.set('Enter a fiscal year start month from 1 to 12.');
@@ -871,7 +892,7 @@ export class Settings {
     const permTouched = Object.keys(permissions).length > 0;
     const from = (key: DatedKey, sent: boolean): string | null => (sent ? froms[key].trim() : null);
     if (!this.limitDirty && !this.floorDirty && !this.termsDirty && !this.latePctDirty && !this.policyDateDirty
-      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
+      && !this.periodNumberingFromDirty && !this.graceDaysDirty && !this.potDirty && !this.alertThresholdDirty && !this.escalateAfterDirty && !this.reviewSlaDirty && !this.fiscalStartMonthDirty && !this.parentDirty && !this.entryDateDirty && !gradeTouched && !graceTouched && !thresholdTouched && !this.capDirty
       && !this.proofThresholdDirty && !this.noteThresholdDirty && !this.reviewThresholdDirty && !this.roundingDirty && !permTouched) return;
     this.savingSettings = true;
     this.api.save(sheet, {
@@ -921,6 +942,7 @@ export class Settings {
       fiscalStartMonth: this.fiscalStartMonthDirty ? fiscalStartMonth : null,
       alertThreshold: this.alertThresholdDirty ? alertThreshold : null,
       escalateAfter: this.escalateAfterDirty ? escalateAfter : null,
+      reviewSla: this.reviewSlaDirty ? reviewSla : null,
     }).subscribe({
       next: (s) => {
         this.savingSettings = false;

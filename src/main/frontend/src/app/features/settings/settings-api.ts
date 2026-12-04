@@ -94,6 +94,8 @@ export interface Settings {
   reviewThreshold?: string | null;
   /** The escalation gap (whole days; not dated); null: off. */
   escalateAfter?: string | null;
+  /** The review SLA (whole days; not dated); null: none. */
+  reviewSla?: string | null;
 }
 
 /** The settings to change: a null one is left as it is; a blank clerk limit means no limit. */
@@ -166,6 +168,8 @@ export interface SettingsChange {
   alertThreshold: string | null;
   /** The escalation gap (whole days; blank: off); null: left as it is. */
   escalateAfter?: string | null;
+  /** The review SLA (whole days; blank: none); null: left as it is. */
+  reviewSla?: string | null;
 }
 
 /** The roles and settings endpoints of a sheet. */

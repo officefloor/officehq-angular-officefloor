@@ -62,6 +62,9 @@ public class SettingsStore {
     /** Whole days between a claim's reminders at which a reminder escalates it; blank: off (not dated). */
     public static final String ESCALATE_AFTER = "escalate-after";
 
+    /** Whole days a claim may stay in REVIEW after its review day before it is review-late; blank: none (not dated). */
+    public static final String REVIEW_SLA = "review-sla";
+
     /** The month (1 to 12) each fiscal year starts on; 1 unless set (not dated). */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
 
@@ -131,7 +134,8 @@ public class SettingsStore {
                 alertThreshold(sheetId) == null ? null : alertThreshold(sheetId).toPlainString(),
                 history(sheetId, ROUNDING).on(today),
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(),
-                escalateAfter(sheetId) == null ? null : String.valueOf(escalateAfter(sheetId)));
+                escalateAfter(sheetId) == null ? null : String.valueOf(escalateAfter(sheetId)),
+                reviewSla(sheetId) == null ? null : String.valueOf(reviewSla(sheetId)));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -442,6 +446,20 @@ public class SettingsStore {
     public void setEscalateAfter(String sheetId, Integer days) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, ESCALATE_AFTER, days == null ? null : String.valueOf(days));
+    }
+
+    /** The review SLA (whole days); null when blank (none). */
+    public Integer reviewSla(String sheetId) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, REVIEW_SLA);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    public void setReviewSla(String sheetId, Integer days) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, REVIEW_SLA, days == null ? null : String.valueOf(days));
     }
 
     /** The month (1 to 12) each fiscal year starts on; 1 unless set. */

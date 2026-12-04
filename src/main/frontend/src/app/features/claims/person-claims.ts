@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session, errorText } from '../../core/session';
-import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, tagList, toCents, validAmount } from './claims-api';
+import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, formatCents, isDeferred, isReviewLate, tagList, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
 import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
@@ -131,6 +131,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Period: <span data-testid="claim-period">{{ periodNameOf(c) }}</span></span>
             <span>Due by: <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
             <span>Overdue: <span data-testid="claim-overdue">{{ overdueOf(c) ? 'yes' : 'no' }}</span></span>
+            <span>Review late: <span data-testid="claim-review-late">{{ reviewLateOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             <span>Proofs: <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
@@ -445,6 +446,11 @@ export class PersonClaims implements OnInit {
 
   protected dueByOf(c: Claim): string {
     return c.dueBy;
+  }
+
+  /** Whether the claim is in REVIEW past its review day plus the sheet's review SLA. */
+  protected reviewLateOf(c: Claim): boolean {
+    return isReviewLate(c, this.session.reviewSla(), this.session.today());
   }
 
   protected overdueOf(c: Claim): boolean {

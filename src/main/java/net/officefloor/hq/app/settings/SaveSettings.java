@@ -290,6 +290,15 @@ public class SaveSettings {
             }
             escalateAfter = Integer.parseInt(rawEscalate);
         }
+        // the review SLA: whole days a claim may stay in REVIEW past its review day (blank: none; not dated)
+        String rawReviewSla = request == null || request.reviewSla() == null ? null : request.reviewSla().trim();
+        Integer reviewSla = null;
+        if (rawReviewSla != null && !rawReviewSla.isEmpty()) {
+            if (!DAYS.matcher(rawReviewSla).matches()) {
+                throw new InvalidSheetRequestException("Enter a review SLA as a whole number of days (0 or more), or leave it blank.");
+            }
+            reviewSla = Integer.parseInt(rawReviewSla);
+        }
         java.time.LocalDate today = sheets.today(sheet);
         if (rawLimit != null) {
             store.setDated(sheet, SettingsStore.CLERK_LIMIT, or(limitFrom, today),
@@ -442,6 +451,12 @@ public class SaveSettings {
             store.setEscalateAfter(sheet, escalateAfter);
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.ESCALATE_AFTER
                     + " value=" + (escalateAfter == null ? "" : String.valueOf(escalateAfter)));
+        }
+        // the review SLA only decides which REVIEW claims show as review-late: it moves no figure
+        if (rawReviewSla != null) {
+            store.setReviewSla(sheet, reviewSla);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.REVIEW_SLA
+                    + " value=" + (reviewSla == null ? "" : String.valueOf(reviewSla)));
         }
         response.send(store.load(sheet));
     }

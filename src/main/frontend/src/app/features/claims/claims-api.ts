@@ -95,6 +95,26 @@ export function isDeferred(c: Pick<Claim, 'status' | 'deferredUntil'>, today: st
   return c.status === 'OPEN' && c.deferredUntil != null && today !== null && c.deferredUntil > today;
 }
 
+/**
+ * Whether a claim is review-late on the sheet's today: in REVIEW, and its review day (the sheet's today it
+ * last went to REVIEW, as its status log records it) plus the review SLA (whole days) is before today.
+ * Never late when the sheet has no review SLA.
+ */
+export function isReviewLate(c: Pick<Claim, 'status' | 'log'>, sla: string | null, today: string | null): boolean {
+  if (c.status !== 'REVIEW' || sla == null || sla === '' || today === null) return false;
+  const days = Number(sla);
+  if (!Number.isInteger(days)) return false;
+  let reviewDay: string | null = null;
+  for (const line of c.log ?? []) {
+    const m = /^REVIEW by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m) reviewDay = m[1];
+  }
+  if (reviewDay === null) return false;
+  const [y, mo, d] = reviewDay.split('-').map(Number);
+  const limit = new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
+  return limit < today;
+}
+
 /** A hold on a person: from a date to a date (yyyy-mm-dd, both inclusive); null from: the start, null to: open-ended. */
 export interface HoldSpan {
   from: string | null;
