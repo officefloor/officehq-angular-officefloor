@@ -1,0 +1,207 @@
+diff --git a/src/main/java/net/officefloor/hq/app/AuditLine.java b/src/main/java/net/officefloor/hq/app/AuditLine.java
+new file mode 100644
+index 000000000..e2b9b58c0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AuditLine.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app;
++
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Builds an audit record: the event, then sheet= and by=, then the fields in order, single-spaced. */
++public final class AuditLine {
++    private AuditLine() {
++    }
++
++    /** The signed-in user, as the screen sends it in the X-User header. */
++    public static String user(HttpServletRequest request) {
++        String user = request.getHeader("X-User");
++        return user == null ? "" : user.trim();
++    }
++
++    public static String of(String event, String sheetId, String user, String... fields) {
++        StringBuilder line = new StringBuilder(event)
++                .append(" sheet=").append(sheetId)
++                .append(" by=").append(user == null ? "" : user.trim());
++        for (String field : fields) {
++            line.append(' ').append(field);
++        }
++        return line.toString();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+new file mode 100644
+index 000000000..f52eae2a7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++
++/** Writes a claim's audit record: person=, amount= (as the screen shows it) and date= (yyyy-mm-dd). */
++final class ClaimAudit {
++    private ClaimAudit() {
++    }
++
++    static void record(Audit audit, String event, Claim claim, String user, PersonRepository people) {
++        Person person = people.find(claim.sheetId(), claim.personId());
++        ClaimResponse shown = ClaimResponse.from(claim);
++        audit.record(AuditLine.of(event, claim.sheetId(), user,
++                "person=" + (person == null ? "" : person.name()),
++                "amount=" + shown.amount(), "date=" + shown.date()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+new file mode 100644
+index 000000000..429520227
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimAdded.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Audits the claim just added (CLAIM_ADDED); the claim goes on to the next step. */
++public class RecordClaimAdded {
++    public Claim record(@Parameter Claim claim,
++            HttpServletRequest request,
++            PersonRepository people, Audit audit) {
++        ClaimAudit.record(audit, "CLAIM_ADDED", claim, AuditLine.user(request), people);
++        return claim;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java b/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java
+new file mode 100644
+index 000000000..adb318b4a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RecordClaimEdited.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.plugin.section.clazz.Parameter;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Audits the claim as it is after an edit (CLAIM_EDITED); the claim goes on to the next step. */
++public class RecordClaimEdited {
++    public Claim record(@Parameter Claim claim,
++            HttpServletRequest request,
++            PersonRepository people, Audit audit) {
++        ClaimAudit.record(audit, "CLAIM_EDITED", claim, AuditLine.user(request), people);
++        return claim;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java
+new file mode 100644
+index 000000000..ac778e55f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonAdded.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.plugin.section.clazz.Parameter;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Audits the person just added (PERSON_ADDED); the person goes on to the next step. */
++public class RecordPersonAdded {
++    public Person record(@Parameter Person person,
++            HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("PERSON_ADDED", person.sheetId(), AuditLine.user(request),
++                "name=" + person.name(), "grade=" + person.grade()));
++        return person;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java b/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java
+new file mode 100644
+index 000000000..39f49bb00
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RecordPersonEdited.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.AuditLine;
++import net.officefloor.plugin.section.clazz.Parameter;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Audits the person as it is after an edit (PERSON_EDITED); the person goes on to the next step. */
++public class RecordPersonEdited {
++    public Person record(@Parameter Person person,
++            HttpServletRequest request, Audit audit) {
++        audit.record(AuditLine.of("PERSON_EDITED", person.sheetId(), AuditLine.user(request),
++                "name=" + person.name(), "grade=" + person.grade()));
++        return person;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index c2091c3ab..a05c9c712 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -13,6 +13,10 @@ load:
+ apply:
+   class: net.officefloor.hq.app.claim.ApplyClaim
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimEdited
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaim
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 634dee221..42fc0ec35 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -13,6 +13,10 @@ unique:
+ build:
+   class: net.officefloor.hq.app.person.BuildPerson
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.RecordPersonAdded
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPersonCreated
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index f9f1161c6..60ff74a7f 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -9,6 +9,10 @@ load:
+ apply:
+   class: net.officefloor.hq.app.person.ApplyPerson
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.RecordPersonEdited
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.person.RespondWithPerson
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+index 77a946826..10c7b960b 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -13,6 +13,10 @@ person:
+ build:
+   class: net.officefloor.hq.app.claim.BuildClaim
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.RecordClaimAdded
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.claim.RespondWithClaimCreated
