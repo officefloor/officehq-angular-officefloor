@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-api.ts b/src/main/frontend/src/app/features/claims/claims-api.ts
+index 14716bd2e..7d3363a17 100644
+--- a/src/main/frontend/src/app/features/claims/claims-api.ts
++++ b/src/main/frontend/src/app/features/claims/claims-api.ts
+@@ -275,6 +275,11 @@ export class ClaimsApi {
+     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/date`, { date });
+   }
+ 
++  /** The audit lines about the claim, newest first, as the audit file holds them. */
++  timeline(sheetId: string, id: number): Observable<string[]> {
++    return this.http.get<string[]>(`${this.sheet(sheetId)}/claims/${id}/timeline`);
++  }
++
+   /** Remind an OPEN or PENDING claim, once per sheet's today. */
+   remind(sheetId: string, id: number): Observable<Claim> {
+     return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/remind`, {});
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 9c903788c..743ff0f51 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -237,6 +237,16 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
+             <button type="button" data-testid="claim-remind" (click)="remind(c)">
+               Remind<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+             </button>
++            <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)">
++              Timeline<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
++            </button>
++            @if (timelines()[c.id]; as tl) {
++              <ol data-testid="claim-timeline-list" aria-label="Claim timeline">
++                @for (line of tl; track $index) {
++                  <li data-testid="claim-timeline-line">{{ line }}</li>
++                }
++              </ol>
++            }
+             <label [for]="'claim-defer-date-' + c.id">Defer until (yyyy-mm-dd)</label>
+             <input
+               [id]="'claim-defer-date-' + c.id"
+@@ -701,6 +711,33 @@ export class PersonClaims implements OnInit {
+     });
+   }
+ 
++  /** The claims' shown timelines: the audit lines about each, newest first. */
++  protected readonly timelines = signal<Record<number, readonly string[]>>({});
++
++  /** Show the claim's timeline, read afresh from the audit file. */
++  protected showTimeline(c: Claim): void {
++    this.actionError.set(null);
++    this.timelines.update((t) => {
++      const { [c.id]: _gone, ...rest } = t;
++      return rest;
++    });
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
++      return;
++    }
++    this.api.timeline(sheet, c.id).subscribe({
++      next: (lines) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.timelines.update((t) => ({ ...t, [c.id]: lines }));
++      },
++      error: (e: unknown) => {
++        if (this.session.sheetId() !== sheet) return;
++        this.actionError.set({ id: c.id, text: errorText(e) });
++      },
++    });
++  }
++
+   /** Remind an OPEN or PENDING claim (once per sheet's today; the server refuses anything else). */
+   protected remind(c: Claim): void {
+     this.actionError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index c5ac6f54d..c28f9d8f5 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -159,6 +159,45 @@ public class Audit {
+         return out;
+     }
+ 
++    /**
++     * The audit lines about one claim, exactly as the file holds them, newest first: with a number, the
++     * sheet's lines carrying number=&lt;it&gt;; with none, the sheet's lines carrying no number whose person=,
++     * amount= and date= are the claim's (the person's name compared ignoring case and surrounding spaces).
++     */
++    public List<String> claimLines(String sheet, String number, String person, String amount, String date) {
++        List<String> out = new ArrayList<>();
++        for (String line : lines(sheet, null)) {
++            java.util.Map<String, String> f = fields(line);
++            if (number != null && !number.isBlank()) {
++                if (number.equals(f.get("number"))) {
++                    out.add(line);
++                }
++            } else if (!f.containsKey("number") && f.get("person") != null
++                    && f.get("person").toLowerCase(Locale.ROOT).equals(person.trim().toLowerCase(Locale.ROOT))
++                    && amount.equals(f.get("amount")) && date.equals(f.get("date"))) {
++                out.add(line);
++            }
++        }
++        return out;
++    }
++
++    /** A line's fields by key (the first of each key), each value trimmed. */
++    private static java.util.Map<String, String> fields(String line) {
++        Matcher m = FIELD.matcher(line);
++        List<int[]> keys = new ArrayList<>();
++        List<String> names = new ArrayList<>();
++        while (m.find()) {
++            keys.add(new int[] { m.start(), m.end() });
++            names.add(m.group(1));
++        }
++        java.util.Map<String, String> out = new java.util.HashMap<>();
++        for (int i = 0; i < keys.size(); i++) {
++            int end = i + 1 < keys.size() ? keys.get(i + 1)[0] : line.length();
++            out.putIfAbsent(names.get(i), line.substring(keys.get(i)[1], end).trim());
++        }
++        return out;
++    }
++
+     private static boolean aboutPerson(String line, String wanted) {
+         Matcher m = FIELD.matcher(line);
+         List<int[]> keys = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaimTimeline.java b/src/main/java/net/officefloor/hq/app/claim/ListClaimTimeline.java
+new file mode 100644
+index 000000000..26ca49958
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaimTimeline.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * GET /api/sheets/{sheetId}/claims/{claimId}/timeline: the audit lines about the claim, newest first, as the
++ * file holds them — those carrying its number, or, for a claim with no number, those naming its person, amount
++ * and date together. Reads the audit file; records nothing.
++ */
++public class ListClaimTimeline {
++    public void list(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            ClaimStore store, Audit audit, ObjectResponse<List<String>> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        long id = Ids.parse(claimId, ClaimStore.NO_CLAIM);
++        Claim claim = store.find(sheet, id);
++        if (claim == null) {
++            throw new InvalidSheetRequestException(ClaimStore.NO_CLAIM);
++        }
++        response.send(audit.claimLines(sheet, claim.number(), store.personName(sheet, claim.personId()),
++                claim.amount(), claim.date()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+new file mode 100644
+index 000000000..7ba7e4f76
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.claim.ListClaimTimeline
++  govern: [ readonly-transaction ]
