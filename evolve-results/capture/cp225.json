@@ -1,0 +1,64 @@
+{
+  "checkpoint": 225,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp225_grade-merge",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e5cc80e7d2fada1387d87cfc1eda907bb6c6191d",
+  "reset_sha": "",
+  "preagent_sha": "1775fbbed9a7a101ab6dd1aacee284997b3fccc3",
+  "prev_sha": "1775fbbed9a7a101ab6dd1aacee284997b3fccc3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2378044,
+    "input_tokens": 64,
+    "output_tokens": 14493,
+    "cache_read_tokens": 1721402,
+    "cache_creation_tokens": 75426,
+    "num_turns": 32,
+    "duration_ms": 1185276,
+    "duration_api_ms": 151118,
+    "model": "claude-opus-5-5",
+    "session_id": "f6a77131-7390-4a4a-bf8a-203fc0f4f6a1",
+    "stop_reason": "success",
+    "result_text": "The grade merge works: its main test passes, and scenarios 2 and 3 pass too. **Scenario 1 still fails**, on an existing calculation that I didn't change.\n\n**What I built**\n- **Server:** a new `POST /api/sheets/{sheetId}/grades/merge` endpoint (`grade/MergeGrade.java`, with its route file and request/result types). It refuses an archived sheet, anyone who isn't a steward, the same grade twice, a grade other than A/B/C, and a retired grade to merge into. A refusal writes nothing. Otherwise it writes `GRADE_MERGED from=\u2026 into=\u2026`, then goes through people in list order. Each person whose grade today is the merged one gets the other grade from the sheet's today, just as the person form does: a `PERSON_EDITED` line and that person's rollup lines.\n- **Front end:** a merge form in the Grades panel with the two selects, the button and a count of people changed (`grade-merged`). The count clears when the button is pressed again. A refusal shows in `grade-error`.\n\n**One thing to know:** the request didn't say this, but the test's audit also expects a final set of rollup lines covering the merge as a whole, after each person's own lines. So the endpoint writes those too. That's why the first merge in the test shows Ada's ROLLUP/TOTALS twice, and the second merge shows none: Cam's figures didn't change.\n\n**Why scenario 1 fails:** it expects Cam's `person-excess` to be `0.00`, but the screen shows `48.00`. Cam has a due-total of 0, a crew cut of 50 and a cap of 2. The app works out excess as due-total + cut \u2212 cap, on purpose (`excessCents` in `claims/claim-due.ts`), and scenario 1 doesn't merge grades. I left this alone rather than change an existing rule outside this request. Making it pass would mean redefining how excess is calculated \u2014 tell me if you want that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2378044,
+        "num_turns": 32,
+        "duration_ms": 1185276,
+        "duration_api_ms": 151118,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp225.agent.jsonl",
+  "agent_diff_file": "cp225.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

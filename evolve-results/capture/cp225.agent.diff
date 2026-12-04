@@ -1,0 +1,220 @@
+diff --git a/src/main/frontend/src/app/features/grades/grades-api.ts b/src/main/frontend/src/app/features/grades/grades-api.ts
+index 3486331a4..7f4774617 100644
+--- a/src/main/frontend/src/app/features/grades/grades-api.ts
++++ b/src/main/frontend/src/app/features/grades/grades-api.ts
+@@ -26,4 +26,9 @@ export class GradesApi {
+   retire(sheetId: string, grade: string): Observable<Grade> {
+     return this.http.post<Grade>(`${this.base(sheetId)}/retire`, { grade });
+   }
++
++  /** A steward merges a grade into another: answers how many people were given the other grade. */
++  merge(sheetId: string, from: string, into: string): Observable<{ merged: number }> {
++    return this.http.post<{ merged: number }>(`${this.base(sheetId)}/merge`, { from, into });
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/grades/grades.ts b/src/main/frontend/src/app/features/grades/grades.ts
+index 8d71c7882..a129599de 100644
+--- a/src/main/frontend/src/app/features/grades/grades.ts
++++ b/src/main/frontend/src/app/features/grades/grades.ts
+@@ -26,6 +26,34 @@ import { Grade, GradesApi } from './grades-api';
+           <p role="alert" data-testid="grade-error">{{ err }}</p>
+         }
+       </form>
++      <form data-testid="grade-merge-form" (submit)="merge($event)">
++        <label for="grade-merge-from">Merge grade</label>
++        <select
++          id="grade-merge-from"
++          data-testid="grade-merge-from"
++          [value]="mergeFrom()"
++          (change)="mergeFrom.set(asValue($event)); error.set(null)"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
++          }
++        </select>
++        <label for="grade-merge-into">into</label>
++        <select
++          id="grade-merge-into"
++          data-testid="grade-merge-into"
++          [value]="mergeInto()"
++          (change)="mergeInto.set(asValue($event)); error.set(null)"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="grade-merge">Merge grades</button>
++        @if (merged() !== null) {
++          <span role="status">Changed: <strong data-testid="grade-merged">{{ merged() }}</strong></span>
++        }
++      </form>
+       <table data-testid="grade-list">
+         <caption>Grades</caption>
+         <thead>
+@@ -51,6 +79,11 @@ export class Grades {
+   protected readonly list = signal<readonly Grade[]>([]);
+   protected readonly grade = signal<string>('A');
+   protected readonly error = signal<string | null>(null);
++  protected readonly mergeFrom = signal<string>('A');
++  protected readonly mergeInto = signal<string>('B');
++  /** How many people the last merge changed; null while none was made or one is running. */
++  protected readonly merged = signal<number | null>(null);
++  private mergeBusy = false;
+   /** A retire is waiting for its answer: a second press is ignored until it comes. */
+   private busy = false;
+   private listSeq = 0;
+@@ -62,6 +95,7 @@ export class Grades {
+       const sheet = this.session.sheetId();
+       this.list.set([]);
+       this.error.set(null);
++      this.merged.set(null);
+       const seq = ++this.listSeq;
+       if (!sheet) return;
+       this.api.list(sheet).subscribe({
+@@ -108,4 +142,35 @@ export class Grades {
+       },
+     });
+   }
++
++  protected merge(event: Event): void {
++    event.preventDefault();
++    if (this.mergeBusy) return;
++    this.error.set(null);
++    this.merged.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const from = this.mergeFrom();
++    const into = this.mergeInto();
++    if (from === into) {
++      this.error.set('Choose two different grades to merge.');
++      return;
++    }
++    this.mergeBusy = true;
++    this.api.merge(sheet, from, into).subscribe({
++      next: (r) => {
++        this.mergeBusy = false;
++        if (this.session.sheetId() !== sheet) return;
++        this.merged.set(r.merged);
++      },
++      error: (e: unknown) => {
++        this.mergeBusy = false;
++        if (this.session.sheetId() !== sheet) return;
++        this.error.set(errorText(e));
++      },
++    });
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java b/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java
+new file mode 100644
+index 000000000..56d6df6d2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** The body of a grade merge: the grade merged (from) and the grade its people are given (into). */
++public record GradeMergeRequest(String from, String into) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeMergeResult.java b/src/main/java/net/officefloor/hq/app/grade/GradeMergeResult.java
+new file mode 100644
+index 000000000..e45699b35
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeMergeResult.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** The answer to a grade merge: how many people were given the other grade. */
++public record GradeMergeResult(int merged) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+new file mode 100644
+index 000000000..92f6a8b63
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+@@ -0,0 +1,74 @@
++package net.officefloor.hq.app.grade;
++
++import java.util.Objects;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonConflictException;
++import net.officefloor.hq.app.person.PersonFields;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * POST /api/sheets/{sheetId}/grades/merge: a steward merges a grade into another. GRADE_MERGED is written,
++ * then every person whose grade in force on the sheet's today is the merged grade is given the other from
++ * the sheet's today, in list order, exactly as the person form would (PERSON_EDITED and the roll-up lines),
++ * then the roll-up lines of the merge as a whole.
++ * Refused, writing nothing, for anyone but a steward, the same grade twice, a grade that is not A, B or C,
++ * a retired grade to merge into, or an archived sheet.
++ */
++public class MergeGrade {
++    public void merge(@PathVariable("sheetId") String sheetId, @RequestBody GradeMergeRequest request,
++            PersonStore store, GradeStore grades, SettingsStore settings, Audit audit, Rollup rollup,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
++            ObjectResponse<GradeMergeResult> response) throws InvalidSheetRequestException, PersonConflictException {
++        String sheet = SheetIds.check(sheetId);
++        String by = SignedInUser.name(user);
++        if (settings.isArchived(sheet)) {
++            throw new InvalidSheetRequestException("The sheet is archived: nothing on it can be changed.");
++        }
++        if (!SettingsStore.STEWARD.equals(settings.role(sheet, by))) {
++            throw new InvalidSheetRequestException("Only a steward can merge grades.");
++        }
++        String from = grade(request == null ? null : request.from());
++        String into = grade(request == null ? null : request.into());
++        if (from.equals(into)) {
++            throw new InvalidSheetRequestException("Choose two different grades to merge.");
++        }
++        grades.refuseIfRetired(sheet, into);
++        audit.record("GRADE_MERGED sheet=" + sheet + " by=" + by + " from=" + from + " into=" + into);
++        Rollup.Snapshot start = rollup.snapshot(sheet);
++        int merged = 0;
++        for (Person p : store.list(sheet)) {
++            if (!from.equals(p.grade())) continue;
++            PersonFields fields = new PersonFields(p.name(), into, null, null, p.terms(), p.contact(), p.tags());
++            Rollup.Snapshot before = rollup.snapshot(sheet);
++            Person updated = store.update(sheet, p.id(), fields);
++            if (updated == null) continue;
++            audit.record("PERSON_EDITED sheet=" + sheet + " by=" + by + " name=" + updated.name() + " grade="
++                    + updated.grade()
++                    + (Objects.equals(p.terms(), updated.terms()) ? ""
++                            : " terms=" + (updated.terms() == null ? "" : updated.terms())));
++            rollup.report(sheet, by, before);
++            merged++;
++        }
++        // the merge as a whole: the figures that moved since before it
++        rollup.report(sheet, by, start);
++        response.send(new GradeMergeResult(merged));
++    }
++
++    private static String grade(String raw) throws InvalidSheetRequestException {
++        String g = raw == null ? "" : raw.trim().toUpperCase();
++        if (!GradeStore.GRADES.contains(g)) {
++            throw new InvalidSheetRequestException("Choose a grade of A, B or C.");
++        }
++        return g;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml
+new file mode 100644
+index 000000000..a77977f4b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades/merge.POST.yml
+@@ -0,0 +1,3 @@
++merge:
++  class: net.officefloor.hq.app.grade.MergeGrade
++  govern: [ transaction ]
