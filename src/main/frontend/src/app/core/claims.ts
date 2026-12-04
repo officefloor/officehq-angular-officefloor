@@ -13,6 +13,8 @@ export interface Claim {
   status: ClaimStatus;
   /** The claim's number on the sheet, given when opened; "" for a draft or a voided claim. */
   number: string;
+  /** The due fixed when the claim was settled, two decimals; "" when none was fixed (it is worked out live). */
+  settledDue: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';

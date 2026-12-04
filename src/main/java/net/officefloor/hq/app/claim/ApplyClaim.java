@@ -7,7 +7,7 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyClaim {
     public Claim apply(@Val ValidClaim request, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository) {
         Claim updated = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amountCents(),
-                request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number());
+                request.dateOr(sheet.todayDate()), request.note(), claim.status(), claim.number(), claim.settledDueCents());
         repository.update(updated);
         return updated;
     }

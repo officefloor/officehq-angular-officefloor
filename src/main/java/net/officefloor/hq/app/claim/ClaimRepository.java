@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount_cents, claim_date, note, status, claim_number, settled_due_cents";
 
     private final JdbcTemplate jdbc;
 
@@ -26,7 +26,8 @@ public class ClaimRepository {
     private static Claim map(ResultSet rs, int i) throws SQLException {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getLong("amount_cents"), rs.getDate("claim_date").toLocalDate(), rs.getString("note"),
-                ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class));
+                ClaimStatus.valueOf(rs.getString("status")), rs.getObject("claim_number", Long.class),
+                rs.getObject("settled_due_cents", Long.class));
     }
 
     /** The sheet's claims, newest first. */
@@ -56,7 +57,7 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amountCents, date, note, ClaimStatus.DRAFT, null, null);
     }
 
     /** Changes a claim's amount, date and note. */
@@ -80,6 +81,11 @@ public class ClaimRepository {
                 + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
         jdbc.update("UPDATE claim SET claim_number = ? WHERE id = ?", number, id);
         return number;
+    }
+
+    /** Fixes the due a claim had when it was settled (null to keep it live). */
+    public void setSettledDue(long id, Long dueCents) {
+        jdbc.update("UPDATE claim SET settled_due_cents = ? WHERE id = ?", dueCents, id);
     }
 
     /** Clears a claim's number (it is not given to anyone else). */
