@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "178c63cf7b98bde2e3b3e08179dd7367be1d9e8f",
+  "reset_sha": "",
+  "preagent_sha": "1a8043064cc0f07133bf3ae357e600ddda8e6eac",
+  "prev_sha": "1a8043064cc0f07133bf3ae357e600ddda8e6eac",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8126662,
+    "input_tokens": 38,
+    "output_tokens": 6945,
+    "cache_read_tokens": 952951,
+    "cache_creation_tokens": 60378,
+    "num_turns": 19,
+    "duration_ms": 379249,
+    "duration_api_ms": 74186,
+    "model": "claude-opus-5-5",
+    "session_id": "5096f7ef-5fd4-47b2-9c33-96e0c5d735d8",
+    "stop_reason": "success",
+    "result_text": "Claims that move in a merge or a transfer now keep the figure a statement bound them to, and statements follow the person as requested. `bin/e2e` passes all 4 tests in the spec. The first two runs failed only because I started two builds at the same time and they wrote over each other's jar; the clean run after that passed.\n\nThe changes are in `PersonStore.java` and `ClaimStore.java`:\n\n- **Merge:** moved claims keep their bound figure instead of having it wiped. The merged person's statements now move to the receiving person instead of being deleted, so the statement count becomes the two added together. In the statement history, the merged person's statements are placed before the receiver's own. That keeps the receiver's last statement theirs, or makes it the merged person's if the receiver had none.\n- **Transfer:** each moved claim keeps its bound figure on the new sheet. The person arrives with their statement count, last statement and statement history instead of starting at 0. When the transfer merges into someone already on that sheet, the merge rules above then apply.\n\nCancelling a statement after a merge works through the same history. A receiver who had no statements of their own can therefore cancel back through the merged person's. The ordering also fixes which statement the as-of view treats as the last one.\n\nNo front-end or database changes were needed, since the screen already shows the statement count and bound figures. I also updated the code comments that said statements were dropped on a merge or transfer.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8126662,
+        "num_turns": 19,
+        "duration_ms": 379249,
+        "duration_api_ms": 74186,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
