@@ -1,0 +1,273 @@
+diff --git a/src/main/frontend/src/app/features/claims/claim-due.ts b/src/main/frontend/src/app/features/claims/claim-due.ts
+index f0324b4d0..1eda7c7c6 100644
+--- a/src/main/frontend/src/app/features/claims/claim-due.ts
++++ b/src/main/frontend/src/app/features/claims/claim-due.ts
+@@ -86,10 +86,11 @@ function figureCents(
+  * for each full 30 days it is overdue (the days from `from` — its due-by plus its grade's grace — to the sheet's
+  * today), the late percent in force on that boundary date (from plus 30, 60, 90 ... days) of the figure plus the
+  * charges of the boundaries before it (the charge compounds), rounded
+- * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing.
++ * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing. None while deferred.
+  */
+ export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean, from: string = c.dueBy): number {
+   if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
++  if (isDeferred(c, late.today)) return 0; // a deferred claim is not overdue, so carries no charge
+   const [y, m, d] = from.split('-').map(Number);
+   const [ty, tm, td] = late.today.split('-').map(Number);
+   const dueByDay = toDayNumber(y, m, d);
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index bced7fe87..c14e08450 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -36,6 +36,8 @@ export interface Person {
+   contact: string | null;
+   /** Their aliases (trimmed), sorted as names are compared. */
+   aliases: string[];
++  /** Whether their name or an alias is also a name or alias on another sheet of the sheet's tree. */
++  clashing: boolean;
+ }
+ 
+ /** The figures of a sheet's descendants (the sheet itself left out), each sheet's as that sheet shows it. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 191d4e41b..a2aa7f3a6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -313,7 +313,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+       </p>
+       <table data-testid="people-list">
+         <thead>
+-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
++          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (p of shownPeople(); track p.id) {
+@@ -342,6 +342,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+                   Add alias<span class="visually-hidden"> for {{ p.name }}</span>
+                 </button>
+               </td>
++              <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
+               <td data-testid="person-grade">{{ gradeShown(p) }}</td>
+               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 29e896d3e..a46e8198c 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -461,12 +461,65 @@ export class Settings {
+       if (!sheet) return;
+       this.api.load(sheet).subscribe({
+         next: (s) => {
+-          if (seq === this.loadSeq) this.showSettings(s);
++          if (seq !== this.loadSeq) return;
++          // whatever was typed before the sheet's settings arrived is kept, not wiped by them
++          const restore = this.keepTyped();
++          this.showSettings(s);
++          restore();
+         },
+       });
+     });
+   }
+ 
++  /** Remember every setting field touched since the settings were last read; the function puts them back. */
++  private keepTyped(): () => void {
++    const plain = [
++      [this.limit, () => this.limitDirty, () => (this.limitDirty = true)],
++      [this.floor, () => this.floorDirty, () => (this.floorDirty = true)],
++      [this.terms, () => this.termsDirty, () => (this.termsDirty = true)],
++      [this.latePct, () => this.latePctDirty, () => (this.latePctDirty = true)],
++      [this.policyDate, () => this.policyDateDirty, () => (this.policyDateDirty = true)],
++      [this.periodNumberingFrom, () => this.periodNumberingFromDirty, () => (this.periodNumberingFromDirty = true)],
++      [this.graceDays, () => this.graceDaysDirty, () => (this.graceDaysDirty = true)],
++      [this.pot, () => this.potDirty, () => (this.potDirty = true)],
++      [this.parent, () => this.parentDirty, () => (this.parentDirty = true)],
++      [this.entryDate, () => this.entryDateDirty, () => (this.entryDateDirty = true)],
++      [this.cap, () => this.capDirty, () => (this.capDirty = true)],
++      [this.proofThreshold, () => this.proofThresholdDirty, () => (this.proofThresholdDirty = true)],
++      [this.noteThreshold, () => this.noteThresholdDirty, () => (this.noteThresholdDirty = true)],
++    ] as const;
++    const kept = plain.filter(([, dirty]) => dirty()).map(([field, , mark]) => ({ field, value: field(), mark }));
++    const graded = [
++      [this.gradeTermsValue, this.gradeTermsDirty],
++      [this.gradeGraceValue, this.gradeGraceDirty],
++      [this.gradeThresholdValue, this.gradeThresholdDirty],
++    ] as const;
++    const keptGraded = graded.map(([field, dirty]) => ({ value: { ...field() }, dirty: { ...dirty } }));
++    const froms = this.fromValue();
++    const perms = this.permValue();
++    const permDirty = { ...this.permDirty };
++    return () => {
++      for (const k of kept) {
++        k.field.set(k.value);
++        k.mark();
++      }
++      keptGraded.forEach((k, i) => {
++        const [field] = graded[i];
++        const dirtyNow = i === 0 ? this.gradeTermsDirty : i === 1 ? this.gradeGraceDirty : this.gradeThresholdDirty;
++        for (const g of ['A', 'B', 'C'] as Grade[]) {
++          if (!k.dirty[g]) continue;
++          field.update((v) => ({ ...v, [g]: k.value[g] }));
++          dirtyNow[g] = true;
++        }
++      });
++      this.fromValue.set(froms);
++      for (const a of Object.keys(permDirty)) {
++        this.permValue.update((v) => ({ ...v, [a]: perms[a] }));
++        this.permDirty[a] = true;
++      }
++    };
++  }
++
+   /** Show the settings in force, in the display and in the setting fields. */
+   private showSettings(s: SheetSettings): void {
+     this.current.set(s);
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 8732bd4ca..fd94289cb 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -10,12 +10,13 @@ package net.officefloor.hq.app.person;
+  * — set at all, they count as retired. held is whether they have any hold; holds their holds, oldest first:
+  * their OPEN and PENDING claims dated within a hold, unless bound by a statement, count in no live total. terms are their own terms (whole days; null: none). patronIds are the ids of the other people on the sheet they have named as
+  * their patrons, in the order named. contact is their contact (trimmed, lower-cased); null: none. aliases are their
+- * aliases (trimmed), sorted as names are compared.
++ * aliases (trimmed), sorted as names are compared. clashing is whether their name or an alias is also a name or
++ * alias on another sheet of the sheet's tree (its ancestors and descendants).
+  */
+ public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
+         String statementDate, String retiredFrom, boolean held,
+         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
+-        Integer terms, String contact, java.util.List<String> aliases) {
++        Integer terms, String contact, java.util.List<String> aliases, boolean clashing) {
+ 
+     /** Whether a claim of this person dated on the date (yyyy-mm-dd) falls within one of their holds. */
+     public boolean heldOn(String date) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 531024be1..4f82dabf2 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -36,7 +36,7 @@ public class PersonStore {
+                 total == null ? null : total.setScale(2).toPlainString(),
+                 date == null ? null : date.toLocalDate().toString(),
+                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
+-                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of());
++                (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false);
+     }
+ 
+     public List<Person> list(String sheetId) {
+@@ -64,9 +64,10 @@ public class PersonStore {
+                     aliases.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getString(2));
+                 }, sheetId);
+         String today = sheets.today(sheetId).toString();
++        java.util.Set<String> treeKeys = treeKeys(sheetId);
+         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
+                 grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
+-                aliases.getOrDefault(p.id(), List.of()), today)).toList();
++                aliases.getOrDefault(p.id(), List.of()), today, treeKeys)).toList();
+     }
+ 
+     private static GradeFrom grade(java.sql.ResultSet rs) throws java.sql.SQLException {
+@@ -83,11 +84,13 @@ public class PersonStore {
+ 
+     /** The person with their patrons, grades and holds, showing the grade in force on the sheet's today. */
+     private static Person complete(Person p, List<Long> patronIds, List<GradeFrom> grades, List<HoldSpan> holds,
+-            List<String> aliases, String today) {
++            List<String> aliases, String today, java.util.Set<String> treeKeys) {
++        boolean clashing = treeKeys.contains(nameKey(p.name()))
++                || aliases.stream().anyMatch(a -> treeKeys.contains(nameKey(a)));
+         String grade = grades.isEmpty() ? p.grade() : GradeFrom.on(grades, today);
+         return new Person(p.id(), p.name(), grade == null ? p.grade() : grade, p.version(), p.statementCount(),
+                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
+-                List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases));
++                List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing);
+     }
+ 
+     /** A person's holds, oldest first. */
+@@ -113,6 +116,9 @@ public class PersonStore {
+         if (n != null && n > 0) {
+             throw new InvalidSheetRequestException(ALIAS_TAKEN);
+         }
++        if (usedInTree(sheetId, key)) {
++            throw new InvalidSheetRequestException(TREE_TAKEN);
++        }
+         try {
+             jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, alias_key) VALUES (?, ?, ?, ?)",
+                     sheetId, person.id(), alias.trim(), key);
+@@ -133,7 +139,7 @@ public class PersonStore {
+                 : complete(p, jdbc.queryForList(
+                         "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named",
+                         Long.class, sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
+-                        aliasesOf(sheetId, p.id()), sheets.today(sheetId).toString());
++                        aliasesOf(sheetId, p.id()), sheets.today(sheetId).toString(), treeKeys(sheetId));
+     }
+ 
+     /** Record a grade for a person from a date (null: from the start), replacing one from that same date. */
+@@ -253,6 +259,58 @@ public class PersonStore {
+         if (a != null && a > 0) {
+             throw new InvalidSheetRequestException(NAME_TAKEN);
+         }
++        if (usedInTree(sheetId, nameKey)) {
++            throw new InvalidSheetRequestException(TREE_TAKEN);
++        }
++    }
++
++    static final String TREE_TAKEN = "That name is already a name or alias on another sheet of this sheet's tree.";
++    static final String ALIAS_CLASHES = "An alias of this person is already a name or alias on another sheet of this sheet's tree.";
++
++    /**
++     * The other sheets of the sheet's tree, among those that exist: its ancestors and its descendants (and
++     * theirs), stopping at a repeat.
++     */
++    public List<String> treeOf(String sheetId) {
++        java.util.Map<String, String> parents = new java.util.HashMap<>();
++        jdbc.query("SELECT id, parent FROM sheet", (java.sql.ResultSet rs) -> {
++            String parent = rs.getString(2);
++            parents.put(rs.getString(1), parent == null || parent.isEmpty() ? null : parent);
++        });
++        java.util.LinkedHashSet<String> tree = new java.util.LinkedHashSet<>();
++        String at = parents.get(sheetId);
++        while (at != null && !at.equals(sheetId) && parents.containsKey(at) && tree.add(at)) {
++            at = parents.get(at);
++        }
++        java.util.Map<String, List<String>> children = new java.util.HashMap<>();
++        parents.forEach((id, parent) -> {
++            if (parent != null) {
++                children.computeIfAbsent(parent, k -> new java.util.ArrayList<>()).add(id);
++            }
++        });
++        java.util.Deque<String> todo = new java.util.ArrayDeque<>(children.getOrDefault(sheetId, List.of()));
++        while (!todo.isEmpty()) {
++            String c = todo.pop();
++            if (!c.equals(sheetId) && tree.add(c)) {
++                todo.addAll(children.getOrDefault(c, List.of()));
++            }
++        }
++        return List.copyOf(tree);
++    }
++
++    /** Every name and alias (as names are compared) on the other sheets of the sheet's tree. */
++    private java.util.Set<String> treeKeys(String sheetId) {
++        java.util.Set<String> keys = new java.util.HashSet<>();
++        for (String other : treeOf(sheetId)) {
++            keys.addAll(jdbc.queryForList("SELECT name_key FROM person WHERE sheet_id = ?", String.class, other));
++            keys.addAll(jdbc.queryForList("SELECT alias_key FROM person_alias WHERE sheet_id = ?", String.class, other));
++        }
++        return keys;
++    }
++
++    /** Whether the key (as names are compared) is a name or alias on another sheet of the sheet's tree. */
++    public boolean usedInTree(String sheetId, String key) {
++        return treeKeys(sheetId).contains(key);
+     }
+ 
+     static final String CONTACT_TAKEN = "That contact is already in use on this sheet.";
+@@ -319,6 +377,11 @@ public class PersonStore {
+             throw new PersonConflictException(current);
+         }
+         checkNameFree(sheetId, key, id);
++        for (String alias : current.aliases()) {
++            if (usedInTree(sheetId, nameKey(alias))) {
++                throw new InvalidSheetRequestException(ALIAS_CLASHES);
++            }
++        }
+         checkContactFree(sheetId, fields.contact(), id);
+         int n;
+         try {
