@@ -1,0 +1,294 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 44dec4d44..b1fcba98e 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
+ 
+ export interface Sheet {
+   id: string;
++  /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it. */
++  today: string;
+ }
+ 
+ /** The signed-in name and the active sheet: everything else in the app is kept per sheet. */
+@@ -27,4 +29,19 @@ export class Session {
+     );
+     this.sheet.set(sheet);
+   }
++
++  /** Changes the active sheet's today; rejects (and changes nothing) when it is not a date. */
++  async setToday(today: string): Promise<void> {
++    const current = this.sheet();
++    if (!current) return;
++    const headers = new HttpHeaders({ 'X-User': this.user() ?? '' });
++    const sheet = await firstValueFrom(
++      this.http.put<Sheet>(
++        `/api/sheets/${encodeURIComponent(current.id)}/today`,
++        { today: today.trim() },
++        { headers },
++      ),
++    );
++    this.sheet.set(sheet);
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index fec8fd25a..b6c8a79fe 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -22,6 +22,18 @@ import { Session } from '../../core/session';
+       }
+       @if (session.sheet(); as sheet) {
+         <p>Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
++        <p>Today <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
++        <form (submit)="saveToday($event)">
++          <label for="sheet-today">Change today</label>
++          <input
++            id="sheet-today"
++            type="date"
++            data-testid="sheet-today-input"
++            [value]="todayInput()"
++            (input)="todayInput.set(value($event)); error.set('')"
++          />
++          <button type="submit" data-testid="sheet-today-save">Set today</button>
++        </form>
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+       }
+@@ -46,6 +58,7 @@ export class Home {
+   protected readonly name = signal('');
+   protected readonly sheetId = signal('');
+   protected readonly error = signal('');
++  protected readonly todayInput = signal('');
+ 
+   protected value(e: Event): string {
+     return (e.target as HTMLInputElement).value;
+@@ -66,4 +79,14 @@ export class Home {
+       this.error.set('The sheet could not be loaded.');
+     }
+   }
++
++  protected async saveToday(e: Event): Promise<void> {
++    e.preventDefault();
++    this.error.set('');
++    try {
++      await this.session.setToday(this.todayInput());
++    } catch {
++      this.error.set('Today must be a date (yyyy-mm-dd).');
++    }
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+new file mode 100644
+index 000000000..1a9f45abe
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import net.officefloor.plugin.variable.Val;
++
++/** Stores the sheet's new today; the sheet as it now is goes to the next step. */
++public class ApplyToday {
++    public Sheet apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository) {
++        repository.setToday(sheet.id(), today);
++        return new Sheet(sheet.id(), today);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidToday.java b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidToday.java
+new file mode 100644
+index 000000000..f786b2e49
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidToday.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A today that is not a date is refused with 400. */
++public class HandleInvalidToday {
++    public void handle(@Parameter InvalidTodayException ex,
++            ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/InvalidTodayException.java b/src/main/java/net/officefloor/hq/app/sheet/InvalidTodayException.java
+new file mode 100644
+index 000000000..637a33a2d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/InvalidTodayException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++/** A sheet's today was given that is not a real date. */
++public class InvalidTodayException extends Exception {
++    public InvalidTodayException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithUpdatedSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithUpdatedSheet.java
+new file mode 100644
+index 000000000..e1e7c6fec
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithUpdatedSheet.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++
++/** Responds with the sheet as it is after a change. */
++public class RespondWithUpdatedSheet {
++    public void respond(@Parameter Sheet sheet, ObjectResponse<Sheet> response) {
++        response.send(sheet);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index dc4f6fc0b..cab1e8a59 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -1,5 +1,16 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** A sheet, identified by the id a person types to load it. */
+-public record Sheet(String id) {
++import java.time.LocalDate;
++
++/** A sheet, identified by the id a person types to load it, with its own "today" (yyyy-MM-dd). */
++public record Sheet(String id, String today) {
++
++    public Sheet(String id, LocalDate today) {
++        this(id, today.toString());
++    }
++
++    /** The sheet's today as a date: use it, never the real clock, for any date decision. */
++    public LocalDate todayDate() {
++        return LocalDate.parse(today);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 6bccd6070..559c1c127 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.sql.Date;
++import java.time.LocalDate;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Repository;
+ 
+@@ -13,12 +15,26 @@ public class SheetRepository {
+         this.jdbc = jdbc;
+     }
+ 
+-    /** The sheet with this id, created empty when it was never loaded before. */
++    /** The sheet with this id, created empty (today = the real date) when never loaded before. */
+     public Sheet loadOrCreate(String id, String user) {
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, id);
+         if (n == null || n == 0) {
+-            jdbc.update("MERGE INTO sheet (id, created_by) KEY (id) VALUES (?, ?)", id, user);
++            jdbc.update("MERGE INTO sheet (id, created_by, today) KEY (id) VALUES (?, ?, ?)", id, user,
++                    Date.valueOf(LocalDate.now()));
+         }
+-        return new Sheet(id);
++        LocalDate today = jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getDate(1).toLocalDate(), id);
++        return new Sheet(id, today);
++    }
++
++    /** The sheet's today: the date every decision and default date on the sheet uses. */
++    public LocalDate today(String id) {
++        return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getDate(1).toLocalDate(), id);
++    }
++
++    /** Changes the sheet's today. */
++    public void setToday(String id, LocalDate today) {
++        jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TodayRequest.java b/src/main/java/net/officefloor/hq/app/sheet/TodayRequest.java
+new file mode 100644
+index 000000000..8f7203fd8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/TodayRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of a change to a sheet's today: an ISO date (yyyy-MM-dd). */
++public record TodayRequest(String today) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateToday.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateToday.java
+new file mode 100644
+index 000000000..1e0f3c9d5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateToday.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Reads the new today from the body; refuses anything that is not a real yyyy-MM-dd date. */
++public class ValidateToday {
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody TodayRequest request, Out<LocalDate> today)
++            throws InvalidTodayException {
++        String text = request == null || request.today() == null ? "" : request.today().trim();
++        try {
++            today.set(LocalDate.parse(text, ISO));
++        } catch (DateTimeParseException e) {
++            throw new InvalidTodayException("Today must be a date (yyyy-mm-dd).");
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V2__sheet_today.sql b/src/main/resources/db/migration/V2__sheet_today.sql
+new file mode 100644
+index 000000000..1f027c525
+--- /dev/null
++++ b/src/main/resources/db/migration/V2__sheet_today.sql
+@@ -0,0 +1,5 @@
++-- The sheet's own "today": every date decision and default date on the sheet uses it, never the
++-- real clock. It starts as the real date when the sheet is created.
++ALTER TABLE sheet ADD COLUMN today DATE;
++UPDATE sheet SET today = CURRENT_DATE WHERE today IS NULL;
++ALTER TABLE sheet ALTER COLUMN today SET NOT NULL;
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidTodayException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidTodayException.yml
+new file mode 100644
+index 000000000..b77c945bb
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidTodayException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.sheet.HandleInvalidToday
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+new file mode 100644
+index 000000000..8d4638c38
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -0,0 +1,15 @@
++# Change the sheet's today. Validate first so a non-date is a 400 before anything is written.
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateToday
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyToday
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithUpdatedSheet
++  govern: [ transaction ]
