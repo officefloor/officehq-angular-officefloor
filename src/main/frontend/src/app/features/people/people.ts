@@ -215,6 +215,9 @@ type SortKey = (typeof SORT_KEYS)[number];
         <p>People: <strong data-testid="consolidated-people-count">{{ consolidatedFigures().people }}</strong></p>
         <p>Due total: <strong data-testid="consolidated-due-total">{{ consolidatedFigures().due }}</strong></p>
         <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ consolidatedFigures().overdue }}</strong></p>
+        <p>Settled total: <strong data-testid="consolidated-settled-total">{{ consolidatedFigures().settled }}</strong></p>
+        <p>Open total: <strong data-testid="consolidated-open-total">{{ consolidatedFigures().open }}</strong></p>
+        <p>Cut total: <strong data-testid="consolidated-cut-total">{{ consolidatedFigures().cut }}</strong></p>
         <table>
           <caption>By grade (people not retired, on that grade)</caption>
           <thead><tr><th scope="col">Grade</th><th scope="col">Due total</th></tr></thead>
@@ -976,13 +979,13 @@ export class People {
   protected cutTotalOf(id: number): string {
     return formatBigCents(this.cutCents().get(id) ?? 0n);
   }
-  /** Everyone's cut total added up. */
-  protected readonly cutTotal = computed(() => {
+  /** Each person's cut total in cents (0 when they have none). */
+  private readonly cutFigures = computed(() => {
     const cuts = this.cutCents();
-    let sum = 0n;
-    for (const p of this.people()) sum += cuts.get(p.id) ?? 0n;
-    return formatBigCents(sum);
+    return this.people().map((p) => cuts.get(p.id) ?? 0n);
   });
+  /** Everyone's cut total added up, trimmed of the highest and lowest person. */
+  protected readonly cutTotal = computed(() => formatBigCents(trimmedBigSum(this.cutFigures())));
   /** Whether a person's retirement date is reached on the sheet's today. */
   protected retiredNow(p: Person): boolean {
     const today = this.session.today();
@@ -1019,19 +1022,24 @@ export class People {
   protected sharePartOf(id: number): SharePart | undefined {
     return this.shareParts().get(id);
   }
-    /** Everyone's settled-total and open-total, each simply added up (not trimmed). */
+  /** Everyone's settled-total and open-total, each added up and trimmed of the highest and lowest person. */
   protected readonly split = computed(() => {
-    let settled = 0;
-    let open = 0;
+    const settled: number[] = [];
+    const open: number[] = [];
     const floor = this.session.floorOn();
     const late = this.session.late();
     for (const p of this.people()) {
       const s = personSplitCents(this.claimsOf(p.id), this.rates(), p.grades, floor, late, this.liveHolds(p));
       const part = this.shareParts().get(p.id);
-      settled += s.settled + (part?.settled ?? 0);
-      open += s.open + (part?.open ?? 0);
+      settled.push(s.settled + (part?.settled ?? 0));
+      open.push(s.open + (part?.open ?? 0));
     }
-    return { settled: formatCents(settled), open: formatCents(open) };
+    return {
+      settled: formatCents(trimmedSum(settled)),
+      open: formatCents(trimmedSum(open)),
+      settledFigures: settled,
+      openFigures: open,
+    };
   });
   /** Everyone's age buckets of OPEN and PENDING dues that count, each simply added up (not trimmed). */
   protected readonly aged = computed(() => {
@@ -1076,10 +1084,16 @@ export class People {
       ...this.people().map((p) => [p.name, ...(p.aliases ?? [])]),
       ...(d?.names ?? []),
     ];
+    const settled = [...this.split().settledFigures, ...(d?.settledFigures ?? []).map(toCents)];
+    const open = [...this.split().openFigures, ...(d?.openFigures ?? []).map(toCents)];
+    const cut = [...this.cutFigures(), ...(d?.cutFigures ?? []).map((f) => BigInt(toCents(f)))];
     return {
       people: distinctPeople(names),
       due: formatCents(trimmedSum(due)),
       overdue: formatCents(trimmedSum(overdue)),
+      settled: formatCents(trimmedSum(settled)),
+      open: formatCents(trimmedSum(open)),
+      cut: formatBigCents(trimmedBigSum(cut)),
     };
   });
   /** Per grade: this sheet's grade due-total as shown here plus that of its descendants. */
@@ -2786,6 +2800,15 @@ function distinctPeople(lists: readonly (readonly string[])[]): number {
 function trimmedSum(figures: readonly number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);
   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+}
+
+/** As trimmedSum, over figures in whole cents as bigint. */
+function trimmedBigSum(figures: readonly bigint[]): bigint {
+  const sum = figures.reduce((a, b) => a + b, 0n);
+  if (figures.length < 3) return sum;
+  const max = figures.reduce((a, b) => (b > a ? b : a));
+  const min = figures.reduce((a, b) => (b < a ? b : a));
+  return sum - max - min;
 }
 
 /**

@@ -49,6 +49,9 @@ public class ListConsolidated {
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         List<String> dueFigures = new java.util.ArrayList<>();
         List<String> overdueFigures = new java.util.ArrayList<>();
+        List<String> settledFigures = new java.util.ArrayList<>();
+        List<String> openFigures = new java.util.ArrayList<>();
+        List<String> cutFigures = new java.util.ArrayList<>();
         List<List<String>> names = new java.util.ArrayList<>();
         for (String child : tree) {
             Rollup.Snapshot s = rollup.snapshot(child);
@@ -60,6 +63,9 @@ public class ListConsolidated {
                     dueFigures.add(f.dueTotal());
                 }
                 overdueFigures.add(f.overdueTotal());
+                settledFigures.add(f.settledTotal());
+                openFigures.add(f.openTotal());
+                cutFigures.add(f.cutTotal());
             }
             for (Person p : personStore.list(child)) {
                 Rollup.Figures f = s.people().get(p.id());
@@ -84,6 +90,7 @@ public class ListConsolidated {
         byGrade.forEach((g, v) -> gradeDue.put(g, v.toPlainString()));
         Rollup.Snapshot own = rollup.snapshot(sheet);
         return new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
-                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus, dueFigures, overdueFigures, names);
+                own.dueTotal(), own.overdueTotal(), gradeDue, byStatus, dueFigures, overdueFigures, names,
+                settledFigures, openFigures, cutFigures);
     }
 }

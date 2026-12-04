@@ -34,9 +34,10 @@ public class Rollup {
      * A person's figures: claimed (two decimals), due-total (two decimals, or n/a) and overdue-total (two
      * decimals: the dues, late charges included, of their counted claims that are overdue; not capped).
      */
-    public record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) {
+    public record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score,
+            String settledTotal, String openTotal, String cutTotal) {
         public Figures(String name, String claimed, String dueTotal, String overdueTotal) {
-            this(name, claimed, dueTotal, overdueTotal, 0);
+            this(name, claimed, dueTotal, overdueTotal, 0, "0.00", "0.00", "0.00");
         }
     }
 
@@ -187,7 +188,8 @@ public class Rollup {
         List<BigDecimal> dueFigures = new java.util.ArrayList<>();
         List<BigDecimal> overdueFigures = new java.util.ArrayList<>();
         List<Person> everyone = people.list(sheetId);
-        Map<Long, BigDecimal> parts = shareParts(ctx, everyone);
+        Map<Long, BigDecimal[]> splitParts = new java.util.HashMap<>();
+        Map<Long, BigDecimal> parts = shareParts(ctx, everyone, splitParts);
         // the cap covers each person's due-total plus their cut total
         Map<Long, BigDecimal> cuts = net.officefloor.hq.app.pool.PoolCuts.personCuts(pools.list(sheetId),
                 settings.pot(sheetId), everyone, today);
@@ -196,6 +198,9 @@ public class Rollup {
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             BigDecimal settled = BigDecimal.ZERO.setScale(2);
+            // the settled-total and open-total as the screen shows them (corrections included, not capped)
+            BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
+            BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
             int overdueCount = 0;
             boolean anyFigure = false;
             for (Claim c : claimList) {
@@ -221,6 +226,11 @@ public class Rollup {
                     settled = settled.add(figure.setScale(2, RoundingMode.HALF_EVEN));
                 }
                 if (figure != null) {
+                    if (ClaimStatus.SETTLED.equals(c.status())) {
+                        settledTotal = settledTotal.add(figure.setScale(2, RoundingMode.HALF_EVEN));
+                    } else {
+                        openTotal = openTotal.add(figure.setScale(2, RoundingMode.HALF_EVEN));
+                    }
                     due = due.add(figure);
                     anyFigure = true;
                     if (overdue(c, overdueFrom, today)) {
@@ -229,6 +239,11 @@ public class Rollup {
                 }
             }
             // a share's part moves from the claim's own person to its holder
+            BigDecimal[] split = splitParts.get(p.id());
+            if (split != null) {
+                settledTotal = settledTotal.add(split[0]);
+                openTotal = openTotal.add(split[1]);
+            }
             BigDecimal part = parts.get(p.id());
             if (part != null) {
                 due = due.add(part);
@@ -243,7 +258,8 @@ public class Rollup {
                 dueFigures.add(due);
             }
             figures.put(p.id(), new Figures(p.name(), text(claimed), na ? "n/a" : text(due), text(overdue),
-                    score(settled, overdueCount)));
+                    score(settled, overdueCount), text(settledTotal), text(openTotal),
+                    text(cuts.getOrDefault(p.id(), BigDecimal.ZERO))));
         }
         return new Snapshot(figures, text(claimedTotal), text(trimmedSum(dueFigures)),
                 text(trimmedSum(overdueFigures)));
@@ -257,6 +273,11 @@ public class Rollup {
      * person with no part in any counted shared claim with a figure is left out.
      */
     private Map<Long, BigDecimal> shareParts(Context ctx, List<Person> everyone) {
+        return shareParts(ctx, everyone, new java.util.HashMap<>());
+    }
+
+    /** As {@link #shareParts(Context, List)}, also gathering each person's parts split into settled [0] and open [1]. */
+    private Map<Long, BigDecimal> shareParts(Context ctx, List<Person> everyone, Map<Long, BigDecimal[]> split) {
         Map<Long, Person> byId = new java.util.HashMap<>();
         for (Person p : everyone) {
             byId.put(p.id(), p);
@@ -292,11 +313,18 @@ public class Rollup {
                     part = holderPart(c.amount(), s.share(), rate, rounding);
                 }
                 parts.merge(s.personId(), part, BigDecimal::add);
+                addSplit(split, s.personId(), frozen, part);
                 given = given.add(part);
             }
             parts.merge(owner.id(), given.negate(), BigDecimal::add);
+            addSplit(split, owner.id(), frozen, given.negate());
         }
         return parts;
+    }
+
+    private static void addSplit(Map<Long, BigDecimal[]> split, long id, boolean settled, BigDecimal part) {
+        BigDecimal[] s = split.computeIfAbsent(id, k -> new BigDecimal[] { BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2) });
+        s[settled ? 0 : 1] = s[settled ? 0 : 1].add(part);
     }
 
     /** The person's net part (two decimals) of the shared claims that count on the sheet's today; zero when none. */

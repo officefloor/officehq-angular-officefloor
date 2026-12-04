@@ -85,6 +85,10 @@ export interface Consolidated {
   overdueFigures?: string[];
   /** Per person of theirs: their name, then their aliases. */
   names?: string[][];
+  /** Each of their people's settled-total, open-total and cut total, two decimals. */
+  settledFigures?: string[];
+  openFigures?: string[];
+  cutFigures?: string[];
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
