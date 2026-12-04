@@ -1,0 +1,115 @@
+diff --git a/src/main/frontend/src/app/features/crews/crews.ts b/src/main/frontend/src/app/features/crews/crews.ts
+index 995770601..963ef1841 100644
+--- a/src/main/frontend/src/app/features/crews/crews.ts
++++ b/src/main/frontend/src/app/features/crews/crews.ts
+@@ -4,6 +4,7 @@ import { formatCents } from '../claims/claims-api';
+ import { Person } from '../people/people-api';
+ import { Crew, CrewsApi, crewDueCents } from './crews-api';
+ import { PoolsApi } from '../pools/pools-api';
++import { gradeOn } from '../rates/rates-api';
+ 
+ interface CrewView {
+   crew: Crew;
+@@ -92,7 +93,7 @@ export class Crews {
+     const due = this.dueCents();
+     return this.crews.list().map((crew) => ({
+       crew,
+-      lead: crew.leadId === null ? '' : this.nameOf(crew.leadId, crew.lead),
++      lead: crew.leadId === null ? '' : this.leadOf(crew.leadId, crew.lead),
+       dueTotal: formatCents(crewDueCents(crew, due)),
+     }));
+   });
+@@ -120,6 +121,14 @@ export class Crews {
+     if (this.rowError()?.crew === crew) this.rowError.set(null);
+   }
+ 
++  /** The lead as the screen shows a person: their name and the grade in force on the sheet's today. */
++  private leadOf(id: number, fallback: string): string {
++    const p = this.people().find((x) => x.id === id);
++    if (!p) return fallback;
++    const grade = gradeOn(p.grades ?? [], this.session.today()) ?? p.grade;
++    return `${p.name} (${grade})`;
++  }
++
+   protected nameOf(id: number, fallback: string): string {
+     return this.people().find((p) => p.id === id)?.name ?? fallback;
+   }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 855c0c043..95e1a5813 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -473,7 +473,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+                 />
+                 <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
+               </td>
+-              <td data-testid="person-name">{{ p.name }}</td>
++              <td data-testid="person-name">{{ p.name }} ({{ gradeShown(p) }})</td>
+               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
+               <td>
+                 @if (shows('aliases')) {
+@@ -1670,12 +1670,12 @@ export class People {
+ 
+   /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+   protected patronNamesOf(p: Person): string {
+-    const names = new Map(this.people().map((x) => [x.id, x.name]));
++    const byId = new Map(this.people().map((x) => [x.id, x]));
+     return this.patronShares(p)
+-      .map(({ id, share }) => ({ name: names.get(id), share }))
+-      .filter((x): x is { name: string; share: number } => x.name !== undefined)
+-      .sort((a, b) => a.name.localeCompare(b.name))
+-      .map((x) => `${x.name} ${formatCents(x.share)}`)
++      .map(({ id, share }) => ({ patron: byId.get(id), share }))
++      .filter((x): x is { patron: Person; share: number } => x.patron !== undefined)
++      .sort((a, b) => a.patron.name.localeCompare(b.patron.name))
++      .map((x) => `${x.patron.name} (${this.gradeShown(x.patron)}) ${formatCents(x.share)}`)
+       .join(', ');
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/search/search-api.ts b/src/main/frontend/src/app/features/search/search-api.ts
+index ea69cb545..51300716e 100644
+--- a/src/main/frontend/src/app/features/search/search-api.ts
++++ b/src/main/frontend/src/app/features/search/search-api.ts
+@@ -7,6 +7,8 @@ export interface SearchHit {
+   sheet: string;
+   name: string;
+   dueTotal: string;
++  /** The grade in force on that sheet's today. */
++  grade: string;
+ }
+ 
+ /** The tree search endpoint of a sheet. */
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+index ddbcb6468..db34f6954 100644
+--- a/src/main/frontend/src/app/features/search/tree-search.ts
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -24,7 +24,7 @@ import { SearchApi, SearchHit } from './search-api';
+       <p>Found: <strong data-testid="search-count">{{ count() ?? '' }}</strong></p>
+       <ul aria-label="Search results">
+         @for (h of hits(); track $index) {
+-          <li data-testid="search-line">{{ h.sheet }} {{ h.name }} {{ h.dueTotal }}</li>
++          <li data-testid="search-line">{{ h.sheet }} {{ h.name }} ({{ h.grade }}) {{ h.dueTotal }}</li>
+         }
+       </ul>
+     </section>
+diff --git a/src/main/java/net/officefloor/hq/app/search/SearchTree.java b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+index 9b193a441..1084c103f 100644
+--- a/src/main/java/net/officefloor/hq/app/search/SearchTree.java
++++ b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+  */
+ public class SearchTree {
+ 
+-    public record Hit(String sheet, String name, String dueTotal) {
++    public record Hit(String sheet, String name, String dueTotal, String grade) {
+     }
+ 
+     public void search(@PathVariable("sheetId") String sheetId,
+@@ -49,7 +49,7 @@ public class SearchTree {
+             Rollup.Snapshot snap = rollup.snapshot(at);
+             for (Person p : matched) {
+                 Rollup.Figures f = snap.people().get(p.id());
+-                hits.add(new Hit(at, p.name(), f == null ? "n/a" : f.dueTotal()));
++                hits.add(new Hit(at, p.name(), f == null ? "n/a" : f.dueTotal(), p.grade()));
+             }
+         }
+         response.send(hits);
