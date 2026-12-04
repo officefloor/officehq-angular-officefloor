@@ -118,10 +118,14 @@ public class AsOfStore {
 
     private BigDecimal ownRateOn(String sheetId, String grade, LocalDate date, LocalDate asOf, long addedSeq) {
         Map<LocalDate, RateThen> byFrom = new LinkedHashMap<>();
-        jdbc.query("SELECT from_date, rate, to_date FROM grade_rate_history WHERE sheet_id = ? AND grade = ? "
+        jdbc.query("SELECT from_date, rate, to_date, withdrawn FROM grade_rate_history WHERE sheet_id = ? AND grade = ? "
                 + "AND made_on <= ? AND (forward_seq IS NULL OR forward_seq < ?) ORDER BY id", rs -> {
                     Date from = rs.getDate(1);
                     Date to = rs.getDate(3);
+                    if (rs.getBoolean(4)) {
+                        byFrom.remove(from == null ? null : from.toLocalDate());
+                        return;
+                    }
                     byFrom.put(from == null ? null : from.toLocalDate(),
                             new RateThen(rs.getBigDecimal(2), to == null ? null : to.toLocalDate()));
                 }, sheetId, grade, Date.valueOf(asOf), addedSeq);

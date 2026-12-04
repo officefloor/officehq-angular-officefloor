@@ -58,7 +58,7 @@ public class SheetCloner {
         copy("sheet_role", "user_name, role", from, to);
         copy("grade_rate", "grade, rate, from_date, to_date, version, forward_seq", from, to);
         copy("grade_rate_version", "grade, from_date, version, rate, to_date, forward_seq", from, to);
-        copy("grade_rate_history", "grade, rate, from_date, to_date, made_on, forward_seq", from, to);
+        copy("grade_rate_history", "grade, rate, from_date, to_date, made_on, forward_seq, withdrawn", from, to);
         copy("holiday", "holiday_date", from, to);
         copy("grade_retired", "grade", from, to);
         copy("grade_added", "grade", from, to);

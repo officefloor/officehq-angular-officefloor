@@ -141,7 +141,7 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
       <table data-testid="rate-list">
         <caption>All rates</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th><th scope="col">Actions</th></tr>
         </thead>
         <tbody>
           @for (r of ownRates(); track r.grade + '-' + (r.from ?? 'start')) {
@@ -151,6 +151,14 @@ import { Rate, RatePreview, RatesApi, inForce, rateOn, validFrom, validRate } fr
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
               <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="rate-withdraw"
+                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from ?? 'start')"
+                  (click)="withdraw(r)"
+                >Withdraw</button>
+              </td>
             </tr>
           }
         </tbody>
@@ -167,6 +175,8 @@ export class Rates {
   readonly rates = input.required<readonly Rate[]>();
   /** A rate the form set. */
   readonly saved = output<Rate>();
+  /** The sheet's rates as read again after a withdrawal. */
+  readonly reloaded = output<Rate[]>();
   /** The sheet's own rates (not those its parent sheets supply). */
   protected readonly ownRates = computed(() => this.rates().filter((r) => !r.inherited && inForce(r)));
 
@@ -277,6 +287,30 @@ export class Rates {
       },
       error: (e: unknown) => {
         this.busy = false;
+        this.error.set(errorText(e));
+      },
+    });
+  }
+
+  /** Withdraw a rate's newest version (stewards only; a refusal shows on the rate form). */
+  protected withdraw(r: Rate): void {
+    if (this.busy) return;
+    this.error.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    this.busy = true;
+    this.api.withdraw(sheet, r.grade, r.from).subscribe({
+      next: (rates) => {
+        this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.reloaded.emit(rates);
+      },
+      error: (e: unknown) => {
+        this.busy = false;
+        if (this.session.sheetId() !== sheet) return;
         this.error.set(errorText(e));
       },
     });

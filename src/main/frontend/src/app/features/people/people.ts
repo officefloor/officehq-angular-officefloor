@@ -57,7 +57,7 @@ type SortKey = (typeof SORT_KEYS)[number];
       [watchedDueTotal]="watchedDueTotal()"
     />
     <app-settings />
-    <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+    <app-rates [rates]="rates()" (saved)="rateSaved($event)" (reloaded)="rates.set($event)" />
     <app-periods [totals]="periodTotals()" (added)="periodAdded($event)" (closed)="periodAdded($event)" (reopened)="periodAdded($event)" />
     <app-holidays />
     <app-grades />

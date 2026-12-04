@@ -317,6 +317,38 @@ public class RateStore {
                 fields.to() == null ? null : fields.to().toString(), false, version, forward, null);
     }
 
+    /**
+     * Withdraw the newest version of a grade's rate from a from-date (null: from the start): the version before
+     * it becomes the one in force again; with none before it the rate is gone. False when there is no such rate.
+     */
+    public boolean withdraw(String sheetId, String grade, java.time.LocalDate fromDate) {
+        Date from = fromDate == null ? null : Date.valueOf(fromDate);
+        List<Integer> current = jdbc.queryForList("SELECT version FROM grade_rate WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ?", Integer.class, sheetId, grade, from);
+        if (current.isEmpty()) {
+            return false;
+        }
+        Date today = Date.valueOf(sheets.today(sheetId));
+        List<Long> older = jdbc.queryForList("SELECT id FROM grade_rate_version WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ? ORDER BY version DESC, id DESC", Long.class, sheetId, grade, from);
+        if (older.isEmpty()) {
+            jdbc.update("DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                    sheetId, grade, from);
+            jdbc.update("INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on, forward_seq, "
+                    + "withdrawn) VALUES (?, ?, 0, ?, NULL, ?, NULL, TRUE)", sheetId, grade, from, today);
+            return true;
+        }
+        long id = older.get(0);
+        jdbc.update("UPDATE grade_rate SET (rate, to_date, version, forward_seq) = (SELECT rate, to_date, version, "
+                + "forward_seq FROM grade_rate_version WHERE id = ?) WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ?", id, sheetId, grade, from);
+        jdbc.update("INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on, forward_seq) "
+                + "SELECT sheet_id, grade, rate, from_date, to_date, ?, forward_seq FROM grade_rate_version WHERE id = ?",
+                today, id);
+        jdbc.update("DELETE FROM grade_rate_version WHERE id = ?", id);
+        return true;
+    }
+
     /** Remove every rate (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM grade_rate");

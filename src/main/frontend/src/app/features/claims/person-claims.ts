@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Session, errorText } from '../../core/session';
 import { Claim, ClaimAction, ClaimsApi, HoldSpan, countedCents, heldBy, outOfClaimed, formatCents, isDeferred, isPendingLate, isReviewLate, tagList, toCents, validAmount } from './claims-api';
 import { GradeFrom, Rate } from '../rates/rates-api';
@@ -505,6 +505,13 @@ export class PersonClaims implements OnInit {
       if (today === null) return;
       if (this.seenToday !== null && this.seenToday !== today && this.editingId() !== null) this.reset();
       this.seenToday = today;
+    });
+    // a claim being edited that is no longer a draft (opened, voided, ...) cannot be saved: close its editor
+    effect(() => {
+      const editing = this.editingId();
+      if (editing === null) return;
+      const c = this.claims().find((x) => x.id === editing);
+      if (c && c.status !== 'DRAFT') untracked(() => this.cancel());
     });
   }
 

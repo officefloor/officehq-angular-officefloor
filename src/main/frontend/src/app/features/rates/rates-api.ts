@@ -80,6 +80,11 @@ export class RatesApi {
     return this.http.put<Rate>(this.base(sheetId), rate);
   }
 
+  /** Withdraw the newest version of a grade's rate from a from-date (null: from the start); answers with the sheet's rates. */
+  withdraw(sheetId: string, grade: string, from: string | null): Observable<Rate[]> {
+    return this.http.post<Rate[]>(`${this.base(sheetId)}/withdraw`, { grade, from: from ?? '' });
+  }
+
   /** Set every pasted line of grade,rate,from,to in order, or none when any line is refused. */
   importRates(sheetId: string, text: string): Observable<RateImportResult> {
     return this.http.post<RateImportResult>(`${this.base(sheetId)}/import`, { text });
