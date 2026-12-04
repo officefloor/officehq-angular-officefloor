@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/app/features/people/people-panel.ts b/src/main/frontend/src/app/features/people/people-panel.ts
+index 105aeea9d..4a1991318 100644
+--- a/src/main/frontend/src/app/features/people/people-panel.ts
++++ b/src/main/frontend/src/app/features/people/people-panel.ts
+@@ -1,3 +1,4 @@
++import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, inject, signal } from '@angular/core';
+ import { GRADES, Grade, People, Person } from '../../core/people';
+ import { Session } from '../../core/session';
+@@ -103,9 +104,11 @@ export class PeoplePanel {
+       if (id) await this.people.edit(sheet.id, user, id, fields);
+       else await this.people.add(sheet.id, user, fields);
+       this.reset();
+-    } catch {
++    } catch (err) {
++      const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+       this.error.set(
+-        id ? 'The person could not be saved.' : 'The person could not be added: a name and a grade A, B or C are required.',
++        reason ||
++          (id ? 'The person could not be saved.' : 'The person could not be added: a name and a grade A, B or C are required.'),
+       );
+     }
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index 6269f896b..7aded5819 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -2,9 +2,14 @@ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Stores the person's new name and grade; the person as it now is goes to the next step. */
++/**
++ * Stores the person's new name and grade, refusing a name another person on the sheet already uses;
++ * the person as it now is goes to the next step.
++ */
+ public class ApplyPerson {
+-    public Person apply(@Val PersonRequest request, @Val Person person, PersonRepository repository) {
++    public Person apply(@Val PersonRequest request, @Val Person person, PersonRepository repository)
++            throws InvalidPersonException {
++        DuplicatePersonNameCheck.check(repository, person.sheetId(), request.name(), person.id());
+         repository.update(person.id(), request.name(), request.grade());
+         return new Person(person.id(), person.sheetId(), request.name(), request.grade());
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/DuplicatePersonNameCheck.java b/src/main/java/net/officefloor/hq/app/person/DuplicatePersonNameCheck.java
+new file mode 100644
+index 000000000..1b669486b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/DuplicatePersonNameCheck.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.person;
++
++/** Refuses a name already used by another person on the sheet (ignoring case and surrounding spaces). */
++final class DuplicatePersonNameCheck {
++    private DuplicatePersonNameCheck() {
++    }
++
++    static void check(PersonRepository repository, String sheetId, String name, Long exceptId)
++            throws InvalidPersonException {
++        if (repository.nameInUse(sheetId, name, exceptId)) {
++            throw new InvalidPersonException("The name \"" + name.trim() + "\" is already in use on this sheet.");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 4ebcc6cce..6a7419e2e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -3,7 +3,6 @@ package net.officefloor.hq.app.person;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
+-import java.sql.Statement;
+ import java.util.List;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.jdbc.support.GeneratedKeyHolder;
+@@ -39,13 +38,25 @@ public class PersonRepository {
+         return found.isEmpty() ? null : found.get(0);
+     }
+ 
++    /**
++     * Whether another person on the sheet already has this name, ignoring case and surrounding
++     * spaces; {@code exceptId} (when given) is the person being renamed, who does not count.
++     */
++    public boolean nameInUse(String sheetId, String name, Long exceptId) {
++        Integer count = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
++                        + " AND id <> ?",
++                Integer.class, sheetId, name, exceptId == null ? -1L : exceptId);
++        return count != null && count > 0;
++    }
++
+     /** Adds a person to the sheet. */
+     public Person insert(String sheetId, String name, String grade) {
+         KeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+-                    Statement.RETURN_GENERATED_KEYS);
++                    new String[] {"id"});
+             ps.setString(1, sheetId);
+             ps.setString(2, name);
+             ps.setString(3, grade);
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePersonNameFree.java b/src/main/java/net/officefloor/hq/app/person/ValidatePersonNameFree.java
+new file mode 100644
+index 000000000..ee7e1583b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePersonNameFree.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Refuses adding a person whose name is already in use on the sheet (ignoring case and surrounding spaces). */
++public class ValidatePersonNameFree {
++    public void validate(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
++            throws InvalidPersonException {
++        DuplicatePersonNameCheck.check(repository, sheet.id(), request.name(), null);
++    }
++}
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 000000000..0f46fea52
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,5 @@
++-- A person's name is unique on its sheet, ignoring case and surrounding spaces.
++-- Names are stored trimmed; name_key is the case-folded name the uniqueness is kept on.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(500) GENERATED ALWAYS AS (LOWER(name));
++CREATE UNIQUE INDEX person_sheet_name ON person (sheet_id, name_key);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 22bc5ded0..634dee221 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -5,6 +5,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadSheet
+   govern: [ transaction ]
++  next: unique
++unique:
++  class: net.officefloor.hq.app.person.ValidatePersonNameFree
++  govern: [ transaction ]
+   next: build
+ build:
+   class: net.officefloor.hq.app.person.BuildPerson

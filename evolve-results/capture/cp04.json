@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "51b876b6db370f5a26ea5679adac11289d621b16",
+  "reset_sha": "",
+  "preagent_sha": "7d7fc8cabfab3e396470d15169ef96a18b79f7be",
+  "prev_sha": "7d7fc8cabfab3e396470d15169ef96a18b79f7be",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5492944000000001,
+    "input_tokens": 30,
+    "output_tokens": 8255,
+    "cache_read_tokens": 537692,
+    "cache_creation_tokens": 34567,
+    "num_turns": 15,
+    "duration_ms": 421059,
+    "duration_api_ms": 77368,
+    "model": "claude-opus-5-5",
+    "session_id": "7b678958-a2e9-4d22-b2a3-48e7bf9cf4b8",
+    "stop_reason": "success",
+    "result_text": "The change is in and `bin/e2e` passes.\n\n**What it does now**\n- A person's name must be unique on the sheet, ignoring case and spaces at either end. Adding \"ADA\" or \" Ada \" when \"Ada\" exists is refused. So is renaming Ben to \"ada\". The form shows an error such as *The name \"ada\" is already in use on this sheet.*, and nothing is saved.\n- Renaming someone to a different-case version of their own name (Ada \u2192 \"ADA\") is allowed.\n- Names are stored and shown without the surrounding spaces (\" Cam \" is saved as \"Cam\"). Trimming was already happening on save; I left it as it was.\n\n**Changes**\n- **Stored data:** a new migration, `V4__person_name_unique.sql`, trims existing names. It also adds a lower-cased copy of each name and a unique index on sheet + that copy, so the store rejects a duplicate even if the app check misses it.\n- **Server:**\n  - A new `PersonRepository.nameInUse` check.\n  - When adding: the check runs as a new step (`ValidatePersonNameFree`) placed before the insert.\n  - When editing: `ApplyPerson` runs the check and doesn't count the person being edited.\n  - Both refusals return the existing 400 \"invalid person\" error.\n- **Front end:** the people form now shows the server's refusal message, falling back to the old generic text.\n\n**Things you should know**\n- **Fixed a break caused by the new column:** with the extra column, every add returned an empty \"200 OK\" and the screen never updated. The insert asked the database for all generated values, and the new column came back as a second one. It now asks for just the `id`.\n- **Errors can be hidden:** that failure wasn't logged at all, so a server-side exception in a step can come back as an empty success. That's outside this change, but worth knowing when debugging.\n- **Two sources of the same rule:** the app check and the database index both lower-case in SQL, so they agree. Trimming happens in Java when saving. Names with unusual Unicode whitespace or case rules could be handled slightly differently by the two, and in that case the database index would cause a server error instead of the form message.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5492944000000001,
+        "num_turns": 15,
+        "duration_ms": 421059,
+        "duration_api_ms": 77368,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
