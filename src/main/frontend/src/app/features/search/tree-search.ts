@@ -24,7 +24,7 @@ import { SearchApi, SearchHit } from './search-api';
       <p>Found: <strong data-testid="search-count">{{ count() ?? '' }}</strong></p>
       <ul aria-label="Search results">
         @for (h of hits(); track $index) {
-          <li data-testid="search-line">{{ h.sheet }} {{ h.name }} {{ h.dueTotal }}</li>
+          <li data-testid="search-line">{{ h.sheet }} {{ h.name }} ({{ h.grade }}) {{ h.dueTotal }}</li>
         }
       </ul>
     </section>

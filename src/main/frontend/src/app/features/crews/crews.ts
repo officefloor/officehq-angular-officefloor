@@ -4,6 +4,7 @@ import { formatCents } from '../claims/claims-api';
 import { Person } from '../people/people-api';
 import { Crew, CrewsApi, crewDueCents } from './crews-api';
 import { PoolsApi } from '../pools/pools-api';
+import { gradeOn } from '../rates/rates-api';
 
 interface CrewView {
   crew: Crew;
@@ -92,7 +93,7 @@ export class Crews {
     const due = this.dueCents();
     return this.crews.list().map((crew) => ({
       crew,
-      lead: crew.leadId === null ? '' : this.nameOf(crew.leadId, crew.lead),
+      lead: crew.leadId === null ? '' : this.leadOf(crew.leadId, crew.lead),
       dueTotal: formatCents(crewDueCents(crew, due)),
     }));
   });
@@ -118,6 +119,14 @@ export class Crews {
   protected setDraft(crew: string, member: string): void {
     this.drafts.update((d) => ({ ...d, [crew]: member }));
     if (this.rowError()?.crew === crew) this.rowError.set(null);
+  }
+
+  /** The lead as the screen shows a person: their name and the grade in force on the sheet's today. */
+  private leadOf(id: number, fallback: string): string {
+    const p = this.people().find((x) => x.id === id);
+    if (!p) return fallback;
+    const grade = gradeOn(p.grades ?? [], this.session.today()) ?? p.grade;
+    return `${p.name} (${grade})`;
   }
 
   protected nameOf(id: number, fallback: string): string {

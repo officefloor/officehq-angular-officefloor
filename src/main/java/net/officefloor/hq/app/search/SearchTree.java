@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 public class SearchTree {
 
-    public record Hit(String sheet, String name, String dueTotal) {
+    public record Hit(String sheet, String name, String dueTotal, String grade) {
     }
 
     public void search(@PathVariable("sheetId") String sheetId,
@@ -49,7 +49,7 @@ public class SearchTree {
             Rollup.Snapshot snap = rollup.snapshot(at);
             for (Person p : matched) {
                 Rollup.Figures f = snap.people().get(p.id());
-                hits.add(new Hit(at, p.name(), f == null ? "n/a" : f.dueTotal()));
+                hits.add(new Hit(at, p.name(), f == null ? "n/a" : f.dueTotal(), p.grade()));
             }
         }
         response.send(hits);

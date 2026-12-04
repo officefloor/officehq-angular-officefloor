@@ -473,7 +473,7 @@ type SortKey = (typeof SORT_KEYS)[number];
                 />
                 <label class="visually-hidden" [for]="'person-select-' + p.id">Select {{ p.name }}</label>
               </td>
-              <td data-testid="person-name">{{ p.name }}</td>
+              <td data-testid="person-name">{{ p.name }} ({{ gradeShown(p) }})</td>
               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
               <td>
                 @if (shows('aliases')) {
@@ -1670,12 +1670,12 @@ export class People {
 
   /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   protected patronNamesOf(p: Person): string {
-    const names = new Map(this.people().map((x) => [x.id, x.name]));
+    const byId = new Map(this.people().map((x) => [x.id, x]));
     return this.patronShares(p)
-      .map(({ id, share }) => ({ name: names.get(id), share }))
-      .filter((x): x is { name: string; share: number } => x.name !== undefined)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((x) => `${x.name} ${formatCents(x.share)}`)
+      .map(({ id, share }) => ({ patron: byId.get(id), share }))
+      .filter((x): x is { patron: Person; share: number } => x.patron !== undefined)
+      .sort((a, b) => a.patron.name.localeCompare(b.patron.name))
+      .map((x) => `${x.patron.name} (${this.gradeShown(x.patron)}) ${formatCents(x.share)}`)
       .join(', ');
   }
 

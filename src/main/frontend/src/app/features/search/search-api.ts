@@ -7,6 +7,8 @@ export interface SearchHit {
   sheet: string;
   name: string;
   dueTotal: string;
+  /** The grade in force on that sheet's today. */
+  grade: string;
 }
 
 /** The tree search endpoint of a sheet. */
