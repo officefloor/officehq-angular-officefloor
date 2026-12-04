@@ -1,0 +1,88 @@
+{
+  "checkpoint": 176,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp176_statement-binds-late-charge",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    24,
+    26,
+    40,
+    46,
+    52,
+    56,
+    64,
+    84,
+    88,
+    161,
+    174
+  ],
+  "replaced_tests": [
+    "cp161_as-of-exports.spec.ts::as of exports scenario 3",
+    "cp174_late-charge-waiver.spec.ts::late charge waiver",
+    "cp24_floor.spec.ts::floor",
+    "cp26_late-charge.spec.ts::late charge",
+    "cp40_hold-interval.spec.ts::hold interval scenario 3",
+    "cp46_re-settle.spec.ts::re settle",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp56_late-per-boundary.spec.ts::late per boundary",
+    "cp64_floor-after-late.spec.ts::floor after late",
+    "cp84_business-day-terms.spec.ts::business day terms scenario 2",
+    "cp88_compound-late-charge.spec.ts::compound late charge"
+  ],
+  "request": {
+    "spec": "A statement now binds a claim's due as shown, late charge included: while bound, the claim shows\nand totals that figure and its late charge no longer follows the sheet's today. The next statement\nbinds the figure as shown then (so a bound figure stays as it is until the statement is cancelled).\nA settled claim's frozen figure is unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA statement now binds a claim's due as shown, late charge included: while bound, the claim shows\nand totals that figure and its late charge no longer follows the sheet's today. The next statement\nbinds the figure as shown then (so a bound figure stays as it is until the statement is cancelled).\nA settled claim's frozen figure is unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "508b01c156153375664fb03b9804054d19341a53",
+  "reset_sha": "",
+  "preagent_sha": "a2955d872f6c0bde9c4463193a45ad1862400e73",
+  "prev_sha": "a2955d872f6c0bde9c4463193a45ad1862400e73",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9869066000000002,
+    "input_tokens": 48,
+    "output_tokens": 10335,
+    "cache_read_tokens": 1266233,
+    "cache_creation_tokens": 65846,
+    "num_turns": 24,
+    "duration_ms": 405638,
+    "duration_api_ms": 108247,
+    "model": "claude-opus-5-5",
+    "session_id": "c3b50f9a-7598-4d41-a7d6-f82757aa04ad",
+    "stop_reason": "success",
+    "result_text": "I made the change and all 4 tests in `bin/e2e` pass (the main test and scenarios 1\u20133).\n\n**What changed:** taking a statement now saves each claim's due exactly as it shows at that moment, late charge and floor included. While the claim is bound it shows and totals that number, and the late charge stops moving with the sheet's today. In the main test, Ada's claims stay at 22.00 and 3.00 through a rate change and later dates. Once the statement is cancelled they go back to the live figure: 58.56 and 3.00.\n\n- **Server**\n  - `ClaimStore.java`: a bound claim's due is now the saved number as it stands, with no late charge or floor added on top. Settling a bound claim freezes that same number. I removed the two old helpers (`figure()` and `currentDue()`), which nothing else used.\n  - `StatementStore.java`: a statement saves each claim's due as shown. A claim that's already bound keeps its number when the next statement is taken, which also covers statements taken as of a past date. Settled claims still use their frozen figure, as before.\n  - `Rollup.java`: the per-person and sheet totals no longer add a late charge or floor to bound claims.\n- **Front end:** `claim-due.ts` now shows a bound claim's saved due directly, so the screen matches the server.\n- **Stored data:** the `stated_due` column keeps its name but now holds the shown due rather than the figure before the late charge. A new migration, `V83__statement_binds_late_charge.sql`, only records that new meaning as a column comment. The database is in-memory and starts empty each run, so there was no existing data to convert. On a database that keeps its data, any claims bound before this change would need converting.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9869066000000002,
+        "num_turns": 24,
+        "duration_ms": 405638,
+        "duration_api_ms": 108247,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp176.agent.jsonl",
+  "agent_diff_file": "cp176.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
