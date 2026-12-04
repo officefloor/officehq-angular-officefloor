@@ -12,13 +12,14 @@ package net.officefloor.hq.app.person;
  * their patrons, in the order named. contact is their contact (trimmed, lower-cased); null: none. aliases are their
  * aliases (trimmed), sorted as names are compared. clashing is whether their name or an alias is also a name or
  * alias on another sheet of the sheet's tree (its ancestors and descendants). origin is the sheet they were
- * transferred from; null when they were not transferred here.
+ * transferred from; null when they were not transferred here. retirements are their past retirements (each from
+ * the date retired from to the day unretired), oldest first.
  */
 public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
         String statementDate, String retiredFrom, boolean held,
         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
         Integer terms, String contact, java.util.List<String> aliases, boolean clashing,
-        String origin) {
+        String origin, java.util.List<RetirementSpan> retirements) {
 
     /** Whether a claim of this person dated on the date (yyyy-mm-dd) falls within one of their holds. */
     public boolean heldOn(String date) {
@@ -36,5 +37,10 @@ public record Person(long id, String name, String grade, long version, long stat
      */
     public boolean heldOn(String date, String today) {
         return heldOn(date) || retiredOn(today);
+    }
+
+    /** Whether a claim dated on the date (yyyy-mm-dd) falls after the from and before the to of a past retirement. */
+    public boolean inPastRetirement(String date) {
+        return retirements != null && retirements.stream().anyMatch(r -> r.excludes(date));
     }
 }

@@ -40,6 +40,14 @@ export interface Person {
   clashing: boolean;
   /** The sheet they were transferred from; null when they were not transferred here. */
   origin: string | null;
+  /** Their past retirements (from the date retired from to the day unretired), oldest first. */
+  retirements: RetirementSpan[];
+}
+
+/** A past retirement: retired from a date, unretired on a later date (yyyy-mm-dd). */
+export interface RetirementSpan {
+  from: string;
+  to: string;
 }
 
 /** The figures of a sheet's descendants (the sheet itself left out), each sheet's as that sheet shows it. */
@@ -155,6 +163,11 @@ export class PeopleApi {
   /** Retire a person from a date (blank: the sheet's today). */
   retire(sheetId: string, id: number, from: string): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/retire`, { from });
+  }
+
+  /** Unretire a retired person on the sheet's today, keeping the retirement as a past one. */
+  unretire(sheetId: string, id: number): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/unretire`, {});
   }
 
   /** Add a hold on a person from a date (blank: the sheet's today) to an optional date (blank: open-ended). */

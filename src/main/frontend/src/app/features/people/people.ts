@@ -458,6 +458,16 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                 <button type="button" data-testid="person-retire" (click)="retire(p, retireDate.value)">
                   Retire<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
+                <button type="button" data-testid="person-unretire" (click)="unretire(p)">
+                  Unretire<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
+                @if (p.retirements.length > 0) {
+                  <ul>
+                    @for (r of p.retirements; track $index) {
+                      <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+                    }
+                  </ul>
+                }
               </td>
               <td>
                 <p>On hold: <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></p>
@@ -1403,6 +1413,32 @@ export class People {
     if (this.retiring.has(p.id)) return;
     this.retiring.add(p.id);
     this.api.retire(sheet, p.id, from.trim()).subscribe({
+      next: (person) => {
+        this.retiring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        if (this.editingId() === person.id) this.editingVersion = person.version;
+      },
+      error: (e: unknown) => {
+        this.retiring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Unretire a retired person on the sheet's today; anyone not retired is refused on the row. */
+  protected unretire(p: Person): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.retiring.has(p.id)) return;
+    this.retiring.add(p.id);
+    this.api.unretire(sheet, p.id).subscribe({
       next: (person) => {
         this.retiring.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
