@@ -1,0 +1,120 @@
+diff --git a/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java b/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java
+index fbce99afa..554f8711f 100644
+--- a/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java
++++ b/src/main/java/net/officefloor/hq/app/asof/AsOfHistory.java
+@@ -92,7 +92,7 @@ public class AsOfHistory {
+             return tx.execute(status -> {
+                 status.setRollbackOnly();
+                 // the parent sheets whose rates fill in are shown as they stood at the end of that date too
+-                List<String> lineage = net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, sheetId,
++                List<String> lineage = net.officefloor.hq.app.settings.SettingsStore.rateLineage(jdbc, sheetId,
+                         net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS);
+                 for (String id : lineage) {
+                     if (id.equals(sheetId) || sheets.exists(id)) {
+@@ -122,7 +122,7 @@ public class AsOfHistory {
+         all.add(sheetId);
+         all.addAll(others);
+         for (String id : List.copyOf(all)) {
+-            for (String up : net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, id,
++            for (String up : net.officefloor.hq.app.settings.SettingsStore.rateLineage(jdbc, id,
+                     net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
+                 if (up.equals(sheetId) || sheets.exists(up)) {
+                     all.add(up);
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateStore.java b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+index 16bb18124..d8f1bc89f 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateStore.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+@@ -156,9 +156,9 @@ public class RateStore {
+     /** How many parent sheets up a grade's rate is looked for when a sheet has none in force. */
+     public static final int PARENT_LEVELS = 3;
+ 
+-    /** The sheet then its parent sheets whose rates apply, nearest first. */
++    /** The sheet then its parent sheets whose rates apply, then the sheet it was cloned from (and so on), nearest first. */
+     public List<String> lineage(String sheetId) {
+-        return net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, sheetId, PARENT_LEVELS);
++        return net.officefloor.hq.app.settings.SettingsStore.rateLineage(jdbc, sheetId, PARENT_LEVELS);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 50514f045..3e1efd216 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -524,6 +524,31 @@ public class SettingsStore {
+         return chain;
+     }
+ 
++    /** The sheet this sheet was cloned from; null when it is not a clone. */
++    public static String sourceOf(JdbcTemplate jdbc, String sheetId) {
++        List<String> found = jdbc.query("SELECT cloned_from FROM sheet WHERE id = ?", (rs, i) -> rs.getString(1), sheetId);
++        String v = found.isEmpty() ? null : found.get(0);
++        return v == null || v.isEmpty() ? null : v;
++    }
++
++    /**
++     * The sheets whose rates apply, nearest first: the sheet and its ancestors (at most {@code levels}), then
++     * the sheet it was cloned from and so on up that sheet's parents and source; each sheet once.
++     */
++    public static List<String> rateLineage(JdbcTemplate jdbc, String sheetId, int levels) {
++        List<String> chain = new java.util.ArrayList<>();
++        String at = sheetId;
++        while (at != null && !chain.contains(at)) {
++            for (String s : lineage(jdbc, at, levels)) {
++                if (!chain.contains(s)) {
++                    chain.add(s);
++                }
++            }
++            at = sourceOf(jdbc, at);
++        }
++        return chain;
++    }
++
+     /**
+      * The sheets of the tree the sheet is in: its top-most ancestor and every sheet below it, in id order
+      * (just the sheet when it has no parent and no child).
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 04c47beb8..a77a176ab 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -16,7 +16,8 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
+ import org.springframework.stereotype.Service;
+ 
+ /**
+- * Clones a sheet to a never used id. The clone gets the sheet's today, settings (and parent), roles, rates,
++ * Clones a sheet to a never used id; the clone remembers it as its source (whose rates fill in
++ * where neither the clone nor its parents has one in force). The clone gets the sheet's today, settings (and parent), roles, rates,
+  * holidays, void reasons, templates, tags used, people (grades, terms, contacts, aliases, holds, retirements,
+  * patrons, in the same list order), pools, crews, periods (all open, no fixed figures) and claims (status, frozen
+  * figures, dates, notes, references, tags, proofs, logs, comments and void reasons). No statements are copied:
+@@ -48,7 +49,8 @@ public class SheetCloner {
+         // the clone before its first change was empty, as every change to a sheet keeps it
+         history.beforeChange(to);
+         jdbc.update("UPDATE sheet SET parent = (SELECT s.parent FROM sheet s WHERE s.id = ?),"
+-                + " last_batch = (SELECT s.last_batch FROM sheet s WHERE s.id = ?) WHERE id = ?", from, from, to);
++                + " last_batch = (SELECT s.last_batch FROM sheet s WHERE s.id = ?), cloned_from = ? WHERE id = ?",
++                from, from, from, to);
+ 
+         copy("sheet_setting", "setting_key, setting_value", from, to);
+         copy("sheet_setting_dated", "setting_key, from_date, setting_value", from, to);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+index 9eaed687e..cd750980c 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/AsOfStore.java
+@@ -107,7 +107,7 @@ public class AsOfStore {
+             return null;
+         }
+         // the sheet's own rate, else its parent's, then the parent's parent, up so many levels
+-        for (String level : SettingsStore.lineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
++        for (String level : SettingsStore.rateLineage(jdbc, sheetId, net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
+             BigDecimal rate = ownRateOn(level, grade, date, asOf, addedSeq);
+             if (rate != null) {
+                 return rate;
+diff --git a/src/main/resources/db/migration/V90__sheet_cloned_from.sql b/src/main/resources/db/migration/V90__sheet_cloned_from.sql
+new file mode 100644
+index 000000000..9b1b6b7df
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet this sheet was cloned from (null: not a clone). Where a grade has no rate in force on the sheet
++-- nor on its parents, the rate of this sheet (and its parents and source, and so on) applies.
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);

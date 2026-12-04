@@ -1,0 +1,68 @@
+{
+  "checkpoint": 188,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp188_clone-source-rates",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    126
+  ],
+  "replaced_tests": [
+    "cp126_clone-sheet.spec.ts::clone sheet"
+  ],
+  "request": {
+    "spec": "When a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b7cd2bb797c7b315b87cb052a5c01fdfdd335314",
+  "reset_sha": "",
+  "preagent_sha": "243cde7da480e8a1fe0313084ca5451d73cc8bc2",
+  "prev_sha": "243cde7da480e8a1fe0313084ca5451d73cc8bc2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.63776,
+    "input_tokens": 34,
+    "output_tokens": 6008,
+    "cache_read_tokens": 663440,
+    "cache_creation_tokens": 48097,
+    "num_turns": 17,
+    "duration_ms": 352323,
+    "duration_api_ms": 66063,
+    "model": "claude-opus-5-5",
+    "session_id": "c9b9c4d9-c59d-4987-bc7a-b6cef178dab9",
+    "stop_reason": "success",
+    "result_text": "Clones now fall back to the rates of the sheet they were cloned from, and all 4 tests in `bin/e2e` pass.\n\n**What changed**\n- **Stored data:** a new migration `V90__sheet_cloned_from.sql` adds a `cloned_from` column to the `sheet` table. When a sheet is cloned, `SheetCloner` saves the original sheet's id there.\n- **Rate lookup:** a new `SettingsStore.rateLineage(...)` builds the order in which sheets are searched for a rate:\n  1. the sheet itself and its parents, up to the existing 3-level limit;\n  2. then the sheet it was cloned from, with that sheet's parents;\n  3. then that sheet's own source, and so on.\n\n  Each sheet is checked only once, so a loop can't make it run forever.\n- This new order is used everywhere rates are looked up: the current rates and claim figures (`RateStore`), and the as-of views (`AsOfHistory`, `AsOfStore`). The cycle check for the parent setting still uses parents only.\n\n**Behaviour to be aware of**\n- The fallback is live. If the source sheet (or one of its parents) changes a rate later, a clone with no rate of its own for that grade picks up the change. The tests expect this.\n- Only a clone's own source is followed, not the sources of its parents.\n\nNo front-end changes were needed: the rate and due-amount fields the test reads already exist and simply show the new values.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.63776,
+        "num_turns": 17,
+        "duration_ms": 352323,
+        "duration_api_ms": 66063,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp188.agent.jsonl",
+  "agent_diff_file": "cp188.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
