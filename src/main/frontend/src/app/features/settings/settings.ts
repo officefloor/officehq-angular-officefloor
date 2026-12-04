@@ -412,6 +412,17 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
         <p>Grade {{ g }} clerk limit: <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ gradeLimitOf(inForce(), g) ?? '' }}</strong></p>
       }
       <p>Policy version: <strong data-testid="policy-version">{{ session.policyVersion() }}</strong></p>
+      <button type="button" data-testid="policy-show" (click)="showPolicy()">Show policy versions</button>
+      @if (policyShown()) {
+        <ol aria-label="Policy versions (version, from-date, key=value, claims)">
+          @for (line of policyLines(); track $index) {
+            <li data-testid="policy-line">{{ line }}</li>
+          }
+        </ol>
+        @if (policyError(); as err) {
+          <p role="alert" data-testid="policy-error">{{ err }}</p>
+        }
+      }
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ inForce().floor }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ inForce().terms }}</strong></p>
       @for (g of gradeTerms; track g) {
@@ -577,6 +588,10 @@ export class Settings {
   /** Each grade's own terms as typed (blank: none set). */
   protected readonly gradeTermsValue = signal<Record<Grade, string>>({ A: '', B: '', C: '' });
   protected readonly policyDate = signal('');
+  /** Whether the policy versions are shown; their lines as last read from the store. */
+  protected readonly policyShown = signal(false);
+  protected readonly policyLines = signal<readonly string[]>([]);
+  protected readonly policyError = signal<string | null>(null);
   protected readonly periodNumberingFrom = signal('');
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
@@ -812,9 +827,35 @@ export class Settings {
     this.roundingDirty = false;
     this.session.setDated(s.dated ?? {});
     this.session.setPolicyVersions(s.policyVersions ?? []);
+    if (this.policyShown()) this.loadPolicyLines();
     this.fromValue.set(NO_FROM);
     this.permValue.set({ ...NO_PERMS, ...(s.permissions ?? {}) });
     this.permDirty = {};
+  }
+
+  /** Show the policy versions, read afresh from the store. */
+  protected showPolicy(): void {
+    this.policyShown.set(true);
+    this.loadPolicyLines();
+  }
+
+  private loadPolicyLines(): void {
+    const sheet = this.session.sheetId();
+    this.policyError.set(null);
+    if (!sheet) {
+      this.policyLines.set([]);
+      return;
+    }
+    this.api.policyVersions(sheet).subscribe({
+      next: (lines) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.policyLines.set(lines);
+      },
+      error: () => {
+        if (this.session.sheetId() !== sheet) return;
+        this.policyError.set('Could not read the policy versions.');
+      },
+    });
   }
 
   protected setPerm(action: string, value: string): void {

@@ -231,6 +231,11 @@ export class SettingsApi {
     return this.http.get<Settings>(`${this.base(sheetId)}/settings`);
   }
 
+  /** The policy versions, oldest first: one line each as `<version> <from or start> <key>=<value> <claims>`. */
+  policyVersions(sheetId: string): Observable<string[]> {
+    return this.http.get<string[]>(`${this.base(sheetId)}/policy-versions`);
+  }
+
   save(sheetId: string, change: SettingsChange): Observable<Settings> {
     return this.http.put<Settings>(`${this.base(sheetId)}/settings`, change);
   }

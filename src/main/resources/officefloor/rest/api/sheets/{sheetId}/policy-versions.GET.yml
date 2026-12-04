@@ -1,0 +1,3 @@
+List:
+  class: net.officefloor.hq.app.settings.ListPolicyVersions
+  govern: [ readonly-transaction ]

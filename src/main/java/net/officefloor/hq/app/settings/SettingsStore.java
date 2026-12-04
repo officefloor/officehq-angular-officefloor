@@ -318,9 +318,9 @@ public class SettingsStore {
         if (POLICY_KEYS.contains(key)) {
             Integer last = jdbc.queryForObject("SELECT MAX(version) FROM policy_version WHERE sheet_id = ?",
                     Integer.class, sheetId);
-            jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, made_on) "
-                    + "VALUES (?, ?, ?, ?, ?)", sheetId, last == null ? 1 : last + 1, key, java.sql.Date.valueOf(from),
-                    java.sql.Date.valueOf(sheets.today(sheetId)));
+            jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, made_on, setting_value) "
+                    + "VALUES (?, ?, ?, ?, ?, ?)", sheetId, last == null ? 1 : last + 1, key, java.sql.Date.valueOf(from),
+                    java.sql.Date.valueOf(sheets.today(sheetId)), value);
         }
     }
 
@@ -330,6 +330,29 @@ public class SettingsStore {
             java.sql.Date d = rs.getDate(1);
             return d == null ? null : d.toLocalDate().toString();
         }, sheetId);
+    }
+
+    /**
+     * Each policy version, oldest first, as one line: its number, its from-date (start when it has none), its
+     * key=value, and the count of the sheet's claims whose policy version it is (the version in force on the
+     * claim's date).
+     */
+    public List<String> policyLines(String sheetId) {
+        List<String> versions = policyVersions(sheetId);
+        int[] counts = new int[versions.size() + 1];
+        for (String date : jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ?",
+                (rs, i) -> rs.getDate(1).toLocalDate().toString(), sheetId)) {
+            counts[policyOn(versions, date)]++;
+        }
+        return jdbc.query("SELECT version, from_date, setting_key, setting_value FROM policy_version "
+                + "WHERE sheet_id = ? ORDER BY version", (rs, i) -> {
+                    int version = rs.getInt(1);
+                    java.sql.Date d = rs.getDate(2);
+                    String value = rs.getString(4);
+                    return version + " " + (d == null ? "start" : d.toLocalDate().toString()) + " " + rs.getString(3)
+                            + "=" + (value == null ? "" : value) + " "
+                            + (version < counts.length ? counts[version] : 0);
+                }, sheetId);
     }
 
     /** The policy version in force on a date: the number of versions from on or before it (one with no from-date counts always). */

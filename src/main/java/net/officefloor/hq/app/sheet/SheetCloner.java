@@ -55,7 +55,7 @@ public class SheetCloner {
         copy("sheet_setting", "setting_key, setting_value", from, to);
         copy("sheet_setting_dated", "setting_key, from_date, setting_value", from, to);
         copy("sheet_setting_dated_history", "setting_key, from_date, setting_value, made_on", from, to);
-        copy("policy_version", "version, setting_key, from_date, made_on", from, to);
+        copy("policy_version", "version, setting_key, from_date, made_on, setting_value", from, to);
         copy("sheet_role", "user_name, role", from, to);
         copy("grade_rate", "grade, rate, from_date, to_date, version, forward_seq", from, to);
         copy("grade_rate_version", "grade, from_date, version, rate, to_date, forward_seq", from, to);
