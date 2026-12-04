@@ -41,6 +41,8 @@ export class Session {
   private readonly capState = signal<string | null>(null);
   private readonly potState = signal<string | null>(null);
   private readonly reviewSlaState = signal<string | null>(null);
+  private readonly scoreMidState = signal<string | null>(null);
+  private readonly scoreHighState = signal<string | null>(null);
   private readonly fiscalStartMonthState = signal(1);
   private readonly parentState = signal<string | null>(null);
   private readonly inheritedChangesState = signal(0);
@@ -128,6 +130,8 @@ export class Session {
     this.capState.set(null);
     this.potState.set(null);
     this.reviewSlaState.set(null);
+    this.scoreMidState.set(null);
+    this.scoreHighState.set(null);
     this.fiscalStartMonthState.set(1);
     this.parentState.set(null);
     this.datedState.set({});
@@ -294,6 +298,16 @@ export class Session {
   /** The review SLA as read from (or just saved to) the store; null: none. */
   setReviewSla(days: string | null): void {
     this.reviewSlaState.set(days);
+  }
+
+  /** The active sheet's score thresholds, mid and high (whole numbers; not dated); null: none. */
+  readonly scoreMid = this.scoreMidState.asReadonly();
+  readonly scoreHigh = this.scoreHighState.asReadonly();
+
+  /** The score thresholds as read from (or just saved to) the store; null: none. */
+  setScoreThresholds(mid: string | null, high: string | null): void {
+    this.scoreMidState.set(mid);
+    this.scoreHighState.set(high);
   }
 
   /** The month (1 to 12; not dated) each of the active sheet's fiscal years starts on. */

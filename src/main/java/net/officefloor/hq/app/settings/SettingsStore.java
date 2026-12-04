@@ -66,6 +66,10 @@ public class SettingsStore {
 
     /** Whole days a claim may stay in REVIEW after its review day before it is review-late; blank: none (not dated). */
     public static final String REVIEW_SLA = "review-sla";
+    /** The score at or above which a person's band is MID (whole number); blank: none (not dated). */
+    public static final String SCORE_MID = "score-mid";
+    /** The score at or above which a person's band is HIGH (whole number); blank: none (not dated). */
+    public static final String SCORE_HIGH = "score-high";
     /** The kinds of proof a claim above the proof threshold needs one of each (comma separated); blank: none. Not dated. */
     public static final String PROOF_KINDS = "proof-kinds";
     /** The grade a person added by the quick-add bar, or by an import line with a blank grade, is given;
@@ -150,7 +154,8 @@ public class SettingsStore {
                 reviewSla(sheetId) == null ? null : String.valueOf(reviewSla(sheetId)),
                 proofKinds(sheetId).isEmpty() ? null : String.join(",", proofKinds(sheetId)),
                 defaultGradeSetting(sheetId), gradeClerkLimitText(sheetId, "A", today),
-                gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today));
+                gradeClerkLimitText(sheetId, "B", today), gradeClerkLimitText(sheetId, "C", today),
+                wholeSetting(sheetId, SCORE_MID), wholeSetting(sheetId, SCORE_HIGH));
     }
 
     /** Each action's permission entry as set (a comma separated list of roles); blank: the standing rule. */
@@ -524,6 +529,20 @@ public class SettingsStore {
     public void setDefaultGrade(String sheetId, String grade) {
         jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
                 + "VALUES (?, ?, ?)", sheetId, DEFAULT_GRADE, grade == null || grade.isEmpty() ? null : grade);
+    }
+
+    /** An undated whole-number setting as stored; null when blank (none). */
+    public String wholeSetting(String sheetId, String key) {
+        List<String> found = jdbc.query(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, i) -> rs.getString(1), sheetId, key);
+        String v = found.isEmpty() ? null : found.get(0);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    public void setWholeSetting(String sheetId, String key, Integer value) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_value) KEY (sheet_id, setting_key) "
+                + "VALUES (?, ?, ?)", sheetId, key, value == null ? null : String.valueOf(value));
     }
 
     /** The review SLA (whole days); null when blank (none). */

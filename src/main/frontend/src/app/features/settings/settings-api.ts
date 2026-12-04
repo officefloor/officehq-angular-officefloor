@@ -99,6 +99,9 @@ export interface Settings {
   escalateAfter?: string | null;
   /** The review SLA (whole days; not dated); null: none. */
   reviewSla?: string | null;
+  /** The score thresholds, mid and high (whole numbers; not dated); null: none. */
+  scoreMid?: string | null;
+  scoreHigh?: string | null;
   /** The proof kinds (a comma separated list of receipt and photo; not dated); null: none. */
   proofKinds?: string | null;
   /** The default grade (A, B or C; not dated) a quick-added person, or an imported line with a blank grade, takes; null: blank (A). */
@@ -181,6 +184,9 @@ export interface SettingsChange {
   escalateAfter?: string | null;
   /** The review SLA (whole days; blank: none); null: left as it is. */
   reviewSla?: string | null;
+  /** The score thresholds, mid and high (whole numbers; blank: none); null: left as it is. */
+  scoreMid?: string | null;
+  scoreHigh?: string | null;
   /** The proof kinds (a comma separated list of receipt and photo; blank: none); null: left as it is. */
   proofKinds?: string | null;
   /** The default grade (A, B or C; blank: A); null: left as it is. */

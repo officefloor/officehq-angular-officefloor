@@ -21,6 +21,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
     }
     <p>Settled: <strong data-testid="person-settled-total">{{ settledTotal() }}</strong></p>
     <p>Score: <strong data-testid="person-score">{{ score() }}</strong></p>
+    <p>Band: <strong data-testid="person-band">{{ band() }}</strong></p>
     <p>Open: <strong data-testid="person-open-total">{{ openTotal() }}</strong></p>
     @if (shows('excess')) {
       <p>Excess over the cap: <strong data-testid="person-excess">{{ excess() }}</strong></p>
@@ -486,6 +487,17 @@ export class PersonClaims implements OnInit {
 
   /** The score: settled figures / 100, minus 5 per overdue claim that counts, rounded half to even. */
   protected readonly score = computed(() => String(personScore(this.splitCents().settled, this.overdue().count)));
+
+  /** The band: HIGH at or above the high threshold, MID at or above the mid one, else LOW; blank while either is blank. */
+  protected readonly band = computed(() => {
+    const mid = this.session.scoreMid();
+    const high = this.session.scoreHigh();
+    if (mid == null || high == null) return '';
+    const score = Number(this.score());
+    if (score >= Number(high)) return 'HIGH';
+    if (score >= Number(mid)) return 'MID';
+    return 'LOW';
+  });
 
   /** This person's OPEN and PENDING claims' dues that count, by age on the sheet's today. */
   protected readonly aged = computed(() => {

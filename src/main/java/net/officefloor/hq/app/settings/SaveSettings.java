@@ -319,6 +319,11 @@ public class SaveSettings {
             }
             reviewSla = Integer.parseInt(rawReviewSla);
         }
+        // the score thresholds: whole numbers, possibly negative (blank: none; not dated)
+        String rawScoreMid = request == null || request.scoreMid() == null ? null : request.scoreMid().trim();
+        Integer scoreMid = wholeNumber(rawScoreMid, "mid");
+        String rawScoreHigh = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
+        Integer scoreHigh = wholeNumber(rawScoreHigh, "high");
         // the proof kinds: a comma separated list of receipt and photo (blank: none; not dated)
         String rawProofKinds = request == null || request.proofKinds() == null ? null : request.proofKinds().trim();
         java.util.List<String> proofKinds = new java.util.ArrayList<>();
@@ -506,6 +511,17 @@ public class SaveSettings {
             audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.REVIEW_SLA
                     + " value=" + (reviewSla == null ? "" : String.valueOf(reviewSla)));
         }
+        // the score thresholds only decide the band each person shows: they move no figure
+        if (rawScoreMid != null) {
+            store.setWholeSetting(sheet, SettingsStore.SCORE_MID, scoreMid);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_MID
+                    + " value=" + (scoreMid == null ? "" : String.valueOf(scoreMid)));
+        }
+        if (rawScoreHigh != null) {
+            store.setWholeSetting(sheet, SettingsStore.SCORE_HIGH, scoreHigh);
+            audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + by + " key=" + SettingsStore.SCORE_HIGH
+                    + " value=" + (scoreHigh == null ? "" : String.valueOf(scoreHigh)));
+        }
         // the proof kinds only decide which proofs a settle needs: they move no figure, so no roll-up lines follow
         if (rawProofKinds != null) {
             store.setProofKinds(sheet, proofKinds);
@@ -519,6 +535,17 @@ public class SaveSettings {
                     + " value=" + rawDefaultGrade);
         }
         response.send(store.load(sheet));
+    }
+
+    /** A score threshold as given (a whole number, possibly negative); null when blank or left out. */
+    private static Integer wholeNumber(String raw, String which) throws InvalidSheetRequestException {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        if (!raw.matches("-?\\d{1,9}")) {
+            throw new InvalidSheetRequestException("Enter the " + which + " score threshold as a whole number, or leave it blank.");
+        }
+        return Integer.parseInt(raw);
     }
 
     /** A from-date as given (yyyy-mm-dd); null when blank or left out. */
