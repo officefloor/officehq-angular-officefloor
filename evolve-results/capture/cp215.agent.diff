@@ -1,0 +1,235 @@
+diff --git a/src/main/frontend/src/app/features/compare/compare-api.ts b/src/main/frontend/src/app/features/compare/compare-api.ts
+new file mode 100644
+index 000000000..296cff73e
+--- /dev/null
++++ b/src/main/frontend/src/app/features/compare/compare-api.ts
+@@ -0,0 +1,19 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, inject } from '@angular/core';
++import { Observable } from 'rxjs';
++
++/** A sheet's summary due-total per grade; exists is false (no totals) for a sheet never loaded. */
++export interface GradeDueTotals {
++  exists: boolean;
++  gradeDueTotals: Record<string, string>;
++}
++
++/** Reads another sheet's figures to compare this sheet with. */
++@Injectable({ providedIn: 'root' })
++export class CompareApi {
++  private readonly http = inject(HttpClient);
++
++  gradeDueTotals(sheetId: string): Observable<GradeDueTotals> {
++    return this.http.get<GradeDueTotals>(`/api/sheets/${encodeURIComponent(sheetId)}/grade-due-totals`);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/compare/sheet-compare.ts b/src/main/frontend/src/app/features/compare/sheet-compare.ts
+new file mode 100644
+index 000000000..4f8363158
+--- /dev/null
++++ b/src/main/frontend/src/app/features/compare/sheet-compare.ts
+@@ -0,0 +1,101 @@
++import { Component, computed, effect, inject, input, signal } from '@angular/core';
++import { Session, errorText } from '../../core/session';
++import { CompareApi } from './compare-api';
++
++/** One grade of this sheet's summary with its due-total. */
++export interface GradeDue {
++  grade: string;
++  dueTotal: string;
++}
++
++// Compares this sheet's summary due-total per grade with another sheet's.
++@Component({
++  selector: 'app-sheet-compare',
++  template: `
++    <section aria-labelledby="compare-heading">
++      <h3 id="compare-heading">Compare with another sheet</h3>
++      <form (submit)="submit($event)">
++        <label for="compare-sheet">Other sheet id</label>
++        <input
++          id="compare-sheet"
++          data-testid="compare-sheet"
++          [value]="other()"
++          (input)="other.set(asValue($event)); error.set(null)"
++        />
++        <button type="submit" data-testid="compare">Compare</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="compare-error">{{ err }}</p>
++        }
++      </form>
++      @if (compared(); as c) {
++        <p>Due total by grade: this sheet, then {{ c }}</p>
++      }
++      <ul>
++        @for (l of lines(); track l.grade) {
++          <li data-testid="compare-line">{{ l.grade }} {{ l.mine }} {{ l.theirs }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class SheetCompare {
++  private readonly session = inject(Session);
++  private readonly api = inject(CompareApi);
++
++  /** This sheet's summary due-total per grade, as shown. */
++  readonly grades = input.required<readonly GradeDue[]>();
++
++  protected readonly other = signal('');
++  protected readonly error = signal<string | null>(null);
++  /** The sheet last compared with, and its totals; null: none (or it does not exist). */
++  protected readonly compared = signal<string | null>(null);
++  private readonly theirs = signal<Record<string, string> | null>(null);
++  private seq = 0;
++
++  protected readonly lines = computed(() => {
++    const theirs = this.theirs();
++    if (theirs === null) return [];
++    return this.grades().map((g) => ({ grade: g.grade, mine: g.dueTotal, theirs: theirs[g.grade] ?? '0.00' }));
++  });
++
++  constructor() {
++    // another sheet loaded: the old comparison no longer applies
++    effect(() => {
++      this.session.sheetId();
++      this.seq++;
++      this.theirs.set(null);
++      this.compared.set(null);
++      this.error.set(null);
++    });
++  }
++
++  protected submit(event: Event): void {
++    event.preventDefault();
++    const other = this.other().trim();
++    const seq = ++this.seq;
++    this.theirs.set(null);
++    this.compared.set(null);
++    this.error.set(null);
++    if (other === '') {
++      this.error.set('Enter a sheet id to compare with.');
++      return;
++    }
++    this.api.gradeDueTotals(other).subscribe({
++      next: (r) => {
++        if (seq !== this.seq) return;
++        if (r.exists) {
++          this.compared.set(other);
++          this.theirs.set(r.gradeDueTotals);
++        }
++      },
++      error: (e: unknown) => {
++        if (seq !== this.seq) return;
++        this.error.set(errorText(e));
++      },
++    });
++  }
++
++  protected asValue(event: Event): string {
++    return (event.target as HTMLInputElement).value;
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e735ef2b2..765323e10 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -25,6 +25,7 @@ import { Rates } from '../rates/rates';
+ import { SheetHeader } from '../header/sheet-header';
+ import { Pools } from '../pools/pools';
+ import { Crews } from '../crews/crews';
++import { SheetCompare } from '../compare/sheet-compare';
+ import { CrewsApi, crewDueCents } from '../crews/crews-api';
+ import { MyRoleApi } from '../settings/my-role-api';
+ import { PoolsApi } from '../pools/pools-api';
+@@ -39,7 +40,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+ 
+ @Component({
+   selector: 'app-people',
+-  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Rollover, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews],
++  imports: [PersonClaims, PersonPlans, PlanGenerate, Rates, Periods, OpeningImport, Rollover, Holidays, AuditViewer, ActivityView, VoidReasonsList, NotesList, Templates, Settings, SheetHeader, Pools, Crews, SheetCompare],
+   template: `
+     <app-sheet-header
+       [peopleCount]="people().length"
+@@ -315,6 +316,7 @@ type SortKey = (typeof SORT_KEYS)[number];
+           </tbody>
+         </table>
+       </section>
++      <app-sheet-compare [grades]="gradeSummary()" />
+       <section aria-labelledby="classic-summary-heading" data-testid="classic-summary">
+         <h3 id="classic-summary-heading">Classic summary</h3>
+         <p>Due total (not trimmed): <strong data-testid="classic-due-total">{{ classicDueTotal() }}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/compare/GradeDueTotals.java b/src/main/java/net/officefloor/hq/app/compare/GradeDueTotals.java
+new file mode 100644
+index 000000000..238a3bbeb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/compare/GradeDueTotals.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.compare;
++
++/**
++ * A sheet's due-total per grade, as its summary shows it: the due-totals of its people on that grade
++ * (retired people left out, n/a adding nothing) added up, two decimals. exists is false (and the map empty)
++ * for a sheet never loaded.
++ */
++public record GradeDueTotals(boolean exists, java.util.Map<String, String> gradeDueTotals) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/compare/LoadGradeDueTotals.java b/src/main/java/net/officefloor/hq/app/compare/LoadGradeDueTotals.java
+new file mode 100644
+index 000000000..3c2465f82
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/compare/LoadGradeDueTotals.java
+@@ -0,0 +1,44 @@
++package net.officefloor.hq.app.compare;
++
++import java.math.BigDecimal;
++import java.util.LinkedHashMap;
++import java.util.Map;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * GET /api/sheets/{sheetId}/grade-due-totals: the sheet's summary due-total per grade, used to compare
++ * another sheet with it. A sheet never loaded is not created: it is reported as not existing.
++ */
++public class LoadGradeDueTotals {
++    public void load(@PathVariable("sheetId") String sheetId, SheetStore sheets, Rollup rollup,
++            PersonStore personStore, ObjectResponse<GradeDueTotals> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        if (!sheets.exists(sheet)) {
++            response.send(new GradeDueTotals(false, Map.of()));
++            return;
++        }
++        Map<String, BigDecimal> byGrade = new LinkedHashMap<>();
++        for (String g : SettingsStore.GRADES) {
++            byGrade.put(g, BigDecimal.ZERO.setScale(2));
++        }
++        Rollup.Snapshot s = rollup.snapshot(sheet);
++        for (Person p : personStore.list(sheet)) {
++            Rollup.Figures f = s.people().get(p.id());
++            if (p.retiredFrom() != null || f == null || "n/a".equals(f.dueTotal())) {
++                continue;
++            }
++            byGrade.merge(p.grade(), new BigDecimal(f.dueTotal()), BigDecimal::add);
++        }
++        Map<String, String> out = new LinkedHashMap<>();
++        byGrade.forEach((g, v) -> out.put(g, v.setScale(2).toPlainString()));
++        response.send(new GradeDueTotals(true, out));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-due-totals.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-due-totals.GET.yml
+new file mode 100644
+index 000000000..aa681b583
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-due-totals.GET.yml
+@@ -0,0 +1,3 @@
++load:
++  class: net.officefloor.hq.app.compare.LoadGradeDueTotals
++  govern: [ readonly-transaction ]
