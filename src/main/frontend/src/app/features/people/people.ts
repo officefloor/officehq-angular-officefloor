@@ -835,19 +835,19 @@ export class People {
     }
     return by;
   });
-  /** Each person's holds, by person id: their OPEN claims dated within one (and not bound) count in no live total. */
+  /** Per person id, the spans keeping their OPEN claims (not bound) out of the live totals: their retirement once reached. */
   private readonly holdsById = computed(() => {
     const today = this.session.today();
     return new Map(this.people().map((p) => [p.id, liveHoldsOf(p, today)] as const));
   });
   /**
-   * A person's holds as the live totals apply them: from the day their retirement date is reached (the
-   * sheet's today on or after it) every OPEN or PENDING claim of theirs not bound by a statement is held.
+   * The spans the live totals keep a person's claims out by: from the day their retirement date is reached (the
+   * sheet's today on or after it) every OPEN or PENDING claim of theirs not bound by a statement. A hold keeps none out.
    */
   protected liveHolds(p: Person): readonly HoldSpan[] {
-    return this.holdsById().get(p.id) ?? p.holds;
+    return this.holdsById().get(p.id) ?? [];
   }
-  /** Whether a claim is kept out of the live totals: held by one of its person's holds, or deferred. */
+  /** Whether a claim is kept out of the live totals: its person retired (and it not bound), or deferred. */
   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
     return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
   }
@@ -2437,10 +2437,13 @@ function trimmedSum(figures: readonly number[]): number {
   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
 }
 
-/** A person's holds plus, once their retirement date is reached on the sheet's today, one over every date. */
+/**
+ * The spans that keep a person's claims out of the live totals: once their retirement date is reached on the
+ * sheet's today, one over every date. Their holds count in every total (they only take their pool cuts).
+ */
 function liveHoldsOf(p: Person, today: string | null): readonly HoldSpan[] {
   const retired = p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
-  return retired ? [...p.holds, { from: null, to: null }] : p.holds;
+  return retired ? [{ from: null, to: null }] : [];
 }
 
 /** a / b (b > 0, both whole) rounded half to even. */

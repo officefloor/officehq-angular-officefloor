@@ -390,7 +390,7 @@ export class PersonClaims implements OnInit {
   readonly rates = input.required<readonly Rate[]>();
   /** The sheet's periods: a claim belongs to the one containing its date, or none. */
   readonly periods = input.required<readonly Period[]>();
-  /** The person's holds: their OPEN and PENDING claims dated within one (unless bound by a statement) stay in claimed but count in no due figure. */
+  /** The spans that keep the person's claims out of the live totals (unless bound by a statement): their retirement once reached; a hold keeps none out. */
   readonly holds = input<readonly HoldSpan[]>([]);
   /** Whether the person's retirement date is reached on the sheet's today: their unbound OPEN and PENDING claims leave claimed (a hold does not). */
   readonly retired = input(false);

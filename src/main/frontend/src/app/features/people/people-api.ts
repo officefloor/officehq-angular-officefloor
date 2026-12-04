@@ -29,7 +29,7 @@ export interface Person {
   retiredFrom: string | null;
   /** Whether they have any hold. */
   held: boolean;
-  /** Their holds, oldest first: their OPEN and PENDING claims dated within one (unless bound by a statement) count in no live total. */
+  /** Their holds, oldest first: while one covers the sheet's today they get no pool cut; their claims count in every total. */
   holds: HoldSpan[];
   /** The ids of the other people on the sheet named as their patrons, in the order named (shares are split in this order). */
   patronIds: number[];

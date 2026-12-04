@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * POST /api/sheets/{sheetId}/claims/{claimId}/hold: toggle an OPEN or PENDING claim's hold — hold it
  * (CLAIM_HELD) or release it (CLAIM_RELEASED), naming the claim, then the roll-up — and answer with it. A held
- * claim counts in no live total unless bound by a statement, exactly as a held person's claims. Refused,
+ * claim still counts in every total; holding it changes no figure. Refused,
  * writing nothing, for a claim of any other status.
  */
 public class HoldClaim {

@@ -132,10 +132,13 @@ export function isBound(c: Pick<Claim, 'stated' | 'status'>): boolean {
   return c.stated;
 }
 
-/** Whether the claim is held: held itself or dated within one of its person's holds, and not bound by a statement. */
+/**
+ * Whether the claim is kept out of the live totals by the given spans (its person's retirement once reached),
+ * unless bound by a statement. A hold (the person's or the claim's) no longer keeps a claim out of any total —
+ * it only takes the person's cut in the pools.
+ */
 export function heldBy(c: Claim, holds: readonly HoldSpan[]): boolean {
   if (isBound(c)) return false;
-  if (c.held) return true;
   return holds.some((h) => (h.from === null || h.from <= c.date) && (h.to === null || c.date <= h.to));
 }
 

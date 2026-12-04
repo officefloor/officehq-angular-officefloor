@@ -63,11 +63,12 @@ public final class ClaimStatus {
 
     /**
      * Whether a person's claim counts in the live totals: a SETTLED one always; an OPEN or PENDING one
-     * unless it is dated within one of the person's holds (or the person's retirement date is reached) and not bound by a statement, or (OPEN) it is
-     * deferred to a date after the sheet's today (yyyy-mm-dd).
+     * unless the person's retirement date is reached and it is not bound by a statement, or (OPEN) it is
+     * deferred to a date after the sheet's today (yyyy-mm-dd). A hold (the person's or the claim's) keeps
+     * it in every total: a hold only takes the person's cut in the pools.
      */
     public static boolean counts(Claim c, net.officefloor.hq.app.person.Person p, String today) {
-        return !c.deferredOn(today) && counts(c.status(), (p.heldOn(c.date(), today) || c.held()) && !bound(c));
+        return !c.deferredOn(today) && counts(c.status(), p.retiredOn(today) && !bound(c));
     }
 
     /**
@@ -113,7 +114,7 @@ public final class ClaimStatus {
         String status = statusAt(c, end);
         // a hold keeps out only claims open now: one settled or voided since is not held
         return status != null && !c.deferredOn(today)
-                && counts(status, open(c.status()) && (p.heldOn(c.date(), today) || c.held()) && !bound(c));
+                && counts(status, open(c.status()) && p.retiredOn(today) && !bound(c));
     }
 
     /** Whether a statement bound the claim to a figure (a PENDING claim included). */

@@ -22,8 +22,8 @@ package net.officefloor.hq.app.claim;
  * quantities times unit amounts added up as its amount); addedSeq: its place in the order claims were added
  * (a forward-only rate applies only to claims added after it was saved); waived: whether a steward waived its
  * late charge (a waived claim bears no late charge from then on); proofPhotos: how many of its proofs are of
- * kind photo (the rest are receipts); held: whether the claim itself is held (an OPEN or PENDING claim held
- * counts in no live total unless bound by a statement, exactly as a held person's claims).
+ * kind photo (the rest are receipts); held: whether the claim itself is held (a held claim still counts in every
+ * total).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,

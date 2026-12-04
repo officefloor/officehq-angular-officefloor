@@ -36,8 +36,8 @@ public class AsOfStore {
 
         /** Whether their OPEN or PENDING claim dated on the date was kept out of the totals on asOf. */
         public boolean heldOn(String date, LocalDate asOf) {
-            return HoldSpan.anyCovers(holds, date)
-                    || (retiredFrom != null && retiredFrom.compareTo(asOf.toString()) <= 0);
+            // a hold keeps a claim in every total (it only takes the person's pool cut)
+            return (retiredFrom != null && retiredFrom.compareTo(asOf.toString()) <= 0);
         }
     }
 

@@ -8,7 +8,7 @@ package net.officefloor.hq.app.person;
  * was n/a) and statementDate its date (yyyy-mm-dd, the sheet's today when it was taken; null when
  * none was taken). retiredFrom is the date they are retired from (yyyy-mm-dd); null when not retired
  * — set at all, they count as retired. held is whether they have any hold; holds their holds, oldest first:
- * their OPEN and PENDING claims dated within a hold, unless bound by a statement, count in no live total. terms are their own terms (whole days; null: none). patronIds are the ids of the other people on the sheet they have named as
+ * while a hold covers the sheet's today they get no pool cut; their claims count in every total. terms are their own terms (whole days; null: none). patronIds are the ids of the other people on the sheet they have named as
  * their patrons, in the order named. contact is their contact (trimmed, lower-cased); null: none. aliases are their
  * aliases (trimmed), sorted as names are compared. clashing is whether their name or an alias is also a name or
  * alias on another sheet of the sheet's tree (its ancestors and descendants). origin is the sheet they were
