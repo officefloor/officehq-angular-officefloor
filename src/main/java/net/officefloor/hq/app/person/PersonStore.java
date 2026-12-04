@@ -639,12 +639,14 @@ public class PersonStore {
             }
         }
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheetId, f);
-        // a closed period's fixed due-totals follow the claims
-        List<Object[]> totals = jdbc.query("SELECT period_name, total FROM period_person_total WHERE sheet_id = ?"
-                + " AND person_id = ?", (rs, i) -> new Object[] { rs.getString(1), rs.getBigDecimal(2) }, sheetId, f);
+        // a closed period's fixed due-totals and carried figures follow the claims
+        List<Object[]> totals = jdbc.query("SELECT period_name, total, carried FROM period_person_total WHERE sheet_id = ?"
+                + " AND person_id = ?", (rs, i) -> new Object[] { rs.getString(1), rs.getBigDecimal(2), rs.getBigDecimal(3) },
+                sheetId, f);
         for (Object[] p : totals) {
-            int n = jdbc.update("UPDATE period_person_total SET total = total + ? WHERE sheet_id = ? AND period_name = ?"
-                    + " AND person_id = ?", p[1], sheetId, p[0], t);
+            int n = jdbc.update("UPDATE period_person_total SET total = total + ?, carried = CASE WHEN carried IS NULL"
+                    + " OR CAST(? AS DECIMAL(19, 2)) IS NULL THEN carried ELSE carried + ? END"
+                    + " WHERE sheet_id = ? AND period_name = ? AND person_id = ?", p[1], p[2], p[2], sheetId, p[0], t);
             if (n == 0) {
                 jdbc.update("UPDATE period_person_total SET person_id = ? WHERE sheet_id = ? AND period_name = ?"
                         + " AND person_id = ?", t, sheetId, p[0], f);

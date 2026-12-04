@@ -820,15 +820,8 @@ export class People {
   private readonly descendants = signal<Consolidated | null>(null);
   /** This sheet's figures as shown here plus those of its descendants (none: its own alone). */
   protected readonly consolidatedFigures = computed(() => {
+    // shown as of a date, the descendants are read as of that date too, so the sheet's own part is what it shows
     const d = this.descendants();
-    // shown as of a date, the sheet's own part is still its figures as it stands now
-    if (d && this.session.asOf()) {
-      return {
-        people: d.ownPeopleCount + d.peopleCount,
-        due: formatCents(toCents(d.ownDueTotal) + toCents(d.dueTotal)),
-        overdue: formatCents(toCents(d.ownOverdueTotal) + toCents(d.overdueTotal)),
-      };
-    }
     return {
       people: this.people().length + (d?.peopleCount ?? 0),
       due: formatCents(toCents(this.dueTotal()) + (d ? toCents(d.dueTotal) : 0)),
@@ -887,7 +880,11 @@ export class People {
     }
     return byPerson;
   });
+  /** A person's carried figure for a period: fixed when it was closed (absent: 0), else live. */
   protected personPeriodCarried(personId: number, period: Period): string {
+    if (period.closed && period.personCarried) {
+      return formatCents(toCents(period.personCarried[String(personId)] ?? '0.00'));
+    }
     return formatCents(this.personCarriedCents().get(personId)?.get(period.name) ?? 0);
   }
   /** A person's due-total for a period in cents: fixed when it was closed (absent: 0), else live. */

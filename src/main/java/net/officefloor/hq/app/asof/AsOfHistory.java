@@ -106,6 +106,53 @@ public class AsOfHistory {
         }
     }
 
+    /**
+     * Read a tree of sheets (the sheet and the given others, e.g. its descendants) each as it stood at the end of
+     * the header's date, with that date as each one's today; as they are now when there is none. The parents of
+     * every one of them (whose rates fill in) are put in place as they stood too.
+     */
+    public <T> T readTree(String sheetId, java.util.Collection<String> others, String header, Supplier<T> reader)
+            throws InvalidSheetRequestException {
+        LocalDate asOf = parse(header);
+        if (asOf == null) {
+            return reader.get();
+        }
+        sheets.today(sheetId);
+        Set<String> all = new java.util.TreeSet<>();
+        all.add(sheetId);
+        all.addAll(others);
+        for (String id : List.copyOf(all)) {
+            for (String up : net.officefloor.hq.app.settings.SettingsStore.lineage(jdbc, id,
+                    net.officefloor.hq.app.rate.RateStore.PARENT_LEVELS)) {
+                if (up.equals(sheetId) || sheets.exists(up)) {
+                    all.add(up);
+                }
+            }
+        }
+        // locked in one order so two tree reads at once cannot wait on each other
+        List<ReentrantLock> held = new ArrayList<>();
+        try {
+            for (String id : all) {
+                ReentrantLock lock = locks.computeIfAbsent(id, k -> new ReentrantLock());
+                lock.lock();
+                held.add(lock);
+            }
+            return tx.execute(status -> {
+                status.setRollbackOnly();
+                for (String id : all) {
+                    if (id.equals(sheetId) || sheets.exists(id)) {
+                        put(id, asOf);
+                    }
+                }
+                return reader.get();
+            });
+        } finally {
+            for (int i = held.size() - 1; i >= 0; i--) {
+                held.get(i).unlock();
+            }
+        }
+    }
+
     /** About to change the sheet: keep what it holds, when its today moved on since its last change. */
     public synchronized void beforeChange(String sheetId) {
         LocalDate today = sheets.today(sheetId);

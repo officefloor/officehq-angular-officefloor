@@ -15,6 +15,8 @@ export interface Period {
   closedTotal?: string | null;
   /** Each person's due-total for it fixed when it was closed, by person id (empty while open; absent: 0.00). */
   personTotals?: Readonly<Record<string, string>>;
+  /** Each person's carried figure for it fixed when it was closed, by person id (null: not fixed, shown live). */
+  personCarried?: Readonly<Record<string, string>> | null;
   /** The most OPEN or PENDING claims a person may have in it; null when there is no cap. */
   cap?: number | null;
 }

@@ -56,6 +56,44 @@ public class PeriodCloser {
                 personTotals.merge(c.personId(), figure, BigDecimal::add);
             }
         }
-        return store.close(sheet, period, total, personTotals, soft);
+        return store.close(sheet, period, total, personTotals, carried(sheet, period, onSheet, today), soft);
+    }
+
+    /**
+     * Each person's carried figure for the period as it shows now: the dues of their counted claims that
+     * belong (by due-by) to a period ending before this one starts and were still OPEN or PENDING at its end.
+     */
+    private java.util.Map<Long, BigDecimal> carried(String sheet, Period period, java.util.Map<Long, Person> onSheet,
+            String today) {
+        java.util.Map<Long, BigDecimal> carried = new java.util.TreeMap<>();
+        for (Long id : onSheet.keySet()) {
+            carried.put(id, BigDecimal.ZERO.setScale(2));
+        }
+        java.util.List<Period> all = store.list(sheet);
+        for (Claim c : claims.list(sheet)) {
+            Person person = onSheet.get(c.personId());
+            if (person == null) {
+                continue;
+            }
+            Period own = null;
+            for (Period p : all) {
+                if (p.from().compareTo(c.dueBy()) <= 0 && p.to().compareTo(c.dueBy()) >= 0) {
+                    own = p;
+                    break;
+                }
+            }
+            if (own == null || own.to().compareTo(period.from()) >= 0) {
+                continue;
+            }
+            if (!ClaimStatus.open(ClaimStatus.statusAt(c, period.to()))
+                    || !ClaimStatus.countsAtEnd(c, person, today, period.to())) {
+                continue;
+            }
+            BigDecimal figure = claims.shown(sheet, c);
+            if (figure != null) {
+                carried.merge(c.personId(), figure, BigDecimal::add);
+            }
+        }
+        return carried;
     }
 }

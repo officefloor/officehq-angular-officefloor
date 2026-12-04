@@ -23,12 +23,19 @@ public class PeriodStore {
         List<Period> periods = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date",
                 PeriodStore::row, sheetId);
         java.util.Map<String, java.util.Map<Long, String>> fixed = new java.util.HashMap<>();
-        jdbc.query("SELECT period_name, person_id, total FROM period_person_total WHERE sheet_id = ?", rs -> {
+        java.util.Map<String, java.util.Map<Long, String>> carried = new java.util.HashMap<>();
+        jdbc.query("SELECT period_name, person_id, total, carried FROM period_person_total WHERE sheet_id = ?", rs -> {
             fixed.computeIfAbsent(rs.getString(1), k -> new java.util.TreeMap<>()).put(rs.getLong(2),
                     rs.getBigDecimal(3).setScale(2).toPlainString());
+            java.math.BigDecimal c = rs.getBigDecimal(4);
+            if (c != null) {
+                carried.computeIfAbsent(rs.getString(1), k -> new java.util.TreeMap<>()).put(rs.getLong(2),
+                        c.setScale(2).toPlainString());
+            }
         }, sheetId);
         return periods.stream().map(p -> p.closed() && fixed.containsKey(p.name())
-                ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()), p.soft(), p.cap())
+                ? new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), fixed.get(p.name()), p.soft(), p.cap(),
+                        carried.get(p.name()))
                 : p).toList();
     }
 
@@ -39,7 +46,7 @@ public class PeriodStore {
         return new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
                 total == null ? null : total.setScale(2).toPlainString(), java.util.Map.of(), rs.getBoolean(6),
-                rs.getObject(7) == null ? null : rs.getInt(7));
+                rs.getObject(7) == null ? null : rs.getInt(7), null);
     }
 
     /** The period, locked for closing; refused when there is no such period or it is already closed. */
@@ -64,20 +71,27 @@ public class PeriodStore {
         return found.get(0);
     }
 
-    /** Mark a period closed with its due-total and each person's due-total for it fixed. */
+    /** Mark a period closed with its due-total and each person's due-total and carried figure for it fixed. */
     public Period close(String sheetId, Period period, java.math.BigDecimal total,
-            java.util.Map<Long, java.math.BigDecimal> personTotals, boolean soft) {
+            java.util.Map<Long, java.math.BigDecimal> personTotals,
+            java.util.Map<Long, java.math.BigDecimal> personCarried, boolean soft) {
         jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE sheet_id = ? AND name = ?",
                 soft, total, sheetId, period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
         java.util.Map<Long, String> shown = new java.util.TreeMap<>();
-        for (java.util.Map.Entry<Long, java.math.BigDecimal> e : personTotals.entrySet()) {
-            jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
-                    sheetId, period.name(), e.getKey(), e.getValue());
-            shown.put(e.getKey(), e.getValue().setScale(2).toPlainString());
+        java.util.Map<Long, String> carried = new java.util.TreeMap<>();
+        java.util.Set<Long> ids = new java.util.TreeSet<>(personTotals.keySet());
+        ids.addAll(personCarried.keySet());
+        for (Long id : ids) {
+            java.math.BigDecimal t = personTotals.getOrDefault(id, java.math.BigDecimal.ZERO).setScale(2);
+            java.math.BigDecimal c = personCarried.getOrDefault(id, java.math.BigDecimal.ZERO).setScale(2);
+            jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried) "
+                    + "VALUES (?, ?, ?, ?, ?)", sheetId, period.name(), id, t, c);
+            shown.put(id, t.toPlainString());
+            carried.put(id, c.toPlainString());
         }
         return new Period(period.name(), period.from(), period.to(), true, total.setScale(2).toPlainString(), shown, soft,
-                period.cap());
+                period.cap(), carried);
     }
 
     /** The period, locked for reopening; refused when there is no such period or it is not closed. */
@@ -98,7 +112,8 @@ public class PeriodStore {
         jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?", sheetId,
                 period.name());
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, period.name());
-        return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap());
+        return new Period(period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false, period.cap(),
+                null);
     }
 
     /**
@@ -175,7 +190,7 @@ public class PeriodStore {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap) VALUES (?, ?, ?, ?, ?)", sheetId,
                 fields.name(), Date.valueOf(fields.from()), Date.valueOf(fields.to()), fields.cap());
         return new Period(fields.name(), fields.from().toString(), fields.to().toString(), false, null, java.util.Map.of(), false,
-                fields.cap());
+                fields.cap(), null);
     }
 
     /** Remove every period (test reset). */

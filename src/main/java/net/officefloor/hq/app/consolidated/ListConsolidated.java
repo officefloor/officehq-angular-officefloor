@@ -6,29 +6,39 @@ import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import net.officefloor.hq.app.asof.AsOfHistory;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * GET /api/sheets/{sheetId}/consolidated: the figures of the sheet's descendants (the sheets naming it as
- * their parent, and theirs in turn), each sheet's taken as that sheet shows it now, and the sheet's own figures
- * as it stands now. The screen adds its own (the ones here while it shows the sheet as of a date).
+ * their parent, and theirs in turn), each taken as that sheet shows it, and the sheet's own figures
+ * (as of a date, while the screen shows one: every sheet of the tree as it stood at the end of that day). The
+ * screen adds its own figures as it shows them.
  */
 public class ListConsolidated {
-    public void list(@PathVariable("sheetId") String sheetId, SettingsStore settings, Rollup rollup,
-            ObjectResponse<Consolidated> response) throws InvalidSheetRequestException {
+    public void list(@PathVariable("sheetId") String sheetId,
+            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
+            SettingsStore settings, Rollup rollup, ObjectResponse<Consolidated> response)
+            throws InvalidSheetRequestException {
         String sheet = SheetIds.check(sheetId);
+        // the tree as it is now (the parent links are kept outside the sheets' history)
+        List<String> tree = descendants(settings, sheet);
+        // shown as of a date: every sheet of the tree as it stood at the end of that day, that date its today
+        response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, sheet, tree)));
+    }
+
+    private static List<String> descendants(SettingsStore settings, String sheet) {
         Set<String> seen = new LinkedHashSet<>();
         seen.add(sheet);
         Deque<String> todo = new ArrayDeque<>();
         todo.add(sheet);
-        int people = 0;
-        BigDecimal due = BigDecimal.ZERO.setScale(2);
-        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+        java.util.List<String> found = new java.util.ArrayList<>();
         while (!todo.isEmpty()) {
             String at = todo.poll();
             List<String> children = settings.jdbc().queryForList(
@@ -38,15 +48,24 @@ public class ListConsolidated {
                     continue;
                 }
                 todo.add(child);
-                Rollup.Snapshot s = rollup.snapshot(child);
-                people += s.people().size();
-                due = due.add(new BigDecimal(s.dueTotal()));
-                overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+                found.add(child);
             }
         }
-        // the sheet's own figures as it stands now: a consolidated view is never as of a date
+        return found;
+    }
+
+    private static Consolidated figures(Rollup rollup, String sheet, List<String> tree) {
+        int people = 0;
+        BigDecimal due = BigDecimal.ZERO.setScale(2);
+        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+        for (String child : tree) {
+            Rollup.Snapshot s = rollup.snapshot(child);
+            people += s.people().size();
+            due = due.add(new BigDecimal(s.dueTotal()));
+            overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+        }
         Rollup.Snapshot own = rollup.snapshot(sheet);
-        response.send(new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
-                own.dueTotal(), own.overdueTotal()));
+        return new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+                own.dueTotal(), own.overdueTotal());
     }
 }
