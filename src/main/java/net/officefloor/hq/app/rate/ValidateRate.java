@@ -1,12 +1,14 @@
 package net.officefloor.hq.app.rate;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Reads the rate; refuses a grade other than A, B or C, or a percent that is not 0 or more with up to two decimals. */
+/** Reads the rate; refuses a from-date that is not a date (yyyy-mm-dd), or a grade other than A, B or C, or a percent that is not 0 or more with up to two decimals. */
 public class ValidateRate {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
@@ -22,8 +24,18 @@ public class ValidateRate {
             throw new InvalidRateException(
                     "The rate must be a percent of 0.00 or more, with up to two decimals.");
         }
+        String fromText = request.from() == null ? "" : request.from().trim();
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
+            try {
+                if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) throw new DateTimeParseException("", fromText, 0);
+                from = LocalDate.parse(fromText);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("The from-date must be a date (yyyy-mm-dd), or blank.");
+            }
+        }
         String[] parts = pct.split("\\.");
         String frac = parts.length > 1 ? (parts[1] + "00").substring(0, 2) : "00";
-        body.set(new ValidRate(g, Long.parseLong(parts[0]) * 100 + Long.parseLong(frac)));
+        body.set(new ValidRate(g, Long.parseLong(parts[0]) * 100 + Long.parseLong(frac), from));
     }
 }

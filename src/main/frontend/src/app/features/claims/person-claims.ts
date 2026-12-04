@@ -96,12 +96,12 @@ export class PersonClaims {
   protected readonly rowError = signal<Record<string, string>>({});
 
   /**
-   * The due fixed when the claim was settled; otherwise its due at its person's grade's rate now,
-   * or n/a when the grade has no rate.
+   * The due fixed when the claim was settled; otherwise its due at its person's grade's rate in
+   * force on the claim's date, or n/a when none is.
    */
   protected due(c: Claim): string {
     if (c.settledDue) return c.settledDue;
-    const d = this.rates.due(cents(c.amount), this.grade());
+    const d = this.rates.due(cents(c.amount), this.grade(), c.date);
     return d === null ? 'n/a' : money(d);
   }
 

@@ -7,7 +7,12 @@ export interface Rate {
   grade: Grade;
   /** A percent with two decimals, e.g. "12.50". */
   pct: string;
+  /** The date (yyyy-mm-dd) the rate is in force from; "" from the beginning of time. */
+  from: string;
 }
+
+/** A from-date: blank (from the beginning of time) or yyyy-mm-dd. */
+export const FROM_PATTERN = /^(\d{4}-\d{2}-\d{2})?$/;
 
 /** A percent of 0.00 or more with up to two decimals. */
 export const PCT_PATTERN = /^\d{1,7}(\.\d{1,2})?$/;
@@ -35,13 +40,28 @@ export class Rates {
 
   readonly list = signal<Rate[]>([]);
 
-  /** Each grade's rate in hundredths of a percent, by grade. */
-  readonly byGrade = computed(() => new Map(this.list().map((r) => [r.grade, basisPoints(r.pct)])));
+  /** The rates, by grade then from-date (the one from the beginning of time first). */
+  readonly sorted = computed(() =>
+    [...this.list()].sort((a, b) => a.grade.localeCompare(b.grade) || a.from.localeCompare(b.from)),
+  );
 
-  /** What is due on an amount in cents at a grade's rate, in cents; null when the grade has no rate. */
-  due(amountCents: number, grade: Grade): number | null {
-    const bp = this.byGrade().get(grade);
-    return bp === undefined ? null : dueCents(amountCents, bp);
+  /**
+   * A grade's rate in force on a date (yyyy-mm-dd): the one with the latest from-date on or before
+   * it; undefined when none applies.
+   */
+  inForce(grade: Grade, date: string): Rate | undefined {
+    let best: Rate | undefined;
+    for (const r of this.list()) {
+      if (r.grade !== grade || r.from > date) continue;
+      if (!best || r.from > best.from) best = r;
+    }
+    return best;
+  }
+
+  /** What is due on an amount in cents at a grade's rate in force on a date, in cents; null when none applies. */
+  due(amountCents: number, grade: Grade, date: string): number | null {
+    const r = this.inForce(grade, date);
+    return r === undefined ? null : dueCents(amountCents, basisPoints(r.pct));
   }
 
   /** Reads a sheet's rates from the store (without showing them). */
@@ -53,16 +73,16 @@ export class Rates {
     );
   }
 
-  /** Sets a grade's rate; rejects (and changes nothing) when refused. */
-  async set(sheetId: string, user: string, grade: Grade, pct: string): Promise<void> {
+  /** Sets a grade's rate from a from-date ("" from the start), replacing one already there; rejects (and changes nothing) when refused. */
+  async set(sheetId: string, user: string, grade: Grade, pct: string, from: string): Promise<void> {
     const rate = await firstValueFrom(
       this.http.put<Rate>(
         `/api/sheets/${encodeURIComponent(sheetId)}/rates/${encodeURIComponent(grade)}`,
-        { pct },
+        { pct, from },
         { headers: headers(user) },
       ),
     );
-    this.list.update((l) => [...l.filter((r) => r.grade !== rate.grade), rate]);
+    this.list.update((l) => [...l.filter((r) => r.grade !== rate.grade || r.from !== rate.from), rate]);
   }
 }
 

@@ -1,10 +1,12 @@
 package net.officefloor.hq.app.rate;
 
+import java.sql.Date;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Stores each sheet's rate for each grade. */
+/** Stores each sheet's rates for each grade, one per from-date. */
 @Repository
 public class RateRepository {
 
@@ -14,17 +16,28 @@ public class RateRepository {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's rates, by grade. */
+    /** The sheet's rates, by grade then from-date (the one from the beginning of time first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT sheet_id, grade, rate_bp FROM rate WHERE sheet_id = ? ORDER BY grade",
-                (rs, i) -> new Rate(rs.getString("sheet_id"), rs.getString("grade"), rs.getLong("rate_bp")),
+        return jdbc.query("SELECT sheet_id, grade, rate_bp, from_date FROM rate WHERE sheet_id = ?"
+                + " ORDER BY grade, from_date NULLS FIRST",
+                (rs, i) -> {
+                    Date from = rs.getDate("from_date");
+                    return new Rate(rs.getString("sheet_id"), rs.getString("grade"), rs.getLong("rate_bp"),
+                            from == null ? null : from.toLocalDate());
+                },
                 sheetId);
     }
 
-    /** Sets (or replaces) a grade's rate on the sheet. */
-    public Rate set(String sheetId, String grade, long basisPoints) {
-        jdbc.update("MERGE INTO rate (sheet_id, grade, rate_bp) KEY (sheet_id, grade) VALUES (?, ?, ?)",
-                sheetId, grade, basisPoints);
-        return new Rate(sheetId, grade, basisPoints);
+    /** Sets (or replaces) a grade's rate from a from-date (null: from the beginning of time) on the sheet. */
+    public Rate set(String sheetId, String grade, long basisPoints, LocalDate from) {
+        if (from == null) {
+            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NULL", sheetId, grade);
+        } else {
+            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date = ?", sheetId, grade,
+                    Date.valueOf(from));
+        }
+        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, from_date) VALUES (?, ?, ?, ?)",
+                sheetId, grade, basisPoints, from == null ? null : Date.valueOf(from));
+        return new Rate(sheetId, grade, basisPoints, from);
     }
 }

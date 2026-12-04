@@ -1,10 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { GRADES, Grade } from '../../core/people';
-import { PCT_PATTERN, Rates } from '../../core/rates';
+import { FROM_PATTERN, PCT_PATTERN, Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 
-// The sheet's rate for each grade: the current rates, and a form that sets one.
+// The sheet's rates: per grade the one in force on the sheet's today, a form that sets a rate
+// (optionally from a date), and every rate with its from-date.
 @Component({
   selector: 'app-rates-panel',
   template: `
@@ -38,16 +39,25 @@ import { Session } from '../../core/session';
           [value]="pct()"
           (input)="pct.set(value($event)); error.set('')"
         />
+        <label for="rate-from">From (blank: from the start)</label>
+        <input
+          id="rate-from"
+          type="date"
+          data-testid="rate-form-from"
+          [value]="from()"
+          (input)="from.set(value($event)); error.set('')"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
       </form>
       @if (error()) {
         <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
       }
       <ul data-testid="rate-list">
-        @for (r of rates.list(); track r.grade) {
-          <li [attr.data-testid]="'rate-row-' + r.grade + '-start'">
+        @for (r of rates.sorted(); track r.grade + '-' + r.from) {
+          <li [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from || 'start')">
             Grade <span data-testid="rate-grade">{{ r.grade }}</span>:
-            <span data-testid="rate-pct">{{ r.pct }}</span>%
+            <span data-testid="rate-pct">{{ r.pct }}</span>% from
+            <span data-testid="rate-from">{{ r.from || 'the start' }}</span>
           </li>
         }
       </ul>
@@ -60,10 +70,11 @@ export class RatesPanel {
   protected readonly grades = GRADES;
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal('');
 
   protected current(g: Grade): string {
-    return this.rates.list().find((r) => r.grade === g)?.pct ?? 'n/a';
+    return this.rates.inForce(g, this.session.sheet()?.today ?? '')?.pct ?? 'n/a';
   }
 
   protected value(e: Event): string {
@@ -84,9 +95,15 @@ export class RatesPanel {
       this.error.set('The rate must be a percent of 0.00 or more, with up to two decimals.');
       return;
     }
+    const from = this.from().trim();
+    if (!FROM_PATTERN.test(from)) {
+      this.error.set('The from-date must be a date (yyyy-mm-dd), or blank.');
+      return;
+    }
     try {
-      await this.rates.set(sheet.id, this.session.user() ?? '', this.grade(), pct);
+      await this.rates.set(sheet.id, this.session.user() ?? '', this.grade(), pct, from);
       this.pct.set('');
+      this.from.set('');
     } catch (err) {
       const reason = err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.error.set(reason || 'The rate could not be set.');

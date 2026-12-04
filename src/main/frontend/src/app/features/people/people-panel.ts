@@ -85,9 +85,13 @@ export class PeoplePanel {
     this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
   );
 
-  /** A person's due-total in cents: their claimed at their grade's rate; null (n/a) with no rate. */
+  /**
+   * A person's due-total in cents: their claimed at their grade's rate in force on the sheet's today;
+   * null (n/a) when none is.
+   */
   protected personDue(p: Person): number | null {
-    return this.rates.due(this.claims.claimedByPerson().get(p.id) ?? 0, p.grade);
+    const today = this.session.sheet()?.today ?? '';
+    return this.rates.due(this.claims.claimedByPerson().get(p.id) ?? 0, p.grade, today);
   }
 
   protected shown(c: number | null): string {
