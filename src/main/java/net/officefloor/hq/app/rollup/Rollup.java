@@ -108,7 +108,8 @@ public class Rollup {
         BigDecimal due(Claim c, String grade, List<Rate> under) {
             RoundingMode rounding = Rounding.of(Rounding.dateOf(c, claimList), policy, roundings);
             BigDecimal figure = figure(c, under, grade, rounding);
-            if (c.due() == null && !c.correction()) {
+            if (c.due() == null && !c.stated() && !c.correction()) {
+                // a statement binds the due as shown, late charge and floor included
                 // the late charge on the rate (or stated) figure, then the floor in force on its date last
                 figure = c.waived() ? figure : LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
                         d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
@@ -272,7 +273,7 @@ public class Rollup {
         return ClaimStatus.open(c.status()) && !c.deferredOn(today) && overdueFrom != null && overdueFrom.compareTo(today) < 0;
     }
 
-    /** The figure under a claim's late charge: settled due, else stated due, else its rate figure (no floor); null when none. */
+    /** The figure under a claim's late charge: settled due, else stated due (as shown, charge included), else its rate figure (no floor); null when none. */
     private static BigDecimal figure(Claim c, List<Rate> rateList, String grade, RoundingMode rounding) {
         if (c.due() != null) {
             return new BigDecimal(c.due());

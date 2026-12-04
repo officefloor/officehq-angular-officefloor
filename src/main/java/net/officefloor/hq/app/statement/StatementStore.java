@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Takes a person's statement: records their due-total now and binds each claim of theirs that counts
- * to the figure it has now; every other claim of theirs is unbound (live again).
+ * to the due it shows now, late charge included; every other claim of theirs is unbound (live again).
  */
 @Service
 public class StatementStore {
@@ -52,14 +52,13 @@ public class StatementStore {
         int counted = 0;
         for (Claim c : claims.listOfPerson(sheetId, personId)) {
             if (ClaimStatus.counts(c, person, today.toString())) {
-                // the statement binds the figure under the late charge; its total shows the charge too
-                BigDecimal figure = claims.figure(sheetId, c);
+                // the statement binds the due as shown now, late charge included (a bound one stays as it is)
                 BigDecimal shown = claims.shown(sheetId, c);
                 if (shown != null) {
                     total = total.add(shown);
                     anyFigure = true;
                 }
-                claims.bind(sheetId, c.id(), true, figure);
+                claims.bind(sheetId, c.id(), true, shown);
                 counted++;
             } else {
                 claims.bind(sheetId, c.id(), false, null);
@@ -139,11 +138,13 @@ public class StatementStore {
             if (ClaimStatus.SETTLED.equals(status)) {
                 figure = settledDue == null || "n/a".equals(settledDue) ? null : new BigDecimal(settledDue);
                 shown = figure;
+            } else if (bound) {
+                // a bound due stays as it was shown, late charge included
+                figure = c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+                shown = figure;
             } else {
-                figure = bound
-                        ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
-                        : claims.figureAt(sheetId, c,
-                                history.rateOn(sheetId, history.gradeOn(sheetId, personId, date, asOf), date, asOf, c.addedSeq()));
+                figure = claims.figureAt(sheetId, c,
+                        history.rateOn(sheetId, history.gradeOn(sheetId, personId, date, asOf), date, asOf, c.addedSeq()));
                 shown = claims.shownOn(sheetId, c, status, figure, asOf, latePct,
                         floors.decimalOn(date, SettingsStore.DEFAULT_FLOOR));
             }
@@ -151,7 +152,7 @@ public class StatementStore {
                 total = total.add(shown);
                 anyFigure = true;
             }
-            bind.add(new Object[] { c.id(), figure });
+            bind.add(new Object[] { c.id(), shown }); // bound as shown, late charge included
             counted++;
         }
         for (long[] u : unbind) {

@@ -5,8 +5,8 @@ package net.officefloor.hq.app.claim;
  * (DRAFT, OPEN, PENDING, SETTLED, VOID or DELETED) and number (given when opened; null for a draft; a voided claim keeps the number it had), and
  * due: the figure fixed when it was settled (two decimals), null while its due is live (not settled, or
  * settled while its grade had no rate), and openedBy: the user who opened it (null if never opened);
- * stated: whether the person's last statement bound it, statedDue the figure it was bound to (two
- * decimals; null when it had none); corrects: the number of the settled claim a correction (negative
+ * stated: whether the person's last statement bound it, statedDue the due it was bound to as shown then,
+ * late charge and floor included (two decimals; null when it had none); corrects: the number of the settled claim a correction (negative
  * amount) corrects, null for any other claim; listed: its place in its person's list (higher is listed first:
  * newest first, and a claim moved to a person is listed first under them); dueBy: the date (yyyy-mm-dd) it is due by,
  * fixed when it was created from the terms of its person's grade on its date; log: its status log, one line per

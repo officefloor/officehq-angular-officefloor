@@ -187,7 +187,7 @@ public class ClaimStore {
         if (ClaimStatus.SETTLED.equals(transition.to())) {
             // settling (or approving) freezes the late charge in with the figure under it; a pending
             // claim's figure is live
-            settledDue = withLateCharge(sheetId, claim, currentDue(sheetId, claim));
+            settledDue = shownDue(sheetId, claim);
             // a claim whose due is above the proof threshold in force on its date needs a proof to be settled
             // or approved; this is decided before the clerk limit, so such a claim never goes to PENDING
             // (its person's grade's own threshold when one is set, else the sheet's)
@@ -524,38 +524,27 @@ public class ClaimStore {
     }
 
     /**
-     * A claim's due as it stands now: its amount times the rate of the grade its person held on the
-     * claim's date, in force on that date (the one with the latest from-date on or before it; no from-date applies from the
-     * start) divided by 100, rounded to cents as {@link Rounding} decides; null when no rate applies.
-     */
-    private java.math.BigDecimal currentDue(String sheetId, Claim claim) {
-        // a statement binds a PENDING claim like any other: it shows and totals the bound figure
-        if (claim.stated()) {
-            return claim.statedDue() == null ? null : new java.math.BigDecimal(claim.statedDue());
-        }
-        return liveDue(sheetId, claim);
-    }
-
-    /**
-     * The figure a claim shows now: the due fixed when it was settled, else the figure its person's
-     * last statement bound it to, else its live due. Null when it has none.
-     */
-    public java.math.BigDecimal figure(String sheetId, Claim claim) {
-        if (claim.due() != null) {
-            return new java.math.BigDecimal(claim.due());
-        }
-        return currentDue(sheetId, claim);
-    }
-
-    /**
-     * The due a claim shows now: its {@link #figure} with the late charge on top while it is OPEN and
-     * overdue, or PENDING and overdue (the charge follows the sheet's today; a statement never binds it). Null when it has none.
+     * The due a claim shows now: the due frozen when it was settled, else the due its person's last
+     * statement bound it to as shown then (late charge included), else its live figure with the late charge
+     * on top while it is OPEN or PENDING and overdue (the charge follows the sheet's today). Null when it has none.
      */
     public java.math.BigDecimal shown(String sheetId, Claim claim) {
         if (claim.due() != null) {
             return new java.math.BigDecimal(claim.due());
         }
-        return withLateCharge(sheetId, claim, currentDue(sheetId, claim));
+        return shownDue(sheetId, claim);
+    }
+
+    /**
+     * The due an unsettled claim shows now: the figure its person's last statement bound it to as shown
+     * then (late charge and floor included; it no longer follows the sheet's today), else its live due
+     * with the late charge on top and the floor applied last.
+     */
+    private java.math.BigDecimal shownDue(String sheetId, Claim claim) {
+        if (claim.stated()) {
+            return claim.statedDue() == null ? null : new java.math.BigDecimal(claim.statedDue());
+        }
+        return withLateCharge(sheetId, claim, liveDue(sheetId, claim));
     }
 
     /**

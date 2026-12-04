@@ -50,9 +50,10 @@ export function roundsHalfUp(c: Claim, late: LateTerms, siblings: readonly Claim
 const LATE_PERIOD_DAYS = 30;
 
 /**
- * A claim's due in cents: the figure frozen when it was settled (late charge included), otherwise
- * the greater of the floor in force on the claim's date (`floorOn`) and the figure under it plus its late
- * charge — that figure being the one the person's last statement bound it to, otherwise its amount at the
+ * A claim's due in cents: the figure frozen when it was settled (late charge included), otherwise the
+ * due the person's last statement bound it to as shown then (late charge included; it no longer follows
+ * the sheet's today), otherwise the greater of the floor in force on the claim's date (`floorOn`) and the figure under it plus its late
+ * charge — that figure being its amount at the
  * rate of the grade the person held on the claim's date (`grades`), in force on that date (rounded half to
  * even). A correction has no floor and no charge. Null when it has no figure.
  */
@@ -65,6 +66,7 @@ export function claimDueCents(
   siblings: readonly Claim[],
 ): number | null {
   if (c.due !== null) return toCents(c.due);
+  if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue); // bound as shown, charge included
   const halfUp = roundsHalfUp(c, late, siblings);
   const figure = figureCents(c, rates, grades, halfUp);
   if (figure === null) return null;
@@ -72,14 +74,13 @@ export function claimDueCents(
   return Math.max(floorOn(c.date), figure + lateChargeCents(c, figure, late, halfUp, overdueFrom(c, grades, late))); // the floor last
 }
 
-/** The figure under a claim's late charge: bound by a statement (PENDING included), else its rate figure (no floor). */
+/** The figure under an unbound claim's late charge: its rate figure (no floor). */
 function figureCents(
   c: Claim,
   rates: readonly Rate[],
   grades: readonly GradeFrom[],
   halfUp: boolean,
 ): number | null {
-  if (c.stated) return c.statedDue === null ? null : toCents(c.statedDue);
   const grade = gradeOn(grades, c.date);
   if (grade === null) return null;
   return dueCents(toCents(c.amount), claimRateOn(rates, grade, c.date, c.addedSeq), halfUp);

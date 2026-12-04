@@ -21,7 +21,7 @@ export interface Claim {
   openedBy: string | null;
   /** Whether the person's last statement bound this claim to a figure. */
   stated: boolean;
-  /** The figure the last statement bound it to (two decimals); null when it had none. */
+  /** The due the last statement bound it to as shown then, late charge included (two decimals); null when it had none. */
   statedDue: string | null;
   /** The number of the settled claim this correction (a negative amount) corrects; null for any other claim. */
   corrects: string | null;
