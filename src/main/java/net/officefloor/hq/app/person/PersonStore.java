@@ -663,6 +663,42 @@ public class PersonStore {
     }
 
     /**
+     * The person on the other sheet whose name or an alias equals (as names are compared) the arriving
+     * person's name or one of their aliases, the name matched first; null when there is none.
+     */
+    public Person transferMatch(String toSheet, Person person) {
+        List<String> names = new java.util.ArrayList<>();
+        names.add(person.name());
+        names.addAll(person.aliases());
+        for (String name : names) {
+            String key = nameKey(name);
+            List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = ?"
+                    + " UNION ALL SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = ?",
+                    Long.class, toSheet, key, toSheet, key);
+            if (!ids.isEmpty()) {
+                return find(toSheet, ids.get(0));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Transfer a person to another sheet where a person already has their name or an alias (see
+     * {@link #transferMatch}): they arrive as a transfer does, then are merged into that person exactly as
+     * {@link #merge} does. Answers with the person merged into as stored now.
+     */
+    public Person transferMerging(String sheetId, Person person, String toSheet, Person into,
+            net.officefloor.hq.app.claim.ClaimStore claims) throws InvalidSheetRequestException {
+        Person arrived = transfer(sheetId, person, toSheet, claims, true);
+        return merge(toSheet, arrived, into);
+    }
+
+    public Person transfer(String sheetId, Person person, String toSheet,
+            net.officefloor.hq.app.claim.ClaimStore claims) throws InvalidSheetRequestException {
+        return transfer(sheetId, person, toSheet, claims, false);
+    }
+
+    /**
      * Transfer a person to another sheet: they arrive there with every grade they were given (and its
      * from-date), their terms, contact and aliases, and their claims (see
      * {@link net.officefloor.hq.app.claim.ClaimStore#transfer}); no statements (the count starts at 0), holds,
@@ -670,9 +706,12 @@ public class PersonStore {
      * (either way), pool memberships, closed periods' fixed totals, statements, holds, watches, grades and
      * aliases are dropped. Answers with the person as they now are on the other sheet.
      */
-    public Person transfer(String sheetId, Person person, String toSheet,
-            net.officefloor.hq.app.claim.ClaimStore claims) throws InvalidSheetRequestException {
+    private Person transfer(String sheetId, Person person, String toSheet,
+            net.officefloor.hq.app.claim.ClaimStore claims, boolean merging) throws InvalidSheetRequestException {
         long f = person.id();
+        // arriving to be merged, they pass through under a key no name has and without the contact merging drops
+        String arrivingKey = merging ? "\u0000transfer:" + f : nameKey(person.name());
+        String arrivingContact = merging ? null : person.contact();
         java.sql.Date addedOn = java.sql.Date.valueOf(sheets.today(toSheet));
         // the grade column holds the first grade they were given, as an add stores it
         List<GradeFrom> grades = gradesOf(sheetId, f);
@@ -685,11 +724,11 @@ public class PersonStore {
                         new String[] { "ID" }); // only the id: list_pos is generated too
                 ps.setString(1, toSheet);
                 ps.setString(2, person.name());
-                ps.setString(3, nameKey(person.name()));
+                ps.setString(3, arrivingKey);
                 ps.setString(4, firstGrade);
                 ps.setObject(5, person.terms(), java.sql.Types.INTEGER);
                 ps.setDate(6, addedOn);
-                ps.setString(7, person.contact());
+                ps.setString(7, arrivingContact);
                 ps.setString(8, sheetId);
                 return ps;
             }, keys);

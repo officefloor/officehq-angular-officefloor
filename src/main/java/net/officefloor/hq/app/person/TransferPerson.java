@@ -18,7 +18,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * by id (see {@link PersonStore#transfer}). This sheet audits PERSON_TRANSFERRED name= to= and its
  * roll-up; the other sheet PERSON_TRANSFERRED name= from= and its roll-up. Answers with the person as they
  * now are on the other sheet. Refused, writing nothing, for anyone but a steward, a retired person, this
- * sheet's own id, an archived sheet, or a name, alias or contact already on the other sheet.
+ * sheet's own id, or an archived sheet. When a person on the other sheet already has their name or an alias
+ * (as names are compared), the arriving person is merged into them as a merge does, and the other sheet
+ * also audits PERSON_MERGED from= into= (refused when that person is retired); otherwise a contact already
+ * on the other sheet is refused.
  */
 public class TransferPerson {
     public void transfer(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
@@ -51,15 +54,25 @@ public class TransferPerson {
         if (sheets.exists(to) && settings.isArchived(to)) {
             throw new InvalidSheetRequestException("The sheet " + to + " is archived: nothing on it can be changed.");
         }
-        store.refuseTransferClash(to, person);
+        // a person already there by name or alias is merged into, as a merge does; else no clash is allowed
+        Person into = store.transferMatch(to, person);
+        if (into == null) {
+            store.refuseTransferClash(to, person);
+        } else if (into.retiredFrom() != null) {
+            throw new InvalidSheetRequestException("A retired person cannot be merged.");
+        }
         // the other sheet's history is kept before it changes, as every change to a sheet keeps it
         history.beforeChange(to);
         Rollup.Snapshot beforeHere = rollup.snapshot(sheet);
         Rollup.Snapshot beforeThere = rollup.snapshot(to);
-        Person moved = store.transfer(sheet, person, to, claims);
+        Person moved = into == null ? store.transfer(sheet, person, to, claims)
+                : store.transferMerging(sheet, person, to, into, claims);
         audit.record("PERSON_TRANSFERRED sheet=" + sheet + " by=" + by + " name=" + person.name() + " to=" + to);
         rollup.report(sheet, by, beforeHere);
         audit.record("PERSON_TRANSFERRED sheet=" + to + " by=" + by + " name=" + person.name() + " from=" + sheet);
+        if (into != null) {
+            audit.record("PERSON_MERGED sheet=" + to + " by=" + by + " from=" + person.name() + " into=" + into.name());
+        }
         rollup.report(to, by, beforeThere);
         response.send(moved);
     }
