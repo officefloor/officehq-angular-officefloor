@@ -6,7 +6,8 @@ import { Claim } from '../claims/claims-api';
 
 /**
  * A person's plan: an amount every `every` days, or monthly on day `day` of the month (the other null), from
- * start to end (yyyy-mm-dd), and how many claims it has made.
+ * start to end (yyyy-mm-dd), how many claims it has made, and its next dates: the first five plan dates
+ * after the sheet's today and on or before its end.
  */
 export interface Plan {
   id: number;
@@ -17,6 +18,7 @@ export interface Plan {
   day: number | null;
   end: string;
   generated: number;
+  nextDates: string[];
 }
 
 /** A generate done: how many claims were made, those claims, and every plan as it is now. */

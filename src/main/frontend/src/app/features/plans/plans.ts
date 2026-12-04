@@ -12,7 +12,8 @@ import { PlansApi, PlansStore } from './plans-api';
         @for (pl of plans(); track pl.id) {
           <li [attr.data-testid]="'plan-row-' + pl.id">
             {{ pl.amount }} @if (pl.day !== null) { monthly on day {{ pl.day }}, } @else { every {{ pl.every }} days, } {{ pl.start }} to {{ pl.end }};
-            made: <span data-testid="plan-generated">{{ pl.generated }}</span>
+            made: <span data-testid="plan-generated">{{ pl.generated }}</span>;
+            next: <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
           </li>
         }
       </ul>

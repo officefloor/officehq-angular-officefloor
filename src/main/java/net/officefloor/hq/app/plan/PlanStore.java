@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -17,16 +18,25 @@ public class PlanStore {
             + "(SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.month_day";
 
     private final JdbcTemplate jdbc;
+    private final SheetStore sheets;
 
-    public PlanStore(JdbcTemplate jdbc) {
+    public PlanStore(JdbcTemplate jdbc, SheetStore sheets) {
         this.jdbc = jdbc;
+        this.sheets = sheets;
     }
 
+    /** The sheet's plans, each with its next dates by the sheet's today. */
     public List<Plan> list(String sheetId) {
+        LocalDate today = sheets.today(sheetId);
         return jdbc.query("SELECT " + COLUMNS + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
-                (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                        rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class), rs.getObject(8, Integer.class),
-                        rs.getDate(6).toLocalDate().toString(), rs.getInt(7)),
+                (rs, i) -> {
+                    String start = rs.getDate(4).toLocalDate().toString();
+                    Integer every = rs.getObject(5, Integer.class);
+                    Integer day = rs.getObject(8, Integer.class);
+                    String end = rs.getDate(6).toLocalDate().toString();
+                    return new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                            start, every, day, end, rs.getInt(7), Plan.nextDates(start, every, day, end, today));
+                },
                 sheetId);
     }
 
