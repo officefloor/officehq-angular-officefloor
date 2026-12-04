@@ -19,13 +19,14 @@ package net.officefloor.hq.app.person;
  * one per statement still standing (a cancelled one is gone), in the order taken,
  * as "<statement date> <due-total>" (n/a when it had none). flagReason and flagUntil are a steward's flag (null: none):
  * while the sheet's today is on or before flagUntil (yyyy-mm-dd) only a steward may open a claim of theirs.
+ * approver is the user who may approve or reject their PENDING claims as a steward may (null: none).
  */
 public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
         String statementDate, String retiredFrom, boolean held,
         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
         Integer terms, String contact, java.util.List<String> aliases, boolean clashing,
         String origin, java.util.List<RetirementSpan> retirements, String tags,
-        java.util.List<String> snapshots, java.util.List<String> statements, String flagReason, String flagUntil) {
+        java.util.List<String> snapshots, java.util.List<String> statements, String flagReason, String flagUntil, String approver) {
 
     /** Whether their flag is in force on the sheet's today (yyyy-mm-dd): set, and today is on or before its until-date. */
     public boolean flaggedOn(String today) {

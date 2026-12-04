@@ -54,6 +54,8 @@ export interface Person {
   /** A steward's flag: its reason (null: none) and until-date (yyyy-mm-dd), in force while the sheet's today is on or before it. */
   flagReason?: string | null;
   flagUntil?: string | null;
+  /** The user who may approve or reject their PENDING claims as a steward may (null: none). */
+  approver?: string | null;
 }
 
 /** A past retirement: retired from a date, unretired on a later date (yyyy-mm-dd). */
@@ -189,6 +191,11 @@ export class PeopleApi {
   /** Add a hold on a person from a date (blank: the sheet's today) to an optional date (blank: open-ended). */
   hold(sheetId: string, id: number, from: string, to: string): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { from, to });
+  }
+
+  /** Set the person's approver (blank: none). */
+  setApprover(sheetId: string, id: number, user: string): Observable<Person> {
+    return this.http.put<Person>(`${this.base(sheetId)}/${id}/approver`, { user });
   }
 
   /** Flag a person (stewards only) with a reason until a date (blank: the sheet's today). */

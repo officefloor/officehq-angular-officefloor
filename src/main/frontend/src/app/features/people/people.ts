@@ -688,6 +688,17 @@ type SortKey = (typeof SORT_KEYS)[number];
                 <button type="button" data-testid="person-flag" (click)="flag(p, flagReason.value, flagUntil.value)">
                   Flag<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
+                <p>Approver: <span data-testid="person-approver">{{ p.approver ?? '' }}</span></p>
+                <label [for]="'person-approver-input-' + p.id">Approver (user name)</label>
+                <input
+                  #approverInput
+                  [id]="'person-approver-input-' + p.id"
+                  data-testid="person-approver-input"
+                  (input)="clearRowError(p.id)"
+                />
+                <button type="button" data-testid="person-approver-save" (click)="setApprover(p, approverInput.value)">
+                  Set approver<span class="visually-hidden"> of {{ p.name }}</span>
+                </button>
               </td>
               <td>
                 @if (shows('patrons')) {
@@ -2120,6 +2131,34 @@ export class People {
       },
       error: (e: unknown) => {
         this.flagging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  private readonly settingApprover = new Set<number>();
+
+  /** Set the user who may approve or reject the person's PENDING claims (blank: none). */
+  protected setApprover(p: Person, user: string): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    if (this.settingApprover.has(p.id)) return;
+    this.settingApprover.add(p.id);
+    this.api.setApprover(sheet, p.id, user.trim()).subscribe({
+      next: (person) => {
+        this.settingApprover.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
+        if (this.editingId() === person.id) this.editingVersion = person.version;
+      },
+      error: (e: unknown) => {
+        this.settingApprover.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
         this.rowError.set({ id: p.id, text: errorText(e) });
       },

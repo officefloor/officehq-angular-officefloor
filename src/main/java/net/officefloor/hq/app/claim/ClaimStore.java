@@ -138,6 +138,13 @@ public class ClaimStore {
         return changeStatus(sheetId, id, ClaimStatus.transition("settle"), user, false, false, asOf);
     }
 
+    /** Whether the user is the approver of the person (who may approve or reject their PENDING claims). */
+    private boolean isApprover(String sheetId, long personId, String user) {
+        List<String> found = jdbc.query("SELECT approver FROM person WHERE sheet_id = ? AND id = ?",
+                (rs, i) -> rs.getString(1), sheetId, personId);
+        return !found.isEmpty() && found.get(0) != null && found.get(0).equals(user);
+    }
+
     private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
             boolean checkOnly, boolean judgedOnOriginal) throws InvalidSheetRequestException {
         return changeStatus(sheetId, id, transition, user, checkOnly, judgedOnOriginal, null);
@@ -166,7 +173,8 @@ public class ClaimStore {
             throw new InvalidSheetRequestException("Your role (" + settings.role(sheetId, user) + ") may not "
                     + permitted + " a claim.");
         }
-        if ((approving || rejecting) && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
+        if ((approving || rejecting) && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))
+                && !isApprover(sheetId, claim.personId(), user)) {
             throw new InvalidSheetRequestException(
                     "Only a steward can " + (approving ? "approve" : "reject") + " a pending claim.");
         }
