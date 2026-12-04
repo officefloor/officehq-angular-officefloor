@@ -18,6 +18,8 @@ import { Settings } from '../settings/settings';
 import { Rates } from '../rates/rates';
 import { SheetHeader } from '../header/sheet-header';
 import { Pools } from '../pools/pools';
+import { PoolsApi } from '../pools/pools-api';
+import { formatCents as formatBigCents, personCutCents, poolCuts } from '../pools/pool-cuts';
 
 /** The statuses the summary counts, in order; PENDING is listed but no claim takes it yet, so it shows 0. */
 const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
@@ -158,6 +160,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       <p>Open total: <strong data-testid="rollup-open-total">{{ split().open }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdue().count }}</strong></p>
       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+      <p>Cut total: <strong data-testid="rollup-cut-total">{{ cutTotal() }}</strong></p>
       <section aria-labelledby="consolidated-heading" data-testid="consolidated">
         <h3 id="consolidated-heading">Consolidated (this sheet and its descendants)</h3>
         <p>People: <strong data-testid="consolidated-people-count">{{ consolidatedFigures().people }}</strong></p>
@@ -331,7 +334,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       </p>
       <table data-testid="people-list">
         <thead>
-          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+          <tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Clashing</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Active</th><th scope="col">By period</th><th scope="col">Cut total</th><th scope="col">Claims</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (p of shownPeople(); track p.id) {
@@ -370,6 +373,7 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                   <p>{{ period.name }}: <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{ personPeriodTotal(p.id, period) }}</span></p>
                 }
               </td>
+              <td data-testid="person-cut-total">{{ cutTotalOf(p.id) }}</td>
               <td>
                 <app-person-claims
                   [personId]="p.id"
@@ -576,6 +580,23 @@ export class People {
   private heldClaim(c: Claim, holds: ReadonlyMap<number, readonly HoldSpan[]>): boolean {
     return heldBy(c, holds.get(c.personId) ?? []) || isDeferred(c, this.session.today());
   }
+  private readonly poolsApi = inject(PoolsApi);
+  /** Each person's cut total in cents: their cuts across every pool they are a member of. */
+  private readonly cutCents = computed(() => {
+    const list = this.poolsApi.list();
+    const retired = new Set(this.people().filter((p) => p.retiredFrom !== null).map((p) => p.id));
+    return personCutCents(list, poolCuts(list, this.session.pot(), retired));
+  });
+  protected cutTotalOf(id: number): string {
+    return formatBigCents(this.cutCents().get(id) ?? 0n);
+  }
+  /** Everyone's cut total added up. */
+  protected readonly cutTotal = computed(() => {
+    const cuts = this.cutCents();
+    let sum = 0n;
+    for (const p of this.people()) sum += cuts.get(p.id) ?? 0n;
+    return formatBigCents(sum);
+  });
   protected readonly claimedTotal = computed(() => {
     const holds = this.holdsById();
     return formatCents(countedCents(this.claims(), (c) => this.heldClaim(c, holds)));

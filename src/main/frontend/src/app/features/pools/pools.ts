@@ -2,67 +2,12 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { Session, errorText } from '../../core/session';
 import { Person } from '../people/people-api';
 import { Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
+import { formatCents, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
 
 const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 
-/** Hundredths of a share percent written with at most two decimals. */
-function toHundredths(share: string): number {
-  const [whole, frac = ''] = share.split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
-}
-
 function formatHundredths(n: number): string {
   return `${Math.floor(n / 100)}.${String(n % 100).padStart(2, '0')}`;
-}
-
-/** Cents of an amount written with at most two decimals. */
-function toCents(amount: string): bigint {
-  const [whole, frac = ''] = amount.split('.');
-  return BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2));
-}
-
-function formatCents(n: bigint): string {
-  const neg = n < 0n;
-  const a = neg ? -n : n;
-  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
-}
-
-/** num / den rounded half to even (den > 0, num >= 0). */
-function divHalfEven(num: bigint, den: bigint): bigint {
-  const q = num / den;
-  const twice = (num % den) * 2n;
-  if (twice > den || (twice === den && q % 2n === 1n)) return q + 1n;
-  return q;
-}
-
-/** A retired person cuts nothing and counts toward no total; a pool member never retires. */
-function isRetiredMember(m: PoolMember, retired: ReadonlySet<number>): boolean {
-  return m.personId !== null && retired.has(m.personId);
-}
-
-/**
- * Each member's cut of the pot in cents, by member key: the pot times their share / 100, rounded half to even;
- * a retired member cuts 0; the remainder goes to the (non-retired) member with the largest share, the earliest
- * added on a tie, so the cuts total exactly the pot.
- */
-function cutsOf(pool: Pool, potCents: bigint, retired: ReadonlySet<number>): Map<string, bigint> {
-  const cuts = new Map<string, bigint>();
-  let sum = 0n;
-  let top: { id: string; share: number } | null = null;
-  for (const m of pool.members) {
-    const key = memberKey(m);
-    if (isRetiredMember(m, retired)) {
-      cuts.set(key, 0n);
-      continue;
-    }
-    const share = toHundredths(m.share);
-    const cut = divHalfEven(potCents * BigInt(share), 10000n);
-    cuts.set(key, cut);
-    sum += cut;
-    if (top === null || share > top.share) top = { id: key, share };
-  }
-  if (top !== null) cuts.set(top.id, (cuts.get(top.id) ?? 0n) + potCents - sum);
-  return cuts;
 }
 
 interface PoolView {
@@ -168,26 +113,11 @@ export class Pools {
     const retired = this.retiredIds();
     const pot = this.session.pot();
     const list = this.pools.list();
-    const parent = new Map<string, Pool>();
-    for (const p of list) for (const m of p.members) if (m.pool !== null) parent.set(m.pool, p);
-    const totalOf = (pool: Pool) =>
-      pool.members.reduce((s, m) => s + (isRetiredMember(m, retired) ? 0 : toHundredths(m.share)), 0);
-    const cutsMemo = new Map<string, Map<string, bigint> | null>();
-    // a pool's cuts in cents; null when it is unbalanced or has no pot
-    const cutsFor = (pool: Pool, depth: number): Map<string, bigint> | null => {
-      if (cutsMemo.has(pool.name)) return cutsMemo.get(pool.name) ?? null;
-      let potCents: bigint | null = null;
-      const above = parent.get(pool.name);
-      if (above === undefined) potCents = pot === null ? null : toCents(pot);
-      else if (depth < 10) potCents = cutsFor(above, depth + 1)?.get(`pool-${pool.name}`) ?? null;
-      const cuts = totalOf(pool) === 10000 && potCents !== null ? cutsOf(pool, potCents, retired) : null;
-      cutsMemo.set(pool.name, cuts);
-      return cuts;
-    };
+    const all = poolCuts(list, pot, retired);
     return list.map((pool) => {
-      const total = totalOf(pool);
+      const total = totalShareOf(pool, retired);
       const cuts = new Map<string, string>();
-      for (const [key, c] of cutsFor(pool, 0) ?? []) cuts.set(key, formatCents(c));
+      for (const [key, c] of all.get(pool.name) ?? []) cuts.set(key, formatCents(c));
       return { pool, total: formatHundredths(total), balanced: total === 10000, cuts };
     });
   });
