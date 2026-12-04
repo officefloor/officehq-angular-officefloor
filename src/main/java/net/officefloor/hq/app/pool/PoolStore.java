@@ -26,10 +26,11 @@ public class PoolStore {
                 rs -> {
                     pools.put(rs.getString(1), new ArrayList<>());
                 }, sheetId);
-        jdbc.query("SELECT pool, person_id, name, share, seq FROM ("
-                + " SELECT m.pool, m.person_id, p.name, m.share, m.seq FROM pool_member m JOIN person p"
-                + " ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ?"
-                + " UNION ALL SELECT s.pool, NULL, s.member_pool, s.share, s.seq FROM pool_sub s WHERE s.sheet_id = ?"
+        jdbc.query("SELECT pool, person_id, name, share, from_date, to_date, seq FROM ("
+                + " SELECT m.pool, m.person_id, p.name, m.share, m.from_date, m.to_date, m.seq FROM pool_member m"
+                + " JOIN person p ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ?"
+                + " UNION ALL SELECT s.pool, NULL, s.member_pool, s.share, s.from_date, s.to_date, s.seq"
+                + " FROM pool_sub s WHERE s.sheet_id = ?"
                 + ") ORDER BY seq",
                 rs -> {
                     List<PoolMember> members = pools.get(rs.getString(1));
@@ -37,12 +38,21 @@ public class PoolStore {
                         long id = rs.getLong(2);
                         boolean person = !rs.wasNull();
                         members.add(new PoolMember(person ? id : null, rs.getString(3),
-                                rs.getBigDecimal(4).setScale(2).toPlainString(), person ? null : rs.getString(3)));
+                                rs.getBigDecimal(4).setScale(2).toPlainString(), person ? null : rs.getString(3),
+                                dateText(rs.getDate(5)), dateText(rs.getDate(6))));
                     }
                 }, sheetId, sheetId);
         List<Pool> out = new ArrayList<>();
         pools.forEach((name, members) -> out.add(new Pool(name, members)));
         return out;
+    }
+
+    private static String dateText(java.sql.Date d) {
+        return d == null ? null : d.toLocalDate().toString();
+    }
+
+    private static java.sql.Date sqlDate(String d) {
+        return d == null ? null : java.sql.Date.valueOf(d);
     }
 
     /** The next member seq of the sheet, one sequence across person and pool members. */
@@ -89,7 +99,7 @@ public class PoolStore {
     }
 
     /** Add a person to a pool; refused (nothing written) when the pool or person is unknown, or already a member. */
-    public PoolMember addMember(String sheetId, String pool, long personId, BigDecimal share)
+    public PoolMember addMember(String sheetId, String pool, long personId, BigDecimal share, String from, String to)
             throws InvalidSheetRequestException {
         if (!has(sheetId, pool)) {
             throw new InvalidSheetRequestException("There is no pool \"" + pool + "\".");
@@ -107,9 +117,9 @@ public class PoolStore {
             throw new InvalidSheetRequestException(name + " is already in pool \"" + pool + "\".");
         }
         Long seq = nextMemberSeq(sheetId);
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool, person_id, share, seq) VALUES (?, ?, ?, ?, ?)", sheetId,
-                pool, personId, share, seq);
-        return new PoolMember(personId, name, share.setScale(2).toPlainString(), null);
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool, person_id, share, seq, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, pool, personId, share, seq, sqlDate(from), sqlDate(to));
+        return new PoolMember(personId, name, share.setScale(2).toPlainString(), null, from, to);
     }
 
     /** The deepest a chain of pools may run. */
@@ -120,7 +130,8 @@ public class PoolStore {
      * already a member of a pool, the pool would contain itself through any chain, or the chain would be more than
      * three pools deep.
      */
-    public PoolMember addPoolMember(String sheetId, String pool, String memberPool, BigDecimal share)
+    public PoolMember addPoolMember(String sheetId, String pool, String memberPool, BigDecimal share, String from,
+            String to)
             throws InvalidSheetRequestException {
         if (!has(sheetId, pool)) {
             throw new InvalidSheetRequestException("There is no pool \"" + pool + "\".");
@@ -149,8 +160,8 @@ public class PoolStore {
             throw new InvalidSheetRequestException("A chain of pools is at most " + MAX_DEPTH + " deep.");
         }
         Long seq = nextMemberSeq(sheetId);
-        jdbc.update("INSERT INTO pool_sub (sheet_id, pool, member_pool, share, seq) VALUES (?, ?, ?, ?, ?)", sheetId,
-                pool, memberPool, share, seq);
-        return new PoolMember(null, memberPool, share.setScale(2).toPlainString(), memberPool);
+        jdbc.update("INSERT INTO pool_sub (sheet_id, pool, member_pool, share, seq, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, pool, memberPool, share, seq, sqlDate(from), sqlDate(to));
+        return new PoolMember(null, memberPool, share.setScale(2).toPlainString(), memberPool, from, to);
     }
 }

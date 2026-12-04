@@ -18,10 +18,11 @@ public class AddPoolMember {
         String sheet = SheetIds.check(sheetId);
         BigDecimal share = new BigDecimal(request.share());
         PoolMember added = request.memberPool() != null
-                ? store.addPoolMember(sheet, request.pool(), request.memberPool(), share)
-                : store.addMember(sheet, request.pool(), request.personId(), share);
+                ? store.addPoolMember(sheet, request.pool(), request.memberPool(), share, request.from(), request.to())
+                : store.addMember(sheet, request.pool(), request.personId(), share, request.from(), request.to());
         audit.record("POOL_MEMBER_ADDED sheet=" + sheet + " by=" + SignedInUser.name(user) + " pool="
-                + request.pool() + " name=" + added.name() + " share=" + added.share());
+                + request.pool() + " name=" + added.name() + " share=" + added.share() + (added.from() != null ? " from=" + added.from() : "")
+                + (added.to() != null ? " to=" + added.to() : ""));
         response.send(added);
     }
 }

@@ -586,7 +586,8 @@ export class People {
   private readonly cutCents = computed(() => {
     const list = this.poolsApi.list();
     const retired = new Set(this.people().filter((p) => p.retiredFrom !== null).map((p) => p.id));
-    return personCutCents(list, poolCuts(list, this.session.pot(), retired, heldOnIds(this.people(), this.session.today())));
+    const today = this.session.today();
+    return personCutCents(list, poolCuts(list, this.session.pot(), retired, heldOnIds(this.people(), today), today));
   });
   protected cutTotalOf(id: number): string {
     return formatBigCents(this.cutCents().get(id) ?? 0n);

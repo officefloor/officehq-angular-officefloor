@@ -3,12 +3,17 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { Session } from '../../core/session';
 
-/** A member of a pool: a person (personId) or another pool (pool, its name), with the share percent (two decimals). */
+/**
+ * A member of a pool: a person (personId) or another pool (pool, its name), with the share percent (two decimals)
+ * and the membership's optional from- and to-dates (yyyy-mm-dd).
+ */
 export interface PoolMember {
   personId: number | null;
   name: string;
   share: string;
   pool: string | null;
+  from: string | null;
+  to: string | null;
 }
 
 /** The key of a member within its pool: `pool-<name>` for a pool, the person's id for a person. */
@@ -69,14 +74,16 @@ export class PoolsApi {
     );
   }
 
-  /** Add a person (or another pool) to a pool with a share; refused when not allowed or the share is bad. */
+  /** Add a person (or another pool) to a pool with a share and optional dates; refused when not allowed or the share is bad. */
   addMember(
     sheetId: string,
     pool: string,
     member: { personId: number } | { memberPool: string },
     share: string,
+    from: string | null = null,
+    to: string | null = null,
   ): Observable<PoolMember> {
-    return this.http.post<PoolMember>(`${this.base(sheetId)}/pool-members`, { pool, share, ...member }).pipe(
+    return this.http.post<PoolMember>(`${this.base(sheetId)}/pool-members`, { pool, share, from, to, ...member }).pipe(
       tap((added) => {
         if (this.session.sheetId() !== sheetId) return;
         this.seq++;

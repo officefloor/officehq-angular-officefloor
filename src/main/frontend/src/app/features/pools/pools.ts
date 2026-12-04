@@ -2,12 +2,21 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { Session, errorText } from '../../core/session';
 import { Person } from '../people/people-api';
 import { Pool, PoolMember, PoolsApi, memberKey } from './pools-api';
-import { formatCents, heldOnIds, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
+import { formatCents, heldOnIds, inDates, poolCuts, toHundredths, totalShareOf } from './pool-cuts';
+import { validFrom } from '../rates/rates-api';
 
 const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 
 function formatHundredths(n: number): string {
   return `${Math.floor(n / 100)}.${String(n % 100).padStart(2, '0')}`;
+}
+
+/** The entry on a pool's row for adding a member. */
+interface Draft {
+  member: string;
+  share: string;
+  from: string;
+  to: string;
 }
 
 interface PoolView {
@@ -53,6 +62,9 @@ interface PoolView {
                   {{ m.pool !== null ? 'pool ' + m.pool : nameOf(m.personId, m.name) }}:
                   <span data-testid="pool-share">{{ m.share }}</span>%,
                   cut <span data-testid="pool-cut">{{ v.cuts.get(key(m)) ?? '' }}</span>
+                  @if (m.from !== null || m.to !== null) {
+                    ({{ m.from ?? '…' }} to {{ m.to ?? '…' }}{{ inDates(m) ? '' : ', not today' }})
+                  }
                   @if (isRetired(m.personId)) {
                     (retired)
                   }
@@ -82,6 +94,24 @@ interface PoolView {
                 [value]="draft(v.pool.name).share"
                 (input)="setDraft(v.pool.name, { share: asValue($event) })"
               />
+              <label [attr.for]="'pool-member-from-' + $index">From (yyyy-mm-dd, optional)</label>
+              <input
+                [id]="'pool-member-from-' + $index"
+                data-testid="pool-member-from"
+                inputmode="numeric"
+                placeholder="yyyy-mm-dd"
+                [value]="draft(v.pool.name).from"
+                (input)="setDraft(v.pool.name, { from: asValue($event) })"
+              />
+              <label [attr.for]="'pool-member-to-' + $index">To (yyyy-mm-dd, optional)</label>
+              <input
+                [id]="'pool-member-to-' + $index"
+                data-testid="pool-member-to"
+                inputmode="numeric"
+                placeholder="yyyy-mm-dd"
+                [value]="draft(v.pool.name).to"
+                (input)="setDraft(v.pool.name, { to: asValue($event) })"
+              />
               <button type="submit" data-testid="pool-member-add">Add member</button>
               @if (rowError()?.pool === v.pool.name) {
                 <p role="alert" data-testid="pool-error">{{ rowError()?.text }}</p>
@@ -101,7 +131,7 @@ export class Pools {
   protected readonly name = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly rowError = signal<{ pool: string; text: string } | null>(null);
-  private readonly drafts = signal<Record<string, { member: string; share: string }>>({});
+  private readonly drafts = signal<Record<string, Draft>>({});
   private busy = false;
   private memberBusy = false;
 
@@ -113,9 +143,10 @@ export class Pools {
     const retired = this.retiredIds();
     const pot = this.session.pot();
     const list = this.pools.list();
-    const all = poolCuts(list, pot, retired, heldOnIds(this.people(), this.session.today()));
+    const today = this.session.today();
+    const all = poolCuts(list, pot, retired, heldOnIds(this.people(), today), today);
     return list.map((pool) => {
-      const total = totalShareOf(pool, retired);
+      const total = totalShareOf(pool, retired, today);
       const cuts = new Map<string, string>();
       for (const [key, c] of all.get(pool.name) ?? []) cuts.set(key, formatCents(c));
       return { pool, total: formatHundredths(total), balanced: total === 10000, cuts };
@@ -136,11 +167,11 @@ export class Pools {
     return (event.target as HTMLInputElement | HTMLSelectElement).value;
   }
 
-  protected draft(pool: string): { member: string; share: string } {
-    return this.drafts()[pool] ?? { member: '', share: '' };
+  protected draft(pool: string): Draft {
+    return this.drafts()[pool] ?? { member: '', share: '', from: '', to: '' };
   }
 
-  protected setDraft(pool: string, change: Partial<{ member: string; share: string }>): void {
+  protected setDraft(pool: string, change: Partial<Draft>): void {
     this.drafts.update((d) => ({ ...d, [pool]: { ...this.draft(pool), ...change } }));
     if (this.rowError()?.pool === pool) this.rowError.set(null);
   }
@@ -151,6 +182,10 @@ export class Pools {
 
   protected isRetired(id: number | null): boolean {
     return id !== null && this.retiredIds().has(id);
+  }
+
+  protected inDates(m: PoolMember): boolean {
+    return inDates(m, this.session.today());
   }
 
   protected key(m: PoolMember): string {
@@ -242,6 +277,20 @@ export class Pools {
       fail('A share is more than 0.00 and at most 100.00.');
       return;
     }
+    const from = d.from.trim();
+    const to = d.to.trim();
+    if (!validFrom(from)) {
+      fail('Enter the from-date as yyyy-mm-dd.');
+      return;
+    }
+    if (!validFrom(to)) {
+      fail('Enter the to-date as yyyy-mm-dd.');
+      return;
+    }
+    if (from && to && to < from) {
+      fail('The to-date must be on or after the from-date.');
+      return;
+    }
     if (memberPool !== null) {
       const refusal = this.poolRefusal(pool, memberPool);
       if (refusal !== null) {
@@ -257,7 +306,7 @@ export class Pools {
     }
     this.memberBusy = true;
     const member = memberPool !== null ? { memberPool } : { personId };
-    this.pools.addMember(sheet, pool, member, share).subscribe({
+    this.pools.addMember(sheet, pool, member, share, from || null, to || null).subscribe({
       next: () => (this.memberBusy = false),
       error: (e: unknown) => {
         this.memberBusy = false;
