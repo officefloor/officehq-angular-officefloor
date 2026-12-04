@@ -1,0 +1,64 @@
+{
+  "checkpoint": 206,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp206_restricted-role",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f891204b549ab3786f4cec845a91d58080625166",
+  "reset_sha": "",
+  "preagent_sha": "8b63b173274c72291dfe1c8bb805e3f4fa8eaed5",
+  "prev_sha": "8b63b173274c72291dfe1c8bb805e3f4fa8eaed5",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1684948000000002,
+    "input_tokens": 58,
+    "output_tokens": 11644,
+    "cache_read_tokens": 1700074,
+    "cache_creation_tokens": 74421,
+    "num_turns": 31,
+    "duration_ms": 422702,
+    "duration_api_ms": 119025,
+    "model": "claude-opus-5-5",
+    "session_id": "d0e10f5d-271d-4a4a-be7b-2effc3cba3f5",
+    "stop_reason": "success",
+    "result_text": "A user can now be given a fourth role, `restricted`, and the people list filters for them as requested. `bin/e2e` runs all 4 tests in the spec and they pass.\n\n**What a restricted user sees:** only their own person (matched by name or alias, ignoring case) plus the lead and members of every crew that person leads or belongs to. If no person on the sheet has their name, the list is empty. Every other figure is still over everyone on the sheet: the totals row, header, summary, periods and pools.\n\n**How it works:**\n- **Server:** the role form now accepts `restricted`, and the change is audited as `ROLE_SET \u2026 role=restricted`. A new read-only endpoint, `GET /api/sheets/{sheetId}/my-role` (`LoadMyRole.java`), returns the signed-in user's role on the sheet. No database change was needed.\n- **Front end:** a new `features/settings/my-role-api.ts` reads that role each time a sheet is loaded, and again after a role is set. In `people.ts`, the list filters rows only when the role is restricted; for every other role it shows everyone, as before.\n- Until the role has been read for the current load, the list shows nobody, so a restricted user never briefly sees rows they shouldn't. If the role can't be read, the user is treated as a clerk and the list shows normally.\n\n**Decisions for you:**\n- **Restricted users have a clerk's permissions.** The request only covered what they see, so I made them act as a clerk in every rule: who may open, settle and void, and the clerk limit on settling. Say if they should be more limited.\n- **The permission matrix doesn't accept `restricted`.** Its entries still only take clerk and steward, but restricted users are counted as clerks wherever an entry or default rule lists clerk.\n- **The filtering is on screen only.** The browser still receives everyone's data, because it computes the sheet-wide totals from the full list. Hiding people from the data a restricted user receives would need the server to work out those totals itself.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1684948000000002,
+        "num_turns": 31,
+        "duration_ms": 422702,
+        "duration_api_ms": 119025,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp206.agent.jsonl",
+  "agent_diff_file": "cp206.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

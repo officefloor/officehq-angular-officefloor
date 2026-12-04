@@ -1,0 +1,298 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 60b125733..e5e835363 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -25,6 +25,7 @@ import { SheetHeader } from '../header/sheet-header';
+ import { Pools } from '../pools/pools';
+ import { Crews } from '../crews/crews';
+ import { CrewsApi, crewDueCents } from '../crews/crews-api';
++import { MyRoleApi } from '../settings/my-role-api';
+ import { PoolsApi } from '../pools/pools-api';
+ import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
+ 
+@@ -812,9 +813,33 @@ export class People {
+   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
+   protected readonly showRetired = signal(false);
+   /** The people listed: everyone, or only those not retired (a retirement date set at all retires them). */
+-  protected readonly shownPeople = computed(() =>
+-    this.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null),
+-  );
++  protected readonly shownPeople = computed(() => {
++    const list = this.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
++    const visible = this.visibleIds();
++    return visible === null ? list : list.filter((p) => visible.has(p.id));
++  });
++  private readonly myRoleApi = inject(MyRoleApi);
++  /**
++   * The ids a restricted user may see on the people list: their own person (by name or alias) and the
++   * leads and members of every crew that person leads or belongs to; null: everyone (any other role).
++   * While the role is not yet read for this load nobody is listed, so no other row ever shows.
++   */
++  private readonly visibleIds = computed((): ReadonlySet<number> | null => {
++    const role = this.myRoleApi.role();
++    if (role === null) return new Set();
++    if (role !== 'restricted') return null;
++    const me = this.myPerson();
++    const ids = new Set<number>();
++    if (!me) return ids;
++    ids.add(me.id);
++    for (const c of this.crewsApi.list()) {
++      const memberIds = c.members.map((m) => m.personId);
++      if (c.leadId !== me.id && !memberIds.includes(me.id)) continue;
++      if (c.leadId !== null) ids.add(c.leadId);
++      for (const id of memberIds) ids.add(id);
++    }
++    return ids;
++  });
+   protected readonly sortKeys = SORT_KEYS;
+   /** How this user's screen orders the people list; belongs to the screen, so loading a sheet leaves it as it is. */
+   protected readonly sortBy = signal<SortKey>('added');
+diff --git a/src/main/frontend/src/app/features/settings/my-role-api.ts b/src/main/frontend/src/app/features/settings/my-role-api.ts
+new file mode 100644
+index 000000000..4988b34a3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/settings/my-role-api.ts
+@@ -0,0 +1,48 @@
++import { Injectable, effect, inject, signal } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { Session } from '../../core/session';
++
++/** The signed-in user's role on a sheet in every rule, as the server answers it. */
++export interface MyRole {
++  role: string;
++}
++
++/**
++ * The signed-in user's role on the active sheet, re-read on every sheet load (and once a role is set).
++ * Null until it has been read for the sheet now loaded.
++ */
++@Injectable({ providedIn: 'root' })
++export class MyRoleApi {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private readonly state = signal<string | null>(null);
++  private seq = 0;
++
++  readonly role = this.state.asReadonly();
++
++  constructor() {
++    effect(() => {
++      this.session.loads();
++      this.session.sheetId();
++      this.session.user();
++      this.state.set(null);
++      this.reload();
++    });
++  }
++
++  /** Re-read the signed-in user's role from the store. */
++  reload(): void {
++    const sheet = this.session.sheetId();
++    const seq = ++this.seq;
++    if (!sheet) return;
++    this.http.get<MyRole>(`/api/sheets/${encodeURIComponent(sheet)}/my-role`).subscribe({
++      next: (r) => {
++        if (seq === this.seq && this.session.sheetId() === sheet) this.state.set(r.role);
++      },
++      // unreadable: taken as the default role, so the screen still shows the list
++      error: () => {
++        if (seq === this.seq && this.session.sheetId() === sheet) this.state.set('clerk');
++      },
++    });
++  }
++}
+diff --git a/src/main/frontend/src/app/features/settings/settings-api.ts b/src/main/frontend/src/app/features/settings/settings-api.ts
+index f49da2372..c19865bf8 100644
+--- a/src/main/frontend/src/app/features/settings/settings-api.ts
++++ b/src/main/frontend/src/app/features/settings/settings-api.ts
+@@ -2,7 +2,10 @@ import { Injectable, inject } from '@angular/core';
+ import { HttpClient } from '@angular/common/http';
+ import { Observable } from 'rxjs';
+ 
+-/** A user name's role on a sheet: clerk (the default for any name), steward or viewer (sees everything, changes nothing). */
++/**
++ * A user name's role on a sheet: clerk (the default for any name), steward, viewer (sees everything, changes
++ * nothing) or restricted (a clerk who sees on the people list only their crews' people and their own person).
++ */
+ export interface Role {
+   user: string;
+   role: string;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 11ac1c18d..f6df6baec 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -1,8 +1,9 @@
+ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { DEFAULT_FLOOR, DEFAULT_LATE_PCT, DEFAULT_TERMS, Session, errorText } from '../../core/session';
+ import { Role, Settings as SheetSettings, SettingsApi, valueOn } from './settings-api';
++import { MyRoleApi } from './my-role-api';
+ 
+-const ROLES = ['clerk', 'steward', 'viewer'];
++const ROLES = ['clerk', 'steward', 'viewer', 'restricted'];
+ const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+ const DAYS = /^\d{1,4}$/;
+ const PCT = /^\d{1,10}(\.\d{1,2})?$/;
+@@ -406,7 +407,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+           [value]="user()"
+           (input)="user.set(asValue($event)); roleError.set(null)"
+         />
+-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
++        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -476,6 +477,7 @@ const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms:
+ export class Settings {
+   private readonly session = inject(Session);
+   private readonly api = inject(SettingsApi);
++  private readonly myRole = inject(MyRoleApi);
+   protected readonly roles = ROLES;
+   protected readonly gradeTerms = GRADE_TERMS;
+   protected readonly permActions = PERM_ACTIONS;
+@@ -1073,7 +1075,7 @@ export class Settings {
+       return;
+     }
+     if (!ROLES.includes(input.role)) {
+-      this.roleError.set('Choose a role of clerk, steward or viewer.');
++      this.roleError.set('Choose a role of clerk, steward, viewer or restricted.');
+       return;
+     }
+     this.savingRole = true;
+@@ -1084,6 +1086,7 @@ export class Settings {
+         this.current.set(s);
+         this.user.set('');
+         this.role.set('');
++        this.myRole.reload();
+       },
+       error: (e: unknown) => {
+         this.savingRole = false;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 9c9618df7..bcb7e5f44 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -268,7 +268,7 @@ public class ClaimStore {
+             java.math.BigDecimal limit = settings.clerkLimitOf(sheetId,
+                     gradeOn(sheetId, claim.personId(), sheets.today(sheetId)));
+             if (!approving && limit != null && settledDue != null && settledDue.compareTo(limit) > 0
+-                    && SettingsStore.CLERK.equals(settings.role(sheetId, user))) {
++                    && SettingsStore.CLERK.equals(SettingsStore.asRule(settings.role(sheetId, user)))) {
+                 made = ClaimStatus.PEND_IT;
+                 settledDue = null;
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/LoadMyRole.java b/src/main/java/net/officefloor/hq/app/settings/LoadMyRole.java
+new file mode 100644
+index 000000000..6418d4746
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/LoadMyRole.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.settings;
++
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/** GET /api/sheets/{sheetId}/my-role: the signed-in user's role on the sheet; records nothing. */
++public class LoadMyRole {
++    public void load(@PathVariable("sheetId") String sheetId,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, SettingsStore store,
++            ObjectResponse<MyRole> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        response.send(new MyRole(store.role(sheet, SignedInUser.name(user))));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/MyRole.java b/src/main/java/net/officefloor/hq/app/settings/MyRole.java
+new file mode 100644
+index 000000000..c9419130e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/MyRole.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.settings;
++
++/** The signed-in user's role on a sheet in every rule (clerk, steward, viewer or restricted). */
++public record MyRole(String role) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Role.java b/src/main/java/net/officefloor/hq/app/settings/Role.java
+index ee3b32fc1..22be001fc 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Role.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Role.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** A user name's role on a sheet: clerk, steward or viewer. */
++/** A user name's role on a sheet: clerk, steward, viewer or restricted. */
+ public record Role(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java b/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
+index 8fc68cec7..e2632a0cb 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/settings/RoleRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** Body of assigning a role: the user name and the role (clerk, steward or viewer). */
++/** Body of assigning a role: the user name and the role (clerk, steward, viewer or restricted). */
+ public record RoleRequest(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetRole.java b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+index c1b07b621..580841992 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetRole.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** PUT /api/sheets/{sheetId}/roles: assign a user name a role (clerk, steward or viewer), audit it and answer with the settings. */
++/** PUT /api/sheets/{sheetId}/roles: assign a user name a role (clerk, steward, viewer or restricted), audit it and answer with the settings. */
+ public class SetRole {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request, SettingsStore store,
+             @RequestHeader(name = SignedInUser.HEADER, required = false) String user, Audit audit,
+@@ -22,8 +22,8 @@ public class SetRole {
+         }
+         String role = request.role() == null ? "" : request.role().trim().toLowerCase(Locale.ROOT);
+         if (!SettingsStore.CLERK.equals(role) && !SettingsStore.STEWARD.equals(role)
+-                && !SettingsStore.VIEWER.equals(role)) {
+-            throw new InvalidSheetRequestException("Choose a role of clerk, steward or viewer.");
++                && !SettingsStore.VIEWER.equals(role) && !SettingsStore.RESTRICTED.equals(role)) {
++            throw new InvalidSheetRequestException("Choose a role of clerk, steward, viewer or restricted.");
+         }
+         store.setRole(sheet, name, role);
+         audit.record("ROLE_SET sheet=" + sheet + " by=" + SignedInUser.name(user) + " user=" + name + " role=" + role);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 83fc3c437..ec6432798 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -17,6 +17,8 @@ public class SettingsStore {
+     public static final String STEWARD = "steward";
+     /** Sees every screen and figure and can change nothing. */
+     public static final String VIEWER = "viewer";
++    /** Acts as a clerk; on the people list sees only the people of their crews and their own person. */
++    public static final String RESTRICTED = "restricted";
+     public static final String CLERK_LIMIT = "clerk-limit";
+     public static final String FLOOR = "floor";
+     /** The floor a sheet starts with. */
+@@ -177,7 +179,12 @@ public class SettingsStore {
+     public boolean allowed(String sheetId, String user, String action) {
+         String entry = permissions(sheetId).getOrDefault(action, "");
+         List<String> roles = entry.isEmpty() ? PERM_DEFAULTS.get(action) : List.of(entry.split(","));
+-        return roles.contains(role(sheetId, user));
++        return roles.contains(asRule(role(sheetId, user)));
++    }
++
++    /** The role a rule treats a role as: a restricted user is a clerk in every rule. */
++    public static String asRule(String role) {
++        return RESTRICTED.equals(role) ? CLERK : role;
+     }
+ 
+     /** Whether the sheet is archived: every change to it is refused. */
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/my-role.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/my-role.GET.yml
+new file mode 100644
+index 000000000..90d0e2bd1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/my-role.GET.yml
+@@ -0,0 +1,3 @@
++load:
++  class: net.officefloor.hq.app.settings.LoadMyRole
++  govern: [ readonly-transaction ]
