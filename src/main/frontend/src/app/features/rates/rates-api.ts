@@ -14,6 +14,8 @@ export interface Rate {
   to: string | null;
   /** Supplied by the sheet's parent sheets: in force only where the sheet has none of its own. */
   inherited?: boolean;
+  /** How many versions the rate has for its grade and from-date; the newest is the one in force. */
+  version?: number;
 }
 
 /** What the form sends: a blank from-date means from the beginning of time, a blank to-date open-ended. */

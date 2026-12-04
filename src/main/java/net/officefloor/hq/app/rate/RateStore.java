@@ -19,14 +19,14 @@ public class RateStore {
 
     /** The sheet's rates, by grade then from-date (the one from the start first). */
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT grade, rate, from_date, to_date FROM grade_rate WHERE sheet_id = ? "
+        return jdbc.query("SELECT grade, rate, from_date, to_date, version FROM grade_rate WHERE sheet_id = ? "
                 + "ORDER BY grade, from_date NULLS FIRST",
                 (rs, i) -> {
                     Date from = rs.getDate(3);
                     Date to = rs.getDate(4);
                     return new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                             from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString());
+                            to == null ? null : to.toLocalDate().toString(), false, rs.getInt(5));
                 }, sheetId);
     }
 
@@ -148,28 +148,37 @@ public class RateStore {
         return best.rate();
     }
 
-    /** Set a grade's rate from a date, replacing any rate of that grade from that same date
-     * (its to-date included). */
+    /** Set a grade's rate from a date: a rate of that grade from that same date is kept as an older
+     * version and the new one (its to-date included) becomes the newest version, the one in force. */
     public Rate set(String sheetId, RateFields fields) {
         Date from = fields.from() == null ? null : Date.valueOf(fields.from());
         Date to = fields.to() == null ? null : Date.valueOf(fields.to());
-        int n = jdbc.update("UPDATE grade_rate SET rate = ?, to_date = ? WHERE sheet_id = ? AND grade = ? "
-                + "AND from_date IS NOT DISTINCT FROM ?", fields.rate(), to, sheetId, fields.grade(), from);
-        if (n == 0) {
-            jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+        List<Integer> current = jdbc.queryForList("SELECT version FROM grade_rate WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ?", Integer.class, sheetId, fields.grade(), from);
+        int version = 1;
+        if (current.isEmpty()) {
+            jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, 1)",
                     sheetId, fields.grade(), fields.rate(), from, to);
+        } else {
+            version = current.get(0) + 1;
+            jdbc.update("INSERT INTO grade_rate_version (sheet_id, grade, from_date, version, rate, to_date) "
+                    + "SELECT sheet_id, grade, from_date, version, rate, to_date FROM grade_rate WHERE sheet_id = ? "
+                    + "AND grade = ? AND from_date IS NOT DISTINCT FROM ?", sheetId, fields.grade(), from);
+            jdbc.update("UPDATE grade_rate SET rate = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ? "
+                    + "AND from_date IS NOT DISTINCT FROM ?", fields.rate(), to, version, sheetId, fields.grade(), from);
         }
         jdbc.update("INSERT INTO grade_rate_history (sheet_id, grade, rate, from_date, to_date, made_on) "
                 + "VALUES (?, ?, ?, ?, ?, ?)", sheetId, fields.grade(), fields.rate(), from, to,
                 Date.valueOf(sheets.today(sheetId)));
         return new Rate(fields.grade(), fields.rate().toPlainString(),
                 fields.from() == null ? null : fields.from().toString(),
-                fields.to() == null ? null : fields.to().toString());
+                fields.to() == null ? null : fields.to().toString(), false, version);
     }
 
     /** Remove every rate (test reset). */
     public void clear() {
         jdbc.update("DELETE FROM grade_rate");
+        jdbc.update("DELETE FROM grade_rate_version");
         jdbc.update("DELETE FROM grade_rate_history");
     }
 }
