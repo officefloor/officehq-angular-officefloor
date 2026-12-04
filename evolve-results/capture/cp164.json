@@ -1,0 +1,76 @@
+{
+  "checkpoint": 164,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp164_correction-limit",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    30,
+    34,
+    35,
+    51,
+    144
+  ],
+  "replaced_tests": [
+    "cp144_numbering-per-fiscal-year.spec.ts::numbering per fiscal year scenario 2",
+    "cp30_corrections.spec.ts::corrections",
+    "cp34_bulk-open.spec.ts::bulk open scenario 1",
+    "cp35_numbering-per-period.spec.ts::numbering per period scenario 2",
+    "cp51_proofs.spec.ts::proofs scenario 1"
+  ],
+  "request": {
+    "spec": "A correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4b711e24c6b5c293824e44776275f6676daa5977",
+  "reset_sha": "",
+  "preagent_sha": "223cddadcbe9ffa3c43b050d564d8ee9067c8fdf",
+  "prev_sha": "223cddadcbe9ffa3c43b050d564d8ee9067c8fdf",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.44583340000000005,
+    "input_tokens": 24,
+    "output_tokens": 3246,
+    "cache_read_tokens": 400047,
+    "cache_creation_tokens": 37601,
+    "num_turns": 12,
+    "duration_ms": 558566,
+    "duration_api_ms": 36216,
+    "model": "claude-opus-5-5",
+    "session_id": "c6a18b33-3e5b-46c4-8215-b39dde0d0264",
+    "stop_reason": "success",
+    "result_text": "The correction limit is in place, and all 4 acceptance tests pass with `bin/e2e`. On the first run the main test failed before it started because the browser worker crashed (SIGSEGV); the code wasn't involved, and on the second run all 4 passed.\n\n**What changed:** only `ClaimStore.java`, in the check that already refuses a correction without a valid settled claim to correct. It now also works out what remains of the target claim: its amount, less the corrections already made against it. VOID and DELETED corrections are left out, and so is the claim being edited, so re-saving a draft correction doesn't count against itself. A correction larger than what remains is refused with \"A correction may not exceed what remains of the claim it corrects (X.XX).\" Nothing is written to the store or the audit file. The check runs both when a claim is added and when a draft is edited. The front end needed no change, because it already shows the server's refusal on the form.\n\n**How corrections are counted:** corrections are stored as negative amounts, so I compare sizes: a correction is refused if its size is bigger than what remains. Draft and open corrections count against the limit, not just settled ones. That is what the test expects: \u22120.01 is refused while an earlier \u221220.00 correction is still a draft.\n\n**Not covered:** restoring a deleted correction, or bringing a voided one back, doesn't recheck the limit, so a restore could push a claim's corrections over its amount. The request didn't mention these actions and the tests don't exercise them. Adding the same check there is small if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.44583340000000005,
+        "num_turns": 12,
+        "duration_ms": 558566,
+        "duration_api_ms": 36216,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp164.agent.jsonl",
+  "agent_diff_file": "cp164.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

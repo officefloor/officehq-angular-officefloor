@@ -1,0 +1,52 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 777c04916..3a4e85b06 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -711,7 +711,7 @@ public class ClaimStore {
+         if (n == null || n == 0) {
+             throw new InvalidSheetRequestException(NO_PERSON);
+         }
+-        refuseBadCorrection(sheetId, personId, fields);
++        refuseBadCorrection(sheetId, personId, null, fields);
+         refuseUsedRef(sheetId, null, fields.ref());
+         // the due-by is fixed now: the person's own terms, else their grade's on the claim's date, else the sheet's
+         int terms = termsOn(sheetId, personId, fields.date());
+@@ -763,7 +763,7 @@ public class ClaimStore {
+             throw new InvalidSheetRequestException("This claim has lines: its amount is their total ("
+                     + lined.toPlainString() + ").");
+         }
+-        refuseBadCorrection(sheetId, owner.get(0).personId(), fields);
++        refuseBadCorrection(sheetId, owner.get(0).personId(), id, fields);
+         refuseUsedRef(sheetId, id, fields.ref());
+         int n = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, edited_by = ? "
+                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
+@@ -844,7 +844,7 @@ public class ClaimStore {
+      * A correction (negative amount) is refused unless the number it corrects is that of a SETTLED claim of
+      * the same person on the sheet.
+      */
+-    private void refuseBadCorrection(String sheetId, long personId, ClaimFields fields)
++    private void refuseBadCorrection(String sheetId, long personId, Long exceptId, ClaimFields fields)
+             throws InvalidSheetRequestException {
+         if (!fields.correction()) {
+             return;
+@@ -857,6 +857,20 @@ public class ClaimStore {
+             throw new InvalidSheetRequestException(
+                     "A correction must name the number of a settled claim of the same person.");
+         }
++        // a correction may not exceed what remains of its target: the target's amount less the corrections
++        // already made against it (VOID or DELETED ones, and the claim being edited, left out)
++        java.math.BigDecimal target = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim "
++                + "WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = ?", java.math.BigDecimal.class,
++                sheetId, personId, fields.corrects(), ClaimStatus.SETTLED);
++        java.math.BigDecimal made = jdbc.queryForObject("SELECT COALESCE(SUM(ABS(amount)), 0) FROM claim "
++                + "WHERE sheet_id = ? AND person_id = ? AND corrects = ? AND status NOT IN (?, ?) AND id <> ?",
++                java.math.BigDecimal.class, sheetId, personId, fields.corrects(), ClaimStatus.VOID,
++                ClaimStatus.DELETED, exceptId == null ? -1L : exceptId);
++        java.math.BigDecimal remains = target.subtract(made);
++        if (fields.amount().abs().compareTo(remains) > 0) {
++            throw new InvalidSheetRequestException("A correction may not exceed what remains of the claim it corrects ("
++                    + remains.max(java.math.BigDecimal.ZERO).setScale(2).toPlainString() + ").");
++        }
+     }
+ 
+     /**
