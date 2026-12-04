@@ -67,6 +67,11 @@ export class PeriodsApi {
     return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-fy`, { year });
   }
 
+  /** Make the four calendar quarters of the year, named <year>-Q1 to <year>-Q4; clashing quarters are left out. */
+  generateQuarters(sheetId: string, year: string): Observable<GenerateResult> {
+    return this.http.post<GenerateResult>(`${this.base(sheetId)}/generate-quarters`, { year });
+  }
+
   /** Close a period, fixing its due-total as it is now. */
   close(sheetId: string, name: string): Observable<Period> {
     return this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, {});

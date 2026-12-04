@@ -80,6 +80,16 @@ export interface PeriodTotal {
           (input)="fyYear.set(asValue($event)); genError.set(null)"
         />
         <button type="button" data-testid="period-generate-fy" (click)="generateFy()">Generate fiscal year</button>
+        <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
+        <input
+          id="period-generate-quarters-year"
+          data-testid="period-generate-quarters-year"
+          inputmode="numeric"
+          placeholder="yyyy"
+          [value]="quarterYear()"
+          (input)="quarterYear.set(asValue($event)); genError.set(null)"
+        />
+        <button type="button" data-testid="period-generate-quarters" (click)="generateQuarters()">Generate quarters</button>
         @if (generated() !== null) {
           <span role="status">Made: <strong data-testid="period-generated">{{ generated() }}</strong></span>
         }
@@ -162,6 +172,7 @@ export class Periods {
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal<string | null>(null);
   protected readonly fyYear = signal('');
+  protected readonly quarterYear = signal('');
   private genBusy = false;
 
   constructor() {
@@ -236,6 +247,37 @@ export class Periods {
     }
     this.genBusy = true;
     this.api.generateFy(sheet, year).subscribe({
+      next: (r) => {
+        this.genBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        for (const p of r.periods) this.added.emit(p);
+        this.generated.set(r.made);
+      },
+      error: (e: unknown) => {
+        this.genBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.genError.set(errorText(e));
+      },
+    });
+  }
+
+  /** Generate the four calendar quarters of a year; quarters that clash are left out. */
+  protected generateQuarters(): void {
+    if (this.genBusy) return;
+    this.generated.set(null);
+    this.genError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.genError.set('Load a sheet first.');
+      return;
+    }
+    const year = this.quarterYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Enter a year as yyyy.');
+      return;
+    }
+    this.genBusy = true;
+    this.api.generateQuarters(sheet, year).subscribe({
       next: (r) => {
         this.genBusy = false;
         if (this.session.sheetId() !== sheet) return;
