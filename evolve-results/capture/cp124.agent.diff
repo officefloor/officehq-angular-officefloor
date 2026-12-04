@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/app/features/pools/pool-cuts.ts b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+index c7360da62..2e60a7df0 100644
+--- a/src/main/frontend/src/app/features/pools/pool-cuts.ts
++++ b/src/main/frontend/src/app/features/pools/pool-cuts.ts
+@@ -26,7 +26,7 @@ function divHalfEven(num: bigint, den: bigint): bigint {
+   return q;
+ }
+ 
+-/** A retired person cuts nothing and counts toward no total; a pool member never retires. */
++/** A retired person cuts nothing (their share goes to the others); a pool member never retires. */
+ export function isRetiredMember(m: PoolMember, retired: ReadonlySet<number>): boolean {
+   return m.personId !== null && retired.has(m.personId);
+ }
+@@ -42,9 +42,12 @@ function counts(m: PoolMember, retired: ReadonlySet<number>, today: string | nul
+   return !isRetiredMember(m, retired) && inDates(m, today);
+ }
+ 
+-/** A pool's total share in hundredths of a percent, retired members and those out of their dates left out. */
+-export function totalShareOf(pool: Pool, retired: ReadonlySet<number>, today: string | null = null): number {
+-  return pool.members.reduce((s, m) => s + (counts(m, retired, today) ? toHundredths(m.share) : 0), 0);
++/**
++ * A pool's total share in hundredths of a percent, those out of their dates left out; a retired member's share counts
++ * as given (it is spread over the other members' cuts).
++ */
++export function totalShareOf(pool: Pool, _retired: ReadonlySet<number>, today: string | null = null): number {
++  return pool.members.reduce((s, m) => s + (inDates(m, today) ? toHundredths(m.share) : 0), 0);
+ }
+ 
+ /** The ids of the people with a hold in force on the date (yyyy-mm-dd): a hold whose dates include it. */
+@@ -67,9 +70,10 @@ function hasCut(m: PoolMember, retired: ReadonlySet<number>, held: ReadonlySet<n
+ 
+ /**
+  * Each member's cut of the pot in cents, by member key: the pot times their share divided by the shares of the
+- * members with a cut added up, rounded half to even; a retired or held member cuts 0, an out-of-dates member has no cut; the remainder goes to the
+- * member with a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot (when
+- * no member has a cut, each cuts 0).
++ * members with a cut added up, rounded half to even, so a retired or held member's share is spread over the others in
++ * proportion to their shares; a retired or held member cuts 0, an out-of-dates member has no cut; the remainder goes
++ * to the member with a cut with the largest share, the earliest added on a tie, so the cuts total exactly the pot
++ * (when no member has a cut, each cuts 0). Null when every member within their dates is retired: no cuts at all.
+  */
+ function cutsOf(
+   pool: Pool,
+@@ -77,7 +81,9 @@ function cutsOf(
+   retired: ReadonlySet<number>,
+   held: ReadonlySet<number>,
+   today: string | null,
+-): Map<string, bigint> {
++): Map<string, bigint> | null {
++  const inForce = pool.members.filter((m) => inDates(m, today));
++  if (inForce.length > 0 && inForce.every((m) => isRetiredMember(m, retired))) return null;
+   const cuts = new Map<string, bigint>();
+   let base = 0n;
+   for (const m of pool.members) if (hasCut(m, retired, held, today)) base += BigInt(toHundredths(m.share));
