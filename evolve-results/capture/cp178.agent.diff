@@ -1,0 +1,210 @@
+diff --git a/src/main/frontend/src/app/features/dashboard/dashboard-api.ts b/src/main/frontend/src/app/features/dashboard/dashboard-api.ts
+new file mode 100644
+index 000000000..4218248d3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/dashboard/dashboard-api.ts
+@@ -0,0 +1,21 @@
++import { Injectable, inject } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { Observable } from 'rxjs';
++
++/** A steward's dashboard counts; each null when the signed-in user is not a steward (as of the as-of date). */
++export interface DashboardCounts {
++  pending: number | null;
++  review: number | null;
++  overdue: number | null;
++}
++
++/** The dashboard endpoint of a sheet. */
++@Injectable({ providedIn: 'root' })
++export class DashboardApi {
++  private readonly http = inject(HttpClient);
++
++  /** The counts for the signed-in user. */
++  load(sheetId: string): Observable<DashboardCounts> {
++    return this.http.get<DashboardCounts>(`/api/sheets/${encodeURIComponent(sheetId)}/dashboard`);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/dashboard/dashboard.ts b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+new file mode 100644
+index 000000000..c059ffd91
+--- /dev/null
++++ b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+@@ -0,0 +1,56 @@
++import { Component, effect, inject, signal } from '@angular/core';
++import { Session } from '../../core/session';
++import { DashboardApi, DashboardCounts } from './dashboard-api';
++
++const EMPTY: DashboardCounts = { pending: null, review: null, overdue: null };
++
++// The steward's dashboard: how many claims are PENDING, in REVIEW, and overdue (of those that count).
++// Empty cells for a user who is not a steward.
++@Component({
++  selector: 'app-dashboard',
++  template: `
++    <section aria-labelledby="dashboard-heading">
++      <h2 id="dashboard-heading">Steward's dashboard</h2>
++      <table>
++        <thead>
++          <tr>
++            <th scope="col">Pending</th>
++            <th scope="col">Review</th>
++            <th scope="col">Overdue</th>
++          </tr>
++        </thead>
++        <tbody>
++          <tr>
++            <td data-testid="dash-pending-count">{{ counts().pending ?? '' }}</td>
++            <td data-testid="dash-review-count">{{ counts().review ?? '' }}</td>
++            <td data-testid="dash-overdue-count">{{ counts().overdue ?? '' }}</td>
++          </tr>
++        </tbody>
++      </table>
++    </section>
++  `,
++})
++export class Dashboard {
++  private readonly session = inject(Session);
++  private readonly api = inject(DashboardApi);
++
++  protected readonly counts = signal<DashboardCounts>(EMPTY);
++  private seq = 0;
++
++  constructor() {
++    // Re-read the counts every time a sheet is (re-)loaded.
++    effect(() => {
++      this.session.loads();
++      const sheet = this.session.sheetId();
++      this.counts.set(EMPTY);
++      const seq = ++this.seq;
++      if (!sheet) return;
++      this.api.load(sheet).subscribe({
++        next: (c) => {
++          if (seq === this.seq && this.session.sheetId() === sheet) this.counts.set(c);
++        },
++        error: () => undefined,
++      });
++    });
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 965889769..0ea5031ec 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -2,6 +2,7 @@ import { Component, inject, linkedSignal, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { People } from '../people/people';
+ import { TreeSearch } from '../search/tree-search';
++import { Dashboard } from '../dashboard/dashboard';
+ import { LOCALES } from '../../core/locale-api';
+ import { PEOPLE_COLUMNS } from '../../core/columns-api';
+ import { LocaleFigures } from '../../core/locale-figures';
+@@ -9,7 +10,7 @@ import { LocaleFigures } from '../../core/locale-figures';
+ // The one screen: sign in by name, then choose a sheet by id and see (and change) its today.
+ @Component({
+   selector: 'app-home',
+-  imports: [People, TreeSearch, LocaleFigures],
++  imports: [People, TreeSearch, LocaleFigures, Dashboard],
+   template: `
+     @if (!session.signedIn()) {
+       <form data-testid="signin-form" (submit)="signIn($event)">
+@@ -121,6 +122,7 @@ import { LocaleFigures } from '../../core/locale-figures';
+               <p role="alert" data-testid="asof-error">{{ err }}</p>
+             }
+           </form>
++          <app-dashboard />
+           <app-people />
+           <app-tree-search />
+         } @else {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java b/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
+new file mode 100644
+index 000000000..48a4c87b0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
+@@ -0,0 +1,34 @@
++package net.officefloor.hq.app.rollup;
++
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.asof.AsOfHistory;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * GET /api/sheets/{sheetId}/dashboard: the steward's dashboard counts for the signed-in user; every count
++ * null when the user's role (as it stood on the as-of date, when one is given) is not steward.
++ */
++public class LoadDashboard {
++    public record DashboardResponse(Integer pending, Integer review, Integer overdue) {
++    }
++
++    public void load(@PathVariable("sheetId") String sheetId,
++            @RequestHeader(name = AsOfHistory.HEADER, required = false) String asOf, AsOfHistory history,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user, SettingsStore settings,
++            Rollup rollup, ObjectResponse<DashboardResponse> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        String name = SignedInUser.name(user);
++        response.send(history.read(sheet, asOf, () -> {
++            if (!SettingsStore.STEWARD.equals(settings.role(sheet, name))) {
++                return new DashboardResponse(null, null, null);
++            }
++            Rollup.Dashboard d = rollup.dashboard(sheet);
++            return new DashboardResponse(d.pending(), d.review(), d.overdue());
++        }));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index af7eb30c0..80d67116f 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -209,6 +209,38 @@ public class Rollup {
+                 text(trimmedSum(overdueFigures)));
+     }
+ 
++    /** A steward's dashboard: how many PENDING and REVIEW claims, and how many counted claims are overdue. */
++    public record Dashboard(int pending, int review, int overdue) {
++    }
++
++    /** The sheet's dashboard counts, over its people's claims, as of the sheet's today. */
++    public Dashboard dashboard(String sheetId) {
++        Context ctx = new Context(sheetId);
++        Map<Long, Person> byId = new java.util.HashMap<>();
++        for (Person p : people.list(sheetId)) {
++            byId.put(p.id(), p);
++        }
++        int pending = 0;
++        int review = 0;
++        int overdue = 0;
++        for (Claim c : ctx.claimList) {
++            Person p = byId.get(c.personId());
++            if (p == null) {
++                continue;
++            }
++            if (ClaimStatus.PENDING.equals(c.status())) {
++                pending++;
++            } else if (ClaimStatus.REVIEW.equals(c.status())) {
++                review++;
++            }
++            if (ClaimStatus.counts(c, p, ctx.today)
++                    && overdue(c, ctx.overdueFrom(c, GradeFrom.on(p.grades(), c.date())), ctx.today)) {
++                overdue++;
++            }
++        }
++        return new Dashboard(pending, review, overdue);
++    }
++
+     /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
+     private static BigDecimal trimmedSum(List<BigDecimal> figures) {
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/dashboard.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/dashboard.GET.yml
+new file mode 100644
+index 000000000..d44478a95
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/dashboard.GET.yml
+@@ -0,0 +1,3 @@
++load:
++  class: net.officefloor.hq.app.rollup.LoadDashboard
++  govern: [ readonly-transaction ]
