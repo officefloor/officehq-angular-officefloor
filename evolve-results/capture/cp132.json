@@ -1,0 +1,74 @@
+{
+  "checkpoint": 132,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp132_tree-numbering",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    112,
+    123,
+    128,
+    130
+  ],
+  "replaced_tests": [
+    "cp112_uniqueness-across-tree.spec.ts::uniqueness across tree scenario 1",
+    "cp123_bulk-retire.spec.ts::bulk retire scenario 1",
+    "cp128_transfer-merges.spec.ts::transfer merges scenario 2",
+    "cp130_period-comparison.spec.ts::period comparison scenario 2"
+  ],
+  "request": {
+    "spec": "The sheets of a tree now share one sheet-wide number sequence: a claim opened on any sheet of the\ntree receives the next number after the last number given anywhere in the tree (numbers given before\nthis stay as they are). Per-period numbering stays per sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheets of a tree now share one sheet-wide number sequence: a claim opened on any sheet of the\ntree receives the next number after the last number given anywhere in the tree (numbers given before\nthis stay as they are). Per-period numbering stays per sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5cd5f1b0bcb836c998d24d5bfbde0d9d6dabb010",
+  "reset_sha": "",
+  "preagent_sha": "434365abe8db5161cea55622685735213544261f",
+  "prev_sha": "434365abe8db5161cea55622685735213544261f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5645958,
+    "input_tokens": 6,
+    "output_tokens": 595,
+    "cache_read_tokens": 114601,
+    "cache_creation_tokens": 1304,
+    "num_turns": 2,
+    "duration_ms": 8813,
+    "duration_api_ms": 47673,
+    "model": "claude-opus-5-5",
+    "session_id": "fdd704dc-3483-46be-b075-54053d787036",
+    "stop_reason": "success",
+    "result_text": "All the sheets in a tree now share one claim-number sequence, and `bin/e2e` passes all 4 tests.\n\n**What changed:** I edited two server files. I didn't change the stored data or the front end, because each sheet already stores the last number it gave.\n\n- **`SettingsStore.tree(...)`** (new) finds a sheet's whole tree. It follows the parent links up to the top sheet, then collects every sheet below it. It stops if the links loop back on themselves.\n- **`ClaimStore.nextNumber(...)`**: when a sheet uses plain numbers (not per-period numbers), it now looks at every sheet in the tree. It takes the highest last number among them, adds one and records that on the sheet that opened the claim. It locks all the tree's sheets while it does this, always in the same order, so claims opened at the same moment on different sheets of one tree can't get the same number.\n\n**Unchanged:**\n- Numbers already given stay as they are.\n- Per-period numbering (such as `P1-1`) still counts on each sheet separately.\n- A sheet with no parent and no child sheets numbers exactly as before.\n\nFor example, in the test, two sheets that had each given number 1 are joined into one tree. The next claim opened on either sheet gets 2, then 3, 4 and 5 follow across the tree.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5645958,
+        "num_turns": 2,
+        "duration_ms": 8813,
+        "duration_api_ms": 47673,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp132.agent.jsonl",
+  "agent_diff_file": "cp132.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

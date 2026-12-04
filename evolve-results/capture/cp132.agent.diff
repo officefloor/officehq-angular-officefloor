@@ -1,0 +1,65 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index c3a09aefa..3471f65d4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -622,8 +622,20 @@ public class ClaimStore {
+         java.time.LocalDate today = sheets.today(sheetId); // the sheet row exists from its first load; make sure of it
+         java.time.LocalDate from = settings.periodNumberingFrom(sheetId);
+         if (from == null || today.isBefore(from)) {
+-            return String.valueOf(jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE "
+-                    + "(UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId));
++            // the sheets of the tree share one sequence: the next after the last number given anywhere in it.
++            // Their rows are locked (in id order) so claims opened at the same moment on any of them wait for each other.
++            List<String> tree = SettingsStore.tree(jdbc, sheetId);
++            long last = 0;
++            for (String id : tree) {
++                List<Long> got = jdbc.query("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE",
++                        (rs, i) -> rs.getLong(1), id);
++                if (!got.isEmpty()) {
++                    last = Math.max(last, got.get(0));
++                }
++            }
++            long next = last + 1;
++            jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", next, sheetId);
++            return String.valueOf(next);
+         }
+         // numbered within the period of the claim's due-by (X: in no period); the sheet row lock serialises the sequences
+         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 7f7890ff1..4cbed5015 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -420,6 +420,33 @@ public class SettingsStore {
+         return chain;
+     }
+ 
++    /**
++     * The sheets of the tree the sheet is in: its top-most ancestor and every sheet below it, in id order
++     * (just the sheet when it has no parent and no child).
++     */
++    public static List<String> tree(JdbcTemplate jdbc, String sheetId) {
++        String root = sheetId;
++        java.util.Set<String> up = new java.util.HashSet<>();
++        up.add(root);
++        for (String at = parentOf(jdbc, root); at != null && up.add(at); at = parentOf(jdbc, at)) {
++            root = at;
++        }
++        java.util.TreeSet<String> all = new java.util.TreeSet<>();
++        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
++        all.add(root);
++        todo.add(root);
++        while (!todo.isEmpty()) {
++            for (String child : jdbc.query("SELECT id FROM sheet WHERE parent = ?", (rs, i) -> rs.getString(1),
++                    todo.poll())) {
++                if (all.add(child)) {
++                    todo.add(child);
++                }
++            }
++        }
++        all.add(sheetId);
++        return new java.util.ArrayList<>(all);
++    }
++
+     public void setParent(String sheetId, String parent) {
+         sheets.today(sheetId); // the sheet's row exists
+         jdbc.update("UPDATE sheet SET parent = ? WHERE id = ?", parent == null || parent.isEmpty() ? null : parent,
