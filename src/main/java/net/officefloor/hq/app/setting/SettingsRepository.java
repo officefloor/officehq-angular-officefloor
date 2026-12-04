@@ -11,6 +11,9 @@ public class SettingsRepository {
     /** The role of any name the sheet assigns none to. */
     public static final String DEFAULT_ROLE = "clerk";
 
+    /** The floor of a sheet that sets none, in cents. */
+    public static final long DEFAULT_FLOOR = 100;
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -49,6 +52,17 @@ public class SettingsRepository {
     /** Sets the sheet's clerk limit in cents (null: no limit). */
     public void setClerkLimit(String sheetId, Long cents) {
         jdbc.update("UPDATE sheet SET clerk_limit_cents = ? WHERE id = ?", cents, sheetId);
+    }
+
+    /** The sheet's floor in cents: a claim's live due is at least it (1.00 when the sheet does not exist yet). */
+    public long floor(String sheetId) {
+        List<Long> found = jdbc.queryForList("SELECT floor_cents FROM sheet WHERE id = ?", Long.class, sheetId);
+        return found.isEmpty() || found.get(0) == null ? DEFAULT_FLOOR : found.get(0);
+    }
+
+    /** Sets the sheet's floor in cents. */
+    public void setFloor(String sheetId, long cents) {
+        jdbc.update("UPDATE sheet SET floor_cents = ? WHERE id = ?", cents, sheetId);
     }
 
     /** Cents as money with two decimals ("" for none). */

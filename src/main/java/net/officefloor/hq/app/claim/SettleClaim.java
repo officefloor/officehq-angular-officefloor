@@ -11,7 +11,8 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Moves the claim to SETTLED, refusing it when its status does not allow, and fixes its due at its person's
- * grade's rate in force on its date (none when the grade has no rate); the claim as it now is goes on.
+ * grade's rate in force on its date, at least the sheet's floor (none when the grade has no rate); the claim
+ * as it now is goes on.
  * The user who opened the claim may not settle it (four eyes): that is refused and nothing changes.
  * A clerk (any user the sheet does not make a steward) may settle only a claim whose due is at or below the
  * sheet's clerk limit (a due of n/a is within any limit; no limit allows any); above it that is refused.
@@ -26,7 +27,7 @@ public class SettleClaim {
         }
         Person person = people.find(claim.sheetId(), claim.personId());
         Long due = person == null ? null : Rate.inForce(rates.list(claim.sheetId()), person.grade(), claim.date())
-                .map(r -> Claim.dueCents(claim.amountCents(), r.basisPoints()))
+                .map(r -> Claim.liveDueCents(claim.amountCents(), r.basisPoints(), settings.floor(claim.sheetId())))
                 .orElse(null);
         if (claim.status().canBecome(ClaimStatus.SETTLED) && due != null
                 && !"steward".equals(settings.role(claim.sheetId(), AuditLine.user(request)))) {

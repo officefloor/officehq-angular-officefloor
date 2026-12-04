@@ -2,6 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Grade } from './people';
+import { Settings } from './settings';
 
 export interface Rate {
   grade: Grade;
@@ -41,6 +42,7 @@ export function dueCents(amountCents: number, rateBp: number): number {
 @Injectable({ providedIn: 'root' })
 export class Rates {
   private readonly http = inject(HttpClient);
+  private readonly settings = inject(Settings);
 
   readonly list = signal<Rate[]>([]);
 
@@ -62,10 +64,13 @@ export class Rates {
     return best;
   }
 
-  /** What is due on an amount in cents at a grade's rate in force on a date, in cents; null when none applies. */
+  /**
+   * A claim's live due on an amount in cents at a grade's rate in force on a date, in cents: what is
+   * due, but at least the sheet's floor; null when no rate applies.
+   */
   due(amountCents: number, grade: Grade, date: string): number | null {
     const r = this.inForce(grade, date);
-    return r === undefined ? null : dueCents(amountCents, basisPoints(r.pct));
+    return r === undefined ? null : Math.max(dueCents(amountCents, basisPoints(r.pct)), this.settings.floorCents());
   }
 
   /** Reads a sheet's rates from the store (without showing them). */

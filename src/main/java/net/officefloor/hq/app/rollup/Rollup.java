@@ -12,6 +12,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -26,11 +27,13 @@ public class Rollup {
     private final PersonRepository people;
     private final ClaimRepository claims;
     private final RateRepository rates;
+    private final SettingsRepository settings;
     private final JdbcTemplate jdbc;
     private final Audit audit;
 
-    public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates, JdbcTemplate jdbc,
-            Audit audit) {
+    public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates,
+            SettingsRepository settings, JdbcTemplate jdbc, Audit audit) {
+        this.settings = settings;
         this.people = people;
         this.claims = claims;
         this.rates = rates;
@@ -45,6 +48,7 @@ public class Rollup {
         if (todays.isEmpty()) return Figures.empty();
         LocalDate today = todays.get(0);
         List<Rate> rateList = rates.list(sheetId);
+        long floor = settings.floor(sheetId);
         List<Claim> claimList = claims.list(sheetId);
         Map<Long, Figures.PersonFigures> byPerson = new LinkedHashMap<>();
         long claimedTotal = 0;
@@ -57,7 +61,7 @@ public class Rollup {
                 if (c.personId() != p.id() || !p.countsLive(c)) continue;
                 claimed += c.amountCents();
                 Long live = Rate.inForce(rateList, p.grade(), c.date())
-                        .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
+                        .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
                 Long figure = c.figure(live);
                 if (c.keepsFigure()) kept = true;
                 due += figure == null ? 0 : figure;
@@ -77,6 +81,7 @@ public class Rollup {
      */
     public long periodDue(String sheetId, LocalDate from, LocalDate to) {
         List<Rate> rateList = rates.list(sheetId);
+        long floor = settings.floor(sheetId);
         Map<Long, Person> byId = new LinkedHashMap<>();
         for (Person p : people.list(sheetId)) byId.put(p.id(), p);
         long total = 0;
@@ -85,7 +90,7 @@ public class Rollup {
             Person p = byId.get(c.personId());
             if (p != null && !p.countsLive(c)) continue;
             Long live = p == null ? null : Rate.inForce(rateList, p.grade(), c.date())
-                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
+                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
             Long figure = c.figure(live);
             total += figure == null ? 0 : figure;
         }

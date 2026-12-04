@@ -56,6 +56,14 @@ public record Claim(long id, String sheetId, long personId, long amountCents, Lo
         return String.format("%d.%02d", cents / 100, cents % 100);
     }
 
+    /**
+     * A claim's live due on an amount in cents at a rate in hundredths of a percent, with the sheet's floor in
+     * cents: what is due, but at least the floor.
+     */
+    public static long liveDueCents(long amountCents, long basisPoints, long floorCents) {
+        return Math.max(dueCents(amountCents, basisPoints), floorCents);
+    }
+
     /** What is due on an amount in cents at a rate in hundredths of a percent, rounded half to even to the cent. */
     public static long dueCents(long amountCents, long basisPoints) {
         long product = amountCents * basisPoints;

@@ -1,5 +1,5 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 /** A role a sheet assigns to a user name; any name with none is a clerk. */
@@ -12,6 +12,8 @@ export interface SheetSettings {
   /** The clerk limit with two decimals; "" for no limit. */
   clerkLimit: string;
   roles: RoleAssignment[];
+  /** The floor with two decimals: a claim's live due is at least it. */
+  floor: string;
 }
 
 /** The roles a user name can have. */
@@ -20,7 +22,13 @@ export const ROLES = ['clerk', 'steward'] as const;
 /** An amount of 0.00 or more with up to two decimals, or blank. */
 export const LIMIT_PATTERN = /^(\d{1,12}(\.\d{1,2})?)?$/;
 
-const EMPTY: SheetSettings = { clerkLimit: '', roles: [] };
+/** An amount of 0.00 or more with up to two decimals (blank: the default). */
+export const FLOOR_PATTERN = LIMIT_PATTERN;
+
+/** The floor of a sheet that sets none. */
+export const DEFAULT_FLOOR = '1.00';
+
+const EMPTY: SheetSettings = { clerkLimit: '', roles: [], floor: DEFAULT_FLOOR };
 
 /** The sheet's settings: its clerk limit and the role it assigns to each user name. */
 @Injectable({ providedIn: 'root' })
@@ -48,6 +56,25 @@ export class Settings {
       await firstValueFrom(
         this.http.put<SheetSettings>(
           `/api/sheets/${encodeURIComponent(sheetId)}/settings/clerk-limit`,
+          { value },
+          { headers: headers(user) },
+        ),
+      ),
+    );
+  }
+
+  /** The floor in cents: a claim's live due is at least it. */
+  readonly floorCents = computed(() => {
+    const [whole, frac = ''] = (this.current().floor || DEFAULT_FLOOR).split('.');
+    return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  });
+
+  /** Sets the floor ("" the default); rejects (and changes nothing) when refused. */
+  async setFloor(sheetId: string, user: string, value: string): Promise<void> {
+    this.current.set(
+      await firstValueFrom(
+        this.http.put<SheetSettings>(
+          `/api/sheets/${encodeURIComponent(sheetId)}/settings/floor`,
           { value },
           { headers: headers(user) },
         ),

@@ -8,6 +8,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
@@ -18,11 +19,12 @@ import net.officefloor.plugin.variable.Val;
  */
 public class TakeStatement {
     public Statement apply(@Val Person loaded, PersonRepository people, ClaimRepository claims,
-            RateRepository rateStore, SheetRepository sheets) {
+            RateRepository rateStore, SheetRepository sheets, SettingsRepository settings) {
         people.lock(loaded.id());
         Person person = people.find(loaded.sheetId(), loaded.id());
         LocalDate today = sheets.today(person.sheetId());
         List<Rate> rates = rateStore.list(person.sheetId());
+        long floor = settings.floor(person.sheetId());
         long total = 0;
         boolean kept = false;
         int counted = 0;
@@ -32,7 +34,7 @@ public class TakeStatement {
                 continue;
             }
             Long live = Rate.inForce(rates, person.grade(), c.date())
-                    .map(r -> Claim.dueCents(c.amountCents(), r.basisPoints())).orElse(null);
+                    .map(r -> Claim.liveDueCents(c.amountCents(), r.basisPoints(), floor)).orElse(null);
             Long figure = c.figure(live);
             if (c.keepsFigure()) kept = true;
             total += figure == null ? 0 : figure;
