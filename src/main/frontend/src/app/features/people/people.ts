@@ -482,6 +482,16 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
                 <button type="button" data-testid="person-merge" (click)="merge(p, mergeInto.value)">
                   Merge<span class="visually-hidden"> {{ p.name }}</span>
                 </button>
+                <label [for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
+                <input
+                  #transferTo
+                  [id]="'person-transfer-to-' + p.id"
+                  data-testid="person-transfer-to"
+                  (input)="clearRowError(p.id)"
+                />
+                <button type="button" data-testid="person-transfer" (click)="transfer(p, transferTo.value)">
+                  Transfer<span class="visually-hidden"> {{ p.name }}</span>
+                </button>
               </td>
               <td>
                 <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)">
@@ -589,6 +599,14 @@ export class People {
   /** This sheet's figures as shown here plus those of its descendants (none: its own alone). */
   protected readonly consolidatedFigures = computed(() => {
     const d = this.descendants();
+    // shown as of a date, the sheet's own part is still its figures as it stands now
+    if (d && this.session.asOf()) {
+      return {
+        people: d.ownPeopleCount + d.peopleCount,
+        due: formatCents(toCents(d.ownDueTotal) + toCents(d.dueTotal)),
+        overdue: formatCents(toCents(d.ownOverdueTotal) + toCents(d.overdueTotal)),
+      };
+    }
     return {
       people: this.people().length + (d?.peopleCount ?? 0),
       due: formatCents(toCents(this.dueTotal()) + (d ? toCents(d.dueTotal) : 0)),
@@ -1210,6 +1228,40 @@ export class People {
       },
       error: (e: unknown) => {
         this.merging.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        this.rowError.set({ id: p.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** People whose transfer is waiting for its answer: a second press is ignored until it comes. */
+  private readonly transferring = new Set<number>();
+
+  /** Transfer a person to another sheet by id (a steward only): their row goes, the sheet is read again. */
+  protected transfer(p: Person, toSheet: string): void {
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const to = toSheet.trim();
+    if (!to) {
+      this.rowError.set({ id: p.id, text: 'Enter the id of the sheet to transfer to.' });
+      return;
+    }
+    if (this.transferring.has(p.id)) return;
+    this.transferring.add(p.id);
+    this.api.transfer(sheet, p.id, to).subscribe({
+      next: () => {
+        this.transferring.delete(p.id);
+        if (this.session.sheetId() !== sheet) return;
+        // the row goes when the sheet is read again, together with everyone's links to them
+        this.reload(sheet);
+      },
+      error: (e: unknown) => {
+        this.transferring.delete(p.id);
         if (this.session.sheetId() !== sheet) return;
         this.rowError.set({ id: p.id, text: errorText(e) });
       },

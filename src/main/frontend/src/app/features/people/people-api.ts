@@ -45,6 +45,10 @@ export interface Consolidated {
   dueTotal: string;
   /** Their overdue-totals added up (two decimals). */
   overdueTotal: string;
+  /** The sheet's own figures as it stands now (never as of a date). */
+  ownPeopleCount: number;
+  ownDueTotal: string;
+  ownOverdueTotal: string;
 }
 
 /** A statement taken: the person as stored now and their claims (newest first) as it bound them. */
@@ -159,6 +163,11 @@ export class PeopleApi {
   /** Merge the person into another on the sheet (a steward only): they leave the sheet. */
   merge(sheetId: string, id: number, intoId: number): Observable<Person> {
     return this.http.post<Person>(`${this.base(sheetId)}/${id}/merge`, { intoId });
+  }
+
+  /** Transfer the person to another sheet by id (a steward only): they leave this sheet. */
+  transfer(sheetId: string, id: number, toSheet: string): Observable<Person> {
+    return this.http.post<Person>(`${this.base(sheetId)}/${id}/transfer`, { toSheet });
   }
 
   /** A DRAFT claim of the amount, dated the sheet's today, for the named person (added with grade A if new). */

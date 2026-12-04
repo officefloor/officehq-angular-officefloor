@@ -927,6 +927,91 @@ public class ClaimStore {
         return new Split(withLog(sheetId, claim), find(sheetId, id), find(sheetId, newId));
     }
 
+    /**
+     * Transfer every claim of a person on the sheet to a person on another sheet, then remove them (with their
+     * logs, comments, void reasons and locks) from this sheet. Each keeps its status, dates, note, frozen figure,
+     * tags, proofs and log, listed in the same order; any figure a statement bound it to is lost, its reference
+     * and settle batch are not carried. Each that had a number takes the next number of the other sheet, in the
+     * order they were opened (by the sheet's today when each was opened, then by the order they were added); a
+     * correction or split naming a number carried with them names its new number.
+     */
+    public void transfer(String sheetId, long personId, String toSheet, long toPersonId) {
+        record Moving(long id, String number, java.time.LocalDate dueBy, java.time.LocalDate openedOn, String tags) {
+        }
+        List<Moving> moving = jdbc.query("SELECT c.id, c.number, c.due_by, (SELECT MIN(l.log_date) FROM claim_log l"
+                + " WHERE l.sheet_id = c.sheet_id AND l.claim_id = c.id AND l.status = ?), c.claim_date, c.tags"
+                + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.listed, c.id",
+                (rs, i) -> new Moving(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
+                        (rs.getDate(4) != null ? rs.getDate(4) : rs.getDate(5)).toLocalDate(), rs.getString(6)),
+                ClaimStatus.OPEN, sheetId, personId);
+        // numbers on the other sheet, in the order the claims were opened, then added
+        java.util.Map<String, String> numbers = new java.util.HashMap<>();
+        java.util.Map<Long, String> numberOf = new java.util.HashMap<>();
+        moving.stream().filter(m -> m.number() != null)
+                .sorted(java.util.Comparator.comparing(Moving::openedOn).thenComparingLong(Moving::id))
+                .forEach(m -> {
+                    String next = nextNumber(toSheet, m.dueBy());
+                    numbers.put(m.number(), next);
+                    numberOf.put(m.id(), next);
+                });
+        for (Moving m : moving) {
+            GeneratedKeyHolder keys = new GeneratedKeyHolder();
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, number, settled_due,"
+                                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from,"
+                                + " late_entry, reminded_on, ext_ref, tags, edited_by, settle_batch, due_terms)"
+                                + " SELECT ?, ?, amount, claim_date, note, status, ?, settled_due, opened_by, FALSE, NULL,"
+                                + " corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, NULL,"
+                                + " tags, edited_by, NULL, due_terms FROM claim WHERE id = ? AND sheet_id = ?",
+                        new String[] { "ID" });
+                ps.setString(1, toSheet);
+                ps.setLong(2, toPersonId);
+                ps.setString(3, numberOf.get(m.id()));
+                ps.setLong(4, m.id());
+                ps.setString(5, sheetId);
+                return ps;
+            }, keys);
+            long newId = keys.getKey().longValue();
+            // a correction or split naming a number that moved with them names its new number
+            List<String[]> refs = jdbc.query("SELECT corrects, split_from FROM claim WHERE id = ?",
+                    (rs, i) -> new String[] { rs.getString(1), rs.getString(2) }, newId);
+            if (!refs.isEmpty()) {
+                String corrects = refs.get(0)[0];
+                String splitFrom = refs.get(0)[1];
+                jdbc.update("UPDATE claim SET corrects = ?, split_from = ? WHERE id = ?",
+                        corrects == null ? null : numbers.getOrDefault(corrects, corrects),
+                        splitFrom == null ? null : numbers.getOrDefault(splitFrom, splitFrom), newId);
+            }
+            for (Object[] line : jdbc.query("SELECT status, by_user, log_date, due FROM claim_log"
+                    + " WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                    (rs, i) -> new Object[] { rs.getString(1), rs.getString(2), rs.getDate(3), rs.getString(4) },
+                    sheetId, m.id())) {
+                jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?, ?)",
+                        toSheet, newId, line[0], line[1], line[2], line[3]);
+            }
+            for (Object[] line : jdbc.query("SELECT by_user, comment_date, text FROM claim_comment"
+                    + " WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                    (rs, i) -> new Object[] { rs.getString(1), rs.getDate(2), rs.getString(3) }, sheetId, m.id())) {
+                jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)",
+                        toSheet, newId, line[0], line[1], line[2]);
+            }
+            jdbc.update("INSERT INTO claim_void_reason (sheet_id, claim_id, reason) SELECT ?, ?, reason"
+                    + " FROM claim_void_reason WHERE sheet_id = ? AND claim_id = ?", toSheet, newId, sheetId, m.id());
+            if (m.tags() != null && !m.tags().isEmpty()) {
+                markTagsUsed(toSheet, java.util.Arrays.stream(m.tags().split(",")).map(String::trim)
+                        .filter(t -> !t.isEmpty()).toList());
+            }
+        }
+        for (Moving m : moving) {
+            jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
+            jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
+            jdbc.update("DELETE FROM claim_void_reason WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
+            jdbc.update("DELETE FROM claim_lock WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
+        }
+        jdbc.update("DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", sheetId, personId);
+    }
+
     /** Record the tags as used on the sheet: every tag ever used is kept. */
     private void markTagsUsed(String sheetId, List<String> tags) {
         for (String tag : tags) {

@@ -462,6 +462,96 @@ public class PersonStore {
         return find(sheetId, t);
     }
 
+    static final String TRANSFER_NAME_TAKEN = "%s is already a name or alias on the sheet %s.";
+    static final String TRANSFER_CONTACT_TAKEN = "The contact %s is already in use on the sheet %s.";
+
+    /** Refuse a transfer of the person to the sheet when their name, an alias or their contact is already on it. */
+    public void refuseTransferClash(String toSheet, Person person) throws InvalidSheetRequestException {
+        List<String> names = new java.util.ArrayList<>();
+        names.add(person.name());
+        names.addAll(person.aliases());
+        for (String name : names) {
+            String key = nameKey(name);
+            Integer n = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = ?)"
+                    + " + (SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = ?)", Integer.class,
+                    toSheet, key, toSheet, key);
+            if (n != null && n > 0) {
+                throw new InvalidSheetRequestException(String.format(TRANSFER_NAME_TAKEN, name, toSheet));
+            }
+        }
+        if (person.contact() != null) {
+            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ?",
+                    Integer.class, toSheet, person.contact());
+            if (n != null && n > 0) {
+                throw new InvalidSheetRequestException(String.format(TRANSFER_CONTACT_TAKEN, person.contact(), toSheet));
+            }
+        }
+    }
+
+    /**
+     * Transfer a person to another sheet: they arrive there with every grade they were given (and its
+     * from-date), their terms, contact and aliases, and their claims (see
+     * {@link net.officefloor.hq.app.claim.ClaimStore#transfer}); no statements (the count starts at 0), holds,
+     * patrons, pools or watches go with them. They then leave this sheet entirely: their claims, patron links
+     * (either way), pool memberships, closed periods' fixed totals, statements, holds, watches, grades and
+     * aliases are dropped. Answers with the person as they now are on the other sheet.
+     */
+    public Person transfer(String sheetId, Person person, String toSheet,
+            net.officefloor.hq.app.claim.ClaimStore claims) throws InvalidSheetRequestException {
+        long f = person.id();
+        java.sql.Date addedOn = java.sql.Date.valueOf(sheets.today(toSheet));
+        // the grade column holds the first grade they were given, as an add stores it
+        List<GradeFrom> grades = gradesOf(sheetId, f);
+        String firstGrade = grades.isEmpty() ? person.grade() : grades.get(0).grade();
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        try {
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        "INSERT INTO person (sheet_id, name, name_key, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        Statement.RETURN_GENERATED_KEYS);
+                ps.setString(1, toSheet);
+                ps.setString(2, person.name());
+                ps.setString(3, nameKey(person.name()));
+                ps.setString(4, firstGrade);
+                ps.setObject(5, person.terms(), java.sql.Types.INTEGER);
+                ps.setDate(6, addedOn);
+                ps.setString(7, person.contact());
+                return ps;
+            }, keys);
+        } catch (DuplicateKeyException e) {
+            throw duplicate(e);
+        }
+        long t = keys.getKey().longValue();
+        for (GradeFrom g : grades) {
+            java.sql.Date from = g.from() == null ? null : java.sql.Date.valueOf(g.from());
+            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)",
+                    toSheet, t, g.grade(), from);
+            jdbc.update("INSERT INTO person_grade_history (sheet_id, person_id, grade, from_date, made_on) VALUES (?, ?, ?, ?, ?)",
+                    toSheet, t, g.grade(), from, addedOn);
+        }
+        for (String alias : aliasesOf(sheetId, f)) {
+            try {
+                jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, alias_key) VALUES (?, ?, ?, ?)",
+                        toSheet, t, alias, nameKey(alias));
+            } catch (DuplicateKeyException e) {
+                throw new InvalidSheetRequestException(String.format(TRANSFER_NAME_TAKEN, alias, toSheet));
+            }
+        }
+        claims.transfer(sheetId, f, toSheet, t);
+        // the person leaves this sheet entirely
+        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, f, f);
+        jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person_grade_history WHERE sheet_id = ? AND person_id = ?", sheetId, f);
+        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
+        return find(toSheet, t);
+    }
+
     private void insertPatron(String sheetId, long personId, long patronId) {
         jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id) SELECT ?, ?, ? FROM DUAL"
                 + " WHERE NOT EXISTS (SELECT 1 FROM person_patron WHERE person_id = ? AND patron_id = ?)",

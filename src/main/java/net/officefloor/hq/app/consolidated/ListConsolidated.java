@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * GET /api/sheets/{sheetId}/consolidated: the figures of the sheet's descendants (the sheets naming it as
- * their parent, and theirs in turn), each sheet's taken as that sheet shows it now. The screen adds its own.
+ * their parent, and theirs in turn), each sheet's taken as that sheet shows it now, and the sheet's own figures
+ * as it stands now. The screen adds its own (the ones here while it shows the sheet as of a date).
  */
 public class ListConsolidated {
     public void list(@PathVariable("sheetId") String sheetId, SettingsStore settings, Rollup rollup,
@@ -43,6 +44,9 @@ public class ListConsolidated {
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
             }
         }
-        response.send(new Consolidated(people, due.toPlainString(), overdue.toPlainString()));
+        // the sheet's own figures as it stands now: a consolidated view is never as of a date
+        Rollup.Snapshot own = rollup.snapshot(sheet);
+        response.send(new Consolidated(people, due.toPlainString(), overdue.toPlainString(), own.people().size(),
+                own.dueTotal(), own.overdueTotal()));
     }
 }
