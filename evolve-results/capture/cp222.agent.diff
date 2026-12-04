@@ -1,0 +1,145 @@
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+index 3bdd63623..3ada7c532 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+@@ -1,9 +1,6 @@
+ package net.officefloor.hq.app.consolidated;
+ 
+ import java.math.BigDecimal;
+-import java.util.ArrayDeque;
+-import java.util.Deque;
+-import java.util.LinkedHashSet;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+@@ -11,7 +8,6 @@ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimStore;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonStore;
+-import java.util.Set;
+ import net.officefloor.hq.app.asof.AsOfHistory;
+ import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.settings.SettingsStore;
+@@ -35,32 +31,11 @@ public class ListConsolidated {
+             throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         // the tree as it is now (the parent links are kept outside the sheets' history)
+-        List<String> tree = descendants(settings, sheet);
++        List<String> tree = SheetTree.descendants(settings, sheet);
+         // shown as of a date: every sheet of the tree as it stood at the end of that day, that date its today
+         response.send(history.readTree(sheet, tree, asOf, () -> figures(rollup, personStore, claimStore, sheet, tree)));
+     }
+ 
+-    private static List<String> descendants(SettingsStore settings, String sheet) {
+-        Set<String> seen = new LinkedHashSet<>();
+-        seen.add(sheet);
+-        Deque<String> todo = new ArrayDeque<>();
+-        todo.add(sheet);
+-        java.util.List<String> found = new java.util.ArrayList<>();
+-        while (!todo.isEmpty()) {
+-            String at = todo.poll();
+-            List<String> children = settings.jdbc().queryForList(
+-                    "SELECT id FROM sheet WHERE parent = ? ORDER BY id", String.class, at);
+-            for (String child : children) {
+-                if (!seen.add(child)) {
+-                    continue;
+-                }
+-                todo.add(child);
+-                found.add(child);
+-            }
+-        }
+-        return found;
+-    }
+-
+     private static Consolidated figures(Rollup rollup, PersonStore personStore, ClaimStore claimStore,
+             String sheet, List<String> tree) {
+         Map<String, BigDecimal> byGrade = new LinkedHashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/SheetTree.java b/src/main/java/net/officefloor/hq/app/consolidated/SheetTree.java
+new file mode 100644
+index 000000000..1ff5acf85
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/consolidated/SheetTree.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.consolidated;
++
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Deque;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.hq.app.settings.SettingsStore;
++
++/** The tree of sheets below a sheet, by their parent links (kept outside the sheets' history). */
++public final class SheetTree {
++    private SheetTree() {
++    }
++
++    /** The sheet's descendants: the sheets naming it as their parent, and theirs in turn. */
++    public static List<String> descendants(SettingsStore settings, String sheet) {
++        Set<String> seen = new LinkedHashSet<>();
++        seen.add(sheet);
++        Deque<String> todo = new ArrayDeque<>();
++        todo.add(sheet);
++        List<String> found = new ArrayList<>();
++        while (!todo.isEmpty()) {
++            String at = todo.poll();
++            List<String> children = settings.jdbc().queryForList(
++                    "SELECT id FROM sheet WHERE parent = ? ORDER BY id", String.class, at);
++            for (String child : children) {
++                if (!seen.add(child)) {
++                    continue;
++                }
++                todo.add(child);
++                found.add(child);
++            }
++        }
++        return found;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java b/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
+index 48a4c87b0..51249ca26 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/LoadDashboard.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.rollup;
+ 
+ import net.officefloor.hq.app.SignedInUser;
+ import net.officefloor.hq.app.asof.AsOfHistory;
++import net.officefloor.hq.app.consolidated.SheetTree;
+ import net.officefloor.hq.app.settings.SettingsStore;
+ import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * GET /api/sheets/{sheetId}/dashboard: the steward's dashboard counts for the signed-in user; every count
++ * taken over the sheet and all its descendants (each counted as that sheet shows it); every count
+  * null when the user's role (as it stood on the as-of date, when one is given) is not steward.
+  */
+ public class LoadDashboard {
+@@ -23,12 +25,23 @@ public class LoadDashboard {
+             Rollup rollup, ObjectResponse<DashboardResponse> response) throws InvalidSheetRequestException {
+         String sheet = SheetIds.check(sheetId);
+         String name = SignedInUser.name(user);
+-        response.send(history.read(sheet, asOf, () -> {
++        // the tree as it is now (the parent links are kept outside the sheets' history)
++        java.util.List<String> tree = SheetTree.descendants(settings, sheet);
++        response.send(history.readTree(sheet, tree, asOf, () -> {
+             if (!SettingsStore.STEWARD.equals(settings.role(sheet, name))) {
+                 return new DashboardResponse(null, null, null);
+             }
+             Rollup.Dashboard d = rollup.dashboard(sheet);
+-            return new DashboardResponse(d.pending(), d.review(), d.overdue());
++            int pending = d.pending();
++            int review = d.review();
++            int overdue = d.overdue();
++            for (String child : tree) {
++                Rollup.Dashboard c = rollup.dashboard(child);
++                pending += c.pending();
++                review += c.review();
++                overdue += c.overdue();
++            }
++            return new DashboardResponse(pending, review, overdue);
+         }));
+     }
+ }
