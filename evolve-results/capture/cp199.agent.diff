@@ -1,0 +1,306 @@
+diff --git a/src/main/frontend/src/app/features/people/people-api.ts b/src/main/frontend/src/app/features/people/people-api.ts
+index 921b3c09e..4597e9e79 100644
+--- a/src/main/frontend/src/app/features/people/people-api.ts
++++ b/src/main/frontend/src/app/features/people/people-api.ts
+@@ -54,6 +54,8 @@ export interface Person {
+   /** A steward's flag: its reason (null: none) and until-date (yyyy-mm-dd), in force while the sheet's today is on or before it. */
+   flagReason?: string | null;
+   flagUntil?: string | null;
++  /** The user who may approve or reject their PENDING claims as a steward may (null: none). */
++  approver?: string | null;
+ }
+ 
+ /** A past retirement: retired from a date, unretired on a later date (yyyy-mm-dd). */
+@@ -191,6 +193,11 @@ export class PeopleApi {
+     return this.http.post<Person>(`${this.base(sheetId)}/${id}/hold`, { from, to });
+   }
+ 
++  /** Set the person's approver (blank: none). */
++  setApprover(sheetId: string, id: number, user: string): Observable<Person> {
++    return this.http.put<Person>(`${this.base(sheetId)}/${id}/approver`, { user });
++  }
++
+   /** Flag a person (stewards only) with a reason until a date (blank: the sheet's today). */
+   flag(sheetId: string, id: number, reason: string, until: string): Observable<Person> {
+     return this.http.post<Person>(`${this.base(sheetId)}/${id}/flag`, { reason, until });
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e569f6652..696614e75 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -688,6 +688,17 @@ type SortKey = (typeof SORT_KEYS)[number];
+                 <button type="button" data-testid="person-flag" (click)="flag(p, flagReason.value, flagUntil.value)">
+                   Flag<span class="visually-hidden"> {{ p.name }}</span>
+                 </button>
++                <p>Approver: <span data-testid="person-approver">{{ p.approver ?? '' }}</span></p>
++                <label [for]="'person-approver-input-' + p.id">Approver (user name)</label>
++                <input
++                  #approverInput
++                  [id]="'person-approver-input-' + p.id"
++                  data-testid="person-approver-input"
++                  (input)="clearRowError(p.id)"
++                />
++                <button type="button" data-testid="person-approver-save" (click)="setApprover(p, approverInput.value)">
++                  Set approver<span class="visually-hidden"> of {{ p.name }}</span>
++                </button>
+               </td>
+               <td>
+                 @if (shows('patrons')) {
+@@ -2126,6 +2137,34 @@ export class People {
+     });
+   }
+ 
++  private readonly settingApprover = new Set<number>();
++
++  /** Set the user who may approve or reject the person's PENDING claims (blank: none). */
++  protected setApprover(p: Person, user: string): void {
++    this.rowError.set(null);
++    this.patronError.set(null);
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.rowError.set({ id: p.id, text: 'Load a sheet first.' });
++      return;
++    }
++    if (this.settingApprover.has(p.id)) return;
++    this.settingApprover.add(p.id);
++    this.api.setApprover(sheet, p.id, user.trim()).subscribe({
++      next: (person) => {
++        this.settingApprover.delete(p.id);
++        if (this.session.sheetId() !== sheet) return;
++        this.people.update((list) => list.map((x) => (x.id === person.id ? person : x)));
++        if (this.editingId() === person.id) this.editingVersion = person.version;
++      },
++      error: (e: unknown) => {
++        this.settingApprover.delete(p.id);
++        if (this.session.sheetId() !== sheet) return;
++        this.rowError.set({ id: p.id, text: errorText(e) });
++      },
++    });
++  }
++
+   protected addHold(p: Person, from: string, to: string): void {
+     this.rowError.set(null);
+     this.patronError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index ed69d258a..9c9618df7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -138,6 +138,13 @@ public class ClaimStore {
+         return changeStatus(sheetId, id, ClaimStatus.transition("settle"), user, false, false, asOf);
+     }
+ 
++    /** Whether the user is the approver of the person (who may approve or reject their PENDING claims). */
++    private boolean isApprover(String sheetId, long personId, String user) {
++        List<String> found = jdbc.query("SELECT approver FROM person WHERE sheet_id = ? AND id = ?",
++                (rs, i) -> rs.getString(1), sheetId, personId);
++        return !found.isEmpty() && found.get(0) != null && found.get(0).equals(user);
++    }
++
+     private Changed changeStatus(String sheetId, long id, ClaimStatus.Transition transition, String user,
+             boolean checkOnly, boolean judgedOnOriginal) throws InvalidSheetRequestException {
+         return changeStatus(sheetId, id, transition, user, checkOnly, judgedOnOriginal, null);
+@@ -166,7 +173,8 @@ public class ClaimStore {
+             throw new InvalidSheetRequestException("Your role (" + settings.role(sheetId, user) + ") may not "
+                     + permitted + " a claim.");
+         }
+-        if ((approving || rejecting) && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))) {
++        if ((approving || rejecting) && !SettingsStore.STEWARD.equals(settings.role(sheetId, user))
++                && !isApprover(sheetId, claim.personId(), user)) {
+             throw new InvalidSheetRequestException(
+                     "Only a steward can " + (approving ? "approve" : "reject") + " a pending claim.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApproverFields.java b/src/main/java/net/officefloor/hq/app/person/ApproverFields.java
+new file mode 100644
+index 000000000..e1e4fbccc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApproverFields.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** An approver once validated: the user name (trimmed; null when blank: no approver). */
++public record ApproverFields(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApproverRequest.java b/src/main/java/net/officefloor/hq/app/person/ApproverRequest.java
+new file mode 100644
+index 000000000..8a9542fab
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApproverRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Body of setting a person's approver: a user name (blank: no approver). */
++public record ApproverRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index f95ba0e7a..68d2df0af 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -19,13 +19,14 @@ package net.officefloor.hq.app.person;
+  * one per statement still standing (a cancelled one is gone), in the order taken,
+  * as "<statement date> <due-total>" (n/a when it had none). flagReason and flagUntil are a steward's flag (null: none):
+  * while the sheet's today is on or before flagUntil (yyyy-mm-dd) only a steward may open a claim of theirs.
++ * approver is the user who may approve or reject their PENDING claims as a steward may (null: none).
+  */
+ public record Person(long id, String name, String grade, long version, long statementCount, String statedTotal,
+         String statementDate, String retiredFrom, boolean held,
+         java.util.List<Long> patronIds, java.util.List<GradeFrom> grades, java.util.List<HoldSpan> holds,
+         Integer terms, String contact, java.util.List<String> aliases, boolean clashing,
+         String origin, java.util.List<RetirementSpan> retirements, String tags,
+-        java.util.List<String> snapshots, java.util.List<String> statements, String flagReason, String flagUntil) {
++        java.util.List<String> snapshots, java.util.List<String> statements, String flagReason, String flagUntil, String approver) {
+ 
+     /** Whether their flag is in force on the sheet's today (yyyy-mm-dd): set, and today is on or before its until-date. */
+     public boolean flaggedOn(String today) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 51c17b9db..aaac9da4b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -25,7 +25,7 @@ public class PersonStore {
+         this.sheets = sheets;
+     }
+ 
+-    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin, tags, flag_reason, flag_until";
++    private static final String COLUMNS = "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin, tags, flag_reason, flag_until, approver";
+ 
+     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+         java.math.BigDecimal total = rs.getBigDecimal(6);
+@@ -36,7 +36,7 @@ public class PersonStore {
+                 date == null ? null : date.toLocalDate().toString(),
+                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
+                 (Integer) rs.getObject(9, Integer.class), rs.getString(10), List.of(), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of(),
+-                rs.getString(13), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString());
++                rs.getString(13), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getString(15));
+     }
+ 
+     /** The sheet the person of this name (compared as names are) on the sheet was transferred from; null: none. */
+@@ -154,7 +154,7 @@ public class PersonStore {
+         return new Person(p.id(), p.name(), p.grade(), p.version(), p.statementCount(), p.statedTotal(),
+                 p.statementDate(), p.retiredFrom(), p.held(), p.patronIds(), p.grades(), p.holds(), terms, p.contact(),
+                 p.aliases(), p.clashing(), p.origin(), p.retirements(), p.tags(), p.snapshots(), p.statements(),
+-                p.flagReason(), p.flagUntil());
++                p.flagReason(), p.flagUntil(), p.approver());
+     }
+ 
+     /** Record a person's terms (null: none) from a date, replacing those recorded from that same date. */
+@@ -228,7 +228,7 @@ public class PersonStore {
+                 p.statedTotal(), p.statementDate(), p.retiredFrom(), !holds.isEmpty(), List.copyOf(patronIds),
+                 List.copyOf(grades), List.copyOf(holds), p.terms(), p.contact(), List.copyOf(aliases), clashing, p.origin(),
+                 List.copyOf(retirements), p.tags(), List.copyOf(snapshots), List.copyOf(statements),
+-                p.flagReason(), p.flagUntil());
++                p.flagReason(), p.flagUntil(), p.approver());
+     }
+ 
+     /** A person's holds, oldest first. */
+@@ -391,6 +391,20 @@ public class PersonStore {
+     }
+ 
+ 
++    /** Set a person's approver (null: none); null when there is no such person. */
++    public Person setApprover(String sheetId, long id, String approver) {
++        int n = jdbc.update("UPDATE person SET approver = ?, version = version + 1 WHERE id = ? AND sheet_id = ?",
++                approver, id, sheetId);
++        return n == 0 ? null : find(sheetId, id);
++    }
++
++    /** A person's approver (null: none, or no such person). */
++    public String approverOf(String sheetId, long id) {
++        List<String> found = jdbc.query("SELECT approver FROM person WHERE sheet_id = ? AND id = ?",
++                (rs, i) -> rs.getString(1), sheetId, id);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
+     public static final String NO_PERSON = "No such person on this sheet.";
+ 
+     static final String CLAIM_IN_PAST_RETIREMENT = "This person was retired from %s to %s: a claim cannot be dated between.";
+diff --git a/src/main/java/net/officefloor/hq/app/person/SetApprover.java b/src/main/java/net/officefloor/hq/app/person/SetApprover.java
+new file mode 100644
+index 000000000..98043e788
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/SetApprover.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.SignedInUser;
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * PUT /api/sheets/{sheetId}/people/{personId}/approver: set the user who may approve or reject the person's
++ * PENDING claims as a steward may (blank: none); audit it and answer with the person.
++ */
++public class SetApprover {
++    public void set(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @Val ApproverFields fields, PersonStore store,
++            @RequestHeader(name = SignedInUser.HEADER, required = false) String user,
++            Audit audit, ObjectResponse<Person> response) throws InvalidSheetRequestException {
++        String sheet = SheetIds.check(sheetId);
++        String by = SignedInUser.name(user);
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
++        }
++        Person changed = store.setApprover(sheet, id, fields.user());
++        if (changed == null) {
++            throw new InvalidSheetRequestException(PersonStore.NO_PERSON);
++        }
++        audit.record("APPROVER_SET sheet=" + sheet + " by=" + by + " name=" + changed.name()
++                + " user=" + (fields.user() == null ? "" : fields.user()));
++        response.send(changed);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateApprover.java b/src/main/java/net/officefloor/hq/app/person/ValidateApprover.java
+new file mode 100644
+index 000000000..fa7d7d544
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateApprover.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.sheet.InvalidSheetRequestException;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validate an approver (a user name of at most 200 characters, without spaces; blank clears it) before anything is written. */
++public class ValidateApprover {
++    public void validate(@RequestBody(required = false) ApproverRequest request, Out<ApproverFields> fields)
++            throws InvalidSheetRequestException {
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.length() > 200) {
++            throw new InvalidSheetRequestException("An approver's name is at most 200 characters.");
++        }
++        if (user.chars().anyMatch(Character::isWhitespace)) {
++            throw new InvalidSheetRequestException("An approver's name cannot contain spaces.");
++        }
++        fields.set(new ApproverFields(user.isEmpty() ? null : user));
++    }
++}
+diff --git a/src/main/resources/db/migration/V91__person_approver.sql b/src/main/resources/db/migration/V91__person_approver.sql
+new file mode 100644
+index 000000000..bb6e6d8c2
+--- /dev/null
++++ b/src/main/resources/db/migration/V91__person_approver.sql
+@@ -0,0 +1,3 @@
++-- A person's approver: a user name who may approve or reject the person's PENDING claims as a steward may
++-- (null: none). The opener and the last editor of a claim still may not approve their own.
++ALTER TABLE person ADD COLUMN approver VARCHAR(200);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/approver.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/approver.PUT.yml
+new file mode 100644
+index 000000000..4cbedaddc
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/approver.PUT.yml
+@@ -0,0 +1,9 @@
++guard:
++  class: net.officefloor.hq.app.settings.RefuseViewer
++  next: validate
++validate:
++  class: net.officefloor.hq.app.person.ValidateApprover
++  next: set
++set:
++  class: net.officefloor.hq.app.person.SetApprover
++  govern: [ transaction ]
