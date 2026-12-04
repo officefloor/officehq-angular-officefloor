@@ -8,7 +8,7 @@ import { PersonClaims } from '../claims/person-claims';
 import { PersonPlans, PlanGenerate } from '../plans/plans';
 import { ClaimSelection } from '../claims/claim-selection';
 import { Rate, RatesApi, gradeOn, withRate } from '../rates/rates-api';
-import { addDays, cappedCents, claimDueCents, personAgedCents, personDueCents, personOverdue, personSplitCents } from '../claims/claim-due';
+import { SharePart, addDays, cappedCents, claimDueCents, personAgedCents, personDueCents, personOverdue, personSplitCents, sharePartsByPerson, withSharePart } from '../claims/claim-due';
 import { Period, PeriodsApi, periodOf, withPeriod } from '../periods/periods-api';
 import { PeriodTotal, Periods } from '../periods/periods';
 import { OpeningImport } from '../periods/opening-import';
@@ -564,6 +564,7 @@ type SortKey = (typeof SORT_KEYS)[number];
                   [personId]="p.id"
                   [personName]="p.name"
                   [claims]="claimsOf(p.id)"
+                  [sharePart]="sharePartOf(p.id)"
                   [grades]="p.grades"
                   [holds]="liveHolds(p)"
                   [retired]="retiredNow(p)"
@@ -945,12 +946,22 @@ export class People {
     const late = this.session.late();
     const cap = this.session.capCents();
     for (const p of this.people()) {
-      const due = cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), cap);
+      const due = cappedCents(withSharePart(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, this.session.today(), floor, late, this.liveHolds(p)), this.shareParts().get(p.id)), cap);
       if (due !== null) figures.push(due);
     }
     return figures;
   });
-  /** Everyone's settled-total and open-total, each simply added up (not trimmed). */
+  /** Each person's net part of shared claims (cents): gained as a holder, less what their own shared claims give away. */
+  protected readonly shareParts = computed(() =>
+    sharePartsByPerson(
+      this.people().map((p) => ({ id: p.id, grades: p.grades, holds: this.liveHolds(p), claims: this.claimsOf(p.id) })),
+      this.rates(), this.session.floorOn(), this.session.late(),
+    ),
+  );
+  protected sharePartOf(id: number): SharePart | undefined {
+    return this.shareParts().get(id);
+  }
+    /** Everyone's settled-total and open-total, each simply added up (not trimmed). */
   protected readonly split = computed(() => {
     let settled = 0;
     let open = 0;
@@ -958,8 +969,9 @@ export class People {
     const late = this.session.late();
     for (const p of this.people()) {
       const s = personSplitCents(this.claimsOf(p.id), this.rates(), p.grades, floor, late, this.liveHolds(p));
-      settled += s.settled;
-      open += s.open;
+      const part = this.shareParts().get(p.id);
+      settled += s.settled + (part?.settled ?? 0);
+      open += s.open + (part?.open ?? 0);
     }
     return { settled: formatCents(settled), open: formatCents(open) };
   });
@@ -1704,7 +1716,7 @@ export class People {
     const today = this.session.today();
     const by = new Map<number, number | null>();
     for (const p of this.people()) {
-      by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, this.liveHolds(p)), cap));
+      by.set(p.id, cappedCents(withSharePart(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, this.liveHolds(p)), this.shareParts().get(p.id)), cap));
     }
     return by;
   });

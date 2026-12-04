@@ -272,3 +272,59 @@ export function personAgedCents(
   }
   return aged;
 }
+
+/** A person's net part of shared claims, in cents: what they gain as a holder less what their own claims give away. */
+export interface SharePart {
+  settled: number;
+  open: number;
+}
+
+/** A holder's part of a claim's due (cents): the due times the share percent (two decimals) divided by 100, rounded half to even. */
+export function sharePartCents(dueCents: number, share: string): number {
+  const bp = Math.round(Number(share) * 100); // the share in hundredths of a percent
+  const n = Math.abs(dueCents) * bp;
+  let q = Math.floor(n / 10_000);
+  const r = n - q * 10_000;
+  if (r > 5_000 || (r === 5_000 && q % 2 !== 0)) q++;
+  return dueCents < 0 ? -q : q;
+}
+
+/** The share parts of the shared claims that count for their own person, by person id. */
+export function sharePartsByPerson(
+  owners: readonly { id: number; grades: readonly GradeFrom[]; holds: readonly HoldSpan[]; claims: readonly Claim[] }[],
+  rates: readonly Rate[],
+  floorOn: FloorOn,
+  late: LateTerms,
+): Map<number, SharePart> {
+  const ids = new Set(owners.map((o) => o.id));
+  const parts = new Map<number, SharePart>();
+  const add = (id: number, settled: boolean, cents: number) => {
+    const p = parts.get(id) ?? { settled: 0, open: 0 };
+    if (settled) p.settled += cents;
+    else p.open += cents;
+    parts.set(id, p);
+  };
+  for (const o of owners) {
+    for (const c of o.claims) {
+      if (!c.shares?.length || !counts(c, heldBy(c, o.holds) || isDeferred(c, late.today))) continue;
+      const due = claimDueCents(c, rates, o.grades, floorOn, late, o.claims);
+      if (due === null) continue;
+      const settled = c.status === 'SETTLED';
+      let given = 0;
+      for (const s of c.shares) {
+        if (!ids.has(s.personId)) continue;
+        const part = sharePartCents(due, s.share);
+        add(s.personId, settled, part);
+        given += part;
+      }
+      add(o.id, settled, -given);
+    }
+  }
+  return parts;
+}
+
+/** A due-total in cents (null: n/a) with a person's share part added; a part makes it a figure. */
+export function withSharePart(total: number | null, part: SharePart | undefined): number | null {
+  if (!part) return total;
+  return (total ?? 0) + part.settled + part.open;
+}

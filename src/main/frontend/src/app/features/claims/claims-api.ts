@@ -59,6 +59,14 @@ export interface Claim {
   held?: boolean;
   /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
   batch?: number | null;
+  /** The people the claim is shared with and their share percents (two decimals), in the order added. */
+  shares?: ClaimShare[];
+}
+
+/** A holder of a share of a claim: the person's id and their share percent (two decimals). */
+export interface ClaimShare {
+  personId: number;
+  share: string;
 }
 
 /** A claim's tags, sorted (none when it has none). */
@@ -374,6 +382,11 @@ export class ClaimsApi {
   /** Comment on a claim (in any status), kept with the signed-in user and the sheet's today. */
   addComment(sheetId: string, id: number, text: string): Observable<Claim> {
     return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/comments`, { text });
+  }
+
+  /** Share a claim with another person on the sheet at a share percent (two decimals). */
+  shareClaim(sheetId: string, id: number, personId: string, share: string): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/shares`, { personId, share });
   }
 
   /** Change a claim's status; a reject carries its reason. */

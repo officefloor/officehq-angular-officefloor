@@ -178,6 +178,14 @@ public class SheetCloner {
                         + " ORDER BY id", to, id, from, old);
                 jdbc.update("INSERT INTO claim_void_reason (sheet_id, claim_id, reason) SELECT ?, ?, reason"
                         + " FROM claim_void_reason WHERE sheet_id = ? AND claim_id = ?", to, id, from, old);
+                for (Object[] share : jdbc.query("SELECT person_id, share FROM claim_share WHERE sheet_id = ? AND claim_id = ?"
+                        + " ORDER BY id", (rs, i) -> new Object[] { rs.getLong(1), rs.getBigDecimal(2) }, from, old)) {
+                    Long holder = people.get((Long) share[0]);
+                    if (holder != null) {
+                        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)",
+                                to, id, holder, share[1]);
+                    }
+                }
                 jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit)"
                         + " SELECT ?, ?, label, qty, unit FROM claim_line WHERE sheet_id = ? AND claim_id = ?"
                         + " ORDER BY id", to, id, from, old);

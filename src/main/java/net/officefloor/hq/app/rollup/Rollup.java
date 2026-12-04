@@ -184,7 +184,9 @@ public class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dueFigures = new java.util.ArrayList<>();
         List<BigDecimal> overdueFigures = new java.util.ArrayList<>();
-        for (Person p : people.list(sheetId)) {
+        List<Person> everyone = people.list(sheetId);
+        Map<Long, BigDecimal> parts = shareParts(ctx, everyone);
+        for (Person p : everyone) {
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
@@ -221,6 +223,12 @@ public class Rollup {
                     }
                 }
             }
+            // a share's part moves from the claim's own person to its holder
+            BigDecimal part = parts.get(p.id());
+            if (part != null) {
+                due = due.add(part);
+                anyFigure = true;
+            }
             // n/a when the grade in force today has no rate today and no counted claim has a figure
             boolean na = !anyFigure && rateOn(rateList, p.grade(), today) == null;
             due = SettingsStore.capped(due, cap); // a due-total is at most the cap
@@ -234,6 +242,46 @@ public class Rollup {
         }
         return new Snapshot(figures, text(claimedTotal), text(trimmedSum(dueFigures)),
                 text(trimmedSum(overdueFigures)));
+    }
+
+    /**
+     * The parts of the shared claims that count, by person: each holder gains the claim's due times their
+     * share divided by 100 (rounded half to even), and the claim's own person loses the holders' parts. A
+     * person with no part in any counted shared claim with a figure is left out.
+     */
+    private Map<Long, BigDecimal> shareParts(Context ctx, List<Person> everyone) {
+        Map<Long, Person> byId = new java.util.HashMap<>();
+        for (Person p : everyone) {
+            byId.put(p.id(), p);
+        }
+        Map<Long, BigDecimal> parts = new java.util.HashMap<>();
+        for (Claim c : ctx.claimList) {
+            Person owner = byId.get(c.personId());
+            if (c.shares().isEmpty() || owner == null || !ClaimStatus.counts(c, owner, ctx.today)) {
+                continue;
+            }
+            BigDecimal figure = ctx.due(c, GradeFrom.on(owner.grades(), c.date()), ctx.ratesOf(c));
+            if (figure == null) {
+                continue;
+            }
+            BigDecimal given = BigDecimal.ZERO.setScale(2);
+            for (net.officefloor.hq.app.claim.ClaimShare s : c.shares()) {
+                if (!byId.containsKey(s.personId())) {
+                    continue;
+                }
+                BigDecimal part = partOf(figure, s.share());
+                parts.merge(s.personId(), part, BigDecimal::add);
+                given = given.add(part);
+            }
+            parts.merge(owner.id(), given.negate(), BigDecimal::add);
+        }
+        return parts;
+    }
+
+    /** A holder's part of a claim's due: the due times the share divided by 100, rounded half to even. */
+    public static BigDecimal partOf(BigDecimal due, String share) {
+        return due.setScale(2, RoundingMode.HALF_EVEN).multiply(new BigDecimal(share))
+                .divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN);
     }
 
     /** A steward's dashboard: how many PENDING and REVIEW claims, and how many counted claims are overdue. */

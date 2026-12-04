@@ -74,7 +74,14 @@ public class ClaimStore {
                     lines.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
                             .add(rs.getString(2) + " " + rs.getInt(3) + " x " + rs.getBigDecimal(4).setScale(2).toPlainString());
                 }, sheetId);
+        java.util.Map<Long, List<ClaimShare>> shares = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, person_id, share FROM claim_share WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    shares.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(new ClaimShare(rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString()));
+                }, sheetId);
         return claims.stream().map(c -> c.withLog(List.copyOf(logs.getOrDefault(c.id(), List.of())))
+                .withShares(List.copyOf(shares.getOrDefault(c.id(), List.of())))
                 .withComments(List.copyOf(comments.getOrDefault(c.id(), List.of())))
                 .withLines(List.copyOf(lines.getOrDefault(c.id(), List.of())))).toList();
     }
@@ -563,6 +570,48 @@ public class ClaimStore {
         if (n != 1) {
             throw new InvalidSheetRequestException("This claim's late charge cannot be waived.");
         }
+        return find(sheetId, id);
+    }
+
+    /**
+     * Share a claim with another person on the sheet: they hold the given percent (two decimals, more than
+     * 0.00) of its due. Refused (nothing written) when there is no such claim, it is SETTLED, VOID or DELETED,
+     * the person is the claim's own, already holds a share of it, or the shares would total more than 100.00.
+     * Answers with the claim now.
+     */
+    public Claim share(String sheetId, long id, long personId, java.math.BigDecimal share)
+            throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        if (ClaimStatus.SETTLED.equals(claim.status()) || ClaimStatus.VOID.equals(claim.status())
+                || ClaimStatus.DELETED.equals(claim.status())) {
+            throw new InvalidSheetRequestException("A settled, void or deleted claim cannot be shared.");
+        }
+        if (claim.personId() == personId) {
+            throw new InvalidSheetRequestException("A claim cannot be shared with its own person.");
+        }
+        List<java.math.BigDecimal> held = jdbc.query(
+                "SELECT share FROM claim_share WHERE sheet_id = ? AND claim_id = ?", (rs, i) -> rs.getBigDecimal(1),
+                sheetId, id);
+        Integer already = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM claim_share WHERE sheet_id = ? AND claim_id = ? AND person_id = ?",
+                Integer.class, sheetId, id, personId);
+        if (already != null && already > 0) {
+            throw new InvalidSheetRequestException("That person already holds a share of this claim.");
+        }
+        java.math.BigDecimal total = share;
+        for (java.math.BigDecimal h : held) {
+            total = total.add(h);
+        }
+        if (total.compareTo(new java.math.BigDecimal("100.00")) > 0) {
+            throw new InvalidSheetRequestException("A claim's shares cannot total more than 100.00.");
+        }
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)",
+                sheetId, id, personId, share);
         return find(sheetId, id);
     }
 
@@ -1262,6 +1311,7 @@ public class ClaimStore {
         for (Moving m : moving) {
             jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
             jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
+            jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
             jdbc.update("DELETE FROM claim_line WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
             jdbc.update("DELETE FROM claim_void_reason WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
             jdbc.update("DELETE FROM claim_lock WHERE sheet_id = ? AND claim_id = ?", sheetId, m.id());
@@ -1285,6 +1335,7 @@ public class ClaimStore {
     public void clear() {
         jdbc.update("DELETE FROM claim_log");
         jdbc.update("DELETE FROM claim_comment");
+        jdbc.update("DELETE FROM claim_share");
         jdbc.update("DELETE FROM claim_line");
         jdbc.update("DELETE FROM claim");
         jdbc.update("DELETE FROM claim_tag_used");

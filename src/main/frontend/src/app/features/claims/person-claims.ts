@@ -7,7 +7,7 @@ import { Period, periodOf } from '../periods/periods-api';
 import { ClaimSelection } from './claim-selection';
 import { VoidReasons } from '../void-reasons/void-reasons-api';
 import { ClaimTemplates } from '../templates/templates-api';
-import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personScore, personSplitCents } from './claim-due';
+import { SharePart, cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, personDueCents, personOverdue, personScore, personSplitCents, withSharePart } from './claim-due';
 
 // One person's claims, newest first, with one form to add a claim or edit one of them.
 @Component({
@@ -134,6 +134,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Due by: <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
             <span>Overdue: <span data-testid="claim-overdue">{{ overdueOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Held: <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
+            <span>Shared with: <span data-testid="claim-shares">{{ sharesOf(c) }}</span></span>
             <span>Waived: <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
             <span>Review late: <span data-testid="claim-review-late">{{ reviewLateOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
@@ -333,6 +334,28 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')">
               Reject<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
+            <label [for]="'claim-share-select-' + c.id">Share with</label>
+            <select
+              [id]="'claim-share-select-' + c.id"
+              data-testid="claim-share-select"
+              (change)="setShareWith(c.id, asValue($event))"
+            >
+              <option value="" [selected]="!shareWith()[c.id]">Choose a person</option>
+              @for (o of people(); track o.id) {
+                <option [value]="o.id" [selected]="shareWith()[c.id] === '' + o.id">{{ o.name }}</option>
+              }
+            </select>
+            <label [for]="'claim-share-pct-' + c.id">Share percent</label>
+            <input
+              [id]="'claim-share-pct-' + c.id"
+              data-testid="claim-share-pct"
+              inputmode="decimal"
+              [value]="sharePcts()[c.id] ?? ''"
+              (input)="setSharePct(c.id, asValue($event))"
+            />
+            <button type="button" data-testid="claim-share-add" (click)="share(c)">
+              Share<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select
               [id]="'claim-reassign-to-' + c.id"
@@ -398,6 +421,8 @@ export class PersonClaims implements OnInit {
   readonly retired = input(false);
   /** Everyone on the sheet: a claim can be moved to any of them but its own person. */
   readonly people = input<readonly { id: number; name: string }[]>([]);
+  /** The person's net part of shared claims (cents): gained as a holder, less what their own shared claims give away. */
+  readonly sharePart = input<SharePart | undefined>(undefined);
   /** The ids of the claims whose editor the signed-in user held open when the sheet was loaded: the editor of this person's one reopens. */
   readonly locked = input<readonly number[]>([]);
   /** A claim the form added or changed. */
@@ -438,6 +463,10 @@ export class PersonClaims implements OnInit {
   protected readonly settlePartAmounts = signal<Record<number, string>>({});
   /** The person each claim is to be moved to (a person id), by claim id. */
   protected readonly reassignTo = signal<Record<number, string>>({});
+  /** The person chosen to share each claim with (a person id), by claim id. */
+  protected readonly shareWith = signal<Record<number, string>>({});
+  /** The share percent typed for each claim, by claim id. */
+  protected readonly sharePcts = signal<Record<number, string>>({});
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
   /** The sheet's today the editor was last seen under: a change of today releases every lock, so the editor closes. */
   private seenToday: string | null = null;
@@ -464,8 +493,8 @@ export class PersonClaims implements OnInit {
 
   /** The sum of the counted claims' rounded figures before the cap (null: n/a when the grade has no rate today and nothing is frozen). */
   private readonly uncappedCents = computed(() =>
-    personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), this.session.floorOn(),
-      this.session.late(), this.holds()),
+    withSharePart(personDueCents(this.claims(), this.rates(), this.grades(), this.session.today(), this.session.floorOn(),
+      this.session.late(), this.holds()), this.sharePart()),
   );
   /** The due-total: the sum, at most the cap. */
   protected readonly dueTotal = computed(() => showDue(cappedCents(this.uncappedCents(), this.session.capCents())));
@@ -476,8 +505,8 @@ export class PersonClaims implements OnInit {
   private readonly splitCents = computed(() => personSplitCents(
     this.claims(), this.rates(), this.grades(), this.session.floorOn(), this.session.late(), this.holds(),
   ));
-  protected readonly settledTotal = computed(() => formatCents(this.splitCents().settled));
-  protected readonly openTotal = computed(() => formatCents(this.splitCents().open));
+  protected readonly settledTotal = computed(() => formatCents(this.splitCents().settled + (this.sharePart()?.settled ?? 0)));
+  protected readonly openTotal = computed(() => formatCents(this.splitCents().open + (this.sharePart()?.open ?? 0)));
 
   /** This person's overdue claims that count: how many, and their dues in cents. */
   protected readonly overdue = computed(() => personOverdue(
@@ -790,6 +819,48 @@ export class PersonClaims implements OnInit {
           const { [c.id]: _, ...rest } = d;
           return rest;
         });
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** The claim's holders as `<name> <share>`, comma and space separated. */
+  protected sharesOf(c: Claim): string {
+    const names = new Map(this.people().map((p) => [p.id, p.name]));
+    return (c.shares ?? []).map((s) => `${names.get(s.personId) ?? ''} ${s.share}`).join(', ');
+  }
+
+  protected setShareWith(id: number, personId: string): void {
+    this.shareWith.update((t) => ({ ...t, [id]: personId }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  protected setSharePct(id: number, pct: string): void {
+    this.sharePcts.update((t) => ({ ...t, [id]: pct }));
+    if (this.actionError()?.id === id) this.actionError.set(null);
+  }
+
+  /** Share a claim with the chosen person at the typed percent; the server refuses what may not be shared. */
+  protected share(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    const who = this.shareWith()[c.id] ?? '';
+    if (!who) {
+      this.actionError.set({ id: c.id, text: 'Choose the person to share the claim with.' });
+      return;
+    }
+    this.api.shareClaim(sheet, c.id, who, (this.sharePcts()[c.id] ?? '').trim()).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.sharePcts.update((t) => ({ ...t, [c.id]: '' }));
         this.saved.emit(claim);
       },
       error: (e: unknown) => {
