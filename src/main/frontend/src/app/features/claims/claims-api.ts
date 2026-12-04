@@ -51,6 +51,8 @@ export interface Claim {
   lines?: string[];
   /** Its place in the order claims were added: a forward-only rate applies only to claims added after it was saved. */
   addedSeq?: number;
+  /** Whether a steward waived the claim's late charge: from then on it bears none. */
+  waived?: boolean;
   /** The number of the bulk settle (batch) that settled the claim; null when settled one at a time or never. */
   batch?: number | null;
 }
@@ -283,6 +285,11 @@ export class ClaimsApi {
   /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only). */
   reassign(sheetId: string, id: number, personId: number): Observable<Claim> {
     return this.http.put<Claim>(`${this.sheet(sheetId)}/claims/${id}/person`, { personId });
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge (a steward only). */
+  waive(sheetId: string, id: number): Observable<Claim> {
+    return this.http.post<Claim>(`${this.sheet(sheetId)}/claims/${id}/waive`, {});
   }
 
   /** Re-settle a SETTLED claim at the figure it would have today as an open, unbound claim (a steward only). */

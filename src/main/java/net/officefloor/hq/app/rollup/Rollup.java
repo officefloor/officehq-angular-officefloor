@@ -110,7 +110,7 @@ public class Rollup {
             BigDecimal figure = figure(c, under, grade, rounding);
             if (c.due() == null && !c.correction()) {
                 // the late charge on the rate (or stated) figure, then the floor in force on its date last
-                figure = LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
+                figure = c.waived() ? figure : LateCharge.withCharge(figure, c.status(), overdueFrom(c, grade), todayDate,
                         d -> latePcts.decimalOn(d, SettingsStore.DEFAULT_LATE_PCT), rounding);
                 figure = SettingsStore.floored(figure,
                         floors.decimalOn(java.time.LocalDate.parse(c.date()), SettingsStore.DEFAULT_FLOOR));

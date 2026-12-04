@@ -1,0 +1,6 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: waive
+waive:
+  class: net.officefloor.hq.app.claim.WaiveClaim
+  govern: [ transaction ]

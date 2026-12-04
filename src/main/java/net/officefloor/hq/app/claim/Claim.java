@@ -20,14 +20,26 @@ package net.officefloor.hq.app.claim;
  * batch: the number of the bulk settle (batch) that settled it, null when it was settled one at a time or never;
  * lines: its lines in the order added, each as {@code <label> <qty> x <unit>} (a claim with lines has their
  * quantities times unit amounts added up as its amount); addedSeq: its place in the order claims were added
- * (a forward-only rate applies only to claims added after it was saved).
+ * (a forward-only rate applies only to claims added after it was saved); waived: whether a steward waived its
+ * late charge (a waived claim bears no late charge from then on).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy,
         boolean stated, String statedDue, String corrects, long listed, String dueBy,
         String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
         boolean lateEntry, String remindedOn, String ref, String tags,
-        java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq) {
+        java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq, boolean waived) {
+
+    public Claim(long id, long personId, String amount, String date, String note, String status,
+            String number, String due, String openedBy,
+            boolean stated, String statedDue, String corrects, long listed, String dueBy,
+            String deferredUntil, int proofs, String splitFrom, java.util.List<String> log,
+            boolean lateEntry, String remindedOn, String ref, String tags,
+            java.util.List<String> comments, Integer batch, java.util.List<String> lines, long addedSeq) {
+        this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, listed,
+                dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch,
+                lines, addedSeq, false);
+    }
 
     public Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy,
@@ -43,19 +55,25 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim with the given status log. */
     public Claim withLog(java.util.List<String> logged) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq);
+                listed, dueBy, deferredUntil, proofs, splitFrom, logged, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, waived);
+    }
+
+    /** This claim with the given waived flag. */
+    public Claim withWaived(boolean isWaived) {
+        return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, lines, addedSeq, isWaived);
     }
 
     /** This claim with the given comments. */
     public Claim withComments(java.util.List<String> written) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines, addedSeq);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, written, batch, lines, addedSeq, waived);
     }
 
     /** This claim with the given lines. */
     public Claim withLines(java.util.List<String> added) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added, addedSeq);
+                listed, dueBy, deferredUntil, proofs, splitFrom, log, lateEntry, remindedOn, ref, tags, comments, batch, added, addedSeq, waived);
     }
 
 

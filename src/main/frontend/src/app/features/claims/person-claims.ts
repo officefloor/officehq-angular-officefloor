@@ -131,6 +131,7 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             <span>Period: <span data-testid="claim-period">{{ periodNameOf(c) }}</span></span>
             <span>Due by: <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
             <span>Overdue: <span data-testid="claim-overdue">{{ overdueOf(c) ? 'yes' : 'no' }}</span></span>
+            <span>Waived: <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
             <span>Review late: <span data-testid="claim-review-late">{{ reviewLateOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred: <span data-testid="claim-deferred">{{ deferredOf(c) ? 'yes' : 'no' }}</span></span>
             <span>Deferred until: <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
@@ -203,6 +204,9 @@ import { cappedCents, claimDueCents, excessCents, isOverdue, personAgedCents, pe
             </button>
             <button type="button" data-testid="claim-proof" (click)="addProof(c)">
               Add proof<span class="visually-hidden"> to claim of {{ c.amount }} on {{ c.date }}</span>
+            </button>
+            <button type="button" data-testid="claim-waive" (click)="waive(c)">
+              Waive late charge<span class="visually-hidden"> of claim of {{ c.amount }} on {{ c.date }}</span>
             </button>
             <button type="button" data-testid="claim-resettle" (click)="resettle(c)">
               Re-settle<span class="visually-hidden"> claim of {{ c.amount }} on {{ c.date }}</span>
@@ -753,6 +757,26 @@ export class PersonClaims implements OnInit {
       return;
     }
     this.api.remind(sheet, c.id).subscribe({
+      next: (claim) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.saved.emit(claim);
+      },
+      error: (e: unknown) => {
+        if (this.session.sheetId() !== sheet) return;
+        this.actionError.set({ id: c.id, text: errorText(e) });
+      },
+    });
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge (a steward only; the server refuses anything else). */
+  protected waive(c: Claim): void {
+    this.actionError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.actionError.set({ id: c.id, text: 'Load a sheet first.' });
+      return;
+    }
+    this.api.waive(sheet, c.id).subscribe({
       next: (claim) => {
         if (this.session.sheetId() !== sheet) return;
         this.saved.emit(claim);

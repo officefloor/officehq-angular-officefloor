@@ -37,7 +37,7 @@ public class ClaimStore {
                 "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC", ClaimStore::row, sheetId));
     }
 
-    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq";
+    private static final String COLUMNS = "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ext_ref, tags, settle_batch, added_seq, waived";
 
     private static Claim row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
@@ -47,7 +47,7 @@ public class ClaimStore {
                 rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getInt(16), rs.getString(17), List.of(), rs.getBoolean(18),
                 rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20), rs.getString(21), List.of(),
-                (Integer) rs.getObject(22, Integer.class), rs.getLong(23));
+                (Integer) rs.getObject(22, Integer.class), rs.getLong(23)).withWaived(rs.getBoolean(24));
     }
 
     /** The claims with their status logs attached (read in one query for the sheet). */
@@ -247,7 +247,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 made.to(), number, due(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.listed(),
-                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), batch, claim.addedSeq());
+                claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), batch, claim.addedSeq()).withWaived(claim.waived());
         log(sheetId, after, user);
         return new Changed(withLog(sheetId, claim), withLog(sheetId, after), made);
     }
@@ -260,7 +260,7 @@ public class ClaimStore {
             out.add(new Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), c.status(), c.number(), c.due(),
                     c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.listed(), c.dueBy(), c.deferredUntil(),
                     c.proofs(), c.splitFrom(), c.log(), c.lateEntry(), c.remindedOn(), c.ref(), c.tags(), c.comments(),
-                    batch, c.addedSeq()));
+                    batch, c.addedSeq()).withWaived(c.waived()));
         }
         return out;
     }
@@ -462,6 +462,31 @@ public class ClaimStore {
         return new Proved(withLog(sheetId, claim), find(sheetId, id));
     }
 
+    /**
+     * Waive an OPEN or PENDING claim's late charge: from then on it bears none. Refused (nothing written)
+     * when there is no such claim, it is of any other status, or it is already waived. Answers with the claim now.
+     */
+    public Claim waive(String sheetId, long id) throws InvalidSheetRequestException {
+        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE",
+                ClaimStore::row, id, sheetId);
+        if (found.isEmpty()) {
+            throw new InvalidSheetRequestException(NO_CLAIM);
+        }
+        Claim claim = found.get(0);
+        if (claim.waived()) {
+            throw new InvalidSheetRequestException("This claim's late charge is already waived.");
+        }
+        if (!ClaimStatus.OPEN.equals(claim.status()) && !ClaimStatus.PENDING.equals(claim.status())) {
+            throw new InvalidSheetRequestException("Only an open or pending claim's late charge can be waived.");
+        }
+        int n = jdbc.update("UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ? AND status = ? AND NOT waived",
+                id, sheetId, claim.status());
+        if (n != 1) {
+            throw new InvalidSheetRequestException("This claim's late charge cannot be waived.");
+        }
+        return find(sheetId, id);
+    }
+
     /** A re-settle: the claim as it was and as it is now. */
     public record Resettled(Claim before, Claim after) {
     }
@@ -484,7 +509,7 @@ public class ClaimStore {
         }
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq());
+                claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq()).withWaived(claim.waived());
         java.math.BigDecimal settledDue = withLateCharge(sheetId, asOpen, liveDue(sheetId, asOpen));
         int n = jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 settledDue, id, sheetId, ClaimStatus.SETTLED);
@@ -493,7 +518,7 @@ public class ClaimStore {
         }
         Claim after = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(),
                 claim.status(), claim.number(), due(settledDue), claim.openedBy(), claim.stated(), claim.statedDue(),
-                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq());
+                claim.corrects(), claim.listed(), claim.dueBy(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), List.of(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), List.of(), claim.batch(), claim.addedSeq()).withWaived(claim.waived());
         log(sheetId, after, user);
         return new Resettled(withLog(sheetId, claim), withLog(sheetId, after));
     }
@@ -541,7 +566,7 @@ public class ClaimStore {
         if (claim.correction()) {
             return figure; // a correction carries no late charge and no floor
         }
-        java.math.BigDecimal charged = LateCharge.withCharge(figure, claim.status(), overdueFrom(sheetId, claim),
+        java.math.BigDecimal charged = claim.waived() ? figure : LateCharge.withCharge(figure, claim.status(), overdueFrom(sheetId, claim),
                 sheets.today(sheetId), d -> settings.latePct(sheetId, d), rounding(sheetId, claim));
         // the floor is applied last
         return SettingsStore.floored(charged, settings.floor(sheetId, java.time.LocalDate.parse(claim.date())));
@@ -580,7 +605,7 @@ public class ClaimStore {
         if (claim.correction()) {
             return figure;
         }
-        java.math.BigDecimal charged = LateCharge.withCharge(figure, status, overdueFrom(sheetId, claim), day, latePct,
+        java.math.BigDecimal charged = claim.waived() ? figure : LateCharge.withCharge(figure, status, overdueFrom(sheetId, claim), day, latePct,
                 rounding(sheetId, claim));
         return SettingsStore.floored(charged, floor);
     }

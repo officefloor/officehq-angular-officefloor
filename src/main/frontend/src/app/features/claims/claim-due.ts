@@ -93,7 +93,7 @@ function figureCents(
  * like a due, and the charges added up; a boundary whose percent is 0.00 adds nothing. None while deferred.
  */
 export function lateChargeCents(c: Claim, figure: number, late: LateTerms, halfUp: boolean, from: string = c.dueBy): number {
-  if (!isOpen(c) || late.today === null || isCorrection(c)) return 0;
+  if (!isOpen(c) || late.today === null || isCorrection(c) || c.waived) return 0; // a waived claim bears no charge
   if (isDeferred(c, late.today)) return 0; // a deferred claim is not overdue, so carries no charge
   const [y, m, d] = from.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
