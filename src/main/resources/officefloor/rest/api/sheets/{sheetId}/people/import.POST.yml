@@ -1,0 +1,9 @@
+guard:
+  class: net.officefloor.hq.app.settings.RefuseViewer
+  next: validate
+validate:
+  class: net.officefloor.hq.app.person.ValidateImport
+  next: import
+import:
+  class: net.officefloor.hq.app.person.ImportPeople
+  govern: [ transaction ]

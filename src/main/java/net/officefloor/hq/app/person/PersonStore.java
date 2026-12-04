@@ -332,6 +332,12 @@ public class PersonStore {
         return new InvalidSheetRequestException(m.contains("PERSON_SHEET_CONTACT") ? CONTACT_TAKEN : NAME_TAKEN);
     }
 
+    /** Refuse, writing nothing, when the person's name or contact is already taken as an add would find it. */
+    public void checkAddable(String sheetId, PersonFields fields) throws InvalidSheetRequestException {
+        checkNameFree(sheetId, nameKey(fields.name()), null);
+        checkContactFree(sheetId, fields.contact(), null);
+    }
+
     public Person add(String sheetId, PersonFields fields) throws InvalidSheetRequestException {
         String key = nameKey(fields.name());
         checkNameFree(sheetId, key, null);

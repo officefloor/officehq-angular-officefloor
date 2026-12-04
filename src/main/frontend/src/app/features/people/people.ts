@@ -117,6 +117,23 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <form data-testid="import-form" aria-label="Import people" (submit)="importSubmit($event)">
+        <label for="import-people">Import people (one per line: name,grade,terms,contact; terms and contact may be left out)</label>
+        <textarea
+          id="import-people"
+          data-testid="import-people"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set(asValue($event)); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-submit">Import people</button>
+        @if (importAdded() !== null) {
+          <span role="status">Added: <strong data-testid="import-added">{{ importAdded() }}</strong></span>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-error">{{ err }}</p>
+        }
+      </form>
       <form data-testid="paste-form" aria-label="Paste claims" (submit)="pasteSubmit($event)">
         <label for="paste-claims">Paste claims (one per line: name,amount,date,note; end the note with " #ref" to give a reference)</label>
         <textarea
@@ -740,6 +757,11 @@ export class People {
   protected readonly quickError = signal<string | null>(null);
   /** A quick-add is waiting for its answer: a second submit is ignored until it comes. */
   private quickBusy = false;
+  protected readonly importText = signal('');
+  /** How many the last import added; gone while the next one runs. */
+  protected readonly importAdded = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  private importBusy = false;
   protected readonly pasteText = signal('');
   /** How many the last paste added; gone while the next one runs. */
   protected readonly pasteAdded = signal<number | null>(null);
@@ -951,6 +973,9 @@ export class People {
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
+      this.importText.set('');
+      this.importAdded.set(null);
+      this.importError.set(null);
       this.pasteText.set('');
       this.pasteAdded.set(null);
       this.pasteError.set(null);
@@ -1482,6 +1507,34 @@ export class People {
         this.quickBusy = false;
         if (this.session.sheetId() !== sheet) return;
         this.quickError.set(errorText(e));
+      },
+    });
+  }
+
+  /** Import: a person per line, all added or none (the refusal shows on the box). */
+  protected importSubmit(event: Event): void {
+    event.preventDefault();
+    if (this.importBusy) return;
+    this.importAdded.set(null);
+    this.importError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.importError.set('Load a sheet first.');
+      return;
+    }
+    this.importBusy = true;
+    this.api.importPeople(sheet, this.importText()).subscribe({
+      next: (r) => {
+        this.importBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.people.update((list) => [...list, ...r.people]);
+        this.importText.set('');
+        this.importAdded.set(r.added);
+      },
+      error: (e: unknown) => {
+        this.importBusy = false;
+        if (this.session.sheetId() !== sheet) return;
+        this.importError.set(errorText(e));
       },
     });
   }

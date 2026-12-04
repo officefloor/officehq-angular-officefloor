@@ -84,6 +84,12 @@ export interface PasteResult {
   claims: Claim[];
 }
 
+/** An import done: how many people were added, and those people in the order of their lines. */
+export interface ImportResult {
+  added: number;
+  people: Person[];
+}
+
 /** A bulk grade done: how many people were changed, and those people as stored now. */
 export interface BulkGradeResult {
   changed: number;
@@ -180,6 +186,11 @@ export class PeopleApi {
   /** A DRAFT claim per line of name,amount,date,note, all or none. */
   paste(sheetId: string, text: string): Observable<PasteResult> {
     return this.http.post<PasteResult>(`/api/sheets/${encodeURIComponent(sheetId)}/paste`, { text });
+  }
+
+  /** A person per line of name,grade,terms,contact, all or none. */
+  importPeople(sheetId: string, text: string): Observable<ImportResult> {
+    return this.http.post<ImportResult>(`${this.base(sheetId)}/import`, { text });
   }
 
   /** Give each selected person (in list order) the grade from a date (blank: the sheet's today). */
