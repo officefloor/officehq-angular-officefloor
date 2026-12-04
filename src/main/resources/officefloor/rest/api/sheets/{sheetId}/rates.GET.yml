@@ -1,0 +1,4 @@
+# The sheet's rates, by grade (none for a sheet never used).
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithRates
+  govern: [ readonly-transaction ]

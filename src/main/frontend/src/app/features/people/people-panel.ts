@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Claims, money } from '../../core/claims';
 import { GRADES, Grade, People, Person } from '../../core/people';
+import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
 
@@ -13,6 +14,7 @@ import { PersonClaims } from '../claims/person-claims';
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ money(claims.total()) }}</strong></p>
+      <p>Due total <strong data-testid="rollup-due-total">{{ money(dueTotal()) }}</strong></p>
       <form (submit)="submit($event)">
         <label for="person-name">Name</label>
         <input
@@ -57,7 +59,9 @@ import { PersonClaims } from '../claims/person-claims';
             </button>
             — claimed
             <span data-testid="person-claimed">{{ money(claims.claimedByPerson().get(p.id) ?? 0) }}</span>
-            <app-person-claims [personId]="p.id" [personName]="p.name" />
+            — due
+            <span data-testid="person-due-total">{{ shown(personDue(p)) }}</span>
+            <app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" />
           </li>
         }
       </ul>
@@ -68,12 +72,27 @@ export class PeoplePanel {
   protected readonly people = inject(People);
   protected readonly claims = inject(Claims);
   protected readonly money = money;
+  private readonly rates = inject(Rates);
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editing = signal<string | null>(null);
   protected readonly error = signal('');
+
+  /** The sheet's due-total: everyone's due-total added up, skipping the ones that are n/a. */
+  protected readonly dueTotal = computed(() =>
+    this.people.list().reduce((s, p) => s + (this.personDue(p) ?? 0), 0),
+  );
+
+  /** A person's due-total in cents: their claimed at their grade's rate; null (n/a) with no rate. */
+  protected personDue(p: Person): number | null {
+    return this.rates.due(this.claims.claimedByPerson().get(p.id) ?? 0, p.grade);
+  }
+
+  protected shown(c: number | null): string {
+    return c === null ? 'n/a' : money(c);
+  }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;

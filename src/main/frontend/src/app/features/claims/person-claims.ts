@@ -1,6 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT_PATTERN, Claim, Claims } from '../../core/claims';
+import { AMOUNT_PATTERN, Claim, Claims, cents, money } from '../../core/claims';
+import { Grade } from '../../core/people';
+import { Rates } from '../../core/rates';
 import { Session } from '../../core/session';
 
 // One person's claims: a form that adds a claim or edits the one opened, and the list, newest first.
@@ -47,6 +49,7 @@ import { Session } from '../../core/session';
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          — due <span data-testid="claim-due">{{ due(c) }}</span>
           <button
             type="button"
             data-testid="claim-edit"
@@ -66,9 +69,11 @@ import { Session } from '../../core/session';
 export class PersonClaims {
   readonly personId = input.required<string>();
   readonly personName = input.required<string>();
+  readonly grade = input.required<Grade>();
 
   private readonly store = inject(Claims);
   private readonly session = inject(Session);
+  private readonly rates = inject(Rates);
 
   protected readonly claims = computed(() => this.store.list().filter((c) => c.personId === this.personId()));
   protected readonly amount = signal('');
@@ -76,6 +81,12 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly editing = signal<string | null>(null);
   protected readonly error = signal('');
+
+  /** The claim's due at its person's grade's rate, or n/a when the grade has no rate. */
+  protected due(c: Claim): string {
+    const d = this.rates.due(cents(c.amount), this.grade());
+    return d === null ? 'n/a' : money(d);
+  }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
