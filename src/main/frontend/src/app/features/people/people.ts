@@ -30,7 +30,7 @@ import { Crews } from '../crews/crews';
 import { SheetCompare } from '../compare/sheet-compare';
 import { CrewsApi, crewDueCents } from '../crews/crews-api';
 import { MyRoleApi } from '../settings/my-role-api';
-import { SETTINGS_READ } from '../settings/settings-api';
+import { SETTINGS_READ, SettingsApi } from '../settings/settings-api';
 import { PoolsApi } from '../pools/pools-api';
 import { formatCents as formatBigCents, heldOnIds, personCutCents, poolCuts } from '../pools/pool-cuts';
 
@@ -522,6 +522,10 @@ type SortKey = (typeof SORT_KEYS)[number];
         <button type="button" data-testid="export-people" (click)="exportPeople()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
         <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+        <button type="button" data-testid="export-policy" (click)="exportPolicy()">Export policy versions (CSV)</button>
+        @if (exportPolicyError(); as err) {
+          <span role="alert" data-testid="export-policy-error">{{ err }}</span>
+        }
       </p>
       <p>
         <label for="sort-by">Sort people by</label>
@@ -1930,6 +1934,65 @@ export class People {
       }
     }
     downloadCsv(lines, 'periods.csv');
+  }
+
+  private readonly settingsApi = inject(SettingsApi);
+  protected readonly exportPolicyError = signal<string | null>(null);
+
+  /**
+   * Download the policy versions as CSV: version, from, key, value, claims, due-total — one line per
+   * version, oldest first; claims, the count of the sheet's claims whose policy version it is (the version
+   * in force on the claim's date); due-total, the dues of those of them that count, added up.
+   */
+  protected exportPolicy(): void {
+    this.exportPolicyError.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) {
+      this.exportPolicyError.set('Load a sheet first.');
+      return;
+    }
+    this.session.whenRead([PEOPLE_READ, SETTINGS_READ], () => {
+      this.settingsApi.policyVersions(sheet).subscribe({
+        next: (lines) => {
+          if (this.session.sheetId() !== sheet) return;
+          this.downloadPolicy(lines);
+        },
+        error: () => {
+          if (this.session.sheetId() !== sheet) return;
+          this.exportPolicyError.set('Could not read the policy versions.');
+        },
+      });
+    });
+  }
+
+  private downloadPolicy(policyLines: readonly string[]): void {
+    const versions = policyLines.map((line) => {
+      const parts = line.split(' ');
+      const version = Number(parts[0]);
+      const from = parts[1] === 'start' ? null : parts[1];
+      const claims = parts[parts.length - 1];
+      const setting = parts.slice(2, parts.length - 1).join(' ');
+      const eq = setting.indexOf('=');
+      return { version, from, key: setting.slice(0, eq), value: setting.slice(eq + 1), claims };
+    });
+    const policyOn = (date: string) => versions.filter((v) => v.from === null || v.from <= date).length;
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    const holds = this.holdsById();
+    const gradesOf = new Map(this.people().map((p) => [p.id, p.grades] as const));
+    const due = new Map<number, number>();
+    for (const c of this.claims()) {
+      if (!this.countsLive(c, holds)) continue;
+      const v = policyOn(c.date);
+      const cents = claimDueCents(c, this.rates(), gradesOf.get(c.personId) ?? [], floor, late, this.claimsOf(c.personId)) ?? 0;
+      due.set(v, (due.get(v) ?? 0) + cents);
+    }
+    const lines = ['version,from,key,value,claims,due-total'];
+    for (const v of versions) {
+      lines.push([String(v.version), v.from ?? '', v.key, v.value, v.claims, formatCents(due.get(v.version) ?? 0)]
+        .map(csvField).join(','));
+    }
+    downloadCsv(lines, 'policy-versions.csv');
   }
 
   /**
