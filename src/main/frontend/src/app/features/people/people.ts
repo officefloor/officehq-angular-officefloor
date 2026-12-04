@@ -51,6 +51,7 @@ type SortKey = (typeof SORT_KEYS)[number];
       [myOverdueTotal]="myFigures().overdue"
       [myCrewDueTotal]="myCrewDueTotal()"
       [myReviewsCount]="myReviewsCount()"
+      [watchedDueTotal]="watchedDueTotal()"
     />
     <app-settings />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
@@ -1750,6 +1751,14 @@ export class People {
     if (led.length === 0) return '';
     const due = this.dueCentsById();
     return formatCents(led.reduce((sum, c) => sum + crewDueCents(c, due), 0));
+  });
+
+  /** The due-totals of the people the signed-in user watches, added up, n/a skipped; 0.00 when watching no one. */
+  protected readonly watchedDueTotal = computed(() => {
+    const due = this.dueCentsById();
+    let cents = 0;
+    for (const id of this.watchedIds()) cents += due.get(id) ?? 0;
+    return formatCents(cents);
   });
 
   protected readonly myFigures = computed(() => {

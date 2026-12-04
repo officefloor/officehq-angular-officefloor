@@ -30,6 +30,8 @@ export interface StatusCount {
         <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
         <dt>My reviews</dt>
         <dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd>
+        <dt>Watched due total</dt>
+        <dd data-testid="watched-due-total">{{ watchedDueTotal() }}</dd>
       </dl>
     </header>
   `,
@@ -58,4 +60,6 @@ export class SheetHeader {
   readonly myCrewDueTotal = input.required<string>();
   /** How many REVIEW claims are assigned to the signed-in user. */
   readonly myReviewsCount = input.required<number>();
+  /** The due-totals of the people the signed-in user watches, added up (0.00 when watching no one). */
+  readonly watchedDueTotal = input.required<string>();
 }
