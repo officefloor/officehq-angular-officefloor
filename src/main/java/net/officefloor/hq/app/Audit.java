@@ -46,8 +46,51 @@ public class Audit {
      * Append one audit record. Tests assert the exact line(s) in the file. A change made by a user acting
      * as a steward through a delegation that covers the sheet's today ends with for=&lt;the delegating steward&gt;.
      */
-    public synchronized void record(String entry) {
-        write(entry + forDelegator(entry));
+    public void record(String entry) {
+        String line = entry + forDelegator(entry);
+        List<String> held = HELD.get();
+        if (held != null) {
+            held.add(line);
+            return;
+        }
+        synchronized (this) {
+            write(line);
+        }
+    }
+
+    /** Records held back on this thread while a change that may still be refused runs; null when none. */
+    private static final ThreadLocal<List<String>> HELD = new ThreadLocal<>();
+
+    /**
+     * Run a change whose records are held back until it is done: written, in order, when it completes; dropped
+     * when it is refused (throws), so a refused change writes nothing to the audit file.
+     */
+    public <T, E extends Exception> T held(HeldChange<T, E> change) throws E {
+        List<String> outer = HELD.get();
+        List<String> lines = new java.util.ArrayList<>();
+        HELD.set(lines);
+        T result;
+        try {
+            result = change.run();
+        } finally {
+            HELD.set(outer);
+        }
+        for (String line : lines) {
+            if (outer != null) {
+                outer.add(line);
+            } else {
+                synchronized (this) {
+                    write(line);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** A change run by {@link #held}. */
+    @FunctionalInterface
+    public interface HeldChange<T, E extends Exception> {
+        T run() throws E;
     }
 
     /** " for=<steward>" when the line's user acts through a delegation on the sheet's today; else "". */

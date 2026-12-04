@@ -161,9 +161,9 @@ type SortKey = (typeof SORT_KEYS)[number];
           [value]="pasteText()"
           (input)="pasteText.set(asValue($event)); pasteError.set(null)"
         ></textarea>
-        <button type="submit" data-testid="paste-submit">Add pasted claims</button>
+        <button type="submit" data-testid="paste-submit">Add and open pasted claims</button>
         @if (pasteAdded() !== null) {
-          <span role="status">Added: <strong data-testid="paste-added">{{ pasteAdded() }}</strong></span>
+          <span role="status">Lines through: <strong data-testid="paste-added">{{ pasteAdded() }}</strong></span>
         }
         @if (pasteError(); as err) {
           <p role="alert" data-testid="paste-error">{{ err }}</p>
@@ -950,7 +950,7 @@ export class People {
   protected readonly importError = signal<string | null>(null);
   private importBusy = false;
   protected readonly pasteText = signal('');
-  /** How many the last paste added; gone while the next one runs. */
+  /** How many lines the last paste put through; gone while the next one runs. */
   protected readonly pasteAdded = signal<number | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   private pasteBusy = false;
@@ -1943,7 +1943,7 @@ export class People {
     });
   }
 
-  /** Paste: a DRAFT claim per line, all added or none (the refusal shows on the box). */
+  /** Paste: an OPEN claim per line (a matching DRAFT updated and opened), all or none (the refusal shows on the box). */
   protected pasteSubmit(event: Event): void {
     event.preventDefault();
     if (this.pasteBusy) return;

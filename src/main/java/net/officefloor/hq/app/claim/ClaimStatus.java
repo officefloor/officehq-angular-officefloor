@@ -131,6 +131,11 @@ public final class ClaimStatus {
     private ClaimStatus() {
     }
 
+    /** The change the open button makes: a DRAFT to OPEN. */
+    public static Transition opening() {
+        return OPEN_IT;
+    }
+
     /** The change for an action (open, settle, void, approve, reject, delete, restore); null when there is no such action. */
     static Transition transition(String action) {
         return switch (action) {

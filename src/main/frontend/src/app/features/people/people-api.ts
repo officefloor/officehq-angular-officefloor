@@ -94,7 +94,7 @@ export interface QuickAddResult {
   claim: Claim;
 }
 
-/** A paste done: how many claims were added, and the claims in the order of their lines. */
+/** A paste done: how many lines went through (added or updated, each opened), and the claims in line order. */
 export interface PasteResult {
   added: number;
   claims: Claim[];
