@@ -22,6 +22,10 @@ export interface StatusCount {
         <dd data-testid="header-due-total">{{ dueTotal() }}</dd>
         <dt>Overdue total</dt>
         <dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd>
+        <dt>My due total</dt>
+        <dd data-testid="my-due-total">{{ myDueTotal() }}</dd>
+        <dt>My overdue total</dt>
+        <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
       </dl>
     </header>
   `,
@@ -42,4 +46,8 @@ export class SheetHeader {
   readonly dueTotal = input.required<string>();
   /** The sheet's overdue-total. */
   readonly overdueTotal = input.required<string>();
+  /** The signed-in user's own due-total (their person's on the sheet); blank when no person is theirs. */
+  readonly myDueTotal = input.required<string>();
+  /** The signed-in user's own overdue-total; blank when no person is theirs. */
+  readonly myOverdueTotal = input.required<string>();
 }

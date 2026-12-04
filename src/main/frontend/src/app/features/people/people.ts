@@ -34,6 +34,8 @@ const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
       [statusCounts]="statusSummary()"
       [dueTotal]="dueTotal()"
       [overdueTotal]="overdueTotal()"
+      [myDueTotal]="myFigures().due"
+      [myOverdueTotal]="myFigures().overdue"
     />
     <app-settings />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
@@ -1180,6 +1182,20 @@ export class People {
       by.set(p.id, cappedCents(personDueCents(this.claimsOf(p.id), this.rates(), p.grades, today, floor, late, this.liveHolds(p)), cap));
     }
     return by;
+  });
+
+  /**
+   * The signed-in user's own figures: those of the person whose name or an alias is the user's name (as
+   * names are compared: trimmed, case ignored); blank when there is no such person.
+   */
+  protected readonly myFigures = computed(() => {
+    const key = (this.session.user() ?? '').trim().toLowerCase();
+    const sameName = (n: string) => n.trim().toLowerCase() === key;
+    const me = key === '' ? undefined : this.people().find((p) => sameName(p.name) || (p.aliases ?? []).some(sameName));
+    if (!me) return { due: '', overdue: '' };
+    const due = this.dueCentsById().get(me.id) ?? null;
+    const o = personOverdue(this.claimsOf(me.id), this.rates(), me.grades, this.session.floorOn(), this.session.late(), this.liveHolds(me));
+    return { due: due === null ? 'n/a' : formatCents(due), overdue: formatCents(o.cents) };
   });
 
   /** Download everyone (retired included), in list order, as CSV: name, grade today, retired-from, due-total. */
